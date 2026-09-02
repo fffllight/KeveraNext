@@ -18,32 +18,37 @@ class GenerationPlatformBridge {
 
   final MethodChannel _channel;
   GenerationCancelHandler? _cancelHandler;
-  GenerationPresentation? _lastSentPresentation;
+  GenerationPresentation? _lastSuccessfullySentPresentation;
 
-  GenerationPresentation? get lastSentPresentation => _lastSentPresentation;
+  GenerationPresentation? get lastSuccessfullySentPresentation =>
+      _lastSuccessfullySentPresentation;
+  GenerationPresentation? get lastSentPresentation =>
+      _lastSuccessfullySentPresentation;
+
+  bool _notificationPermissionRequested = false;
 
   void setCancelHandler(GenerationCancelHandler? handler) {
     _cancelHandler = handler;
   }
 
   Future<void> updatePresentation(GenerationPresentation presentation) async {
-    if (_lastSentPresentation == presentation) {
+    if (_lastSuccessfullySentPresentation == presentation) {
       return;
     }
-    _lastSentPresentation = presentation;
     try {
       await _channel.invokeMethod<void>(
         'updatePresentation',
         presentation.toMap(),
       );
+      _lastSuccessfullySentPresentation = presentation;
     } on Object catch (error) {
       debugPrint('GenerationPlatformBridge: updatePresentation failed: $error');
     }
   }
 
   Future<void> clearPresentation(String generationId) async {
-    if (_lastSentPresentation?.generationId == generationId) {
-      _lastSentPresentation = null;
+    if (_lastSuccessfullySentPresentation?.generationId == generationId) {
+      _lastSuccessfullySentPresentation = null;
     }
     try {
       await _channel.invokeMethod<void>('clearPresentation', {
@@ -55,6 +60,10 @@ class GenerationPlatformBridge {
   }
 
   Future<bool> requestNotificationPermission() async {
+    if (_notificationPermissionRequested) {
+      return false;
+    }
+    _notificationPermissionRequested = true;
     try {
       final granted = await _channel.invokeMethod<bool>(
         'requestNotificationPermission',
@@ -89,6 +98,7 @@ class GenerationPlatformBridge {
 
   @visibleForTesting
   void resetForTesting() {
-    _lastSentPresentation = null;
+    _lastSuccessfullySentPresentation = null;
+    _notificationPermissionRequested = false;
   }
 }

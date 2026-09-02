@@ -522,9 +522,25 @@ class _ChatPageState extends State<ChatPage> {
       }
     }
 
-    _cancelEditing();
-
     if (regenerate) {
+      final Stream<GenerationEvent> events;
+      try {
+        events = widget.core.editUserMessageAndRegenerate(
+          conversationId: conversation.id,
+          userMessageId: editingId,
+          text: text,
+          retainedAssetIds: retainedIds,
+          newImagePaths: newImagePaths,
+        );
+      } on Object catch (error) {
+        _showError(
+          error is CoreError
+              ? error.userMessage
+              : 'Could not regenerate message.',
+        );
+        return;
+      }
+      _cancelEditing();
       final projectionEpoch = ++_projectionEpoch;
       unawaited(
         GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -533,13 +549,6 @@ class _ChatPageState extends State<ChatPage> {
         _generating = true;
         _clearLiveProjection();
       });
-      final events = widget.core.editUserMessageAndRegenerate(
-        conversationId: conversation.id,
-        userMessageId: editingId,
-        text: text,
-        retainedAssetIds: retainedIds,
-        newImagePaths: newImagePaths,
-      );
       _subscribeToGeneration(events, projectionEpoch);
     } else {
       try {
@@ -550,6 +559,7 @@ class _ChatPageState extends State<ChatPage> {
           retainedAssetIds: retainedIds,
           newImagePaths: newImagePaths,
         );
+        _cancelEditing();
         await _reloadMessages(
           clearTerminalProjection: true,
           projectionEpoch: _projectionEpoch,
@@ -630,12 +640,15 @@ class _ChatPageState extends State<ChatPage> {
     if (_generating) {
       return;
     }
+    final hasTools = _hasToolsFrom(message.id);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete from here?'),
-        content: const Text(
-          'Delete this message and all subsequent messages in the conversation?',
+        content: Text(
+          hasTools
+              ? 'This will delete this message and everything after it.\n\nExternal tool actions that already happened will not be undone.'
+              : 'Delete this message and all subsequent messages in the conversation?',
         ),
         actions: [
           TextButton(
@@ -889,7 +902,12 @@ class _ChatPageState extends State<ChatPage> {
       conversationTitle: _conversation?.title ?? 'Kevera Next',
       activeGenerationId: activeId,
     );
-    if (nextPresentation != null && nextPresentation != _currentPresentation) {
+    if (nextPresentation != null &&
+        (nextPresentation != _currentPresentation ||
+            GenerationPlatformBridge
+                    .instance
+                    .lastSuccessfullySentPresentation !=
+                nextPresentation)) {
       _currentPresentation = nextPresentation;
       unawaited(
         GenerationPlatformBridge.instance.updatePresentation(nextPresentation),
@@ -1055,9 +1073,11 @@ class _ChatPageState extends State<ChatPage> {
             icon: const Icon(Icons.hub_outlined),
           ),
           IconButton(
-            tooltip: _providerSummary?.kind == ProviderKindView.mock
-                ? 'Provider: Mock'
-                : 'Provider: ${_providerSummary!.model}',
+            tooltip: _providerSummary == null
+                ? 'Provider Settings'
+                : (_providerSummary!.kind == ProviderKindView.mock
+                      ? 'Provider: Mock'
+                      : 'Provider: ${_providerSummary!.model}'),
             onPressed: _generating ? null : _showProviderSettings,
             icon: const Icon(Icons.settings_outlined),
           ),

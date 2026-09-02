@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/main.dart';
+import 'package:kevera_next/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/error.dart';
 
 void main() {
   testWidgets(
@@ -214,4 +217,298 @@ void main() {
     expect(editCalled, isFalse);
     expect(regenerateCalled, isFalse);
   });
+
+  testWidgets(
+    'Edit failure preserves draft in composer and keeps editing banner',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final core = FakeKeveraCore(
+        conversations: [
+          const ConversationView(
+            id: 'conv-1',
+            title: 'Chat 1',
+            createdAtMs: 0,
+            updatedAtMs: 0,
+            promptPresetId: 'preset-1',
+          ),
+        ],
+        messages: [
+          const MessageView(
+            id: 'msg-u1',
+            conversationId: 'conv-1',
+            role: MessageRoleView.user,
+            status: MessageStatusView.complete,
+            parts: [
+              MessagePartView(
+                kind: MessagePartKindView.text,
+                text: 'Initial draft',
+              ),
+            ],
+            createdAtMs: 0,
+          ),
+        ],
+        onEditUserMessage: (convId, msgId, text) async {
+          throw const CoreError(
+            kind: CoreErrorKind.conversationBusy,
+            userMessage:
+                'A generation is already running. Please stop it first.',
+            debugContext: 'busy',
+          );
+        },
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatPage(
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap edit on the user message
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Editing message'), findsOneWidget);
+
+      // Modify the text in composer
+      await tester.enterText(find.byType(TextField), 'Modified draft content');
+      await tester.pumpAndSettle();
+
+      // Tap "Save only"
+      await tester.tap(find.text('Save only'));
+      await tester.pumpAndSettle();
+
+      // Core failed -> error snackbar must be shown
+      expect(
+        find.text('A generation is already running. Please stop it first.'),
+        findsOneWidget,
+      );
+
+      // Crucial invariant: edit banner and modified draft text MUST still be preserved!
+      expect(find.text('Editing message'), findsOneWidget);
+      expect(find.text('Modified draft content'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Delete confirmation renders external tool side-effect warning when downstream tools exist',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final core = FakeKeveraCore(
+        conversations: [
+          const ConversationView(
+            id: 'conv-1',
+            title: 'Chat 1',
+            createdAtMs: 0,
+            updatedAtMs: 0,
+            promptPresetId: 'preset-1',
+          ),
+        ],
+        messages: [
+          const MessageView(
+            id: 'msg-u1',
+            conversationId: 'conv-1',
+            role: MessageRoleView.user,
+            status: MessageStatusView.complete,
+            parts: [
+              MessagePartView(
+                kind: MessagePartKindView.text,
+                text: 'Trigger tool',
+              ),
+            ],
+            createdAtMs: 0,
+          ),
+          const MessageView(
+            id: 'msg-a1',
+            conversationId: 'conv-1',
+            role: MessageRoleView.assistant,
+            status: MessageStatusView.complete,
+            parts: [
+              MessagePartView(
+                kind: MessagePartKindView.toolCall,
+                name: 'execute_command',
+              ),
+            ],
+            createdAtMs: 1,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatPage(
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap delete on the user message
+      await tester.tap(find.byIcon(Icons.delete_outline).first);
+      await tester.pumpAndSettle();
+
+      // Check dialog content has the tool warning
+      expect(find.text('Delete from here?'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'External tool actions that already happened will not be undone.',
+        ),
+        findsOneWidget,
+      );
+
+      // Dismiss dialog
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'Delete confirmation renders standard message when no downstream tools exist',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final core = FakeKeveraCore(
+        conversations: [
+          const ConversationView(
+            id: 'conv-1',
+            title: 'Chat 1',
+            createdAtMs: 0,
+            updatedAtMs: 0,
+            promptPresetId: 'preset-1',
+          ),
+        ],
+        messages: [
+          const MessageView(
+            id: 'msg-u1',
+            conversationId: 'conv-1',
+            role: MessageRoleView.user,
+            status: MessageStatusView.complete,
+            parts: [
+              MessagePartView(
+                kind: MessagePartKindView.text,
+                text: 'Plain text',
+              ),
+            ],
+            createdAtMs: 0,
+          ),
+          const MessageView(
+            id: 'msg-a1',
+            conversationId: 'conv-1',
+            role: MessageRoleView.assistant,
+            status: MessageStatusView.complete,
+            parts: [
+              MessagePartView(
+                kind: MessagePartKindView.text,
+                text: 'Plain answer',
+              ),
+            ],
+            createdAtMs: 1,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatPage(
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap delete on the user message
+      await tester.tap(find.byIcon(Icons.delete_outline).first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete from here?'), findsOneWidget);
+      expect(
+        find.text(
+          'Delete this message and all subsequent messages in the conversation?',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'External tool actions that already happened will not be undone.',
+        ),
+        findsNothing,
+      );
+    },
+  );
+}
+
+class FakeKeveraCore implements KeveraCore {
+  FakeKeveraCore({
+    this.conversations = const [],
+    this.messages = const [],
+    this.providerSummaryView = const ProviderSummaryView(
+      kind: ProviderKindView.mock,
+      model: 'mock-model',
+    ),
+    this.mcpStatusView = const McpStatusView(
+      enabled: false,
+      serverUrl: '',
+      state: McpConnectionStateView.disconnected,
+      toolCount: 0,
+    ),
+    this.onEditUserMessage,
+    this.onDeleteMessageAndSubsequent,
+  });
+
+  final List<ConversationView> conversations;
+  final List<MessageView> messages;
+  final ProviderSummaryView providerSummaryView;
+  final McpStatusView mcpStatusView;
+  final Future<void> Function(
+    String conversationId,
+    String userMessageId,
+    String text,
+  )?
+  onEditUserMessage;
+  final Future<void> Function(String conversationId, String messageId)?
+  onDeleteMessageAndSubsequent;
+
+  @override
+  Future<List<ConversationView>> listConversations() async => conversations;
+
+  @override
+  Future<List<MessageView>> loadMessages({
+    required String conversationId,
+  }) async => messages;
+
+  @override
+  Future<ProviderSummaryView> providerSummary() async => providerSummaryView;
+
+  @override
+  Future<McpStatusView> mcpStatus() async => mcpStatusView;
+
+  @override
+  Future<void> editUserMessage({
+    required String conversationId,
+    required String userMessageId,
+    required String text,
+    required List<String> retainedAssetIds,
+    required List<String> newImagePaths,
+  }) async {
+    if (onEditUserMessage != null) {
+      await onEditUserMessage!(conversationId, userMessageId, text);
+    }
+  }
+
+  @override
+  Future<void> deleteMessageAndSubsequent({
+    required String conversationId,
+    required String messageId,
+  }) async {
+    if (onDeleteMessageAndSubsequent != null) {
+      await onDeleteMessageAndSubsequent!(conversationId, messageId);
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
