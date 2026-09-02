@@ -1,54 +1,95 @@
-use std::{pin::Pin, time::Duration};
+mod openai_compatible;
+mod sse;
+
+use std::{future::Future, pin::Pin, time::Duration};
 
 use futures_util::{Stream, stream};
-use tokio_util::sync::CancellationToken;
 
 use crate::error::CoreError;
 
+pub(crate) use openai_compatible::{OpenAiCompatibleConfig, OpenAiCompatibleProvider};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CanonicalMessageRole {
+    System,
+    User,
+    Assistant,
+}
+
+impl CanonicalMessageRole {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::User => "user",
+            Self::Assistant => "assistant",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CanonicalMessage {
+    pub role: CanonicalMessageRole,
+    pub content: String,
+}
+
 pub(crate) struct CanonicalGenerationRequest {
-    pub user_text: String,
+    pub messages: Vec<CanonicalMessage>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TokenUsage {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub total_tokens: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ProviderFinishReason {
+    Stop,
+    Length,
 }
 
 pub(crate) enum ProviderEvent {
     TextDelta(String),
     ReasoningDelta(String),
-    Completed,
+    UsageUpdated(TokenUsage),
+    Completed(ProviderFinishReason),
     Failed(CoreError),
 }
 
+pub(crate) type ProviderStream = Pin<Box<dyn Stream<Item = ProviderEvent> + Send>>;
+pub(crate) type ProviderFuture =
+    Pin<Box<dyn Future<Output = Result<ProviderStream, CoreError>> + Send>>;
+
 pub(crate) trait Provider: Send + Sync {
-    fn generate(
-        &self,
-        request: CanonicalGenerationRequest,
-        cancellation: CancellationToken,
-    ) -> Pin<Box<dyn Stream<Item = ProviderEvent> + Send>>;
+    fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture;
 }
 
 #[derive(Default)]
 pub(crate) struct MockProvider {}
 
 impl Provider for MockProvider {
-    fn generate(
-        &self,
-        request: CanonicalGenerationRequest,
-        cancellation: CancellationToken,
-    ) -> Pin<Box<dyn Stream<Item = ProviderEvent> + Send>> {
+    fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
         let mut events = Vec::new();
+        let user_text = request
+            .messages
+            .last()
+            .map(|message| message.content.as_str())
+            .unwrap_or_default();
         #[cfg(test)]
-        if request.user_text == "/eof" {
-            return Box::pin(stream::empty());
+        if user_text == "/eof" {
+            return Box::pin(async { Ok(Box::pin(stream::empty()) as ProviderStream) });
         }
-        if request.user_text.trim_start().starts_with("/fail") {
+        if user_text.trim_start().starts_with("/fail") {
             events.push(ProviderEvent::Failed(CoreError::provider(
                 "mock provider failure requested by test input",
             )));
         } else {
-            let response_input = request
-                .user_text
+            let response_input = user_text
                 .strip_prefix("/reason")
                 .map(str::trim)
-                .unwrap_or(request.user_text.as_str());
-            if request.user_text.starts_with("/reason") {
+                .unwrap_or(user_text);
+            if user_text.starts_with("/reason") {
                 events.push(ProviderEvent::ReasoningDelta(
                     "Mock native reasoning. ".to_owned(),
                 ));
@@ -57,19 +98,18 @@ impl Provider for MockProvider {
             for delta in response.split_inclusive(' ') {
                 events.push(ProviderEvent::TextDelta(delta.to_owned()));
             }
-            events.push(ProviderEvent::Completed);
+            events.push(ProviderEvent::Completed(ProviderFinishReason::Stop));
         }
 
-        Box::pin(stream::unfold(
-            (events.into_iter(), cancellation),
-            |(mut events, cancellation)| async move {
-                if cancellation.is_cancelled() {
-                    return None;
-                }
-                let event = events.next()?;
-                tokio::time::sleep(Duration::from_millis(18)).await;
-                (!cancellation.is_cancelled()).then_some((event, (events, cancellation)))
-            },
-        ))
+        Box::pin(async move {
+            Ok(Box::pin(stream::unfold(
+                events.into_iter(),
+                |mut events| async move {
+                    let event = events.next()?;
+                    tokio::time::sleep(Duration::from_millis(18)).await;
+                    Some((event, events))
+                },
+            )) as ProviderStream)
+        })
     }
 }

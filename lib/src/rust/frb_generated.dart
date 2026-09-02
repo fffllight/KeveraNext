@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -653665364;
+  int get rustContentHash => -1637256681;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -92,6 +92,13 @@ abstract class RustLibApi extends BaseApi {
     required String generationId,
   });
 
+  Future<ProviderSummaryView> crateApiCoreKeveraCoreConfigureOpenAiCompatible({
+    required KeveraCore that,
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+  });
+
   Future<ConversationView> crateApiCoreKeveraCoreCreateConversation({
     required KeveraCore that,
     required String title,
@@ -110,10 +117,18 @@ abstract class RustLibApi extends BaseApi {
     required String dataDirectory,
   });
 
+  Future<ProviderSummaryView> crateApiCoreKeveraCoreProviderSummary({
+    required KeveraCore that,
+  });
+
   Stream<GenerationEvent> crateApiCoreKeveraCoreSendMessage({
     required KeveraCore that,
     required String conversationId,
     required String text,
+  });
+
+  Future<ProviderSummaryView> crateApiCoreKeveraCoreUseMockProvider({
+    required KeveraCore that,
   });
 
   Future<void> crateApiCoreInitApp();
@@ -213,6 +228,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<ProviderSummaryView> crateApiCoreKeveraCoreConfigureOpenAiCompatible({
+    required KeveraCore that,
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(baseUrl, serializer);
+          sse_encode_String(apiKey, serializer);
+          sse_encode_String(model, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_provider_summary_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreConfigureOpenAiCompatibleConstMeta,
+        argValues: [that, baseUrl, apiKey, model],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreConfigureOpenAiCompatibleConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_configure_open_ai_compatible",
+        argNames: ["that", "baseUrl", "apiKey", "model"],
+      );
+
+  @override
   Future<ConversationView> crateApiCoreKeveraCoreCreateConversation({
     required KeveraCore that,
     required String title,
@@ -229,7 +286,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 4,
             port: port_,
           );
         },
@@ -265,7 +322,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 5,
             port: port_,
           );
         },
@@ -303,7 +360,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 6,
             port: port_,
           );
         },
@@ -336,7 +393,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 7,
             port: port_,
           );
         },
@@ -356,6 +413,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     debugName: "KeveraCore_open",
     argNames: ["dataDirectory"],
   );
+
+  @override
+  Future<ProviderSummaryView> crateApiCoreKeveraCoreProviderSummary({
+    required KeveraCore that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 8,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_provider_summary_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreProviderSummaryConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreProviderSummaryConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_provider_summary",
+        argNames: ["that"],
+      );
 
   @override
   Stream<GenerationEvent> crateApiCoreKeveraCoreSendMessage({
@@ -379,7 +472,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 7,
+              funcId: 9,
               port: port_,
             );
           },
@@ -403,6 +496,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<ProviderSummaryView> crateApiCoreKeveraCoreUseMockProvider({
+    required KeveraCore that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_provider_summary_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreUseMockProviderConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreUseMockProviderConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_use_mock_provider",
+        argNames: ["that"],
+      );
+
+  @override
   Future<void> crateApiCoreInitApp() {
     return handler.executeNormal(
       NormalTask(
@@ -411,7 +540,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 11,
             port: port_,
           );
         },
@@ -497,6 +626,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BigInt dco_decode_box_autoadd_u_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_u_64(raw);
+  }
+
+  @protected
   ConversationView dco_decode_conversation_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -551,16 +686,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           delta: dco_decode_String(raw[3]),
         );
       case 3:
+        return GenerationEvent_UsageUpdated(
+          generationId: dco_decode_String(raw[1]),
+          inputTokens: dco_decode_opt_box_autoadd_u_64(raw[2]),
+          outputTokens: dco_decode_opt_box_autoadd_u_64(raw[3]),
+          totalTokens: dco_decode_opt_box_autoadd_u_64(raw[4]),
+        );
+      case 4:
         return GenerationEvent_Completed(
           generationId: dco_decode_String(raw[1]),
           assistantMessageId: dco_decode_String(raw[2]),
         );
-      case 4:
+      case 5:
         return GenerationEvent_Cancelled(
           generationId: dco_decode_String(raw[1]),
           assistantMessageId: dco_decode_String(raw[2]),
         );
-      case 5:
+      case 6:
         return GenerationEvent_Failed(
           generationId: dco_decode_String(raw[1]),
           assistantMessageId: dco_decode_String(raw[2]),
@@ -663,6 +805,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_u_64(raw);
+  }
+
+  @protected
+  ProviderKindView dco_decode_provider_kind_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ProviderKindView.values[raw as int];
+  }
+
+  @protected
+  ProviderSummaryView dco_decode_provider_summary_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return ProviderSummaryView(
+      kind: dco_decode_provider_kind_view(arr[0]),
+      baseUrl: dco_decode_opt_String(arr[1]),
+      model: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  BigInt dco_decode_u_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeU64(raw);
+  }
+
+  @protected
   int dco_decode_u_8(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -751,6 +924,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_u_64(deserializer));
+  }
+
+  @protected
   ConversationView sse_decode_conversation_view(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_String(deserializer);
@@ -818,19 +997,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         );
       case 3:
         var var_generationId = sse_decode_String(deserializer);
+        var var_inputTokens = sse_decode_opt_box_autoadd_u_64(deserializer);
+        var var_outputTokens = sse_decode_opt_box_autoadd_u_64(deserializer);
+        var var_totalTokens = sse_decode_opt_box_autoadd_u_64(deserializer);
+        return GenerationEvent_UsageUpdated(
+          generationId: var_generationId,
+          inputTokens: var_inputTokens,
+          outputTokens: var_outputTokens,
+          totalTokens: var_totalTokens,
+        );
+      case 4:
+        var var_generationId = sse_decode_String(deserializer);
         var var_assistantMessageId = sse_decode_String(deserializer);
         return GenerationEvent_Completed(
           generationId: var_generationId,
           assistantMessageId: var_assistantMessageId,
         );
-      case 4:
+      case 5:
         var var_generationId = sse_decode_String(deserializer);
         var var_assistantMessageId = sse_decode_String(deserializer);
         return GenerationEvent_Cancelled(
           generationId: var_generationId,
           assistantMessageId: var_assistantMessageId,
         );
-      case 5:
+      case 6:
         var var_generationId = sse_decode_String(deserializer);
         var var_assistantMessageId = sse_decode_String(deserializer);
         var var_error = sse_decode_box_autoadd_core_error(deserializer);
@@ -976,6 +1166,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_u_64(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  ProviderKindView sse_decode_provider_kind_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return ProviderKindView.values[inner];
+  }
+
+  @protected
+  ProviderSummaryView sse_decode_provider_summary_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_provider_kind_view(deserializer);
+    var var_baseUrl = sse_decode_opt_String(deserializer);
+    var var_model = sse_decode_String(deserializer);
+    return ProviderSummaryView(
+      kind: var_kind,
+      baseUrl: var_baseUrl,
+      model: var_model,
+    );
+  }
+
+  @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getBigUint64();
+  }
+
+  @protected
   int sse_decode_u_8(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint8();
@@ -1079,6 +1308,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_64(self, serializer);
+  }
+
+  @protected
   void sse_encode_conversation_view(
     ConversationView self,
     SseSerializer serializer,
@@ -1139,18 +1374,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(generationId, serializer);
         sse_encode_String(assistantMessageId, serializer);
         sse_encode_String(delta, serializer);
+      case GenerationEvent_UsageUpdated(
+        generationId: final generationId,
+        inputTokens: final inputTokens,
+        outputTokens: final outputTokens,
+        totalTokens: final totalTokens,
+      ):
+        sse_encode_i_32(3, serializer);
+        sse_encode_String(generationId, serializer);
+        sse_encode_opt_box_autoadd_u_64(inputTokens, serializer);
+        sse_encode_opt_box_autoadd_u_64(outputTokens, serializer);
+        sse_encode_opt_box_autoadd_u_64(totalTokens, serializer);
       case GenerationEvent_Completed(
         generationId: final generationId,
         assistantMessageId: final assistantMessageId,
       ):
-        sse_encode_i_32(3, serializer);
+        sse_encode_i_32(4, serializer);
         sse_encode_String(generationId, serializer);
         sse_encode_String(assistantMessageId, serializer);
       case GenerationEvent_Cancelled(
         generationId: final generationId,
         assistantMessageId: final assistantMessageId,
       ):
-        sse_encode_i_32(4, serializer);
+        sse_encode_i_32(5, serializer);
         sse_encode_String(generationId, serializer);
         sse_encode_String(assistantMessageId, serializer);
       case GenerationEvent_Failed(
@@ -1158,7 +1404,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         assistantMessageId: final assistantMessageId,
         error: final error,
       ):
-        sse_encode_i_32(5, serializer);
+        sse_encode_i_32(6, serializer);
         sse_encode_String(generationId, serializer);
         sse_encode_String(assistantMessageId, serializer);
         sse_encode_box_autoadd_core_error(error, serializer);
@@ -1285,6 +1531,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_u_64(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_provider_kind_view(
+    ProviderKindView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_provider_summary_view(
+    ProviderSummaryView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_provider_kind_view(self.kind, serializer);
+    sse_encode_opt_String(self.baseUrl, serializer);
+    sse_encode_String(self.model, serializer);
+  }
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putBigUint64(self);
+  }
+
+  @protected
   void sse_encode_u_8(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint8(self);
@@ -1333,6 +1615,17 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
         generationId: generationId,
       );
 
+  Future<ProviderSummaryView> configureOpenAiCompatible({
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreConfigureOpenAiCompatible(
+    that: this,
+    baseUrl: baseUrl,
+    apiKey: apiKey,
+    model: model,
+  );
+
   Future<ConversationView> createConversation({required String title}) =>
       RustLib.instance.api.crateApiCoreKeveraCoreCreateConversation(
         that: this,
@@ -1348,6 +1641,9 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
         conversationId: conversationId,
       );
 
+  Future<ProviderSummaryView> providerSummary() =>
+      RustLib.instance.api.crateApiCoreKeveraCoreProviderSummary(that: this);
+
   Stream<GenerationEvent> sendMessage({
     required String conversationId,
     required String text,
@@ -1356,4 +1652,7 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     conversationId: conversationId,
     text: text,
   );
+
+  Future<ProviderSummaryView> useMockProvider() =>
+      RustLib.instance.api.crateApiCoreKeveraCoreUseMockProvider(that: this);
 }

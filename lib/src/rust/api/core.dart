@@ -12,7 +12,7 @@ part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `empty`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
@@ -20,6 +20,12 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<bool> cancelConversationGeneration({required String conversationId});
 
   Future<bool> cancelGeneration({required String generationId});
+
+  Future<ProviderSummaryView> configureOpenAiCompatible({
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+  });
 
   Future<ConversationView> createConversation({required String title});
 
@@ -32,10 +38,14 @@ abstract class KeveraCore implements RustOpaqueInterface {
       .api
       .crateApiCoreKeveraCoreOpen(dataDirectory: dataDirectory);
 
+  Future<ProviderSummaryView> providerSummary();
+
   Stream<GenerationEvent> sendMessage({
     required String conversationId,
     required String text,
   });
+
+  Future<ProviderSummaryView> useMockProvider();
 }
 
 class ConversationView {
@@ -87,6 +97,12 @@ sealed class GenerationEvent with _$GenerationEvent {
     required String assistantMessageId,
     required String delta,
   }) = GenerationEvent_ReasoningDelta;
+  const factory GenerationEvent.usageUpdated({
+    required String generationId,
+    BigInt? inputTokens,
+    BigInt? outputTokens,
+    BigInt? totalTokens,
+  }) = GenerationEvent_UsageUpdated;
   const factory GenerationEvent.completed({
     required String generationId,
     required String assistantMessageId,
@@ -187,4 +203,30 @@ class MessageView {
           status == other.status &&
           parts == other.parts &&
           createdAtMs == other.createdAtMs;
+}
+
+enum ProviderKindView { mock, openAiCompatible }
+
+class ProviderSummaryView {
+  final ProviderKindView kind;
+  final String? baseUrl;
+  final String model;
+
+  const ProviderSummaryView({
+    required this.kind,
+    this.baseUrl,
+    required this.model,
+  });
+
+  @override
+  int get hashCode => kind.hashCode ^ baseUrl.hashCode ^ model.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProviderSummaryView &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          baseUrl == other.baseUrl &&
+          model == other.model;
 }

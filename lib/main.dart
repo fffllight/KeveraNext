@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:kevera_next/frame_event_coalescer.dart';
+import 'package:kevera_next/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/src/rust/frb_generated.dart';
@@ -14,16 +15,34 @@ Future<void> main() async {
     await RustLib.init();
     final dataDirectory = await getApplicationSupportDirectory();
     final core = await KeveraCore.open(dataDirectory: dataDirectory.path);
-    runApp(KeveraApp(core: core));
+    final credentialStore = ProviderCredentialStore();
+    try {
+      final saved = await credentialStore.read();
+      if (saved != null) {
+        await core.configureOpenAiCompatible(
+          baseUrl: saved.baseUrl,
+          apiKey: saved.apiKey,
+          model: saved.model,
+        );
+      }
+    } on Object {
+      // Secure-storage failure must not prevent access to local conversations.
+    }
+    runApp(KeveraApp(core: core, credentialStore: credentialStore));
   } on Object {
     runApp(const KeveraBootstrapFailure());
   }
 }
 
 class KeveraApp extends StatelessWidget {
-  const KeveraApp({required this.core, super.key});
+  const KeveraApp({
+    required this.core,
+    required this.credentialStore,
+    super.key,
+  });
 
   final KeveraCore core;
+  final ProviderCredentialStore credentialStore;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +53,7 @@ class KeveraApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff6750a4)),
         useMaterial3: true,
       ),
-      home: ChatPage(core: core),
+      home: ChatPage(core: core, credentialStore: credentialStore),
     );
   }
 }
@@ -63,9 +82,14 @@ class KeveraBootstrapFailure extends StatelessWidget {
 }
 
 class ChatPage extends StatefulWidget {
-  const ChatPage({required this.core, super.key});
+  const ChatPage({
+    required this.core,
+    required this.credentialStore,
+    super.key,
+  });
 
   final KeveraCore core;
+  final ProviderCredentialStore credentialStore;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -81,6 +105,7 @@ class _ChatPageState extends State<ChatPage> {
   List<ConversationView> _conversations = const [];
   List<MessageView> _messages = const [];
   ConversationView? _conversation;
+  ProviderSummaryView? _providerSummary;
   String? _generationId;
   String? _assistantMessageId;
   String _liveReasoning = '';
@@ -123,6 +148,7 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _loadInitialConversation() async {
     final projectionEpoch = _projectionEpoch;
     try {
+      final providerSummary = await widget.core.providerSummary();
       var conversations = await widget.core.listConversations();
       if (conversations.isEmpty) {
         await widget.core.createConversation(title: 'New chat');
@@ -141,6 +167,7 @@ class _ChatPageState extends State<ChatPage> {
       setState(() {
         _conversations = conversations;
         _conversation = conversation;
+        _providerSummary = providerSummary;
         _messages = messages;
         _loading = false;
       });
@@ -259,6 +286,60 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _showProviderSettings() async {
+    if (_generating) {
+      return;
+    }
+    try {
+      final current = await widget.core.providerSummary();
+      final stored = await widget.credentialStore.read();
+      if (!mounted) {
+        return;
+      }
+      final input = await showDialog<_ProviderSettingsInput>(
+        context: context,
+        builder: (context) => _ProviderSettingsDialog(
+          current: current,
+          hasStoredApiKey: stored != null,
+        ),
+      );
+      if (input == null) {
+        return;
+      }
+      final apiKey = input.apiKey.isNotEmpty
+          ? input.apiKey
+          : (stored?.apiKey ?? '');
+      final summary = input.kind == ProviderKindView.mock
+          ? await widget.core.useMockProvider()
+          : await widget.core.configureOpenAiCompatible(
+              baseUrl: input.baseUrl,
+              apiKey: apiKey,
+              model: input.model,
+            );
+      if (input.kind == ProviderKindView.mock) {
+        await widget.credentialStore.clear();
+      } else {
+        await widget.credentialStore.write(
+          StoredProviderConfig(
+            baseUrl: input.baseUrl,
+            apiKey: apiKey,
+            model: input.model,
+          ),
+        );
+      }
+      if (!mounted) {
+        return;
+      }
+      setState(() => _providerSummary = summary);
+    } on Object catch (error) {
+      _showError(
+        error is CoreError
+            ? error.userMessage
+            : 'Could not update the provider configuration.',
+      );
+    }
+  }
+
   void _applyGenerationEvents(List<GenerationEvent> events) {
     if (!mounted) {
       return;
@@ -282,6 +363,9 @@ class _ChatPageState extends State<ChatPage> {
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _liveReasoning += delta;
+          },
+          usageUpdated: (generationId, inputTokens, outputTokens, totalTokens) {
+            _generationId = generationId;
           },
           completed: (generationId, assistantMessageId) {
             _generationId = generationId;
@@ -387,6 +471,13 @@ class _ChatPageState extends State<ChatPage> {
       appBar: AppBar(
         title: Text(conversation?.title ?? 'Kevera Next'),
         actions: [
+          IconButton(
+            tooltip: _providerSummary?.kind == ProviderKindView.openAiCompatible
+                ? 'Provider: ${_providerSummary!.model}'
+                : 'Provider: Mock',
+            onPressed: _generating ? null : _showProviderSettings,
+            icon: const Icon(Icons.settings_outlined),
+          ),
           PopupMenuButton<String>(
             enabled: !_generating && !_loading,
             tooltip: 'Conversations',
@@ -476,6 +567,165 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ProviderSettingsInput {
+  const _ProviderSettingsInput({
+    required this.kind,
+    required this.baseUrl,
+    required this.apiKey,
+    required this.model,
+  });
+
+  final ProviderKindView kind;
+  final String baseUrl;
+  final String apiKey;
+  final String model;
+}
+
+class _ProviderSettingsDialog extends StatefulWidget {
+  const _ProviderSettingsDialog({
+    required this.current,
+    required this.hasStoredApiKey,
+  });
+
+  final ProviderSummaryView current;
+  final bool hasStoredApiKey;
+
+  @override
+  State<_ProviderSettingsDialog> createState() =>
+      _ProviderSettingsDialogState();
+}
+
+class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
+  late ProviderKindView _kind;
+  late final TextEditingController _baseUrl;
+  late final TextEditingController _apiKey;
+  late final TextEditingController _model;
+
+  @override
+  void initState() {
+    super.initState();
+    _kind = widget.current.kind;
+    _baseUrl = TextEditingController(
+      text: widget.current.baseUrl ?? ProviderCredentialStore.defaultBaseUrl,
+    );
+    _apiKey = TextEditingController();
+    _model = TextEditingController(
+      text: widget.current.kind == ProviderKindView.openAiCompatible
+          ? widget.current.model
+          : ProviderCredentialStore.defaultModel,
+    );
+  }
+
+  @override
+  void dispose() {
+    _baseUrl.dispose();
+    _apiKey.dispose();
+    _model.dispose();
+    super.dispose();
+  }
+
+  bool get _canSave =>
+      _kind == ProviderKindView.mock ||
+      (_baseUrl.text.trim().isNotEmpty &&
+          (_apiKey.text.trim().isNotEmpty || widget.hasStoredApiKey) &&
+          _model.text.trim().isNotEmpty);
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Provider'),
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SegmentedButton<ProviderKindView>(
+                segments: const [
+                  ButtonSegment(
+                    value: ProviderKindView.mock,
+                    label: Text('Mock'),
+                  ),
+                  ButtonSegment(
+                    value: ProviderKindView.openAiCompatible,
+                    label: Text('OpenAI-compatible'),
+                  ),
+                ],
+                selected: {_kind},
+                onSelectionChanged: (selection) {
+                  setState(() => _kind = selection.single);
+                },
+              ),
+              if (_kind == ProviderKindView.openAiCompatible) ...[
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _baseUrl,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'API root',
+                    hintText: 'https://api.openai.com/v1',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _apiKey,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'API key (leave blank to keep saved key)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _model,
+                  autocorrect: false,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Model',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'The API key is stored with Android secure storage and is never written to SQLite.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _canSave
+              ? () => Navigator.pop(
+                  context,
+                  _ProviderSettingsInput(
+                    kind: _kind,
+                    baseUrl: _baseUrl.text.trim(),
+                    apiKey: _apiKey.text.trim(),
+                    model: _model.text.trim(),
+                  ),
+                )
+              : null,
+          child: const Text('Use provider'),
+        ),
+      ],
     );
   }
 }

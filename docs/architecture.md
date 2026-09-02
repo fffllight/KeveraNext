@@ -20,7 +20,8 @@ user input
   -> thin FRB call
   -> GenerationSession
   -> CanonicalGenerationRequest
-  -> MockProvider
+  -> selected Provider
+  -> OpenAI-compatible HTTP/SSE decoder or deterministic mock
   -> canonical ProviderEvent
   -> GenerationSession reducer
   -> FRB delta events
@@ -51,15 +52,44 @@ they are never treated as still running.
 
 ## Streaming and rendering
 
-Providers produce an internal canonical event subset, never HTTP chunks,
-provider DTOs, or session-owned lifecycle events. The generation session adds
-identity and owns public start/cancel/terminal events.
+Providers consume a canonical message request and produce internal canonical
+events, never HTTP chunks, provider DTOs, or session-owned lifecycle events.
+The OpenAI-compatible path is:
+
+```text
+CanonicalGenerationRequest
+  -> minimal chat/completions request DTO
+  -> reusable reqwest client
+  -> byte-buffered SSE framing
+  -> OpenAI stream decoder
+  -> canonical ProviderEvent
+  -> GenerationSession
+```
+
+The SSE framer is independent of OpenAI JSON and accepts arbitrary network and
+UTF-8 boundaries. `[DONE]` completes only after a supported protocol finish
+reason; malformed JSON, an unsupported tool finish, or EOF without `[DONE]`
+fails the existing generation lifecycle. The generation session adds identity,
+owns cancellation, and persists terminal state before publishing a terminal
+event. Dropping the selected HTTP future or response stream on cancellation
+closes the in-flight request; there is no provider-specific cancel flag.
 Flutter buffers arriving deltas and schedules one flush with
 `SchedulerBinding` for the next display frame. It does not use a periodic timer
 and does not ask Rust to emit at a display refresh interval.
 
+HTTPS uses rustls with the bundled Mozilla root set and still validates both
+the certificate chain and hostname. This avoids relying on the Android
+platform verifier's OCSP behavior for short-lived certificates; certificate
+verification is never disabled.
+
 ## Current boundary
 
-Only a deterministic `MockProvider` exists in Phase 0-3. OpenAI-compatible,
-Gemini, prompt assembly, tools/MCP, attachments bytes, and HyperOS presentation
-are later phases and do not have placeholder frameworks here.
+Phase 4 includes deterministic Mock and OpenAI-compatible chat-completions
+providers. Provider selection is one small in-memory Core-owned switch; active
+generations retain the provider snapshot they started with. Flutter's platform
+adapter restores the selected provider fields from Android secure storage into
+Core at startup; Core remains the active configuration owner, and the API key
+is never stored in SQLite. A native Gemini-protocol provider, a
+settings/account framework, tools/MCP, image input, attachments bytes, and
+HyperOS presentation remain later work and do not have placeholder frameworks
+here.

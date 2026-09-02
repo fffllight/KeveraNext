@@ -4,7 +4,7 @@ use crate::{
     domain::{Conversation, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
     frb_generated::StreamSink,
-    generation::{CoreInner, EventSink},
+    generation::{CoreInner, EventSink, ProviderKind, ProviderSummary},
     storage::Storage,
 };
 
@@ -81,6 +81,12 @@ pub enum GenerationEvent {
         assistant_message_id: String,
         delta: String,
     },
+    UsageUpdated {
+        generation_id: String,
+        input_tokens: Option<u64>,
+        output_tokens: Option<u64>,
+        total_tokens: Option<u64>,
+    },
     Completed {
         generation_id: String,
         assistant_message_id: String,
@@ -146,6 +152,25 @@ impl KeveraCore {
             .map(|items| items.into_iter().map(Into::into).collect())
     }
 
+    pub fn provider_summary(&self) -> Result<ProviderSummaryView, CoreError> {
+        self.inner.provider_summary().map(Into::into)
+    }
+
+    pub fn use_mock_provider(&self) -> Result<ProviderSummaryView, CoreError> {
+        self.inner.use_mock_provider().map(Into::into)
+    }
+
+    pub fn configure_open_ai_compatible(
+        &self,
+        base_url: String,
+        api_key: String,
+        model: String,
+    ) -> Result<ProviderSummaryView, CoreError> {
+        self.inner
+            .configure_open_ai_compatible(base_url, api_key, model)
+            .map(Into::into)
+    }
+
     pub fn send_message(
         &self,
         conversation_id: String,
@@ -166,6 +191,32 @@ impl KeveraCore {
         conversation_id: String,
     ) -> Result<bool, CoreError> {
         self.inner.cancel_conversation_generation(&conversation_id)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderKindView {
+    Mock,
+    OpenAiCompatible,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderSummaryView {
+    pub kind: ProviderKindView,
+    pub base_url: Option<String>,
+    pub model: String,
+}
+
+impl From<ProviderSummary> for ProviderSummaryView {
+    fn from(value: ProviderSummary) -> Self {
+        Self {
+            kind: match value.kind {
+                ProviderKind::Mock => ProviderKindView::Mock,
+                ProviderKind::OpenAiCompatible => ProviderKindView::OpenAiCompatible,
+            },
+            base_url: value.base_url,
+            model: value.model,
+        }
     }
 }
 

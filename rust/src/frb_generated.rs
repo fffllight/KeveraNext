@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -653665364;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1637256681;
 
 // Section: executor
 
@@ -147,6 +147,63 @@ fn wire__crate__api__core__KeveraCore_cancel_generation_impl(
                     let output_ok = crate::api::core::KeveraCore::cancel_generation(
                         &*api_that_guard,
                         api_generation_id,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__core__KeveraCore_configure_open_ai_compatible_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_configure_open_ai_compatible",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            let api_base_url = <String>::sse_decode(&mut deserializer);
+            let api_api_key = <String>::sse_decode(&mut deserializer);
+            let api_model = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::error::CoreError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::core::KeveraCore::configure_open_ai_compatible(
+                        &*api_that_guard,
+                        api_base_url,
+                        api_api_key,
+                        api_model,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -343,6 +400,56 @@ fn wire__crate__api__core__KeveraCore_open_impl(
         },
     )
 }
+fn wire__crate__api__core__KeveraCore_provider_summary_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_provider_summary",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::error::CoreError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::api::core::KeveraCore::provider_summary(&*api_that_guard)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__core__KeveraCore_send_message_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -397,6 +504,56 @@ fn wire__crate__api__core__KeveraCore_send_message_impl(
                         api_text,
                         api_sink,
                     )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__core__KeveraCore_use_mock_provider_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_use_mock_provider",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::error::CoreError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::api::core::KeveraCore::use_mock_provider(&*api_that_guard)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -584,13 +741,25 @@ impl SseDecode for crate::api::core::GenerationEvent {
             }
             3 => {
                 let mut var_generationId = <String>::sse_decode(deserializer);
+                let mut var_inputTokens = <Option<u64>>::sse_decode(deserializer);
+                let mut var_outputTokens = <Option<u64>>::sse_decode(deserializer);
+                let mut var_totalTokens = <Option<u64>>::sse_decode(deserializer);
+                return crate::api::core::GenerationEvent::UsageUpdated {
+                    generation_id: var_generationId,
+                    input_tokens: var_inputTokens,
+                    output_tokens: var_outputTokens,
+                    total_tokens: var_totalTokens,
+                };
+            }
+            4 => {
+                let mut var_generationId = <String>::sse_decode(deserializer);
                 let mut var_assistantMessageId = <String>::sse_decode(deserializer);
                 return crate::api::core::GenerationEvent::Completed {
                     generation_id: var_generationId,
                     assistant_message_id: var_assistantMessageId,
                 };
             }
-            4 => {
+            5 => {
                 let mut var_generationId = <String>::sse_decode(deserializer);
                 let mut var_assistantMessageId = <String>::sse_decode(deserializer);
                 return crate::api::core::GenerationEvent::Cancelled {
@@ -598,7 +767,7 @@ impl SseDecode for crate::api::core::GenerationEvent {
                     assistant_message_id: var_assistantMessageId,
                 };
             }
-            5 => {
+            6 => {
                 let mut var_generationId = <String>::sse_decode(deserializer);
                 let mut var_assistantMessageId = <String>::sse_decode(deserializer);
                 let mut var_error = <crate::error::CoreError>::sse_decode(deserializer);
@@ -778,6 +947,50 @@ impl SseDecode for Option<String> {
     }
 }
 
+impl SseDecode for Option<u64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<u64>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for crate::api::core::ProviderKindView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::core::ProviderKindView::Mock,
+            1 => crate::api::core::ProviderKindView::OpenAiCompatible,
+            _ => unreachable!("Invalid variant for ProviderKindView: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::core::ProviderSummaryView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <crate::api::core::ProviderKindView>::sse_decode(deserializer);
+        let mut var_baseUrl = <Option<String>>::sse_decode(deserializer);
+        let mut var_model = <String>::sse_decode(deserializer);
+        return crate::api::core::ProviderSummaryView {
+            kind: var_kind,
+            base_url: var_baseUrl,
+            model: var_model,
+        };
+    }
+}
+
+impl SseDecode for u64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_u64::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for u8 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -818,26 +1031,44 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        3 => wire__crate__api__core__KeveraCore_create_conversation_impl(
+        3 => wire__crate__api__core__KeveraCore_configure_open_ai_compatible_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4 => wire__crate__api__core__KeveraCore_list_conversations_impl(
+        4 => wire__crate__api__core__KeveraCore_create_conversation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        5 => {
+        5 => wire__crate__api__core__KeveraCore_list_conversations_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        6 => {
             wire__crate__api__core__KeveraCore_load_messages_impl(port, ptr, rust_vec_len, data_len)
         }
-        6 => wire__crate__api__core__KeveraCore_open_impl(port, ptr, rust_vec_len, data_len),
-        7 => {
+        7 => wire__crate__api__core__KeveraCore_open_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__core__KeveraCore_provider_summary_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        9 => {
             wire__crate__api__core__KeveraCore_send_message_impl(port, ptr, rust_vec_len, data_len)
         }
-        8 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__core__KeveraCore_use_mock_provider_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        11 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -972,11 +1203,24 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::GenerationEvent {
                 delta.into_into_dart().into_dart(),
             ]
             .into_dart(),
+            crate::api::core::GenerationEvent::UsageUpdated {
+                generation_id,
+                input_tokens,
+                output_tokens,
+                total_tokens,
+            } => [
+                3.into_dart(),
+                generation_id.into_into_dart().into_dart(),
+                input_tokens.into_into_dart().into_dart(),
+                output_tokens.into_into_dart().into_dart(),
+                total_tokens.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
             crate::api::core::GenerationEvent::Completed {
                 generation_id,
                 assistant_message_id,
             } => [
-                3.into_dart(),
+                4.into_dart(),
                 generation_id.into_into_dart().into_dart(),
                 assistant_message_id.into_into_dart().into_dart(),
             ]
@@ -985,7 +1229,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::GenerationEvent {
                 generation_id,
                 assistant_message_id,
             } => [
-                4.into_dart(),
+                5.into_dart(),
                 generation_id.into_into_dart().into_dart(),
                 assistant_message_id.into_into_dart().into_dart(),
             ]
@@ -995,7 +1239,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::GenerationEvent {
                 assistant_message_id,
                 error,
             } => [
-                5.into_dart(),
+                6.into_dart(),
                 generation_id.into_into_dart().into_dart(),
                 assistant_message_id.into_into_dart().into_dart(),
                 error.into_into_dart().into_dart(),
@@ -1139,6 +1383,49 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core::MessageView>
         self
     }
 }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::ProviderKindView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Mock => 0.into_dart(),
+            Self::OpenAiCompatible => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::ProviderKindView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::ProviderKindView>
+    for crate::api::core::ProviderKindView
+{
+    fn into_into_dart(self) -> crate::api::core::ProviderKindView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::ProviderSummaryView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.base_url.into_into_dart().into_dart(),
+            self.model.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::ProviderSummaryView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::ProviderSummaryView>
+    for crate::api::core::ProviderSummaryView
+{
+    fn into_into_dart(self) -> crate::api::core::ProviderSummaryView {
+        self
+    }
+}
 
 impl SseEncode for flutter_rust_bridge::for_generated::anyhow::Error {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -1263,11 +1550,23 @@ impl SseEncode for crate::api::core::GenerationEvent {
                 <String>::sse_encode(assistant_message_id, serializer);
                 <String>::sse_encode(delta, serializer);
             }
+            crate::api::core::GenerationEvent::UsageUpdated {
+                generation_id,
+                input_tokens,
+                output_tokens,
+                total_tokens,
+            } => {
+                <i32>::sse_encode(3, serializer);
+                <String>::sse_encode(generation_id, serializer);
+                <Option<u64>>::sse_encode(input_tokens, serializer);
+                <Option<u64>>::sse_encode(output_tokens, serializer);
+                <Option<u64>>::sse_encode(total_tokens, serializer);
+            }
             crate::api::core::GenerationEvent::Completed {
                 generation_id,
                 assistant_message_id,
             } => {
-                <i32>::sse_encode(3, serializer);
+                <i32>::sse_encode(4, serializer);
                 <String>::sse_encode(generation_id, serializer);
                 <String>::sse_encode(assistant_message_id, serializer);
             }
@@ -1275,7 +1574,7 @@ impl SseEncode for crate::api::core::GenerationEvent {
                 generation_id,
                 assistant_message_id,
             } => {
-                <i32>::sse_encode(4, serializer);
+                <i32>::sse_encode(5, serializer);
                 <String>::sse_encode(generation_id, serializer);
                 <String>::sse_encode(assistant_message_id, serializer);
             }
@@ -1284,7 +1583,7 @@ impl SseEncode for crate::api::core::GenerationEvent {
                 assistant_message_id,
                 error,
             } => {
-                <i32>::sse_encode(5, serializer);
+                <i32>::sse_encode(6, serializer);
                 <String>::sse_encode(generation_id, serializer);
                 <String>::sse_encode(assistant_message_id, serializer);
                 <crate::error::CoreError>::sse_encode(error, serializer);
@@ -1440,6 +1739,48 @@ impl SseEncode for Option<String> {
         if let Some(value) = self {
             <String>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for Option<u64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <u64>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for crate::api::core::ProviderKindView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::core::ProviderKindView::Mock => 0,
+                crate::api::core::ProviderKindView::OpenAiCompatible => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::core::ProviderSummaryView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::core::ProviderKindView>::sse_encode(self.kind, serializer);
+        <Option<String>>::sse_encode(self.base_url, serializer);
+        <String>::sse_encode(self.model, serializer);
+    }
+}
+
+impl SseEncode for u64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_u64::<NativeEndian>(self).unwrap();
     }
 }
 

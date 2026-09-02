@@ -10,9 +10,12 @@ use tracing::Instrument;
 
 use crate::{
     api::GenerationEvent,
-    domain::{GenerationStatus, MessagePart},
+    domain::{GenerationStatus, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
-    provider::{CanonicalGenerationRequest, MockProvider, Provider, ProviderEvent},
+    provider::{
+        CanonicalGenerationRequest, CanonicalMessage, CanonicalMessageRole, MockProvider,
+        OpenAiCompatibleConfig, OpenAiCompatibleProvider, Provider, ProviderEvent,
+    },
     storage::Storage,
 };
 
@@ -30,7 +33,26 @@ struct SessionControl {
 pub struct CoreInner {
     pub storage: Arc<Storage>,
     executor: GenerationExecutor,
+    provider: Mutex<ActiveProvider>,
     sessions: Mutex<HashMap<String, SessionControl>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderSummary {
+    pub kind: ProviderKind,
+    pub base_url: Option<String>,
+    pub model: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderKind {
+    Mock,
+    OpenAiCompatible,
+}
+
+struct ActiveProvider {
+    instance: Arc<dyn Provider>,
+    summary: ProviderSummary,
 }
 
 impl CoreInner {
@@ -38,8 +60,68 @@ impl CoreInner {
         Ok(Self {
             storage: Arc::new(storage),
             executor: GenerationExecutor::new()?,
+            provider: Mutex::new(ActiveProvider {
+                instance: Arc::new(MockProvider::default()),
+                summary: ProviderSummary {
+                    kind: ProviderKind::Mock,
+                    base_url: None,
+                    model: "deterministic".to_owned(),
+                },
+            }),
             sessions: Mutex::new(HashMap::new()),
         })
+    }
+
+    pub fn provider_summary(&self) -> Result<ProviderSummary, CoreError> {
+        self.provider
+            .lock()
+            .map(|provider| provider.summary.clone())
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))
+    }
+
+    pub fn use_mock_provider(&self) -> Result<ProviderSummary, CoreError> {
+        let active = ActiveProvider {
+            instance: Arc::new(MockProvider::default()),
+            summary: ProviderSummary {
+                kind: ProviderKind::Mock,
+                base_url: None,
+                model: "deterministic".to_owned(),
+            },
+        };
+        let summary = active.summary.clone();
+        *self
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? = active;
+        Ok(summary)
+    }
+
+    pub fn configure_open_ai_compatible(
+        &self,
+        base_url: String,
+        api_key: String,
+        model: String,
+    ) -> Result<ProviderSummary, CoreError> {
+        let config = OpenAiCompatibleConfig {
+            base_url,
+            api_key,
+            model,
+        };
+        let instance = OpenAiCompatibleProvider::new(config.clone())?;
+        let summary = ProviderSummary {
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: Some(config.base_url.trim().trim_end_matches('/').to_owned()),
+            model: config.model.trim().to_owned(),
+        };
+        *self
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? =
+            ActiveProvider {
+                instance: Arc::new(instance),
+                summary: summary.clone(),
+            };
+        Ok(summary)
     }
 
     pub fn start_generation(
@@ -49,9 +131,22 @@ impl CoreInner {
         sink: Arc<dyn EventSink>,
     ) -> Result<String, CoreError> {
         let user_text = user_text.trim().to_owned();
+        let prior_messages = self.storage.load_messages(&conversation_id)?;
+        let request = canonical_request(prior_messages, &user_text)?;
+        let (provider, provider_summary) = {
+            let active = self
+                .provider
+                .lock()
+                .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
+            (Arc::clone(&active.instance), active.summary.clone())
+        };
+        let provider_name = match provider_summary.kind {
+            ProviderKind::Mock => "mock",
+            ProviderKind::OpenAiCompatible => "openai_compatible",
+        };
         let started = self
             .storage
-            .start_generation(&conversation_id, &user_text)?;
+            .start_generation(&conversation_id, &user_text, provider_name)?;
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
         let cancellation = CancellationToken::new();
@@ -60,7 +155,6 @@ impl CoreInner {
         let storage = Arc::clone(&self.storage);
         let weak_inner = Arc::downgrade(self);
         let task_generation_id = generation_id.clone();
-        let task_conversation_id = conversation_id.clone();
         let task = self.executor.handle().spawn(
             async move {
                 if start_receiver.await.is_err() {
@@ -68,8 +162,8 @@ impl CoreInner {
                 }
                 run_session(
                     storage,
-                    task_conversation_id,
-                    user_text,
+                    request,
+                    provider,
                     task_generation_id.clone(),
                     assistant_message_id,
                     task_cancellation,
@@ -86,8 +180,8 @@ impl CoreInner {
                 "generation",
                 generation_id = %generation_id,
                 conversation_id = %conversation_id,
-                provider = "mock",
-                model = "deterministic"
+                provider = provider_name,
+                model = %provider_summary.model
             )),
         );
         self.sessions
@@ -171,8 +265,8 @@ impl Drop for CoreInner {
 
 async fn run_session(
     storage: Arc<Storage>,
-    _conversation_id: String,
-    user_text: String,
+    request: CanonicalGenerationRequest,
+    provider: Arc<dyn Provider>,
     generation_id: String,
     assistant_message_id: String,
     cancellation: CancellationToken,
@@ -182,10 +276,28 @@ async fn run_session(
         generation_id: generation_id.clone(),
         assistant_message_id: assistant_message_id.clone(),
     });
-    let request = CanonicalGenerationRequest { user_text };
-    let provider = MockProvider {};
-    let mut stream = provider.generate(request, cancellation.clone());
     let mut parts = Vec::new();
+    let mut stream = tokio::select! {
+        biased;
+        () = cancellation.cancelled() => {
+            finish_cancelled(&storage, &generation_id, &assistant_message_id, &parts, &sink);
+            return;
+        }
+        result = provider.generate(request) => match result {
+            Ok(stream) => stream,
+            Err(error) => {
+                finish_failed(
+                    &storage,
+                    &generation_id,
+                    &assistant_message_id,
+                    &mut parts,
+                    error,
+                    &sink,
+                );
+                return;
+            }
+        },
+    };
 
     loop {
         let event = tokio::select! {
@@ -235,7 +347,16 @@ async fn run_session(
                     delta,
                 });
             }
-            ProviderEvent::Completed => {
+            ProviderEvent::UsageUpdated(usage) => {
+                sink.add(GenerationEvent::UsageUpdated {
+                    generation_id: generation_id.clone(),
+                    input_tokens: usage.input_tokens,
+                    output_tokens: usage.output_tokens,
+                    total_tokens: usage.total_tokens,
+                });
+            }
+            ProviderEvent::Completed(finish_reason) => {
+                tracing::debug!(?finish_reason, "provider stream completed");
                 match storage.finish_generation(
                     &generation_id,
                     &assistant_message_id,
@@ -264,6 +385,55 @@ async fn run_session(
             }
         }
     }
+}
+
+fn canonical_request(
+    messages: Vec<Message>,
+    user_text: &str,
+) -> Result<CanonicalGenerationRequest, CoreError> {
+    let mut projected = Vec::new();
+    for message in messages {
+        if message.status != MessageStatus::Complete {
+            continue;
+        }
+        let role = match message.role {
+            MessageRole::System => CanonicalMessageRole::System,
+            MessageRole::User => CanonicalMessageRole::User,
+            MessageRole::Assistant => CanonicalMessageRole::Assistant,
+            MessageRole::Tool => {
+                return Err(CoreError::invalid_input(
+                    "Tool messages are not supported by the current provider runtime.",
+                ));
+            }
+        };
+        let mut content = String::new();
+        for part in message.parts {
+            match part {
+                MessagePart::Text { text } => content.push_str(&text),
+                MessagePart::NativeReasoning { .. } | MessagePart::TaggedDraft { .. } => {}
+                MessagePart::Error { .. } => {}
+                MessagePart::Image { .. }
+                | MessagePart::File { .. }
+                | MessagePart::ToolCall { .. }
+                | MessagePart::ToolResult { .. }
+                | MessagePart::Reference { .. } => {
+                    return Err(CoreError::invalid_input(
+                        "The conversation contains content unsupported by this provider phase.",
+                    ));
+                }
+            }
+        }
+        if !content.is_empty() {
+            projected.push(CanonicalMessage { role, content });
+        }
+    }
+    projected.push(CanonicalMessage {
+        role: CanonicalMessageRole::User,
+        content: user_text.to_owned(),
+    });
+    Ok(CanonicalGenerationRequest {
+        messages: projected,
+    })
 }
 
 fn finish_cancelled(
@@ -332,9 +502,15 @@ fn append_text_part(parts: &mut Vec<MessagePart>, delta: &str, reasoning: bool) 
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
-    use crate::domain::MessageStatus;
-    use tokio::sync::mpsc;
+    use crate::{domain::MessageStatus, error::CoreErrorKind};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+        sync::{mpsc, oneshot},
+    };
 
     struct ChannelSink(mpsc::UnboundedSender<GenerationEvent>);
 
@@ -366,6 +542,118 @@ mod tests {
             .await
             .expect("generation timed out")
             .expect("event stream ended before terminal event")
+    }
+
+    struct TestResponse {
+        status: u16,
+        reason: &'static str,
+        content_type: &'static str,
+        chunks: Vec<(Duration, Vec<u8>)>,
+    }
+
+    struct TestServer {
+        base_url: String,
+        request: oneshot::Receiver<String>,
+        client_closed: oneshot::Receiver<bool>,
+    }
+
+    async fn test_server(response: TestResponse) -> TestServer {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (request_sender, request) = oneshot::channel();
+        let (closed_sender, client_closed) = oneshot::channel();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let raw_request = read_http_request(&mut socket).await;
+            let _ = request_sender.send(raw_request);
+            let body_length = response
+                .chunks
+                .iter()
+                .map(|(_, chunk)| chunk.len())
+                .sum::<usize>();
+            let headers = format!(
+                "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                response.status, response.reason, response.content_type, body_length
+            );
+            if socket.write_all(headers.as_bytes()).await.is_err() {
+                let _ = closed_sender.send(true);
+                return;
+            }
+            let (mut reader, mut writer) = tokio::io::split(socket);
+            let mut probe = [0_u8; 1];
+            for (delay, chunk) in response.chunks {
+                tokio::select! {
+                    result = reader.read(&mut probe) => {
+                        let _ = closed_sender.send(matches!(result, Ok(0) | Err(_)));
+                        return;
+                    }
+                    () = tokio::time::sleep(delay) => {}
+                }
+                if writer.write_all(&chunk).await.is_err() {
+                    let _ = closed_sender.send(true);
+                    return;
+                }
+                let _ = writer.flush().await;
+            }
+            let _ = writer.shutdown().await;
+            let _ = closed_sender.send(false);
+        });
+        TestServer {
+            base_url: format!("http://{address}/v1"),
+            request,
+            client_closed,
+        }
+    }
+
+    async fn read_http_request(socket: &mut tokio::net::TcpStream) -> String {
+        let mut bytes = Vec::new();
+        let mut buffer = [0_u8; 2048];
+        loop {
+            let read = socket.read(&mut buffer).await.unwrap();
+            assert!(read > 0, "client closed before request completed");
+            bytes.extend_from_slice(&buffer[..read]);
+            let Some(header_end) = bytes.windows(4).position(|item| item == b"\r\n\r\n") else {
+                assert!(
+                    bytes.len() < 64 * 1024,
+                    "test request headers were too large"
+                );
+                continue;
+            };
+            let body_start = header_end + 4;
+            let headers = String::from_utf8_lossy(&bytes[..header_end]);
+            let content_length = headers
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().unwrap())
+                })
+                .unwrap_or(0);
+            if bytes.len() >= body_start + content_length {
+                bytes.truncate(body_start + content_length);
+                return String::from_utf8(bytes).unwrap();
+            }
+        }
+    }
+
+    fn configure_network(core: &CoreInner, base_url: String) {
+        core.configure_open_ai_compatible(
+            base_url,
+            "test-secret".to_owned(),
+            "test-model".to_owned(),
+        )
+        .unwrap();
+    }
+
+    fn success_tail() -> Vec<u8> {
+        concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"!\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4,\"total_tokens\":7}}\n\n",
+            "data: [DONE]\n\n"
+        )
+        .as_bytes()
+        .to_vec()
     }
 
     #[tokio::test]
@@ -552,5 +840,315 @@ mod tests {
         let reopened = Storage::open(directory.path()).unwrap();
         let messages = reopened.load_messages(&conversation_id).unwrap();
         assert_eq!(messages[1].status, MessageStatus::Interrupted);
+    }
+
+    #[tokio::test]
+    async fn openai_request_and_streaming_protocol_reach_canonical_events() {
+        let reasoning =
+            b"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think \"},\"finish_reason\":null}]}\r\n\r\n"
+                .to_vec();
+        let text_event =
+            "data: {\"choices\":[{\"delta\":{\"content\":\"你好🙂\"},\"finish_reason\":null}]}\n\n"
+                .as_bytes()
+                .to_vec();
+        let utf8_start = text_event.iter().position(|byte| *byte >= 0x80).unwrap();
+        let server = test_server(TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![
+                (Duration::ZERO, reasoning),
+                (
+                    Duration::from_millis(5),
+                    text_event[..utf8_start + 1].to_vec(),
+                ),
+                (
+                    Duration::from_millis(5),
+                    text_event[utf8_start + 1..].to_vec(),
+                ),
+                (Duration::from_millis(5), success_tail()),
+            ],
+        })
+        .await;
+        let TestServer {
+            base_url,
+            request,
+            client_closed,
+        } = server;
+        let (_directory, core, conversation_id) = test_core();
+        configure_network(&core, base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_generation(
+            conversation_id.clone(),
+            "hello".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+
+        let mut saw_usage = false;
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::UsageUpdated {
+                    input_tokens,
+                    output_tokens,
+                    total_tokens,
+                    ..
+                } => {
+                    assert_eq!(
+                        (input_tokens, output_tokens, total_tokens),
+                        (Some(3), Some(4), Some(7))
+                    );
+                    saw_usage = true;
+                }
+                GenerationEvent::Completed { .. } => break,
+                GenerationEvent::Failed { error, .. } => panic!("unexpected failure: {error:?}"),
+                _ => {}
+            }
+        }
+        assert!(saw_usage);
+        let raw_request = request.await.unwrap();
+        assert!(raw_request.starts_with("POST /v1/chat/completions HTTP/1.1\r\n"));
+        assert!(
+            raw_request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer test-secret\r\n")
+        );
+        assert!(
+            raw_request
+                .to_ascii_lowercase()
+                .contains("content-type: application/json\r\n")
+        );
+        assert!(
+            raw_request
+                .to_ascii_lowercase()
+                .contains("accept: text/event-stream\r\n")
+        );
+        let (_, body) = raw_request.split_once("\r\n\r\n").unwrap();
+        let json: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(json["model"], "test-model");
+        assert_eq!(json["stream"], true);
+        assert_eq!(json["messages"][0]["role"], "user");
+        assert_eq!(json["messages"][0]["content"], "hello");
+        assert!(!client_closed.await.unwrap());
+
+        let messages = core.storage.load_messages(&conversation_id).unwrap();
+        assert_eq!(messages[1].status, MessageStatus::Complete);
+        assert_eq!(
+            messages[1].parts,
+            [
+                MessagePart::NativeReasoning {
+                    text: "think ".to_owned()
+                },
+                MessagePart::Text {
+                    text: "你好🙂!".to_owned()
+                }
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn openai_http_statuses_are_structured_and_persisted() {
+        for (status, reason, expected) in [
+            (401, "Unauthorized", CoreErrorKind::Authentication),
+            (429, "Too Many Requests", CoreErrorKind::RateLimit),
+            (500, "Internal Server Error", CoreErrorKind::Provider),
+            (502, "Bad Gateway", CoreErrorKind::Provider),
+            (503, "Service Unavailable", CoreErrorKind::Provider),
+        ] {
+            let body = if status == 502 {
+                b"<html>proxy failure</html>".to_vec()
+            } else {
+                format!("{{\"error\":{{\"message\":\"status {status}\"}}}}").into_bytes()
+            };
+            let server = test_server(TestResponse {
+                status,
+                reason,
+                content_type: if status == 502 {
+                    "text/html"
+                } else {
+                    "application/json"
+                },
+                chunks: vec![(Duration::ZERO, body)],
+            })
+            .await;
+            let (_directory, core, conversation_id) = test_core();
+            configure_network(&core, server.base_url);
+            let (sender, mut receiver) = mpsc::unbounded_channel();
+            core.start_generation(
+                conversation_id.clone(),
+                "hello".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+            let error = loop {
+                if let GenerationEvent::Failed { error, .. } = next_event(&mut receiver).await {
+                    break error;
+                }
+            };
+            assert_eq!(
+                error.kind, expected,
+                "unexpected category for HTTP {status}"
+            );
+            assert!(error.debug_context.len() < 9 * 1024);
+            let messages = core.storage.load_messages(&conversation_id).unwrap();
+            assert_eq!(messages[1].status, MessageStatus::Failed);
+        }
+    }
+
+    #[tokio::test]
+    async fn malformed_json_eof_and_unsupported_tools_fail_explicitly() {
+        for (body, expected) in [
+            (
+                b"data: {\"choices\":\n\n".to_vec(),
+                CoreErrorKind::Protocol,
+            ),
+            (
+                b"data: {\"choices\":[{\"delta\":{\"content\":\"partial\"},\"finish_reason\":null}]}\n\n"
+                    .to_vec(),
+                CoreErrorKind::Protocol,
+            ),
+            (
+                b"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"call-1\"}]},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n"
+                    .to_vec(),
+                CoreErrorKind::Provider,
+            ),
+            (b"data: [DONE]\n\n".to_vec(), CoreErrorKind::Protocol),
+        ] {
+            let server = test_server(TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(Duration::ZERO, body)],
+            })
+            .await;
+            let (_directory, core, conversation_id) = test_core();
+            configure_network(&core, server.base_url);
+            let (sender, mut receiver) = mpsc::unbounded_channel();
+            core.start_generation(
+                conversation_id.clone(),
+                "hello".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+            let error = loop {
+                if let GenerationEvent::Failed { error, .. } = next_event(&mut receiver).await {
+                    break error;
+                }
+            };
+            assert_eq!(error.kind, expected);
+            assert_eq!(
+                core.storage.load_messages(&conversation_id).unwrap()[1].status,
+                MessageStatus::Failed
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn network_cancel_before_first_event_aborts_http_and_persists_terminal_state() {
+        let server = test_server(TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![(Duration::from_secs(5), success_tail())],
+        })
+        .await;
+        let TestServer {
+            base_url,
+            request,
+            client_closed,
+        } = server;
+        let (directory, core, conversation_id) = test_core();
+        configure_network(&core, base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                conversation_id.clone(),
+                "hello".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        request.await.unwrap();
+        assert!(core.cancel_generation(&generation_id).unwrap());
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::Cancelled { .. } => break,
+                GenerationEvent::TextDelta { .. } | GenerationEvent::Completed { .. } => {
+                    panic!("cancelled generation emitted content or completion")
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), client_closed)
+                .await
+                .unwrap()
+                .unwrap()
+        );
+        let reopened = Storage::open(directory.path()).unwrap();
+        let messages = reopened.load_messages(&conversation_id).unwrap();
+        assert_eq!(messages[1].status, MessageStatus::Cancelled);
+        assert!(messages[1].parts.is_empty());
+    }
+
+    #[tokio::test]
+    async fn network_mid_stream_cancel_keeps_partial_content_without_completion() {
+        let first =
+            b"data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n"
+                .to_vec();
+        let server = test_server(TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![
+                (Duration::ZERO, first),
+                (Duration::from_secs(5), success_tail()),
+            ],
+        })
+        .await;
+        let TestServer {
+            base_url,
+            request: _,
+            client_closed,
+        } = server;
+        let (_directory, core, conversation_id) = test_core();
+        configure_network(&core, base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                conversation_id.clone(),
+                "hello".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        loop {
+            if matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::TextDelta { .. }
+            ) {
+                break;
+            }
+        }
+        assert!(core.cancel_generation(&generation_id).unwrap());
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::Cancelled { .. } => break,
+                GenerationEvent::Completed { .. } => panic!("cancelled stream completed"),
+                _ => {}
+            }
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), client_closed)
+                .await
+                .unwrap()
+                .unwrap()
+        );
+        let messages = core.storage.load_messages(&conversation_id).unwrap();
+        assert_eq!(messages[1].status, MessageStatus::Cancelled);
+        assert_eq!(
+            messages[1].parts,
+            [MessagePart::Text {
+                text: "hello".to_owned()
+            }]
+        );
     }
 }

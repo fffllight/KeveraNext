@@ -4,13 +4,13 @@ Kevera Next is a from-scratch Android LLM chat/RP app for HyperOS 4 and
 Android 17. It intentionally does not migrate or translate the legacy Kevera
 backend.
 
-The current Phase 0-3 slice is deliberately narrow:
+The current Phase 4 slice is deliberately narrow:
 
 ```text
 Flutter chat UI
   -> flutter_rust_bridge
   -> Rust conversation + generation core
-  -> deterministic MockProvider
+  -> MockProvider or OpenAI-compatible streaming provider
   -> Rust-owned SQLite
 ```
 
@@ -48,6 +48,30 @@ flutter test
 flutter build apk --debug
 ```
 
-No API key or network provider is needed for Phase 0-3. The mock
-provider accepts `/reason <text>` to exercise a reasoning delta and `/fail` to
-exercise a recoverable provider failure.
+The mock provider remains the startup default and accepts `/reason <text>` to
+exercise a reasoning delta and `/fail` to exercise a recoverable provider
+failure.
+
+The provider dialog can select an OpenAI-compatible endpoint at runtime. Its
+`base_url` is the API root, for example `https://api.openai.com/v1`; Kevera
+posts to `{base_url}/chat/completions`. The minimal Phase 4 configuration
+(`base_url`, API key, and model) is restored from Android secure storage into
+Rust Core. The API key is never persisted to SQLite or logged. Automatic
+retries, tools, images, and provider discovery are not part of this phase.
+
+## OpenAI-compatible test configuration
+
+The current manual-test endpoint is:
+
+```text
+Protocol:  OpenAI-compatible chat completions
+API root:  https://gcli.ggchan.dev
+API key:   Android secure storage (entered once in the provider dialog)
+Model:     gemini-3.5-flash-search
+```
+
+The endpoint and model are prefilled in the provider dialog. After successful
+configuration, the API key and provider fields are stored with
+`flutter_secure_storage` and restored into Rust Core on the next launch. A
+usable key must never be copied into this document, source code, logs, test
+fixtures, or SQLite.

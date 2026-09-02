@@ -54,6 +54,30 @@ impl CoreError {
         }
     }
 
+    pub fn network(context: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::Network,
+            user_message: "Could not reach the model provider.".to_owned(),
+            debug_context: context.into(),
+        }
+    }
+
+    pub fn authentication(message: impl Into<String>, context: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::Authentication,
+            user_message: message.into(),
+            debug_context: context.into(),
+        }
+    }
+
+    pub fn rate_limit(message: impl Into<String>, context: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::RateLimit,
+            user_message: message.into(),
+            debug_context: context.into(),
+        }
+    }
+
     pub fn protocol(context: impl Into<String>) -> Self {
         Self {
             kind: CoreErrorKind::Protocol,

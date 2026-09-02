@@ -159,6 +159,7 @@ impl Storage {
         &self,
         conversation_id: &str,
         user_text: &str,
+        provider: &str,
     ) -> Result<StartedGeneration, CoreError> {
         let user_text = user_text.trim();
         if user_text.is_empty() {
@@ -225,12 +226,13 @@ impl Storage {
             "INSERT INTO generations(
                id, conversation_id, user_message_id, assistant_message_id,
                provider, status, created_at_ms, updated_at_ms
-             ) VALUES (?1, ?2, ?3, ?4, 'mock', ?5, ?6, ?6)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
             params![
                 generation_id,
                 conversation_id,
                 user_message_id,
                 assistant_message_id,
+                provider,
                 GenerationStatus::Generating.as_str(),
                 now
             ],
@@ -396,7 +398,9 @@ mod tests {
             let storage = Storage::open(directory.path()).unwrap();
             let conversation = storage.create_conversation("Test").unwrap();
             conversation_id = conversation.id;
-            let started = storage.start_generation(&conversation_id, "hello").unwrap();
+            let started = storage
+                .start_generation(&conversation_id, "hello", "mock")
+                .unwrap();
             storage
                 .finish_generation(
                     &started.generation_id,
@@ -430,7 +434,9 @@ mod tests {
             let storage = Storage::open(directory.path()).unwrap();
             let conversation = storage.create_conversation("Test").unwrap();
             conversation_id = conversation.id;
-            storage.start_generation(&conversation_id, "hello").unwrap();
+            storage
+                .start_generation(&conversation_id, "hello", "mock")
+                .unwrap();
         }
         let reopened = Storage::open(directory.path()).unwrap();
         let messages = reopened.load_messages(&conversation_id).unwrap();
