@@ -21,6 +21,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<bool> cancelGeneration({required String generationId});
 
+  Future<ProviderSummaryView> configureGemini({
+    required String apiKey,
+    required String model,
+  });
+
   Future<ProviderSummaryView> configureOpenAiCompatible({
     required String baseUrl,
     required String apiKey,
@@ -205,7 +210,7 @@ class MessageView {
           createdAtMs == other.createdAtMs;
 }
 
-enum ProviderKindView { mock, openAiCompatible }
+enum ProviderKindView { mock, openAiCompatible, gemini }
 
 class ProviderSummaryView {
   final ProviderKindView kind;

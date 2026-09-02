@@ -21,7 +21,7 @@ user input
   -> GenerationSession
   -> CanonicalGenerationRequest
   -> selected Provider
-  -> OpenAI-compatible HTTP/SSE decoder or deterministic mock
+  -> provider-specific HTTP/SSE decoder or deterministic mock
   -> canonical ProviderEvent
   -> GenerationSession reducer
   -> FRB delta events
@@ -41,14 +41,32 @@ generation by generation or conversation identity.
 ## Domain and persistence
 
 Rust has one authoritative `Conversation`, `Message`, and `MessagePart` model.
-Provider wire data is not persisted and is not exposed to Flutter. Bridge view
-types are read-only projections, not a second source of truth.
+Provider wire DTOs never become canonical message data and are not exposed to
+Flutter. The narrowly scoped continuation state described below is protocol
+metadata, not a second message model. Bridge view types are read-only
+projections, not a second source of truth.
 
 SQLite is opened and managed by Rust. Creating a generation persists the user
 message and assistant placeholder together. A terminal generation transaction
-persists the assistant parts and terminal status before the terminal event is
-shown to Flutter. On restart, nonterminal generations are marked interrupted;
-they are never treated as still running.
+persists the assistant parts, any required provider continuation, and terminal
+status before the terminal event is shown to Flutter. On restart, nonterminal
+generations are marked interrupted; they are never treated as still running.
+
+## Provider protocol continuity
+
+Domain history determines the semantic conversation context. Some stateless
+wire protocols additionally require model-generated metadata to be replayed.
+That metadata is stored separately from canonical messages, keyed by owner
+message, provider, model, and schema version. Storage and GenerationSession
+treat its payload as opaque; only the owning provider adapter interprets it.
+
+For Gemini Interactions, the adapter stores the controlled output-step sequence
+needed to resend thought blocks exactly, including signatures when supplied by
+Gemini. It combines those steps with the Core-selected canonical history when
+building the next stateless request. Flutter, MessagePart, prompt projection,
+and OpenAI-compatible requests never see Gemini steps or signatures. The
+continuation is committed in the same transaction as the completed assistant
+message, so a completion is never published with missing protocol state.
 
 ## Streaming and rendering
 
@@ -65,6 +83,23 @@ CanonicalGenerationRequest
   -> canonical ProviderEvent
   -> GenerationSession
 ```
+
+The native Gemini path is:
+
+```text
+CanonicalGenerationRequest + matching provider continuation
+  -> Interactions input steps (`store=false`)
+  -> shared reqwest client and SSE framing
+  -> Gemini interaction/step decoder
+  -> canonical ProviderEvent
+  -> GenerationSession
+```
+
+`model_output` text maps to canonical text deltas, thought-summary text maps to
+canonical reasoning deltas, and common usage fields map to canonical usage.
+`interaction.completed` is the only successful interaction terminal signal;
+an optional trailing `done` frame is not a substitute. Tool, search, vision,
+structured-output, and background steps remain unsupported and fail explicitly.
 
 The SSE framer is independent of OpenAI JSON and accepts arbitrary network and
 UTF-8 boundaries. `[DONE]` completes only after a supported protocol finish
@@ -84,12 +119,12 @@ verification is never disabled.
 
 ## Current boundary
 
-Phase 4 includes deterministic Mock and OpenAI-compatible chat-completions
-providers. Provider selection is one small in-memory Core-owned switch; active
-generations retain the provider snapshot they started with. Flutter's platform
-adapter restores the selected provider fields from Android secure storage into
-Core at startup; Core remains the active configuration owner, and the API key
-is never stored in SQLite. A native Gemini-protocol provider, a
-settings/account framework, tools/MCP, image input, attachments bytes, and
+Phase 5 includes deterministic Mock, OpenAI-compatible chat completions, and
+native Gemini Interactions. Provider selection is one small in-memory
+Core-owned switch; active generations retain the provider snapshot they started
+with. Flutter's platform adapter restores separate OpenAI-compatible and Gemini
+credentials from Android secure storage into Core at startup; Core remains the
+active configuration owner, and API keys are never stored in SQLite. A
+settings/account framework, tools/MCP, image input, attachment bytes, and
 HyperOS presentation remain later work and do not have placeholder frameworks
 here.

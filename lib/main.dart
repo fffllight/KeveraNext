@@ -17,13 +17,24 @@ Future<void> main() async {
     final core = await KeveraCore.open(dataDirectory: dataDirectory.path);
     final credentialStore = ProviderCredentialStore();
     try {
-      final saved = await credentialStore.read();
+      final selected = await credentialStore.readSelectedKind();
+      final saved = await credentialStore.read(selected);
       if (saved != null) {
-        await core.configureOpenAiCompatible(
-          baseUrl: saved.baseUrl,
-          apiKey: saved.apiKey,
-          model: saved.model,
-        );
+        switch (selected) {
+          case StoredProviderKind.openAiCompatible:
+            await core.configureOpenAiCompatible(
+              baseUrl: saved.baseUrl,
+              apiKey: saved.apiKey,
+              model: saved.model,
+            );
+          case StoredProviderKind.gemini:
+            await core.configureGemini(
+              apiKey: saved.apiKey,
+              model: saved.model,
+            );
+          case StoredProviderKind.mock:
+            break;
+        }
       }
     } on Object {
       // Secure-storage failure must not prevent access to local conversations.
@@ -292,7 +303,12 @@ class _ChatPageState extends State<ChatPage> {
     }
     try {
       final current = await widget.core.providerSummary();
-      final stored = await widget.credentialStore.read();
+      final storedOpenAi = await widget.credentialStore.read(
+        StoredProviderKind.openAiCompatible,
+      );
+      final storedGemini = await widget.credentialStore.read(
+        StoredProviderKind.gemini,
+      );
       if (!mounted) {
         return;
       }
@@ -300,27 +316,42 @@ class _ChatPageState extends State<ChatPage> {
         context: context,
         builder: (context) => _ProviderSettingsDialog(
           current: current,
-          hasStoredApiKey: stored != null,
+          storedOpenAi: storedOpenAi,
+          storedGemini: storedGemini,
         ),
       );
       if (input == null) {
         return;
       }
+      final savedForKind = switch (input.kind) {
+        ProviderKindView.openAiCompatible => storedOpenAi,
+        ProviderKindView.gemini => storedGemini,
+        ProviderKindView.mock => null,
+      };
       final apiKey = input.apiKey.isNotEmpty
           ? input.apiKey
-          : (stored?.apiKey ?? '');
-      final summary = input.kind == ProviderKindView.mock
-          ? await widget.core.useMockProvider()
-          : await widget.core.configureOpenAiCompatible(
-              baseUrl: input.baseUrl,
-              apiKey: apiKey,
-              model: input.model,
-            );
+          : (savedForKind?.apiKey ?? '');
+      final summary = switch (input.kind) {
+        ProviderKindView.mock => await widget.core.useMockProvider(),
+        ProviderKindView.openAiCompatible =>
+          await widget.core.configureOpenAiCompatible(
+            baseUrl: input.baseUrl,
+            apiKey: apiKey,
+            model: input.model,
+          ),
+        ProviderKindView.gemini => await widget.core.configureGemini(
+          apiKey: apiKey,
+          model: input.model,
+        ),
+      };
       if (input.kind == ProviderKindView.mock) {
-        await widget.credentialStore.clear();
+        await widget.credentialStore.select(StoredProviderKind.mock);
       } else {
         await widget.credentialStore.write(
           StoredProviderConfig(
+            kind: input.kind == ProviderKindView.gemini
+                ? StoredProviderKind.gemini
+                : StoredProviderKind.openAiCompatible,
             baseUrl: input.baseUrl,
             apiKey: apiKey,
             model: input.model,
@@ -472,9 +503,9 @@ class _ChatPageState extends State<ChatPage> {
         title: Text(conversation?.title ?? 'Kevera Next'),
         actions: [
           IconButton(
-            tooltip: _providerSummary?.kind == ProviderKindView.openAiCompatible
-                ? 'Provider: ${_providerSummary!.model}'
-                : 'Provider: Mock',
+            tooltip: _providerSummary?.kind == ProviderKindView.mock
+                ? 'Provider: Mock'
+                : 'Provider: ${_providerSummary!.model}',
             onPressed: _generating ? null : _showProviderSettings,
             icon: const Icon(Icons.settings_outlined),
           ),
@@ -588,11 +619,13 @@ class _ProviderSettingsInput {
 class _ProviderSettingsDialog extends StatefulWidget {
   const _ProviderSettingsDialog({
     required this.current,
-    required this.hasStoredApiKey,
+    required this.storedOpenAi,
+    required this.storedGemini,
   });
 
   final ProviderSummaryView current;
-  final bool hasStoredApiKey;
+  final StoredProviderConfig? storedOpenAi;
+  final StoredProviderConfig? storedGemini;
 
   @override
   State<_ProviderSettingsDialog> createState() =>
@@ -610,13 +643,18 @@ class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
     super.initState();
     _kind = widget.current.kind;
     _baseUrl = TextEditingController(
-      text: widget.current.baseUrl ?? ProviderCredentialStore.defaultBaseUrl,
+      text:
+          widget.current.baseUrl ??
+          widget.storedOpenAi?.baseUrl ??
+          ProviderCredentialStore.defaultOpenAiBaseUrl,
     );
     _apiKey = TextEditingController();
     _model = TextEditingController(
-      text: widget.current.kind == ProviderKindView.openAiCompatible
-          ? widget.current.model
-          : ProviderCredentialStore.defaultModel,
+      text: switch (widget.current.kind) {
+        ProviderKindView.openAiCompatible => widget.current.model,
+        ProviderKindView.gemini => widget.current.model,
+        ProviderKindView.mock => ProviderCredentialStore.defaultOpenAiModel,
+      },
     );
   }
 
@@ -628,11 +666,44 @@ class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
     super.dispose();
   }
 
-  bool get _canSave =>
-      _kind == ProviderKindView.mock ||
-      (_baseUrl.text.trim().isNotEmpty &&
-          (_apiKey.text.trim().isNotEmpty || widget.hasStoredApiKey) &&
-          _model.text.trim().isNotEmpty);
+  StoredProviderConfig? get _storedForKind => switch (_kind) {
+    ProviderKindView.openAiCompatible => widget.storedOpenAi,
+    ProviderKindView.gemini => widget.storedGemini,
+    ProviderKindView.mock => null,
+  };
+
+  bool get _canSave {
+    if (_kind == ProviderKindView.mock) {
+      return true;
+    }
+    final endpointReady =
+        _kind != ProviderKindView.openAiCompatible ||
+        _baseUrl.text.trim().isNotEmpty;
+    return endpointReady &&
+        (_apiKey.text.trim().isNotEmpty || _storedForKind != null) &&
+        _model.text.trim().isNotEmpty;
+  }
+
+  void _selectKind(ProviderKindView kind) {
+    final stored = switch (kind) {
+      ProviderKindView.openAiCompatible => widget.storedOpenAi,
+      ProviderKindView.gemini => widget.storedGemini,
+      ProviderKindView.mock => null,
+    };
+    setState(() {
+      _kind = kind;
+      _apiKey.clear();
+      if (kind == ProviderKindView.openAiCompatible) {
+        _baseUrl.text =
+            stored?.baseUrl ?? ProviderCredentialStore.defaultOpenAiBaseUrl;
+        _model.text =
+            stored?.model ?? ProviderCredentialStore.defaultOpenAiModel;
+      } else if (kind == ProviderKindView.gemini) {
+        _model.text =
+            stored?.model ?? ProviderCredentialStore.defaultGeminiModel;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -653,12 +724,16 @@ class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
                   ),
                   ButtonSegment(
                     value: ProviderKindView.openAiCompatible,
-                    label: Text('OpenAI-compatible'),
+                    label: Text('OpenAI'),
+                  ),
+                  ButtonSegment(
+                    value: ProviderKindView.gemini,
+                    label: Text('Gemini'),
                   ),
                 ],
                 selected: {_kind},
                 onSelectionChanged: (selection) {
-                  setState(() => _kind = selection.single);
+                  _selectKind(selection.single);
                 },
               ),
               if (_kind == ProviderKindView.openAiCompatible) ...[
@@ -674,6 +749,8 @@ class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
                     border: OutlineInputBorder(),
                   ),
                 ),
+              ],
+              if (_kind != ProviderKindView.mock) ...[
                 const SizedBox(height: 12),
                 TextField(
                   controller: _apiKey,
@@ -698,7 +775,9 @@ class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'The API key is stored with Android secure storage and is never written to SQLite.',
+                  _kind == ProviderKindView.gemini
+                      ? 'Gemini uses the native Interactions API. The key is kept in Android secure storage.'
+                      : 'The API key is stored with Android secure storage and is never written to SQLite.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
