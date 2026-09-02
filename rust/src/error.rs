@@ -107,8 +107,8 @@ impl CoreError {
     pub fn conversation_busy() -> Self {
         Self {
             kind: CoreErrorKind::ConversationBusy,
-            user_message: "Conversation is currently generating. Please stop it first.".to_owned(),
-            debug_context: "conversation has active generation".to_owned(),
+            user_message: "A generation is already running. Please stop it first.".to_owned(),
+            debug_context: "active generation is running".to_owned(),
         }
     }
 

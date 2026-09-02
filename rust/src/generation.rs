@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{Arc, Mutex},
 };
 
@@ -56,7 +56,7 @@ pub struct CoreInner {
 
 struct GenerationState {
     sessions: HashMap<String, SessionControl>,
-    active_conversations: HashSet<String>,
+    active_conversation_id: Option<String>,
 }
 
 pub(crate) struct ConversationReservation {
@@ -76,8 +76,10 @@ impl Drop for ConversationReservation {
         if !self.active {
             return;
         }
-        if let Ok(mut state) = self.core.generation_state.lock() {
-            state.active_conversations.remove(&self.conversation_id);
+        if let Ok(mut state) = self.core.generation_state.lock()
+            && state.active_conversation_id.as_deref() == Some(&self.conversation_id)
+        {
+            state.active_conversation_id = None;
         }
     }
 }
@@ -131,7 +133,7 @@ impl CoreInner {
             }),
             generation_state: Mutex::new(GenerationState {
                 sessions: HashMap::new(),
-                active_conversations: HashSet::new(),
+                active_conversation_id: None,
             }),
         })
     }
@@ -219,12 +221,10 @@ impl CoreInner {
             .generation_state
             .lock()
             .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
-        if state.active_conversations.contains(conversation_id) {
+        if state.active_conversation_id.is_some() || !state.sessions.is_empty() {
             return Err(CoreError::conversation_busy());
         }
-        state
-            .active_conversations
-            .insert(conversation_id.to_owned());
+        state.active_conversation_id = Some(conversation_id.to_owned());
         Ok(ConversationReservation {
             core: Arc::clone(self),
             conversation_id: conversation_id.to_owned(),
@@ -599,7 +599,9 @@ impl CoreInner {
                     && let Ok(mut state) = inner.generation_state.lock()
                 {
                     state.sessions.remove(&task_generation_id);
-                    state.active_conversations.remove(&task_conversation_id);
+                    if state.active_conversation_id.as_deref() == Some(&task_conversation_id) {
+                        state.active_conversation_id = None;
+                    }
                 }
             }
             .instrument(tracing::info_span!(
@@ -752,7 +754,7 @@ impl CoreInner {
             .generation_state
             .lock()
             .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
-        if state.active_conversations.contains(conversation_id) {
+        if state.active_conversation_id.as_deref() == Some(conversation_id) {
             return Err(CoreError::conversation_busy());
         }
         Ok(())
@@ -763,7 +765,7 @@ impl CoreInner {
             .generation_state
             .lock()
             .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
-        if state.active_conversations.is_empty() && state.sessions.is_empty() {
+        if state.active_conversation_id.is_none() && state.sessions.is_empty() {
             Ok(())
         } else {
             Err(CoreError::invalid_input(
@@ -810,7 +812,7 @@ impl Drop for CoreInner {
                 control.abort.abort();
             }
             state.sessions.clear();
-            state.active_conversations.clear();
+            state.active_conversation_id = None;
         }
     }
 }
@@ -4318,26 +4320,139 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn concurrent_start_generation_on_different_conversations_does_not_block() {
+    async fn global_concurrent_race_between_different_conversations_allows_exactly_one_winner() {
+        let (_dir, core, conv1) = test_core();
+        let conv2 = core.storage.create_conversation("Second").unwrap().id;
+
+        let (s1, r1) = mpsc::unbounded_channel();
+        let (s2, r2) = mpsc::unbounded_channel();
+
+        let core1 = Arc::clone(&core);
+        let c1 = conv1.clone();
+        let handle1 = tokio::spawn(async move {
+            core1.start_text_generation(c1, "Prompt 1".to_string(), Arc::new(ChannelSink(s1)))
+        });
+
+        let core2 = Arc::clone(&core);
+        let c2 = conv2.clone();
+        let handle2 = tokio::spawn(async move {
+            core2.start_text_generation(c2, "Prompt 2".to_string(), Arc::new(ChannelSink(s2)))
+        });
+
+        let (res1, res2) = tokio::join!(handle1, handle2);
+        let res1 = res1.unwrap();
+        let res2 = res2.unwrap();
+
+        let (winner_conv, loser_conv, loser_err) = match (&res1, &res2) {
+            (Ok(_), Err(err)) => (conv1.clone(), conv2.clone(), err),
+            (Err(err), Ok(_)) => (conv2.clone(), conv1.clone(), err),
+            _ => panic!("Expected exactly one winner and one loser, got: ({res1:?}, {res2:?})"),
+        };
+
+        assert_eq!(loser_err.kind, CoreErrorKind::ConversationBusy);
+
+        // Loser conversation must have ZERO messages in SQLite (Stage A rejected)
+        let loser_messages = core.storage.load_messages(&loser_conv).unwrap();
+        assert!(
+            loser_messages.is_empty(),
+            "loser turn must leave no user message or assistant placeholder"
+        );
+
+        // Winner completes normally
+        let mut active_receiver = if res1.is_ok() { r1 } else { r2 };
+        while !matches!(
+            next_event(&mut active_receiver).await,
+            GenerationEvent::Completed { .. }
+        ) {}
+
+        let winner_messages = core.storage.load_messages(&winner_conv).unwrap();
+        assert_eq!(winner_messages.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn active_generation_blocks_send_on_different_conversation_until_completed() {
         let (_dir, core, conv1) = test_core();
         let conv2 = core.storage.create_conversation("Second").unwrap().id;
 
         let (s1, mut r1) = mpsc::unbounded_channel();
-        let (s2, mut r2) = mpsc::unbounded_channel();
+        let res1 = core.start_text_generation(
+            conv1.clone(),
+            "Prompt 1".to_string(),
+            Arc::new(ChannelSink(s1)),
+        );
+        assert!(res1.is_ok(), "conv1 generation should start");
 
-        let res1 =
-            core.start_text_generation(conv1, "Prompt 1".to_string(), Arc::new(ChannelSink(s1)));
-        let res2 =
-            core.start_text_generation(conv2, "Prompt 2".to_string(), Arc::new(ChannelSink(s2)));
-
-        assert!(res1.is_ok(), "conv1 generation should succeed");
-        assert!(
-            res2.is_ok(),
-            "conv2 generation should succeed without blocking conv1"
+        // While conv1 is active, sending on conv2 must fail with ConversationBusy
+        let (s2, _) = mpsc::unbounded_channel();
+        let res2 = core.start_text_generation(
+            conv2.clone(),
+            "Prompt 2".to_string(),
+            Arc::new(ChannelSink(s2)),
+        );
+        assert!(res2.is_err());
+        assert_eq!(
+            res2.unwrap_err().kind,
+            CoreErrorKind::ConversationBusy,
+            "must reject cross-conversation generation while another is active"
         );
 
+        // Wait for conv1 to complete
         while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
-        while !matches!(next_event(&mut r2).await, GenerationEvent::Completed { .. }) {}
+
+        // After completion, sending on conv2 must succeed
+        let (s3, mut r3) = mpsc::unbounded_channel();
+        let res3 = core.start_text_generation(
+            conv2.clone(),
+            "Prompt 2".to_string(),
+            Arc::new(ChannelSink(s3)),
+        );
+        assert!(
+            res3.is_ok(),
+            "conv2 generation must succeed after conv1 completes"
+        );
+        while !matches!(next_event(&mut r3).await, GenerationEvent::Completed { .. }) {}
+    }
+
+    #[tokio::test]
+    async fn active_generation_blocks_send_on_different_conversation_until_cancelled() {
+        let (_dir, core, conv1) = test_core();
+        let conv2 = core.storage.create_conversation("Second").unwrap().id;
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        let gen_id = core
+            .start_text_generation(
+                conv1.clone(),
+                "/delay 50".to_string(),
+                Arc::new(ChannelSink(s1)),
+            )
+            .unwrap();
+
+        // While conv1 is generating, sending on conv2 is blocked
+        let (s2, _) = mpsc::unbounded_channel();
+        let res2 = core.start_text_generation(
+            conv2.clone(),
+            "Prompt 2".to_string(),
+            Arc::new(ChannelSink(s2)),
+        );
+        assert!(res2.is_err());
+        assert_eq!(res2.unwrap_err().kind, CoreErrorKind::ConversationBusy);
+
+        // Cancel generation on conv1
+        assert!(core.cancel_generation(&gen_id).unwrap());
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Cancelled { .. }) {}
+
+        // After cancel, sending on conv2 must succeed
+        let (s3, mut r3) = mpsc::unbounded_channel();
+        let res3 = core.start_text_generation(
+            conv2.clone(),
+            "Prompt 2".to_string(),
+            Arc::new(ChannelSink(s3)),
+        );
+        assert!(
+            res3.is_ok(),
+            "conv2 generation must succeed after conv1 is cancelled"
+        );
+        while !matches!(next_event(&mut r3).await, GenerationEvent::Completed { .. }) {}
     }
 
     #[tokio::test]

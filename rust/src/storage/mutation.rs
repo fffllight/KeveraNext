@@ -307,23 +307,23 @@ impl Storage {
             ));
         }
 
-        let user_message_id: Option<String> = transaction
+        let user_message_id: Option<String> = match transaction
             .query_row(
                 "SELECT user_message_id FROM generations WHERE assistant_message_id = ?1",
                 [assistant_message_id],
                 |row| row.get(0),
             )
             .optional()?
-            .or_else(|| {
-                transaction
-                    .query_row(
-                        "SELECT id FROM messages WHERE conversation_id = ?1 AND position = ?2 AND role = 'user'",
-                        params![conversation_id, position - 1],
-                        |row| row.get(0),
-                    )
-                    .optional()
-                    .unwrap_or(None)
-            });
+        {
+            Some(id) => Some(id),
+            None => transaction
+                .query_row(
+                    "SELECT id FROM messages WHERE conversation_id = ?1 AND position = ?2 AND role = 'user'",
+                    params![conversation_id, position - 1],
+                    |row| row.get(0),
+                )
+                .optional()?,
+        };
 
         let user_message_id = user_message_id.ok_or_else(|| {
             CoreError::invalid_input("Preceding user message not found for regeneration.")
@@ -468,6 +468,21 @@ pub(super) fn truncate_messages_internal(
         }
     }
     drop(statement);
+
+    let sql_clear_surviving = format!(
+        "UPDATE messages SET generation_id = NULL
+         WHERE conversation_id = ?1 AND NOT (position {op} ?2)
+           AND generation_id IN (
+             SELECT id FROM generations WHERE conversation_id = ?1 AND (
+               user_message_id IN (SELECT id FROM messages WHERE conversation_id = ?1 AND position {op} ?2)
+               OR assistant_message_id IN (SELECT id FROM messages WHERE conversation_id = ?1 AND position {op} ?2)
+             )
+           )"
+    );
+    transaction.execute(
+        &sql_clear_surviving,
+        params![conversation_id, threshold_position],
+    )?;
 
     let sql_gen = format!(
         "DELETE FROM generations WHERE conversation_id = ?1 AND (

@@ -1,15 +1,13 @@
-use std::{fs, path::Path};
+use std::fs;
 
 use serde_json::json;
 use uuid::Uuid;
 
 use super::*;
 use crate::{
-    asset::Asset,
     domain::{GenerationStatus, MessagePart, MessageRole, MessageStatus},
-    error::CoreErrorKind,
     mcp::McpConfig,
-    prompt::{ExampleDialogueRole, ExampleDialogueTurn},
+    prompt::ExampleDialogueTurn,
     provider::ProviderContinuation,
     tool::{ToolCall, ToolResult, ToolRunStatus},
 };
@@ -1256,5 +1254,122 @@ fn resolve_prompt_configuration_fails_on_missing_bound_preset() {
     assert!(
         err.debug_context
             .contains("bound prompt preset 'nonexistent-preset' does not exist")
+    );
+}
+
+#[test]
+fn delete_assistant_clears_surviving_user_generation_id() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conv = storage.create_conversation("DeleteAssistantTest").unwrap();
+
+    let s1 = storage
+        .start_generation(&conv.id, "User query", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "Assistant answer".into(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let msgs_before = storage.load_messages(&conv.id).unwrap();
+    assert_eq!(msgs_before.len(), 2);
+    let user_msg_id = msgs_before[0].id.clone();
+    assert_eq!(msgs_before[0].generation_id, Some(s1.generation_id.clone()));
+    assert_eq!(msgs_before[1].generation_id, Some(s1.generation_id.clone()));
+
+    // Delete assistant message and everything subsequent
+    storage
+        .delete_message_and_subsequent(&conv.id, &s1.assistant_message_id)
+        .unwrap();
+
+    let msgs_after = storage.load_messages(&conv.id).unwrap();
+    assert_eq!(msgs_after.len(), 1);
+    assert_eq!(msgs_after[0].id, user_msg_id);
+    assert_eq!(
+        msgs_after[0].generation_id, None,
+        "surviving user message must have generation_id cleared when generation is deleted"
+    );
+
+    // Verify persistence across storage restart
+    drop(storage);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let msgs_reopened = reopened.load_messages(&conv.id).unwrap();
+    assert_eq!(msgs_reopened.len(), 1);
+    assert_eq!(msgs_reopened[0].id, user_msg_id);
+    assert_eq!(
+        msgs_reopened[0].generation_id, None,
+        "cleared generation_id must persist across reopen"
+    );
+}
+
+#[test]
+fn truncate_after_user_clears_generation_id() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conv = storage
+        .create_conversation("TruncateAfterUserTest")
+        .unwrap();
+
+    // Turn 1
+    let s1 = storage
+        .start_generation(&conv.id, "U1", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text { text: "A1".into() }],
+            None,
+        )
+        .unwrap();
+
+    // Turn 2
+    let s2 = storage
+        .start_generation(&conv.id, "U2", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s2.generation_id,
+            &s2.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text { text: "A2".into() }],
+            None,
+        )
+        .unwrap();
+
+    let msgs_before = storage.load_messages(&conv.id).unwrap();
+    assert_eq!(msgs_before.len(), 4);
+    let u1_id = msgs_before[0].id.clone();
+
+    // Truncate after U1
+    storage
+        .truncate_conversation_after(&conv.id, &u1_id)
+        .unwrap();
+
+    let msgs_after = storage.load_messages(&conv.id).unwrap();
+    assert_eq!(msgs_after.len(), 1);
+    assert_eq!(msgs_after[0].id, u1_id);
+    assert_eq!(
+        msgs_after[0].generation_id, None,
+        "surviving U1 must have generation_id cleared since its generation row was deleted"
+    );
+
+    // Verify persistence across storage restart
+    drop(storage);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let msgs_reopened = reopened.load_messages(&conv.id).unwrap();
+    assert_eq!(msgs_reopened.len(), 1);
+    assert_eq!(msgs_reopened[0].id, u1_id);
+    assert_eq!(
+        msgs_reopened[0].generation_id, None,
+        "cleared generation_id must persist across reopen"
     );
 }
