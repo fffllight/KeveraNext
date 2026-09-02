@@ -1,3 +1,5 @@
+mod gemini_interactions;
+mod http;
 mod openai_compatible;
 mod sse;
 
@@ -7,6 +9,7 @@ use futures_util::{Stream, stream};
 
 use crate::error::CoreError;
 
+pub(crate) use gemini_interactions::{GeminiInteractionsConfig, GeminiInteractionsProvider};
 pub(crate) use openai_compatible::{OpenAiCompatibleConfig, OpenAiCompatibleProvider};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,12 +31,29 @@ impl CanonicalMessageRole {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CanonicalMessage {
+    pub source_message_id: Option<String>,
     pub role: CanonicalMessageRole,
     pub content: String,
 }
 
 pub(crate) struct CanonicalGenerationRequest {
     pub messages: Vec<CanonicalMessage>,
+    pub continuations: Vec<ProviderContinuation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ProviderContinuation {
+    pub owner_message_id: String,
+    pub provider: String,
+    pub model: String,
+    pub schema_version: u32,
+    pub payload: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NewProviderContinuation {
+    pub schema_version: u32,
+    pub payload: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,7 +73,10 @@ pub(crate) enum ProviderEvent {
     TextDelta(String),
     ReasoningDelta(String),
     UsageUpdated(TokenUsage),
-    Completed(ProviderFinishReason),
+    Completed {
+        finish_reason: ProviderFinishReason,
+        continuation: Option<NewProviderContinuation>,
+    },
     Failed(CoreError),
 }
 
@@ -98,7 +121,10 @@ impl Provider for MockProvider {
             for delta in response.split_inclusive(' ') {
                 events.push(ProviderEvent::TextDelta(delta.to_owned()));
             }
-            events.push(ProviderEvent::Completed(ProviderFinishReason::Stop));
+            events.push(ProviderEvent::Completed {
+                finish_reason: ProviderFinishReason::Stop,
+                continuation: None,
+            });
         }
 
         Box::pin(async move {

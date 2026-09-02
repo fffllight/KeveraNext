@@ -4,13 +4,13 @@ Kevera Next is a from-scratch Android LLM chat/RP app for HyperOS 4 and
 Android 17. It intentionally does not migrate or translate the legacy Kevera
 backend.
 
-The current Phase 4 slice is deliberately narrow:
+The current Phase 5 slice is deliberately narrow:
 
 ```text
 Flutter chat UI
   -> flutter_rust_bridge
   -> Rust conversation + generation core
-  -> MockProvider or OpenAI-compatible streaming provider
+  -> MockProvider, OpenAI-compatible, or native Gemini Interactions provider
   -> Rust-owned SQLite
 ```
 
@@ -58,6 +58,17 @@ posts to `{base_url}/chat/completions`. The minimal Phase 4 configuration
 (`base_url`, API key, and model) is restored from Android secure storage into
 Rust Core. The API key is never persisted to SQLite or logged. Automatic
 retries, tools, images, and provider discovery are not part of this phase.
+
+The native Gemini option uses `POST /v1beta/interactions` against Google's
+fixed official API root. Every request is streamed with `store=false`; Rust
+remains the conversation owner and never uses `previous_interaction_id`.
+Gemini thought summaries become canonical reasoning deltas, while the exact
+provider output steps needed for stateless continuation are kept in separate,
+versioned Rust-owned SQLite state. They are not message parts and never cross
+the Flutter bridge. Gemini credentials use the same Android secure-storage
+boundary as OpenAI-compatible credentials. The current default native model is
+`gemini-3.7-flash`. See Google's [Interactions API reference](https://ai.google.dev/api/interactions-api-v1)
+and [thinking guide](https://ai.google.dev/gemini-api/docs/thinking).
 
 ## OpenAI-compatible test configuration
 
