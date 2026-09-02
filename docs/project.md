@@ -4,7 +4,7 @@ Repository: <https://github.com/fffllight/KeveraNext>
 
 ## Current milestone
 
-Phase 0-9B establishes:
+Phase 0-10 establishes:
 
 1. Android-only Flutter app targeting SDK 37 on HyperOS 4.
 2. Rust canonical conversation/message domain, attachment domain, and SQLite storage.
@@ -27,6 +27,16 @@ Phase 0-9B establishes:
     for reliable background execution.
 13. Notification Cancel action routing via MethodChannel to existing Rust `GenerationSession`
     cancellation token.
+14. Canonical conversation mutation and causal linear history truncation in Rust Core
+    (`edit_user_message`, `edit_user_message_and_regenerate`, `regenerate_assistant`,
+    `retry_generation`, `delete_message_and_subsequent`, `truncate_conversation_after`).
+15. Atomic Stage A SQLite transaction (linear truncation, cascade generation/tool deletion,
+    continuation invalidation, atomic image import, retention, and orphan asset pruning).
+16. Conversation busy guard rejecting concurrent mutations during active generation with
+    structured `CoreErrorKind::ConversationBusy`.
+17. Flutter conversation mutation UI (composer edit mode with cancel/save-only/save-and-regenerate,
+    thumbnail bar with retained asset management, assistant regenerate & retry, delete turn,
+    and external tool side effect warning dialogs).
 
 ## Acceptance
 
@@ -48,22 +58,22 @@ The milestone is accepted when:
 - user-initiated send starts FGS immediately while foreground; background execution continues when switching to Home;
 - notification tap returns to `MainActivity`; notification Cancel action invokes Rust session cancellation;
 - notification permission denial does not block generation or FGS startup;
-- no legacy Kevera backend code, provider protocol DTO, fixed-period streaming timer, local backend server, headless FlutterEngine, second KeveraCore, or display/notification plugin exists.
+- modifying history truncates downstream linear turns and deletes dependent generations/tool runs;
+- assistant regeneration deletes preceding response and invalidates downstream Gemini continuations;
+- retrying failed/interrupted/cancelled messages starts a fresh generation session without stale partial text;
+- editing user message preserves retained assets, imports new image files atomically, and purges orphan files after commit;
+- concurrent mutations during active generation are blocked by the busy guard;
+- no legacy Kevera backend code, branching trees, candidate swiping, DAGs, or secondary Flutter domain models exist.
 
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
-Phase 9B deliberately does not include Super Island, HyperOS focus/promoted notifications,
-CVW/freeform integration, AppWidgets, MediaSession, root/SystemUI hooks, or proprietary
-MiBridge accelerator integration.
-
-Current Phase 9B validation passes:
-- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (99 passed);
-- Flutter regression gates: `dart format`, `flutter analyze`, `flutter test` (all passed);
+Current Phase 10 validation passes:
+- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (112 unit tests passed);
+- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (20 widget/unit tests passed);
 - Android unit tests: `./gradlew :app:testDebugUnitTest` (13 unit tests covering ARR, fallback, 60-only, invalid suggestions, payload parsing, and notification renderer spec passed);
-- SDK 37 debug APK build: `flutter build apk --debug`;
-- Android 17 (API 37) emulator (`ke_api37`): verified launch, notification display on `kevera_generation` channel, ongoing and terminal states, background execution, cancellation, and permission handling.
+- SDK 37 debug APK build: `flutter build apk --debug`.
 
 HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.
 

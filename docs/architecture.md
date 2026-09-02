@@ -346,7 +346,40 @@ The generation presentation layer provides background task survivability and vis
 - **Ephemeral presentation**: Presentations are never written to SQLite or treated as authoritative state. On process death, subsequent app restart relies on existing Rust storage recovery (`interrupted`), leaving no ghost notifications.
 - **Permission decoupling**: Android 13+ `POST_NOTIFICATIONS` is queried gracefully. Revoking notification permission hides the notification drawer entry without crashing or stopping FGS background generation.
 
+## Conversation mutation and causal truncation
+
+Phase 10 implements linear history conversation mutations across Rust Core and Flutter:
+
+```text
+User Action (Edit / Regenerate / Retry / Delete)
+    ↓
+Busy Guard Check (active generation on conversation returns ConversationBusy)
+    ↓
+Stage A: SQLite Atomic Transaction
+    - Linear history truncation (position > or >= target)
+    - Dependent generations and tool runs deleted
+    - Invalidated provider continuations deleted
+    - Atomically import new image assets (failed import touches no DB rows)
+    - Retain existing assets without re-importing
+    - Prune orphan assets after commit
+    - Create new generation + assistant placeholder (if regenerating)
+    - Update conversation updated_at_ms
+    ↓
+Stage B: Fresh GenerationSession Lifecycle (if regenerating)
+    - Assemble prompt with latest active PromptConfiguration
+    - Active Provider dispatch
+    - Stream canonical GenerationEvents to Flutter
+```
+
+Key invariants:
+- **Strict linear history**: No branching trees, alternate swipes, candidate swiping, or conversation DAGs.
+- **Causal truncation**: Modifying or deleting turn `k` permanently truncates turns `k+1..n` and deletes all downstream generations, tool runs, and continuations.
+- **Continuation invalidation**: Truncating an assistant message invalidates its Gemini session signature; editing an earlier turn purges all downstream signatures.
+- **No external tool rollback**: Database `ToolRun` records for deleted turns are deleted, but real-world external tool side effects are never rolled back or compensated. A warning modal prompts users before mutating history that executed external tools.
+- **Atomic asset retention & pruning**: Retained assets stay in SQLite; unreferenced image files on disk are cleanly removed only after transaction commit.
+- **Busy guard**: Mutations requested while a generation is active on the same conversation are rejected with a structured `CoreErrorKind::ConversationBusy` error.
+- **User edit & assistant regenerate**: Users can edit text and add/remove image attachments with "Save & Regenerate" or "Save only". Assistant messages offer "Regenerate" when complete and "Retry" when failed/interrupted/cancelled.
+
 ## Current boundary
 
-Phase 9B establishes the derived `GenerationPresentation` snapshot model, deduplicating projection, standard Android notification channel, and `dataSync` Foreground Service integration. Rust Core remains completely untouched. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
-
+Phase 10 completes canonical conversation mutation, causal linear truncation, user message editing, assistant regenerate/retry, tool run cleanup, continuation invalidation, and Flutter UI integration. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
