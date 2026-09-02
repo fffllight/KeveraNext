@@ -1,5 +1,7 @@
 # Project
 
+Repository: <https://github.com/fffllight/KeveraNext>
+
 ## Current milestone
 
 Phase 0-3 establishes the smallest persistent chat loop:
