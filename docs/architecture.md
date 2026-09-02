@@ -54,53 +54,37 @@ persists the assistant parts, any required provider continuation, and terminal
 status before the terminal event is shown to Flutter. On restart, nonterminal
 generations are marked interrupted; they are never treated as still running.
 
-## Canonical prompt engine
+### Canonical prompt engine
 
 Prompt configuration, conversation history, and provider protocol are separate
 responsibility domains:
 
 ```text
-PromptConfiguration + Conversation + current user input
-  -> ContextProjection
-  -> PromptAssembler
+Conversation binding (Character? + Persona? + PromptPreset)
+  -> resolve_prompt_configuration
+  -> PromptConfiguration snapshot
+  -> ContextProjection + PromptAssembler
   -> CanonicalGenerationRequest
   -> Provider adapter
 ```
 
-`PromptConfiguration` is one Rust-owned active profile. SQLite stores its
-visible system prompt, Character name/definition, optional Persona name/content,
-Scenario, structured ordered user/assistant example turns, and custom modules
-with stable IDs, enabled state, and explicit order. Example turns are not real
-conversation messages. Custom reorder is one validated SQLite transaction and
-must contain every current module exactly once.
+In Phase 11, RP configuration is factored into three independent library entities:
 
-`ContextProjection` decides which persisted domain parts return to ordinary
-future semantic context:
+- `Character`: Defines who the model is roleplaying (name, multiline definition).
+- `Persona`: Defines who the user is (name, multiline content).
+- `PromptPreset`: Defines the model's system prompt instructions, scenario, structured ordered example dialogue turns, and preset-owned custom prompt modules. Every installation guarantees a permanent `Default` preset that cannot be deleted.
 
-- completed user text and assistant final text are included;
-- native reasoning, tagged draft/scratchpad, UI errors, and incomplete messages
-  are excluded;
-- past tool calls/results are excluded when the final assistant text is the
-  semantic turn record; the active tool loop still carries canonical tool
-  semantics inside its current generation request;
-- user `MessagePart::Image` parts project into `CanonicalMessagePart::Image`
-  preserving intra-message ordering; non-user image parts are rejected;
-  unsupported audio/file/reference projections fail explicitly rather than being
-  silently flattened.
+`Conversation` holds profile bindings:
+- `character_id`: nullable foreign key (`ON DELETE SET NULL`). If deleted, bound conversations fall back to having no character definition.
+- `persona_id`: nullable foreign key (`ON DELETE SET NULL`). If deleted, bound conversations fall back to having no persona content.
+- `prompt_preset_id`: non-null foreign key. If a custom preset is deleted, all bound conversations are atomically rebound to the `Default` preset.
 
-`PromptAssembler` is pure provider-neutral logic. It emits deterministic
-canonical messages in this order: visible System/Character/Persona/Scenario,
-enabled custom modules by persisted order, example dialogue, projected history,
-then the current user input exactly once. Empty blocks are skipped. The prompt
-preview consumes the same assembly result and adds source metadata only for UI
-inspection; that metadata is not sent to providers.
+`PromptConfiguration` is resolved dynamically at generation start:
+`resolve_prompt_configuration(conversation_id)` fetches the conversation's bound Character, Persona, and PromptPreset (with its owned custom modules), constructing an immutable snapshot for that generation session. `ContextProjection` and `PromptAssembler` remain unchanged, ensuring 100% provider neutrality and deterministic prompt ordering: System, Character, Persona, Scenario, Custom modules in order, Example dialogue, projected history, and current user turn.
 
-A generation snapshots prompt configuration after its user message is persisted.
-Editing prompt configuration later affects the next generation, not the active
-one. Flutter edits configuration and renders inspection only; it never assembles
-canonical messages. Provider adapters have no Character, Persona, or Scenario
-knowledge, and tool schemas remain `CanonicalGenerationRequest.tool_definitions`
-rather than system-prompt text.
+Modifying a library Character or Preset while a generation is active only affects subsequent generations on that conversation; the active session retains its resolved snapshot. However, switching conversation bindings while a generation is active is rejected with `CoreErrorKind::ConversationBusy`.
+
+Provider adapters have no Character, Persona, or Scenario knowledge, and tool schemas remain `CanonicalGenerationRequest.tool_definitions` rather than system-prompt text.
 
 ## Provider protocol continuity
 

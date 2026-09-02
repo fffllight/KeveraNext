@@ -4,7 +4,7 @@ Repository: <https://github.com/fffllight/KeveraNext>
 
 ## Current milestone
 
-Phase 0-10 establishes:
+Phase 0-11 establishes:
 
 1. Android-only Flutter app targeting SDK 37 on HyperOS 4.
 2. Rust canonical conversation/message domain, attachment domain, and SQLite storage.
@@ -37,6 +37,18 @@ Phase 0-10 establishes:
 17. Flutter conversation mutation UI (composer edit mode with cancel/save-only/save-and-regenerate,
     thumbnail bar with retained asset management, assistant regenerate & retry, delete turn,
     and external tool side effect warning dialogs).
+18. Independent RP library domain entities in Rust SQLite (`Character`, `Persona`, `PromptPreset`
+    with owned custom modules and example dialogue).
+19. Lossless migration from Phase 7 singleton schema (`prompt_configuration` / `prompt_modules`)
+    to library tables and conversation foreign keys (`character_id`, `persona_id`, `prompt_preset_id`).
+20. Fallback and cascade semantics: Character/Persona deletion cascades `NULL` to bound conversations;
+    preset deletion atomically rebinds conversations to the non-deletable `Default` preset.
+21. Dynamic prompt configuration snapshot assembly at generation dispatch (`resolve_prompt_configuration`)
+    leaving `ContextProjection` and `PromptAssembler` pure and unchanged.
+22. Active generation busy guard on conversation profile updates (`update_conversation_profile`).
+23. Flutter RP Library (`RpLibraryPage` with Characters, Personas, Presets tabs), Prompt Preset Editor
+    (`PromptPresetEditorPage` with Character/Persona removed), and Conversation Profile Dialog
+    (`ConversationProfileDialog` with profile bindings and prompt preview).
 
 ## Acceptance
 
@@ -63,16 +75,21 @@ The milestone is accepted when:
 - retrying failed/interrupted/cancelled messages starts a fresh generation session without stale partial text;
 - editing user message preserves retained assets, imports new image files atomically, and purges orphan files after commit;
 - concurrent mutations during active generation are blocked by the busy guard;
+- RP entities are cleanly separated into Character, Persona, and PromptPreset without a monolithic schema;
+- deleting Character/Persona nulls conversation bindings without deleting conversations; deleting a Preset rebinds to Default;
+- Default Prompt Preset cannot be deleted;
+- duplicating a preset deep-copies its modules with new identities;
+- active generations are isolated against entity edits, and active conversations reject profile switching with `ConversationBusy`;
 - no legacy Kevera backend code, branching trees, candidate swiping, DAGs, or secondary Flutter domain models exist.
 
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
-Current Phase 10 validation passes:
-- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (112 unit tests passed);
-- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (20 widget/unit tests passed);
-- Android unit tests: `./gradlew :app:testDebugUnitTest` (13 unit tests covering ARR, fallback, 60-only, invalid suggestions, payload parsing, and notification renderer spec passed);
+Current Phase 11 validation passes:
+- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (119 unit tests passed);
+- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (23 widget/unit tests passed);
+- Android unit tests: `./gradlew :app:testDebugUnitTest` (155 actionable tasks executed successfully);
 - SDK 37 debug APK build: `flutter build apk --debug`.
 
 HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.

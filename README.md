@@ -60,33 +60,31 @@ The mock provider remains the startup default and accepts `/reason <text>` to
 exercise a reasoning delta and `/fail` to exercise a recoverable provider
 failure.
 
-## Prompt / RP configuration
+## Prompt / RP configuration and Library
 
-Rust owns one active prompt configuration containing a visible system prompt,
-Character, Persona, Scenario, structured example dialogue, and ordered custom
-prompt modules. The chat toolbar opens a minimal editor where custom modules can
-be added, edited, enabled or disabled, deleted, and reordered by drag. Order and
-enabled state persist in SQLite.
+Phase 11 introduces library entities and conversation bindings:
 
-Every normal generation uses one provider-neutral path:
+- `Character`: Defines who the model roleplays (name, definition).
+- `Persona`: Defines who the user is (name, content).
+- `PromptPreset`: Defines system prompt, scenario, example dialogue turns, and preset-owned custom prompt modules. Every install includes a non-deletable `Default` preset.
+
+Each conversation binds:
+- an optional `Character` (nullable, falls back to None on deletion);
+- an optional `Persona` (nullable, falls back to None on deletion);
+- a required `PromptPreset` (falls back to Default on deletion).
+
+Every generation dynamically resolves the profile into a single canonical snapshot:
 
 ```text
-PromptConfiguration + Rust-owned Conversation + current user input
-  -> ContextProjection
-  -> PromptAssembler
+Conversation binding (Character? + Persona? + PromptPreset)
+  -> resolve_prompt_configuration
+  -> PromptConfiguration snapshot
+  -> ContextProjection + PromptAssembler
   -> CanonicalGenerationRequest
   -> selected Provider
 ```
 
-The canonical preview calls the same projection and assembler as real
-generation. It never displays provider request JSON, credentials, tool schemas,
-or provider-continuation payloads. Native reasoning, tagged drafts, UI errors,
-and past tool transcript are excluded from ordinary future semantic context;
-the assistant's final text remains. Tools stay in the structured request field,
-and Gemini protocol continuity remains separate provider-owned metadata.
-
-Phase 8 intentionally has no World Book, long-term memory, RAG, token trimming,
-prompt-template language, prompt presets, or character/persona libraries.
+The canonical preview inspects the exact same assembled prompt. Switching profile bindings during active generation is rejected with a busy guard. Non-target items (World Book, long-term memory, RAG, token trimming, vector search) remain excluded.
 
 The provider dialog can select an OpenAI-compatible endpoint at runtime. Its
 `base_url` is the API root, for example `https://api.openai.com/v1`; Kevera
