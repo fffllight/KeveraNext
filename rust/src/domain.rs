@@ -8,6 +8,9 @@ pub struct Conversation {
     pub title: String,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    pub character_id: Option<String>,
+    pub persona_id: Option<String>,
+    pub prompt_preset_id: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

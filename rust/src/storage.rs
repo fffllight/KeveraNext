@@ -15,8 +15,8 @@ use crate::{
     error::CoreError,
     mcp::McpConfig,
     prompt::{
-        CharacterPrompt, CustomPromptModule, ExampleDialogueTurn, PersonaPrompt,
-        PromptConfiguration,
+        Character, CharacterPrompt, CustomPromptModule, DEFAULT_SYSTEM_PROMPT, ExampleDialogueTurn,
+        Persona, PersonaPrompt, PromptConfiguration, PromptPreset, PromptPresetSummary,
     },
     provider::ProviderContinuation,
     tool::{ToolCall, ToolResult, ToolRun, ToolRunStatus},
@@ -36,7 +36,7 @@ impl Storage {
     pub fn open(data_directory: impl AsRef<Path>) -> Result<Self, CoreError> {
         fs::create_dir_all(data_directory.as_ref())?;
         let asset_store = AssetStore::new(data_directory.as_ref())?;
-        let connection = Connection::open(data_directory.as_ref().join("kevera.sqlite3"))?;
+        let mut connection = Connection::open(data_directory.as_ref().join("kevera.sqlite3"))?;
         connection.execute_batch(
             "PRAGMA foreign_keys = ON;
              PRAGMA journal_mode = WAL;
@@ -55,7 +55,10 @@ impl Storage {
                id TEXT PRIMARY KEY,
                title TEXT NOT NULL,
                created_at_ms INTEGER NOT NULL,
-               updated_at_ms INTEGER NOT NULL
+               updated_at_ms INTEGER NOT NULL,
+               character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+               persona_id TEXT REFERENCES personas(id) ON DELETE SET NULL,
+               prompt_preset_id TEXT REFERENCES prompt_presets(id)
              );
              CREATE TABLE IF NOT EXISTS messages (
                id TEXT PRIMARY KEY,
@@ -109,32 +112,11 @@ impl Storage {
                enabled INTEGER NOT NULL,
                server_url TEXT NOT NULL
              );
-             CREATE TABLE IF NOT EXISTS prompt_configuration (
-               id INTEGER PRIMARY KEY CHECK(id = 1),
-               system_prompt TEXT NOT NULL,
-               character_name TEXT NOT NULL,
-               character_definition TEXT NOT NULL,
-               persona_name TEXT NOT NULL,
-               persona_content TEXT NOT NULL,
-               scenario TEXT NOT NULL,
-               example_dialogue_json TEXT NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS prompt_modules (
-               id TEXT PRIMARY KEY,
-               name TEXT NOT NULL,
-               content TEXT NOT NULL,
-               enabled INTEGER NOT NULL,
-               position INTEGER NOT NULL UNIQUE
-             );
              INSERT OR IGNORE INTO mcp_config(id, enabled, server_url)
-             VALUES (1, 0, '');
-             INSERT OR IGNORE INTO prompt_configuration(
-               id, system_prompt, character_name, character_definition,
-               persona_name, persona_content, scenario, example_dialogue_json
-             ) VALUES (
-               1, 'You are a helpful assistant.', '', '', '', '', '', '[]'
-             );",
+             VALUES (1, 0, '');",
         )?;
+
+        migrate_schema(&mut connection)?;
 
         let storage = Self {
             connection: Mutex::new(connection),
@@ -146,27 +128,82 @@ impl Storage {
     }
 
     pub fn create_conversation(&self, title: &str) -> Result<Conversation, CoreError> {
+        self.create_conversation_with_profile(title, None, None, None)
+    }
+
+    pub fn create_conversation_with_profile(
+        &self,
+        title: &str,
+        character_id: Option<&str>,
+        persona_id: Option<&str>,
+        prompt_preset_id: Option<&str>,
+    ) -> Result<Conversation, CoreError> {
         let title = title.trim();
         if title.is_empty() {
             return Err(CoreError::invalid_input(
                 "Conversation title cannot be empty.",
             ));
         }
+        let connection = self.lock()?;
+        if let Some(char_id) = character_id {
+            let exists: bool = connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM characters WHERE id = ?1)",
+                [char_id],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(CoreError::not_found("Character not found."));
+            }
+        }
+        if let Some(p_id) = persona_id {
+            let exists: bool = connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM personas WHERE id = ?1)",
+                [p_id],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(CoreError::not_found("Persona not found."));
+            }
+        }
+        let preset_id = match prompt_preset_id {
+            Some(id) => {
+                let exists: bool = connection.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM prompt_presets WHERE id = ?1)",
+                    [id],
+                    |row| row.get(0),
+                )?;
+                if !exists {
+                    return Err(CoreError::not_found("Prompt preset not found."));
+                }
+                id.to_owned()
+            }
+            None => connection.query_row(
+                "SELECT id FROM prompt_presets WHERE is_default = 1 LIMIT 1",
+                [],
+                |row| row.get(0),
+            )?,
+        };
         let now = now_ms()?;
         let conversation = Conversation {
             id: Uuid::new_v4().to_string(),
             title: title.to_owned(),
             created_at_ms: now,
             updated_at_ms: now,
+            character_id: character_id.map(str::to_owned),
+            persona_id: persona_id.map(str::to_owned),
+            prompt_preset_id: preset_id,
         };
-        self.lock()?.execute(
-            "INSERT INTO conversations(id, title, created_at_ms, updated_at_ms)
-             VALUES (?1, ?2, ?3, ?4)",
+        connection.execute(
+            "INSERT INTO conversations(id, title, created_at_ms, updated_at_ms, character_id, persona_id, prompt_preset_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 conversation.id,
                 conversation.title,
                 conversation.created_at_ms,
-                conversation.updated_at_ms
+                conversation.updated_at_ms,
+                conversation.character_id,
+                conversation.persona_id,
+                conversation.prompt_preset_id,
             ],
         )?;
         Ok(conversation)
@@ -175,7 +212,7 @@ impl Storage {
     pub fn list_conversations(&self) -> Result<Vec<Conversation>, CoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(
-            "SELECT id, title, created_at_ms, updated_at_ms
+            "SELECT id, title, created_at_ms, updated_at_ms, character_id, persona_id, prompt_preset_id
              FROM conversations
              ORDER BY updated_at_ms DESC, created_at_ms DESC, id ASC",
         )?;
@@ -185,9 +222,287 @@ impl Storage {
                 title: row.get(1)?,
                 created_at_ms: row.get(2)?,
                 updated_at_ms: row.get(3)?,
+                character_id: row.get(4)?,
+                persona_id: row.get(5)?,
+                prompt_preset_id: row.get(6)?,
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn update_conversation_profile(
+        &self,
+        conversation_id: &str,
+        character_id: Option<&str>,
+        persona_id: Option<&str>,
+        prompt_preset_id: &str,
+    ) -> Result<(), CoreError> {
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        let conv_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = ?1)",
+            [conversation_id],
+            |row| row.get(0),
+        )?;
+        if !conv_exists {
+            return Err(CoreError::not_found("Conversation not found."));
+        }
+        if let Some(char_id) = character_id {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM characters WHERE id = ?1)",
+                [char_id],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(CoreError::not_found("Character not found."));
+            }
+        }
+        if let Some(p_id) = persona_id {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM personas WHERE id = ?1)",
+                [p_id],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(CoreError::not_found("Persona not found."));
+            }
+        }
+        let preset_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM prompt_presets WHERE id = ?1)",
+            [prompt_preset_id],
+            |row| row.get(0),
+        )?;
+        if !preset_exists {
+            return Err(CoreError::not_found("Prompt preset not found."));
+        }
+        tx.execute(
+            "UPDATE conversations
+             SET character_id = ?2, persona_id = ?3, prompt_preset_id = ?4
+             WHERE id = ?1",
+            params![conversation_id, character_id, persona_id, prompt_preset_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn resolve_prompt_configuration(
+        &self,
+        conversation_id: &str,
+    ) -> Result<PromptConfiguration, CoreError> {
+        let connection = self.lock()?;
+        let (character_id, persona_id, prompt_preset_id) = connection
+            .query_row(
+                "SELECT character_id, persona_id, prompt_preset_id
+                 FROM conversations WHERE id = ?1",
+                [conversation_id],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .map_err(|error| match error {
+                rusqlite::Error::QueryReturnedNoRows => {
+                    CoreError::not_found("Conversation not found.")
+                }
+                other => CoreError::storage(other.to_string()),
+            })?;
+
+        let character = if let Some(char_id) = character_id {
+            connection
+                .query_row(
+                    "SELECT name, definition FROM characters WHERE id = ?1",
+                    [&char_id],
+                    |row| {
+                        let name: String = row.get(0)?;
+                        let definition: String = row.get(1)?;
+                        if name.trim().is_empty() && definition.trim().is_empty() {
+                            Ok(None)
+                        } else {
+                            Ok(Some(CharacterPrompt { name, definition }))
+                        }
+                    },
+                )
+                .optional()?
+                .flatten()
+        } else {
+            None
+        };
+
+        let persona = if let Some(p_id) = persona_id {
+            connection
+                .query_row(
+                    "SELECT name, content FROM personas WHERE id = ?1",
+                    [&p_id],
+                    |row| {
+                        let name: String = row.get(0)?;
+                        let content: String = row.get(1)?;
+                        if name.trim().is_empty() && content.trim().is_empty() {
+                            Ok(None)
+                        } else {
+                            Ok(Some(PersonaPrompt { name, content }))
+                        }
+                    },
+                )
+                .optional()?
+                .flatten()
+        } else {
+            None
+        };
+
+        let preset_row = connection
+            .query_row(
+                "SELECT id, system_prompt, scenario, example_dialogue_json
+                 FROM prompt_presets WHERE id = ?1",
+                [&prompt_preset_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                },
+            )
+            .optional()?;
+
+        let (active_preset_id, system_prompt, scenario, example_dialogue_json) = match preset_row {
+            Some(row) => row,
+            None => connection.query_row(
+                "SELECT id, system_prompt, scenario, example_dialogue_json
+                 FROM prompt_presets WHERE is_default = 1 LIMIT 1",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                },
+            )?,
+        };
+
+        let example_dialogue = serde_json::from_str::<Vec<ExampleDialogueTurn>>(
+            &example_dialogue_json,
+        )
+        .map_err(|error| CoreError::storage(format!("invalid example dialogue: {error}")))?;
+
+        let mut statement = connection.prepare(
+            "SELECT id, name, content, enabled, position
+             FROM prompt_preset_modules
+             WHERE preset_id = ?1
+             ORDER BY position ASC, id ASC",
+        )?;
+        let rows = statement.query_map([&active_preset_id], |row| {
+            let order = row.get::<_, i64>(4)?;
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)? != 0,
+                order,
+            ))
+        })?;
+        let custom_modules = rows
+            .map(|row| {
+                let (id, name, content, enabled, order) = row?;
+                let order = u32::try_from(order).map_err(|error| {
+                    CoreError::storage(format!("invalid prompt module position: {error}"))
+                })?;
+                Ok(CustomPromptModule {
+                    id,
+                    name,
+                    content,
+                    enabled,
+                    order,
+                })
+            })
+            .collect::<Result<Vec<_>, CoreError>>()?;
+
+        Ok(PromptConfiguration {
+            system_prompt,
+            character,
+            persona,
+            scenario,
+            example_dialogue,
+            custom_modules,
+        })
+    }
+
+    pub fn resolve_preset_configuration(
+        &self,
+        preset_id: &str,
+    ) -> Result<PromptConfiguration, CoreError> {
+        let connection = self.lock()?;
+        let (active_preset_id, system_prompt, scenario, example_dialogue_json) = connection
+            .query_row(
+                "SELECT id, system_prompt, scenario, example_dialogue_json
+                 FROM prompt_presets WHERE id = ?1",
+                [preset_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                },
+            )
+            .map_err(|error| match error {
+                rusqlite::Error::QueryReturnedNoRows => {
+                    CoreError::not_found("Prompt preset not found.")
+                }
+                other => CoreError::storage(other.to_string()),
+            })?;
+
+        let example_dialogue = serde_json::from_str::<Vec<ExampleDialogueTurn>>(
+            &example_dialogue_json,
+        )
+        .map_err(|error| CoreError::storage(format!("invalid example dialogue: {error}")))?;
+
+        let mut statement = connection.prepare(
+            "SELECT id, name, content, enabled, position
+             FROM prompt_preset_modules
+             WHERE preset_id = ?1
+             ORDER BY position ASC, id ASC",
+        )?;
+        let rows = statement.query_map([&active_preset_id], |row| {
+            let order = row.get::<_, i64>(4)?;
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)? != 0,
+                order,
+            ))
+        })?;
+        let custom_modules = rows
+            .map(|row| {
+                let (id, name, content, enabled, order) = row?;
+                let order = u32::try_from(order).map_err(|error| {
+                    CoreError::storage(format!("invalid prompt module position: {error}"))
+                })?;
+                Ok(CustomPromptModule {
+                    id,
+                    name,
+                    content,
+                    enabled,
+                    order,
+                })
+            })
+            .collect::<Result<Vec<_>, CoreError>>()?;
+
+        Ok(PromptConfiguration {
+            system_prompt,
+            character: None,
+            persona: None,
+            scenario,
+            example_dialogue,
+            custom_modules,
+        })
     }
 
     pub fn load_messages(&self, conversation_id: &str) -> Result<Vec<Message>, CoreError> {
@@ -227,149 +542,546 @@ impl Storage {
         Ok(messages)
     }
 
-    pub fn load_prompt_configuration(&self) -> Result<PromptConfiguration, CoreError> {
+    // --- Character CRUD ---
+    pub fn create_character(&self, name: &str, definition: &str) -> Result<Character, CoreError> {
+        let name = validate_entity_name(name, "Character")?;
+        let id = Uuid::new_v4().to_string();
+        let now = now_ms()?;
+        let character = Character {
+            id: id.clone(),
+            name,
+            definition: definition.to_owned(),
+            created_at_ms: now,
+            updated_at_ms: now,
+        };
+        self.lock()?.execute(
+            "INSERT INTO characters(id, name, definition, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                character.id,
+                character.name,
+                character.definition,
+                character.created_at_ms,
+                character.updated_at_ms
+            ],
+        )?;
+        Ok(character)
+    }
+
+    pub fn list_characters(&self) -> Result<Vec<Character>, CoreError> {
         let connection = self.lock()?;
-        let (
+        let mut statement = connection.prepare(
+            "SELECT id, name, definition, created_at_ms, updated_at_ms
+             FROM characters
+             ORDER BY updated_at_ms DESC, created_at_ms DESC, name ASC, id ASC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(Character {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                definition: row.get(2)?,
+                created_at_ms: row.get(3)?,
+                updated_at_ms: row.get(4)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn get_character(&self, id: &str) -> Result<Option<Character>, CoreError> {
+        self.lock()?
+            .query_row(
+                "SELECT id, name, definition, created_at_ms, updated_at_ms
+                 FROM characters WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok(Character {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        definition: row.get(2)?,
+                        created_at_ms: row.get(3)?,
+                        updated_at_ms: row.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn update_character(
+        &self,
+        id: &str,
+        name: &str,
+        definition: &str,
+    ) -> Result<Character, CoreError> {
+        let name = validate_entity_name(name, "Character")?;
+        let now = now_ms()?;
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        let changed = tx.execute(
+            "UPDATE characters
+             SET name = ?2, definition = ?3, updated_at_ms = ?4
+             WHERE id = ?1",
+            params![id, name, definition, now],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::not_found("Character not found."));
+        }
+        let created_at_ms = tx.query_row(
+            "SELECT created_at_ms FROM characters WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        tx.commit()?;
+        Ok(Character {
+            id: id.to_owned(),
+            name,
+            definition: definition.to_owned(),
+            created_at_ms,
+            updated_at_ms: now,
+        })
+    }
+
+    pub fn duplicate_character(&self, id: &str) -> Result<Character, CoreError> {
+        let existing = self
+            .get_character(id)?
+            .ok_or_else(|| CoreError::not_found("Character not found."))?;
+        let copy_name = format!("{} Copy", existing.name);
+        self.create_character(&copy_name, &existing.definition)
+    }
+
+    pub fn delete_character(&self, id: &str) -> Result<(), CoreError> {
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        tx.execute(
+            "UPDATE conversations SET character_id = NULL WHERE character_id = ?1",
+            [id],
+        )?;
+        let deleted = tx.execute("DELETE FROM characters WHERE id = ?1", [id])?;
+        if deleted == 0 {
+            return Err(CoreError::not_found("Character not found."));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    // --- Persona CRUD ---
+    pub fn create_persona(&self, name: &str, content: &str) -> Result<Persona, CoreError> {
+        let name = validate_entity_name(name, "Persona")?;
+        let id = Uuid::new_v4().to_string();
+        let now = now_ms()?;
+        let persona = Persona {
+            id: id.clone(),
+            name,
+            content: content.to_owned(),
+            created_at_ms: now,
+            updated_at_ms: now,
+        };
+        self.lock()?.execute(
+            "INSERT INTO personas(id, name, content, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                persona.id,
+                persona.name,
+                persona.content,
+                persona.created_at_ms,
+                persona.updated_at_ms
+            ],
+        )?;
+        Ok(persona)
+    }
+
+    pub fn list_personas(&self) -> Result<Vec<Persona>, CoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, name, content, created_at_ms, updated_at_ms
+             FROM personas
+             ORDER BY updated_at_ms DESC, created_at_ms DESC, name ASC, id ASC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(Persona {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                content: row.get(2)?,
+                created_at_ms: row.get(3)?,
+                updated_at_ms: row.get(4)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn get_persona(&self, id: &str) -> Result<Option<Persona>, CoreError> {
+        self.lock()?
+            .query_row(
+                "SELECT id, name, content, created_at_ms, updated_at_ms
+                 FROM personas WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok(Persona {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        content: row.get(2)?,
+                        created_at_ms: row.get(3)?,
+                        updated_at_ms: row.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn update_persona(
+        &self,
+        id: &str,
+        name: &str,
+        content: &str,
+    ) -> Result<Persona, CoreError> {
+        let name = validate_entity_name(name, "Persona")?;
+        let now = now_ms()?;
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        let changed = tx.execute(
+            "UPDATE personas
+             SET name = ?2, content = ?3, updated_at_ms = ?4
+             WHERE id = ?1",
+            params![id, name, content, now],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::not_found("Persona not found."));
+        }
+        let created_at_ms = tx.query_row(
+            "SELECT created_at_ms FROM personas WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        tx.commit()?;
+        Ok(Persona {
+            id: id.to_owned(),
+            name,
+            content: content.to_owned(),
+            created_at_ms,
+            updated_at_ms: now,
+        })
+    }
+
+    pub fn duplicate_persona(&self, id: &str) -> Result<Persona, CoreError> {
+        let existing = self
+            .get_persona(id)?
+            .ok_or_else(|| CoreError::not_found("Persona not found."))?;
+        let copy_name = format!("{} Copy", existing.name);
+        self.create_persona(&copy_name, &existing.content)
+    }
+
+    pub fn delete_persona(&self, id: &str) -> Result<(), CoreError> {
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        tx.execute(
+            "UPDATE conversations SET persona_id = NULL WHERE persona_id = ?1",
+            [id],
+        )?;
+        let deleted = tx.execute("DELETE FROM personas WHERE id = ?1", [id])?;
+        if deleted == 0 {
+            return Err(CoreError::not_found("Persona not found."));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    // --- Prompt Preset CRUD ---
+    pub fn create_prompt_preset(
+        &self,
+        name: &str,
+        system_prompt: &str,
+        scenario: &str,
+        example_dialogue: &[ExampleDialogueTurn],
+    ) -> Result<PromptPreset, CoreError> {
+        let name = validate_entity_name(name, "Prompt preset")?;
+        let id = Uuid::new_v4().to_string();
+        let now = now_ms()?;
+        let example_dialogue_json = serde_json::to_string(example_dialogue)
+            .map_err(|error| CoreError::storage(error.to_string()))?;
+        self.lock()?.execute(
+            "INSERT INTO prompt_presets(id, name, system_prompt, scenario, example_dialogue_json, is_default, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)",
+            params![
+                id,
+                name,
+                system_prompt,
+                scenario,
+                example_dialogue_json,
+                now,
+                now
+            ],
+        )?;
+        Ok(PromptPreset {
+            id,
+            name,
+            system_prompt: system_prompt.to_owned(),
+            scenario: scenario.to_owned(),
+            example_dialogue: example_dialogue.to_vec(),
+            custom_modules: Vec::new(),
+            is_default: false,
+            created_at_ms: now,
+            updated_at_ms: now,
+        })
+    }
+
+    pub fn list_prompt_presets(&self) -> Result<Vec<PromptPresetSummary>, CoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, name, is_default, updated_at_ms
+             FROM prompt_presets
+             ORDER BY is_default DESC, updated_at_ms DESC, name ASC, id ASC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(PromptPresetSummary {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                is_default: row.get::<_, i64>(2)? != 0,
+                updated_at_ms: row.get(3)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn get_prompt_preset(&self, id: &str) -> Result<Option<PromptPreset>, CoreError> {
+        let connection = self.lock()?;
+        let row = connection
+            .query_row(
+                "SELECT id, name, system_prompt, scenario, example_dialogue_json, is_default, created_at_ms, updated_at_ms
+                 FROM prompt_presets WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, i64>(5)? != 0,
+                        row.get::<_, i64>(6)?,
+                        row.get::<_, i64>(7)?,
+                    ))
+                },
+            )
+            .optional()?;
+
+        let Some((
+            id,
+            name,
             system_prompt,
-            character_name,
-            character_definition,
-            persona_name,
-            persona_content,
             scenario,
             example_dialogue_json,
-        ) = connection.query_row(
-            "SELECT system_prompt, character_name, character_definition,
-                    persona_name, persona_content, scenario, example_dialogue_json
-             FROM prompt_configuration WHERE id = 1",
-            [],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, String>(6)?,
-                ))
-            },
-        )?;
+            is_default,
+            created_at_ms,
+            updated_at_ms,
+        )) = row
+        else {
+            return Ok(None);
+        };
+
         let example_dialogue = serde_json::from_str::<Vec<ExampleDialogueTurn>>(
             &example_dialogue_json,
         )
         .map_err(|error| CoreError::storage(format!("invalid example dialogue: {error}")))?;
+
         let mut statement = connection.prepare(
             "SELECT id, name, content, enabled, position
-             FROM prompt_modules ORDER BY position ASC, id ASC",
+             FROM prompt_preset_modules
+             WHERE preset_id = ?1
+             ORDER BY position ASC, id ASC",
         )?;
-        let rows = statement.query_map([], |row| {
-            let order = row.get::<_, i64>(4)?;
+        let mod_rows = statement.query_map([&id], |r| {
+            let order = r.get::<_, i64>(4)?;
             Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, i64>(3)? != 0,
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)? != 0,
                 order,
             ))
         })?;
-        let custom_modules = rows
-            .map(|row| {
-                let (id, name, content, enabled, order) = row?;
+        let custom_modules = mod_rows
+            .map(|r| {
+                let (mod_id, mod_name, content, enabled, order) = r?;
                 let order = u32::try_from(order).map_err(|error| {
                     CoreError::storage(format!("invalid prompt module position: {error}"))
                 })?;
                 Ok(CustomPromptModule {
-                    id,
-                    name,
+                    id: mod_id,
+                    name: mod_name,
                     content,
                     enabled,
                     order,
                 })
             })
             .collect::<Result<Vec<_>, CoreError>>()?;
-        let character = (!character_name.is_empty() || !character_definition.is_empty()).then_some(
-            CharacterPrompt {
-                name: character_name,
-                definition: character_definition,
-            },
-        );
-        let persona =
-            (!persona_name.is_empty() || !persona_content.is_empty()).then_some(PersonaPrompt {
-                name: persona_name,
-                content: persona_content,
-            });
-        Ok(PromptConfiguration {
+
+        Ok(Some(PromptPreset {
+            id,
+            name,
             system_prompt,
-            character,
-            persona,
             scenario,
             example_dialogue,
             custom_modules,
+            is_default,
+            created_at_ms,
+            updated_at_ms,
+        }))
+    }
+
+    pub fn update_prompt_preset_fields(
+        &self,
+        id: &str,
+        name: &str,
+        system_prompt: &str,
+        scenario: &str,
+        example_dialogue: &[ExampleDialogueTurn],
+    ) -> Result<PromptPreset, CoreError> {
+        let name = validate_entity_name(name, "Prompt preset")?;
+        let now = now_ms()?;
+        let example_dialogue_json = serde_json::to_string(example_dialogue)
+            .map_err(|error| CoreError::storage(error.to_string()))?;
+        let changed = self.lock()?.execute(
+            "UPDATE prompt_presets
+             SET name = ?2, system_prompt = ?3, scenario = ?4, example_dialogue_json = ?5, updated_at_ms = ?6
+             WHERE id = ?1",
+            params![id, name, system_prompt, scenario, example_dialogue_json, now],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::not_found("Prompt preset not found."));
+        }
+        self.get_prompt_preset(id)?
+            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
+    }
+
+    pub fn duplicate_prompt_preset(&self, id: &str) -> Result<PromptPreset, CoreError> {
+        let existing = self
+            .get_prompt_preset(id)?
+            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))?;
+        let new_id = Uuid::new_v4().to_string();
+        let new_name = format!("{} Copy", existing.name);
+        let now = now_ms()?;
+        let examples_json = serde_json::to_string(&existing.example_dialogue)
+            .map_err(|error| CoreError::storage(error.to_string()))?;
+
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        tx.execute(
+            "INSERT INTO prompt_presets(id, name, system_prompt, scenario, example_dialogue_json, is_default, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)",
+            params![
+                new_id,
+                new_name,
+                existing.system_prompt,
+                existing.scenario,
+                examples_json,
+                now,
+                now
+            ],
+        )?;
+
+        let mut new_modules = Vec::with_capacity(existing.custom_modules.len());
+        for module in existing.custom_modules {
+            let new_mod_id = Uuid::new_v4().to_string();
+            tx.execute(
+                "INSERT INTO prompt_preset_modules(id, preset_id, name, content, enabled, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    new_mod_id,
+                    new_id,
+                    module.name,
+                    module.content,
+                    i64::from(module.enabled),
+                    i64::from(module.order)
+                ],
+            )?;
+            new_modules.push(CustomPromptModule {
+                id: new_mod_id,
+                name: module.name,
+                content: module.content,
+                enabled: module.enabled,
+                order: module.order,
+            });
+        }
+        tx.commit()?;
+
+        Ok(PromptPreset {
+            id: new_id,
+            name: new_name,
+            system_prompt: existing.system_prompt,
+            scenario: existing.scenario,
+            example_dialogue: existing.example_dialogue,
+            custom_modules: new_modules,
+            is_default: false,
+            created_at_ms: now,
+            updated_at_ms: now,
         })
     }
 
-    pub fn save_prompt_fields(&self, configuration: &PromptConfiguration) -> Result<(), CoreError> {
-        let examples = serde_json::to_string(&configuration.example_dialogue)
-            .map_err(|error| CoreError::storage(error.to_string()))?;
-        self.lock()?.execute(
-            "UPDATE prompt_configuration
-             SET system_prompt = ?1,
-                 character_name = ?2,
-                 character_definition = ?3,
-                 persona_name = ?4,
-                 persona_content = ?5,
-                 scenario = ?6,
-                 example_dialogue_json = ?7
-             WHERE id = 1",
-            params![
-                configuration.system_prompt,
-                configuration
-                    .character
-                    .as_ref()
-                    .map(|value| value.name.as_str())
-                    .unwrap_or_default(),
-                configuration
-                    .character
-                    .as_ref()
-                    .map(|value| value.definition.as_str())
-                    .unwrap_or_default(),
-                configuration
-                    .persona
-                    .as_ref()
-                    .map(|value| value.name.as_str())
-                    .unwrap_or_default(),
-                configuration
-                    .persona
-                    .as_ref()
-                    .map(|value| value.content.as_str())
-                    .unwrap_or_default(),
-                configuration.scenario,
-                examples,
-            ],
+    pub fn delete_prompt_preset(&self, id: &str) -> Result<(), CoreError> {
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        let is_default: Option<bool> = tx
+            .query_row(
+                "SELECT is_default FROM prompt_presets WHERE id = ?1",
+                [id],
+                |row| Ok(row.get::<_, i64>(0)? != 0),
+            )
+            .optional()?;
+        let Some(is_default) = is_default else {
+            return Err(CoreError::not_found("Prompt preset not found."));
+        };
+        if is_default {
+            return Err(CoreError::invalid_input(
+                "Cannot delete the default prompt preset.",
+            ));
+        }
+
+        let default_id: String = tx.query_row(
+            "SELECT id FROM prompt_presets WHERE is_default = 1 LIMIT 1",
+            [],
+            |row| row.get(0),
         )?;
+
+        tx.execute(
+            "UPDATE conversations SET prompt_preset_id = ?1 WHERE prompt_preset_id = ?2",
+            params![default_id, id],
+        )?;
+        tx.execute("DELETE FROM prompt_presets WHERE id = ?1", [id])?;
+        tx.commit()?;
         Ok(())
     }
 
-    pub fn add_custom_prompt(
+    // --- Preset Custom Modules Management ---
+    pub fn add_custom_prompt_to_preset(
         &self,
+        preset_id: &str,
         name: &str,
         content: &str,
     ) -> Result<CustomPromptModule, CoreError> {
         let name = validate_prompt_module_name(name)?;
         let id = Uuid::new_v4().to_string();
         let mut connection = self.lock()?;
-        let transaction = connection.transaction()?;
-        let position = transaction.query_row(
-            "SELECT COALESCE(MAX(position), -1) + 1 FROM prompt_modules",
-            [],
+        let tx = connection.transaction()?;
+        let preset_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM prompt_presets WHERE id = ?1)",
+            [preset_id],
+            |row| row.get(0),
+        )?;
+        if !preset_exists {
+            return Err(CoreError::not_found("Prompt preset not found."));
+        }
+        let position = tx.query_row(
+            "SELECT COALESCE(MAX(position), -1) + 1 FROM prompt_preset_modules WHERE preset_id = ?1",
+            [preset_id],
             |row| row.get::<_, i64>(0),
         )?;
-        transaction.execute(
-            "INSERT INTO prompt_modules(id, name, content, enabled, position)
-             VALUES (?1, ?2, ?3, 1, ?4)",
-            params![id, name, content, position],
+        tx.execute(
+            "INSERT INTO prompt_preset_modules(id, preset_id, name, content, enabled, position)
+             VALUES (?1, ?2, ?3, ?4, 1, ?5)",
+            params![id, preset_id, name, content, position],
         )?;
-        transaction.commit()?;
+        tx.commit()?;
         Ok(CustomPromptModule {
             id,
             name: name.to_owned(),
@@ -381,19 +1093,20 @@ impl Storage {
         })
     }
 
-    pub fn update_custom_prompt(
+    pub fn update_custom_prompt_in_preset(
         &self,
-        id: &str,
+        preset_id: &str,
+        module_id: &str,
         name: &str,
         content: &str,
         enabled: bool,
     ) -> Result<(), CoreError> {
         let name = validate_prompt_module_name(name)?;
         let changed = self.lock()?.execute(
-            "UPDATE prompt_modules
-             SET name = ?2, content = ?3, enabled = ?4
-             WHERE id = ?1",
-            params![id, name, content, i64::from(enabled)],
+            "UPDATE prompt_preset_modules
+             SET name = ?3, content = ?4, enabled = ?5
+             WHERE id = ?1 AND preset_id = ?2",
+            params![module_id, preset_id, name, content, i64::from(enabled)],
         )?;
         if changed == 0 {
             return Err(CoreError::invalid_input("Prompt module does not exist."));
@@ -401,25 +1114,37 @@ impl Storage {
         Ok(())
     }
 
-    pub fn delete_custom_prompt(&self, id: &str) -> Result<(), CoreError> {
+    pub fn delete_custom_prompt_from_preset(
+        &self,
+        preset_id: &str,
+        module_id: &str,
+    ) -> Result<(), CoreError> {
         let mut connection = self.lock()?;
-        let transaction = connection.transaction()?;
-        if transaction.execute("DELETE FROM prompt_modules WHERE id = ?1", [id])? == 0 {
+        let tx = connection.transaction()?;
+        if tx.execute(
+            "DELETE FROM prompt_preset_modules WHERE id = ?1 AND preset_id = ?2",
+            params![module_id, preset_id],
+        )? == 0
+        {
             return Err(CoreError::invalid_input("Prompt module does not exist."));
         }
-        renumber_prompt_modules(&transaction)?;
-        transaction.commit()?;
+        renumber_prompt_preset_modules(&tx, preset_id)?;
+        tx.commit()?;
         Ok(())
     }
 
-    pub fn reorder_custom_prompts(&self, ordered_ids: &[String]) -> Result<(), CoreError> {
+    pub fn reorder_custom_prompts_in_preset(
+        &self,
+        preset_id: &str,
+        ordered_ids: &[String],
+    ) -> Result<(), CoreError> {
         let mut connection = self.lock()?;
-        let transaction = connection.transaction()?;
+        let tx = connection.transaction()?;
         let current_ids = {
-            let mut statement = transaction
-                .prepare("SELECT id FROM prompt_modules ORDER BY position ASC, id ASC")?;
-            statement
-                .query_map([], |row| row.get::<_, String>(0))?
+            let mut stmt = tx.prepare(
+                "SELECT id FROM prompt_preset_modules WHERE preset_id = ?1 ORDER BY position ASC, id ASC",
+            )?;
+            stmt.query_map([preset_id], |row| row.get::<_, String>(0))?
                 .collect::<Result<Vec<_>, _>>()?
         };
         let requested = ordered_ids.iter().collect::<HashSet<_>>();
@@ -433,14 +1158,14 @@ impl Storage {
             ));
         }
         for (position, id) in ordered_ids.iter().enumerate() {
-            transaction.execute(
-                "UPDATE prompt_modules SET position = ?2 WHERE id = ?1",
+            tx.execute(
+                "UPDATE prompt_preset_modules SET position = ?2 WHERE id = ?1",
                 params![id, -(i64::try_from(position).unwrap_or(i64::MAX)) - 1],
             )?;
         }
         for (position, id) in ordered_ids.iter().enumerate() {
-            transaction.execute(
-                "UPDATE prompt_modules SET position = ?2 WHERE id = ?1",
+            tx.execute(
+                "UPDATE prompt_preset_modules SET position = ?2 WHERE id = ?1",
                 params![
                     id,
                     i64::try_from(position).map_err(|error| {
@@ -449,8 +1174,103 @@ impl Storage {
                 ],
             )?;
         }
-        transaction.commit()?;
+        tx.commit()?;
         Ok(())
+    }
+
+    // --- Legacy / Compatibility Helpers ---
+    pub fn load_prompt_configuration(&self) -> Result<PromptConfiguration, CoreError> {
+        let connection = self.lock()?;
+        let default_id: String = connection.query_row(
+            "SELECT id FROM prompt_presets WHERE is_default = 1 LIMIT 1",
+            [],
+            |row| row.get(0),
+        )?;
+        drop(connection);
+        self.resolve_preset_configuration(&default_id)
+    }
+
+    pub fn save_prompt_fields(&self, configuration: &PromptConfiguration) -> Result<(), CoreError> {
+        let connection = self.lock()?;
+        let default_id: String = connection.query_row(
+            "SELECT id FROM prompt_presets WHERE is_default = 1 LIMIT 1",
+            [],
+            |row| row.get(0),
+        )?;
+        drop(connection);
+        self.update_prompt_preset_fields(
+            &default_id,
+            "Default",
+            &configuration.system_prompt,
+            &configuration.scenario,
+            &configuration.example_dialogue,
+        )?;
+        Ok(())
+    }
+
+    pub fn add_custom_prompt(
+        &self,
+        name: &str,
+        content: &str,
+    ) -> Result<CustomPromptModule, CoreError> {
+        let connection = self.lock()?;
+        let default_id: String = connection.query_row(
+            "SELECT id FROM prompt_presets WHERE is_default = 1 LIMIT 1",
+            [],
+            |row| row.get(0),
+        )?;
+        drop(connection);
+        self.add_custom_prompt_to_preset(&default_id, name, content)
+    }
+
+    pub fn update_custom_prompt(
+        &self,
+        id: &str,
+        name: &str,
+        content: &str,
+        enabled: bool,
+    ) -> Result<(), CoreError> {
+        let name = validate_prompt_module_name(name)?;
+        let changed = self.lock()?.execute(
+            "UPDATE prompt_preset_modules
+             SET name = ?2, content = ?3, enabled = ?4
+             WHERE id = ?1",
+            params![id, name, content, i64::from(enabled)],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::invalid_input("Prompt module does not exist."));
+        }
+        Ok(())
+    }
+
+    pub fn delete_custom_prompt(&self, id: &str) -> Result<(), CoreError> {
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        let preset_id: Option<String> = tx
+            .query_row(
+                "SELECT preset_id FROM prompt_preset_modules WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(preset_id) = preset_id else {
+            return Err(CoreError::invalid_input("Prompt module does not exist."));
+        };
+        tx.execute("DELETE FROM prompt_preset_modules WHERE id = ?1", [id])?;
+        renumber_prompt_preset_modules(&tx, &preset_id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn reorder_custom_prompts(&self, ordered_ids: &[String]) -> Result<(), CoreError> {
+        let connection = self.lock()?;
+        let default_id: String = connection.query_row(
+            "SELECT id FROM prompt_presets WHERE is_default = 1 LIMIT 1",
+            [],
+            |row| row.get(0),
+        )?;
+        drop(connection);
+        self.reorder_custom_prompts_in_preset(&default_id, ordered_ids)
     }
 
     pub(crate) fn load_mcp_config(&self) -> Result<McpConfig, CoreError> {
@@ -1512,23 +2332,42 @@ fn validate_prompt_module_name(name: &str) -> Result<&str, CoreError> {
     Ok(name)
 }
 
-fn renumber_prompt_modules(transaction: &Transaction<'_>) -> Result<(), CoreError> {
+fn validate_entity_name(name: &str, entity_type: &str) -> Result<String, CoreError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(CoreError::invalid_input(format!(
+            "{entity_type} name cannot be empty."
+        )));
+    }
+    if name.chars().count() > 100 {
+        return Err(CoreError::invalid_input(format!(
+            "{entity_type} name cannot exceed 100 characters."
+        )));
+    }
+    Ok(name.to_owned())
+}
+
+fn renumber_prompt_preset_modules(
+    transaction: &Transaction<'_>,
+    preset_id: &str,
+) -> Result<(), CoreError> {
     let ids = {
-        let mut statement =
-            transaction.prepare("SELECT id FROM prompt_modules ORDER BY position ASC, id ASC")?;
+        let mut statement = transaction.prepare(
+            "SELECT id FROM prompt_preset_modules WHERE preset_id = ?1 ORDER BY position ASC, id ASC",
+        )?;
         statement
-            .query_map([], |row| row.get::<_, String>(0))?
+            .query_map([preset_id], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?
     };
     for (position, id) in ids.iter().enumerate() {
         transaction.execute(
-            "UPDATE prompt_modules SET position = ?2 WHERE id = ?1",
+            "UPDATE prompt_preset_modules SET position = ?2 WHERE id = ?1",
             params![id, -(i64::try_from(position).unwrap_or(i64::MAX)) - 1],
         )?;
     }
     for (position, id) in ids.iter().enumerate() {
         transaction.execute(
-            "UPDATE prompt_modules SET position = ?2 WHERE id = ?1",
+            "UPDATE prompt_preset_modules SET position = ?2 WHERE id = ?1",
             params![
                 id,
                 i64::try_from(position).map_err(|error| {
@@ -1537,6 +2376,192 @@ fn renumber_prompt_modules(transaction: &Transaction<'_>) -> Result<(), CoreErro
             ],
         )?;
     }
+    Ok(())
+}
+
+fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS characters (
+           id TEXT PRIMARY KEY,
+           name TEXT NOT NULL,
+           definition TEXT NOT NULL,
+           created_at_ms INTEGER NOT NULL,
+           updated_at_ms INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS personas (
+           id TEXT PRIMARY KEY,
+           name TEXT NOT NULL,
+           content TEXT NOT NULL,
+           created_at_ms INTEGER NOT NULL,
+           updated_at_ms INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS prompt_presets (
+           id TEXT PRIMARY KEY,
+           name TEXT NOT NULL,
+           system_prompt TEXT NOT NULL,
+           scenario TEXT NOT NULL,
+           example_dialogue_json TEXT NOT NULL,
+           is_default INTEGER NOT NULL,
+           created_at_ms INTEGER NOT NULL,
+           updated_at_ms INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS prompt_preset_modules (
+           id TEXT PRIMARY KEY,
+           preset_id TEXT NOT NULL REFERENCES prompt_presets(id) ON DELETE CASCADE,
+           name TEXT NOT NULL,
+           content TEXT NOT NULL,
+           enabled INTEGER NOT NULL,
+           position INTEGER NOT NULL,
+           UNIQUE(preset_id, position)
+         );",
+    )?;
+
+    let mut stmt = connection.prepare("PRAGMA table_info(conversations)")?;
+    let cols = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<HashSet<String>, _>>()?;
+    drop(stmt);
+
+    if !cols.contains("character_id") {
+        connection.execute(
+            "ALTER TABLE conversations ADD COLUMN character_id TEXT REFERENCES characters(id) ON DELETE SET NULL",
+            [],
+        )?;
+    }
+    if !cols.contains("persona_id") {
+        connection.execute(
+            "ALTER TABLE conversations ADD COLUMN persona_id TEXT REFERENCES personas(id) ON DELETE SET NULL",
+            [],
+        )?;
+    }
+    if !cols.contains("prompt_preset_id") {
+        connection.execute(
+            "ALTER TABLE conversations ADD COLUMN prompt_preset_id TEXT REFERENCES prompt_presets(id)",
+            [],
+        )?;
+    }
+
+    let has_old_prompt_config: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='prompt_configuration')",
+        [],
+        |row| row.get(0),
+    )?;
+
+    let now = now_ms()?;
+
+    if has_old_prompt_config {
+        let tx = connection.transaction()?;
+        let old_config = tx
+            .query_row(
+                "SELECT system_prompt, character_name, character_definition,
+                        persona_name, persona_content, scenario, example_dialogue_json
+                 FROM prompt_configuration WHERE id = 1",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, String>(6)?,
+                    ))
+                },
+            )
+            .optional()?;
+
+        if let Some((system_prompt, char_name, char_def, p_name, p_content, scenario, examples)) =
+            old_config
+        {
+            let migrated_char_id = if !char_name.trim().is_empty() || !char_def.trim().is_empty() {
+                let id = Uuid::new_v4().to_string();
+                let name = if char_name.trim().is_empty() {
+                    "Default Character".to_owned()
+                } else {
+                    char_name.trim().to_owned()
+                };
+                tx.execute(
+                    "INSERT INTO characters(id, name, definition, created_at_ms, updated_at_ms)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![id, name, char_def, now, now],
+                )?;
+                Some(id)
+            } else {
+                None
+            };
+
+            let migrated_persona_id = if !p_name.trim().is_empty() || !p_content.trim().is_empty() {
+                let id = Uuid::new_v4().to_string();
+                let name = if p_name.trim().is_empty() {
+                    "Default Persona".to_owned()
+                } else {
+                    p_name.trim().to_owned()
+                };
+                tx.execute(
+                    "INSERT INTO personas(id, name, content, created_at_ms, updated_at_ms)
+                         VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![id, name, p_content, now, now],
+                )?;
+                Some(id)
+            } else {
+                None
+            };
+
+            let default_preset_id = Uuid::new_v4().to_string();
+            tx.execute(
+                "INSERT INTO prompt_presets(id, name, system_prompt, scenario, example_dialogue_json, is_default, created_at_ms, updated_at_ms)
+                 VALUES (?1, 'Default', ?2, ?3, ?4, 1, ?5, ?6)",
+                params![default_preset_id, system_prompt, scenario, examples, now, now],
+            )?;
+
+            let has_old_modules: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='prompt_modules')",
+                [],
+                |row| row.get(0),
+            )?;
+            if has_old_modules {
+                tx.execute(
+                    "INSERT OR IGNORE INTO prompt_preset_modules(id, preset_id, name, content, enabled, position)
+                     SELECT id, ?1, name, content, enabled, position FROM prompt_modules",
+                    params![default_preset_id],
+                )?;
+                tx.execute("DROP TABLE prompt_modules", [])?;
+            }
+
+            tx.execute(
+                "UPDATE conversations
+                 SET character_id = ?1, persona_id = ?2, prompt_preset_id = ?3
+                 WHERE prompt_preset_id IS NULL OR prompt_preset_id = ''",
+                params![migrated_char_id, migrated_persona_id, default_preset_id],
+            )?;
+
+            tx.execute("DROP TABLE prompt_configuration", [])?;
+        }
+        tx.commit()?;
+    }
+
+    let has_default: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM prompt_presets WHERE is_default = 1)",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_default {
+        let default_preset_id = Uuid::new_v4().to_string();
+        connection.execute(
+            "INSERT INTO prompt_presets(id, name, system_prompt, scenario, example_dialogue_json, is_default, created_at_ms, updated_at_ms)
+             VALUES (?1, 'Default', ?2, '', '[]', 1, ?3, ?4)",
+            params![default_preset_id, DEFAULT_SYSTEM_PROMPT, now, now],
+        )?;
+    }
+
+    connection.execute(
+        "UPDATE conversations
+         SET prompt_preset_id = (SELECT id FROM prompt_presets WHERE is_default = 1 LIMIT 1)
+         WHERE prompt_preset_id IS NULL OR prompt_preset_id = ''",
+        [],
+    )?;
+
     Ok(())
 }
 
@@ -1830,20 +2855,12 @@ mod tests {
     #[test]
     fn prompt_configuration_and_module_order_survive_restart() {
         let directory = tempfile::tempdir().unwrap();
-        let (a_id, b_id, c_id);
+        let (a_id, b_id, c_id, char_id, persona_id);
         {
             let storage = Storage::open(directory.path()).unwrap();
             let mut configuration = storage.load_prompt_configuration().unwrap();
             assert_eq!(configuration.system_prompt, "You are a helpful assistant.");
             configuration.system_prompt = "系统 👋".to_owned();
-            configuration.character = Some(CharacterPrompt {
-                name: "角色".to_owned(),
-                definition: "第一行\n第二行".to_owned(),
-            });
-            configuration.persona = Some(PersonaPrompt {
-                name: "ユーザー".to_owned(),
-                content: "persona content".to_owned(),
-            });
             configuration.scenario = "场景".to_owned();
             configuration.example_dialogue = vec![
                 ExampleDialogueTurn {
@@ -1856,6 +2873,13 @@ mod tests {
                 },
             ];
             storage.save_prompt_fields(&configuration).unwrap();
+
+            let character = storage.create_character("角色", "第一行\n第二行").unwrap();
+            char_id = character.id;
+            let persona = storage
+                .create_persona("ユーザー", "persona content")
+                .unwrap();
+            persona_id = persona.id;
 
             let a = storage.add_custom_prompt("A", "alpha").unwrap();
             let b = storage.add_custom_prompt("B", "beta").unwrap();
@@ -1872,12 +2896,14 @@ mod tests {
         let reopened = Storage::open(directory.path()).unwrap();
         let configuration = reopened.load_prompt_configuration().unwrap();
         assert_eq!(configuration.system_prompt, "系统 👋");
-        assert_eq!(
-            configuration.character.unwrap().definition,
-            "第一行\n第二行"
-        );
-        assert_eq!(configuration.persona.unwrap().name, "ユーザー");
+        assert_eq!(configuration.scenario, "场景");
         assert_eq!(configuration.example_dialogue.len(), 2);
+
+        let char_loaded = reopened.get_character(&char_id).unwrap().unwrap();
+        assert_eq!(char_loaded.definition, "第一行\n第二行");
+        let persona_loaded = reopened.get_persona(&persona_id).unwrap().unwrap();
+        assert_eq!(persona_loaded.name, "ユーザー");
+
         assert_eq!(
             configuration
                 .custom_modules
@@ -2324,5 +3350,282 @@ mod tests {
         // C was added, so file & row must exist
         assert!(path_c.exists(), "Asset C should exist");
         assert!(storage.get_asset(&asset_c.id).unwrap().is_some());
+    }
+
+    #[test]
+    fn phase7_to_phase11_migration_test() {
+        let directory = tempfile::tempdir().unwrap();
+        let db_path = directory.path().join("kevera.sqlite3");
+
+        // Set up old Phase 7 schema directly
+        {
+            let connection = rusqlite::Connection::open(&db_path).unwrap();
+            connection
+                .execute_batch(
+                    "CREATE TABLE conversations (
+                       id TEXT PRIMARY KEY,
+                       title TEXT NOT NULL,
+                       created_at_ms INTEGER NOT NULL,
+                       updated_at_ms INTEGER NOT NULL
+                     );
+                     CREATE TABLE prompt_configuration (
+                       id INTEGER PRIMARY KEY CHECK(id = 1),
+                       system_prompt TEXT NOT NULL,
+                       character_name TEXT NOT NULL,
+                       character_definition TEXT NOT NULL,
+                       persona_name TEXT NOT NULL,
+                       persona_content TEXT NOT NULL,
+                       scenario TEXT NOT NULL,
+                       example_dialogue_json TEXT NOT NULL
+                     );
+                     CREATE TABLE prompt_modules (
+                       id TEXT PRIMARY KEY,
+                       name TEXT NOT NULL,
+                       content TEXT NOT NULL,
+                       enabled INTEGER NOT NULL,
+                       position INTEGER NOT NULL
+                     );
+                     INSERT INTO prompt_configuration VALUES (
+                       1,
+                       'Migrated System Prompt',
+                       'Alice',
+                       'Alice is a detective.',
+                       'Bob',
+                       'Bob is a witness.',
+                       'Crime scene',
+                       '[{\"role\":\"user\",\"content\":\"Hello\"},{\"role\":\"assistant\",\"content\":\"Hi\"}]'
+                     );
+                     INSERT INTO prompt_modules VALUES (
+                       'mod-1', 'Rules', 'Be polite', 1, 0
+                     );
+                     INSERT INTO conversations VALUES (
+                       'conv-1', 'Test Conv', 1000, 1000
+                     );",
+                )
+                .unwrap();
+        }
+
+        // Open with Phase 11 Storage::open
+        let storage = Storage::open(directory.path()).unwrap();
+
+        // 1. Verify Character was migrated
+        let characters = storage.list_characters().unwrap();
+        assert_eq!(characters.len(), 1);
+        assert_eq!(characters[0].name, "Alice");
+        assert_eq!(characters[0].definition, "Alice is a detective.");
+
+        // 2. Verify Persona was migrated
+        let personas = storage.list_personas().unwrap();
+        assert_eq!(personas.len(), 1);
+        assert_eq!(personas[0].name, "Bob");
+        assert_eq!(personas[0].content, "Bob is a witness.");
+
+        // 3. Verify Default PromptPreset was migrated with modules
+        let presets = storage.list_prompt_presets().unwrap();
+        assert_eq!(presets.len(), 1);
+        assert_eq!(presets[0].name, "Default");
+        assert!(presets[0].is_default);
+
+        let default_preset = storage.get_prompt_preset(&presets[0].id).unwrap().unwrap();
+        assert_eq!(default_preset.system_prompt, "Migrated System Prompt");
+        assert_eq!(default_preset.scenario, "Crime scene");
+        assert_eq!(default_preset.example_dialogue.len(), 2);
+        assert_eq!(default_preset.custom_modules.len(), 1);
+        assert_eq!(default_preset.custom_modules[0].name, "Rules");
+        assert_eq!(default_preset.custom_modules[0].content, "Be polite");
+
+        // 4. Verify conversation bindings were migrated
+        let convs = storage.list_conversations().unwrap();
+        assert_eq!(convs.len(), 1);
+        assert_eq!(convs[0].character_id, Some(characters[0].id.clone()));
+        assert_eq!(convs[0].persona_id, Some(personas[0].id.clone()));
+        assert_eq!(convs[0].prompt_preset_id, default_preset.id);
+
+        // 5. Verify resolved prompt configuration matches original assembly
+        let resolved = storage.resolve_prompt_configuration("conv-1").unwrap();
+        assert_eq!(resolved.system_prompt, "Migrated System Prompt");
+        assert_eq!(resolved.character.as_ref().unwrap().name, "Alice");
+        assert_eq!(
+            resolved.character.as_ref().unwrap().definition,
+            "Alice is a detective."
+        );
+        assert_eq!(resolved.persona.as_ref().unwrap().name, "Bob");
+        assert_eq!(
+            resolved.persona.as_ref().unwrap().content,
+            "Bob is a witness."
+        );
+        assert_eq!(resolved.scenario, "Crime scene");
+        assert_eq!(resolved.example_dialogue.len(), 2);
+        assert_eq!(resolved.custom_modules.len(), 1);
+
+        // 6. Test idempotency on reopen
+        drop(storage);
+        let reopened = Storage::open(directory.path()).unwrap();
+        assert_eq!(reopened.list_characters().unwrap().len(), 1);
+        assert_eq!(reopened.list_personas().unwrap().len(), 1);
+        assert_eq!(reopened.list_prompt_presets().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn migration_empty_character_and_persona_does_not_create_garbage() {
+        let directory = tempfile::tempdir().unwrap();
+        let db_path = directory.path().join("kevera.sqlite3");
+
+        {
+            let connection = rusqlite::Connection::open(&db_path).unwrap();
+            connection
+                .execute_batch(
+                    "CREATE TABLE conversations (
+                       id TEXT PRIMARY KEY,
+                       title TEXT NOT NULL,
+                       created_at_ms INTEGER NOT NULL,
+                       updated_at_ms INTEGER NOT NULL
+                     );
+                     CREATE TABLE prompt_configuration (
+                       id INTEGER PRIMARY KEY CHECK(id = 1),
+                       system_prompt TEXT NOT NULL,
+                       character_name TEXT NOT NULL,
+                       character_definition TEXT NOT NULL,
+                       persona_name TEXT NOT NULL,
+                       persona_content TEXT NOT NULL,
+                       scenario TEXT NOT NULL,
+                       example_dialogue_json TEXT NOT NULL
+                     );
+                     INSERT INTO prompt_configuration VALUES (
+                       1, 'Only System', '', '', '  ', '', '', '[]'
+                     );
+                     INSERT INTO conversations VALUES (
+                       'conv-1', 'Test Conv', 1000, 1000
+                     );",
+                )
+                .unwrap();
+        }
+
+        let storage = Storage::open(directory.path()).unwrap();
+        assert!(storage.list_characters().unwrap().is_empty());
+        assert!(storage.list_personas().unwrap().is_empty());
+
+        let convs = storage.list_conversations().unwrap();
+        assert_eq!(convs.len(), 1);
+        assert_eq!(convs[0].character_id, None);
+        assert_eq!(convs[0].persona_id, None);
+    }
+
+    #[test]
+    fn character_crud_and_cascade_null() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+
+        let c = storage.create_character("Hero", "Courageous").unwrap();
+        assert_eq!(c.name, "Hero");
+        assert_eq!(c.definition, "Courageous");
+
+        let updated = storage
+            .update_character(&c.id, "Super Hero", "Braver")
+            .unwrap();
+        assert_eq!(updated.name, "Super Hero");
+        assert_eq!(updated.definition, "Braver");
+
+        let dup = storage.duplicate_character(&c.id).unwrap();
+        assert_eq!(dup.name, "Super Hero Copy");
+        assert_ne!(dup.id, c.id);
+
+        let conv = storage
+            .create_conversation_with_profile("Chat", Some(&c.id), None, None)
+            .unwrap();
+        assert_eq!(conv.character_id, Some(c.id.clone()));
+
+        // Delete character -> conversation character_id becomes NULL
+        storage.delete_character(&c.id).unwrap();
+        assert!(storage.get_character(&c.id).unwrap().is_none());
+
+        let loaded_conv = storage
+            .list_conversations()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == conv.id)
+            .unwrap();
+        assert_eq!(loaded_conv.character_id, None);
+    }
+
+    #[test]
+    fn persona_crud_and_cascade_null() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+
+        let p = storage.create_persona("Player 1", "Level 10").unwrap();
+        assert_eq!(p.name, "Player 1");
+
+        let dup = storage.duplicate_persona(&p.id).unwrap();
+        assert_eq!(dup.name, "Player 1 Copy");
+        assert_ne!(dup.id, p.id);
+
+        let conv = storage
+            .create_conversation_with_profile("Chat", None, Some(&p.id), None)
+            .unwrap();
+        assert_eq!(conv.persona_id, Some(p.id.clone()));
+
+        storage.delete_persona(&p.id).unwrap();
+        assert!(storage.get_persona(&p.id).unwrap().is_none());
+
+        let loaded_conv = storage
+            .list_conversations()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == conv.id)
+            .unwrap();
+        assert_eq!(loaded_conv.persona_id, None);
+    }
+
+    #[test]
+    fn prompt_preset_crud_and_delete_rebinds_to_default() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+
+        let default_preset_id = storage.list_prompt_presets().unwrap()[0].id.clone();
+
+        // Default preset cannot be deleted
+        let err = storage.delete_prompt_preset(&default_preset_id);
+        assert!(err.is_err());
+
+        // Create custom preset with modules
+        let custom = storage
+            .create_prompt_preset("RPG Mode", "You are DM", "Dungeon", &[])
+            .unwrap();
+        storage
+            .add_custom_prompt_to_preset(&custom.id, "Lore", "Ancient kingdom")
+            .unwrap();
+
+        // Duplicate custom preset deep-copies module
+        let duplicated = storage.duplicate_prompt_preset(&custom.id).unwrap();
+        assert_eq!(duplicated.name, "RPG Mode Copy");
+        assert_eq!(duplicated.custom_modules.len(), 1);
+        assert_ne!(
+            duplicated.custom_modules[0].id,
+            storage
+                .get_prompt_preset(&custom.id)
+                .unwrap()
+                .unwrap()
+                .custom_modules[0]
+                .id
+        );
+
+        // Bind conversation to custom preset
+        let conv = storage
+            .create_conversation_with_profile("Game", None, None, Some(&custom.id))
+            .unwrap();
+        assert_eq!(conv.prompt_preset_id, custom.id);
+
+        // Delete custom preset -> conversation rebinds to default
+        storage.delete_prompt_preset(&custom.id).unwrap();
+        assert!(storage.get_prompt_preset(&custom.id).unwrap().is_none());
+
+        let loaded_conv = storage
+            .list_conversations()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == conv.id)
+            .unwrap();
+        assert_eq!(loaded_conv.prompt_preset_id, default_preset_id);
     }
 }

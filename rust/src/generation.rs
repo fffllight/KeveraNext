@@ -589,7 +589,7 @@ impl CoreInner {
         current_user_input: &str,
         current_user_message_id: Option<&str>,
     ) -> Result<PromptAssembly, CoreError> {
-        let configuration = self.storage.load_prompt_configuration()?;
+        let configuration = self.storage.resolve_prompt_configuration(conversation_id)?;
         let messages = self.storage.load_messages(conversation_id)?;
         let projected = ContextProjection::project(messages, current_user_message_id)?;
         Ok(PromptAssembler::assemble(
@@ -597,6 +597,22 @@ impl CoreInner {
             projected,
             current_user_input,
         ))
+    }
+
+    pub fn update_conversation_profile(
+        &self,
+        conversation_id: &str,
+        character_id: Option<&str>,
+        persona_id: Option<&str>,
+        prompt_preset_id: &str,
+    ) -> Result<(), CoreError> {
+        self.ensure_conversation_not_busy(conversation_id)?;
+        self.storage.update_conversation_profile(
+            conversation_id,
+            character_id,
+            persona_id,
+            prompt_preset_id,
+        )
     }
 
     pub fn cancel_generation(&self, generation_id: &str) -> Result<bool, CoreError> {
@@ -1217,7 +1233,6 @@ mod tests {
     use crate::{
         domain::{MessageRole, MessageStatus},
         error::CoreErrorKind,
-        prompt::CharacterPrompt,
         provider::{ProviderFuture, ProviderStream},
     };
     use tokio::{
@@ -3640,13 +3655,14 @@ mod tests {
         let messages = core.storage.load_messages(&conv_id).unwrap();
         let old_a_id = messages[1].id.clone();
 
-        // Update prompt configuration (Character = Pirate)
-        let mut config = core.storage.load_prompt_configuration().unwrap();
-        config.character = Some(CharacterPrompt {
-            name: "Captain".into(),
-            definition: "You are a pirate captain.".into(),
-        });
-        core.storage.save_prompt_fields(&config).unwrap();
+        // Bind character (Captain) to the conversation
+        let character = core
+            .storage
+            .create_character("Captain", "You are a pirate captain.")
+            .unwrap();
+        let preset_id = core.storage.list_prompt_presets().unwrap()[0].id.clone();
+        core.update_conversation_profile(&conv_id, Some(&character.id), None, &preset_id)
+            .unwrap();
 
         // Regenerate assistant
         let (s2, mut r2) = mpsc::unbounded_channel();
@@ -4095,5 +4111,77 @@ mod tests {
             other => panic!("expected text part, got {:?}", other),
         }
         assert_eq!(msgs[1].status, MessageStatus::Complete);
+    }
+
+    #[tokio::test]
+    async fn update_conversation_profile_busy_guard_test() {
+        let (_dir, core, conv_id) = test_core();
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "Start".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+
+        let default_preset_id = core.storage.list_prompt_presets().unwrap()[0].id.clone();
+
+        // While active, updating profile on this conversation must return ConversationBusy
+        let err = core.update_conversation_profile(&conv_id, None, None, &default_preset_id);
+        assert!(err.is_err());
+        assert_eq!(
+            err.unwrap_err().kind,
+            crate::error::CoreErrorKind::ConversationBusy
+        );
+
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+
+        // Once completed, updating profile succeeds
+        let char = core
+            .storage
+            .create_character("Sensei", "Wise teacher")
+            .unwrap();
+        assert!(
+            core.update_conversation_profile(&conv_id, Some(&char.id), None, &default_preset_id)
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn conversation_profile_switch_changes_prompt_assembly() {
+        let (_dir, core, conv_id) = test_core();
+
+        let default_preset_id = core.storage.list_prompt_presets().unwrap()[0].id.clone();
+        let char_a = core
+            .storage
+            .create_character("Hero", "Hero definition")
+            .unwrap();
+        let char_b = core
+            .storage
+            .create_character("Villain", "Villain definition")
+            .unwrap();
+
+        core.update_conversation_profile(&conv_id, Some(&char_a.id), None, &default_preset_id)
+            .unwrap();
+        let insp_a = core.inspect_prompt(&conv_id, "hello").unwrap();
+        assert!(insp_a.iter().any(|e| e.content.contains("Hero definition")));
+        assert!(
+            !insp_a
+                .iter()
+                .any(|e| e.content.contains("Villain definition"))
+        );
+
+        // Switch to char_b
+        core.update_conversation_profile(&conv_id, Some(&char_b.id), None, &default_preset_id)
+            .unwrap();
+        let insp_b = core.inspect_prompt(&conv_id, "hello").unwrap();
+        assert!(
+            insp_b
+                .iter()
+                .any(|e| e.content.contains("Villain definition"))
+        );
+        assert!(!insp_b.iter().any(|e| e.content.contains("Hero definition")));
     }
 }

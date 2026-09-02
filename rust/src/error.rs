@@ -13,6 +13,7 @@ pub enum CoreErrorKind {
     InvalidInput,
     Internal,
     ConversationBusy,
+    NotFound,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,6 +109,14 @@ impl CoreError {
             kind: CoreErrorKind::ConversationBusy,
             user_message: "Conversation is currently generating. Please stop it first.".to_owned(),
             debug_context: "conversation has active generation".to_owned(),
+        }
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::NotFound,
+            user_message: message.into(),
+            debug_context: "entity not found".to_owned(),
         }
     }
 }
