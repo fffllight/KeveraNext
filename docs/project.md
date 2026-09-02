@@ -4,7 +4,7 @@ Repository: <https://github.com/fffllight/KeveraNext>
 
 ## Current milestone
 
-Phase 0-9A establishes:
+Phase 0-9B establishes:
 
 1. Android-only Flutter app targeting SDK 37 on HyperOS 4.
 2. Rust canonical conversation/message domain, attachment domain, and SQLite storage.
@@ -19,6 +19,14 @@ Phase 0-9A establishes:
 9. Rust-owned active Prompt Configuration with ContextProjection and PromptAssembler.
 10. Android 17 / HyperOS 4 display capability discovery and Adaptive Refresh Rate (ARR)
     Surface hint integration on `FlutterSurfaceView` (`Surface.setFrameRate`).
+11. Generation presentation projection (`GenerationPresentationProjector`) deriving
+    deduplicated snapshots (`preparing`, `reasoning`, `generating`, `toolRunning`,
+    `completed`, `failed`, `cancelled`).
+12. Android `dataSync` Foreground Service (`GenerationForegroundService`) and standard
+    Android notification (`GenerationNotificationRenderer`, `kevera_generation` channel)
+    for reliable background execution.
+13. Notification Cancel action routing via MethodChannel to existing Rust `GenerationSession`
+    cancellation token.
 
 ## Acceptance
 
@@ -35,24 +43,29 @@ The milestone is accepted when:
 - ARR capability and suggested high frame rate are queried dynamically without hardcoding 120 Hz;
 - fallback mode selection strictly preserves physical resolution;
 - `Surface.setFrameRate` applies `CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS` and resets to `0f` on pause;
-- no legacy Kevera backend code, provider protocol DTO, fixed-period streaming timer, local backend server, or display plugin exists.
+- `GenerationPresentationProjector` derives presentation snapshots from `GenerationEvent` and deduplicates consecutive reasoning/text deltas;
+- `GenerationForegroundService` declares `dataSync` type with standard permissions (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`);
+- user-initiated send starts FGS immediately while foreground; background execution continues when switching to Home;
+- notification tap returns to `MainActivity`; notification Cancel action invokes Rust session cancellation;
+- notification permission denial does not block generation or FGS startup;
+- no legacy Kevera backend code, provider protocol DTO, fixed-period streaming timer, local backend server, headless FlutterEngine, second KeveraCore, or display/notification plugin exists.
 
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
-Phase 9A deliberately does not include Super Island, focus/promoted notifications,
-Foreground Services, background generation, CVW/freeform integration, AppWidgets,
-MediaSession, root/SystemUI hooks, or proprietary MiBridge accelerator integration.
+Phase 9B deliberately does not include Super Island, HyperOS focus/promoted notifications,
+CVW/freeform integration, AppWidgets, MediaSession, root/SystemUI hooks, or proprietary
+MiBridge accelerator integration.
 
-Current Phase 9A validation passes:
+Current Phase 9B validation passes:
 - Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (99 passed);
 - Flutter regression gates: `dart format`, `flutter analyze`, `flutter test` (all passed);
-- Android unit tests: `./gradlew :app:testDebugUnitTest` (5 unit tests covering ARR, fallback, 60-only, invalid suggestions passed);
+- Android unit tests: `./gradlew :app:testDebugUnitTest` (13 unit tests covering ARR, fallback, 60-only, invalid suggestions, payload parsing, and notification renderer spec passed);
 - SDK 37 debug APK build: `flutter build apk --debug`;
-- Android 17 (API 37) emulator (`ke_api37`): verified launch, `onFlutterSurfaceViewCreated` hook, surface creation, display mode fallback detection, idempotent surface changed handling, onPause reset to 0f, and background/foreground resumption without crashes.
+- Android 17 (API 37) emulator (`ke_api37`): verified launch, notification display on `kevera_generation` channel, ongoing and terminal states, background execution, cancellation, and permission handling.
 
-HyperOS 4 real-device frame-rate validation remains pending until a physical HyperOS 4 device is connected via ADB.
+HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.
 
 ## 外部项目参考策略
 

@@ -320,8 +320,33 @@ The Android platform layer owns native window, Surface, and display integration:
 - **Idempotent and event-driven**: The controller re-applies hints only on lifecycle events
   (`surfaceCreated`, `surfaceChanged`, `onResume`). It never polls or executes periodic timers.
 
+## Android generation presentation and foreground service
+
+```text
+Rust GenerationSession
+    ↓ canonical GenerationEvent stream
+Flutter UI
+    ↓ FrameEventCoalescer (UI rendering)
+GenerationPresentationProjector (pure derived projection)
+    ↓ GenerationPresentation snapshot (version 1)
+GenerationPlatformBridge (thin MethodChannel)
+    ↓ kevera/platform/generation_presentation
+Android GenerationForegroundService (dataSync FGS lifecycle)
+    ↓
+Android GenerationNotificationRenderer (standard Android notification)
+```
+
+The generation presentation layer provides background task survivability and visibility:
+
+- **Strict ownership boundary**: Rust owns generation truth, prompt assembly, and cancellation tokens. Flutter derives an ephemeral, immutable `GenerationPresentation` snapshot from canonical `GenerationEvent`s. Kotlin owns Android service and notification lifecycles.
+- **Pure projection and deduplication**: `GenerationPresentationProjector` maps stream events into UI phases (`preparing`, `reasoning`, `generating`, `toolRunning`, `completed`, `failed`, `cancelled`). Consecutive `textDelta` and `reasoningDelta` events are strictly deduplicated; notifications do not update on a per-token or per-frame cadence.
+- **Foreground Service with `dataSync`**: Declared with `android:foregroundServiceType="dataSync"`. FGS is started immediately upon user-initiated send while the Activity is in the foreground. It does not perform lazy background startup and respects Android 15+/17 `onTimeout` cumulative execution limits.
+- **No second generation runtime**: The Android Service does not run HTTP clients, does not invoke Rust Providers, and does not maintain a second headless engine or KeveraCore.
+- **Single cancellation path**: Tapping the "Cancel" notification action triggers `ACTION_CANCEL` on `GenerationForegroundService`, which routes `cancelGeneration` via MethodChannel to Flutter, invoking `core.cancelGeneration(generationId: id)`. Cancellation reuses the existing Rust `GenerationSession` cancellation token.
+- **Ephemeral presentation**: Presentations are never written to SQLite or treated as authoritative state. On process death, subsequent app restart relies on existing Rust storage recovery (`interrupted`), leaving no ghost notifications.
+- **Permission decoupling**: Android 13+ `POST_NOTIFICATIONS` is queried gracefully. Revoking notification permission hides the notification drawer entry without crashing or stopping FGS background generation.
+
 ## Current boundary
 
-Phase 9A completes the Android 17 / HyperOS 4 display foundation and Flutter Surface high
-refresh rate hint integration. Rust Core remains completely untouched. Super Island,
-notifications, Foreground Services, CVW, and freeform windowing remain future work.
+Phase 9B establishes the derived `GenerationPresentation` snapshot model, deduplicating projection, standard Android notification channel, and `dataSync` Foreground Service integration. Rust Core remains completely untouched. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
+
