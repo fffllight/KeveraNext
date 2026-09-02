@@ -1,0 +1,84 @@
+use std::fmt;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoreErrorKind {
+    Network,
+    Authentication,
+    RateLimit,
+    Provider,
+    Protocol,
+    Tool,
+    Storage,
+    Cancelled,
+    InvalidInput,
+    Internal,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoreError {
+    pub kind: CoreErrorKind,
+    pub user_message: String,
+    pub debug_context: String,
+}
+
+impl CoreError {
+    pub fn invalid_input(message: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::InvalidInput,
+            user_message: message.into(),
+            debug_context: "input validation failed".to_owned(),
+        }
+    }
+
+    pub fn storage(context: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::Storage,
+            user_message: "Could not access local conversations.".to_owned(),
+            debug_context: context.into(),
+        }
+    }
+
+    pub fn internal(context: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::Internal,
+            user_message: "Kevera could not complete that operation.".to_owned(),
+            debug_context: context.into(),
+        }
+    }
+
+    pub fn provider(context: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::Provider,
+            user_message: "The model provider could not complete the response.".to_owned(),
+            debug_context: context.into(),
+        }
+    }
+
+    pub fn protocol(context: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::Protocol,
+            user_message: "The model provider returned an incomplete response.".to_owned(),
+            debug_context: context.into(),
+        }
+    }
+}
+
+impl fmt::Display for CoreError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.user_message)
+    }
+}
+
+impl std::error::Error for CoreError {}
+
+impl From<rusqlite::Error> for CoreError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::storage(error.to_string())
+    }
+}
+
+impl From<std::io::Error> for CoreError {
+    fn from(error: std::io::Error) -> Self {
+        Self::storage(error.to_string())
+    }
+}
