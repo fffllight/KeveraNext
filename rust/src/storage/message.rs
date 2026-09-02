@@ -1,0 +1,77 @@
+use rusqlite::{Connection, Transaction, params};
+
+use super::Storage;
+use crate::{
+    domain::{Message, MessagePart, MessageRole, MessageStatus},
+    error::CoreError,
+};
+
+impl Storage {
+    pub fn load_messages(&self, conversation_id: &str) -> Result<Vec<Message>, CoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, generation_id, role, status, created_at_ms
+             FROM messages
+             WHERE conversation_id = ?1
+             ORDER BY position ASC",
+        )?;
+        let rows = statement.query_map([conversation_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        })?;
+        let records = rows.collect::<Result<Vec<_>, _>>()?;
+        let mut messages = Vec::with_capacity(records.len());
+        for (id, generation_id, role, status, created_at_ms) in records {
+            let role = MessageRole::parse(&role)
+                .ok_or_else(|| CoreError::storage(format!("unknown message role for {id}")))?;
+            let status = MessageStatus::parse(&status)
+                .ok_or_else(|| CoreError::storage(format!("unknown message status for {id}")))?;
+            messages.push(Message {
+                parts: load_parts(&connection, &id)?,
+                id,
+                conversation_id: conversation_id.to_owned(),
+                generation_id,
+                role,
+                status,
+                created_at_ms,
+            });
+        }
+        Ok(messages)
+    }
+}
+
+pub(super) fn load_parts(
+    connection: &Connection,
+    message_id: &str,
+) -> Result<Vec<MessagePart>, CoreError> {
+    let mut statement = connection.prepare(
+        "SELECT part_json FROM message_parts WHERE message_id = ?1 ORDER BY part_index ASC",
+    )?;
+    let rows = statement.query_map([message_id], |row| row.get::<_, String>(0))?;
+    rows.map(|row| {
+        let json = row?;
+        serde_json::from_str(&json).map_err(|error| CoreError::storage(error.to_string()))
+    })
+    .collect()
+}
+
+pub(super) fn insert_parts(
+    transaction: &Transaction<'_>,
+    message_id: &str,
+    parts: &[MessagePart],
+) -> Result<(), CoreError> {
+    for (index, part) in parts.iter().enumerate() {
+        let json =
+            serde_json::to_string(part).map_err(|error| CoreError::storage(error.to_string()))?;
+        transaction.execute(
+            "INSERT INTO message_parts(message_id, part_index, part_json) VALUES (?1, ?2, ?3)",
+            params![message_id, index as i64, json],
+        )?;
+    }
+    Ok(())
+}

@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1462419929;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -61215107;
 
 // Section: executor
 
@@ -48,61 +48,6 @@ flutter_rust_bridge::frb_generated_default_handler!();
 
 // Section: wire_funcs
 
-fn wire__crate__api__core__KeveraCore_add_custom_prompt_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "KeveraCore_add_custom_prompt",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
-            >>::sse_decode(&mut deserializer);
-            let api_name = <String>::sse_decode(&mut deserializer);
-            let api_content = <String>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, crate::error::CoreError>((move || {
-                    let mut api_that_guard = None;
-                    let decode_indices_ =
-                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
-                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, false,
-                            ),
-                        ]);
-                    for i in decode_indices_ {
-                        match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
-                            _ => unreachable!(),
-                        }
-                    }
-                    let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::api::core::KeveraCore::add_custom_prompt(
-                        &*api_that_guard,
-                        api_name,
-                        api_content,
-                    )?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
 fn wire__crate__api__core__KeveraCore_add_custom_prompt_to_preset_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -868,59 +813,6 @@ fn wire__crate__api__core__KeveraCore_delete_conversation_impl(
                     let output_ok = crate::api::core::KeveraCore::delete_conversation(
                         &*api_that_guard,
                         api_conversation_id,
-                    )?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
-fn wire__crate__api__core__KeveraCore_delete_custom_prompt_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "KeveraCore_delete_custom_prompt",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
-            >>::sse_decode(&mut deserializer);
-            let api_id = <String>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, crate::error::CoreError>((move || {
-                    let mut api_that_guard = None;
-                    let decode_indices_ =
-                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
-                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, false,
-                            ),
-                        ]);
-                    for i in decode_indices_ {
-                        match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
-                            _ => unreachable!(),
-                        }
-                    }
-                    let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::api::core::KeveraCore::delete_custom_prompt(
-                        &*api_that_guard,
-                        api_id,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -1989,56 +1881,6 @@ fn wire__crate__api__core__KeveraCore_load_messages_impl(
         },
     )
 }
-fn wire__crate__api__core__KeveraCore_load_prompt_configuration_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "KeveraCore_load_prompt_configuration",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
-            >>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, crate::error::CoreError>((move || {
-                    let mut api_that_guard = None;
-                    let decode_indices_ =
-                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
-                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, false,
-                            ),
-                        ]);
-                    for i in decode_indices_ {
-                        match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
-                            _ => unreachable!(),
-                        }
-                    }
-                    let api_that_guard = api_that_guard.unwrap();
-                    let output_ok =
-                        crate::api::core::KeveraCore::load_prompt_configuration(&*api_that_guard)?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
 fn wire__crate__api__core__KeveraCore_mcp_status_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2298,59 +2140,6 @@ fn wire__crate__api__core__KeveraCore_regenerate_assistant_impl(
         },
     )
 }
-fn wire__crate__api__core__KeveraCore_reorder_custom_prompts_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "KeveraCore_reorder_custom_prompts",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
-            >>::sse_decode(&mut deserializer);
-            let api_ordered_ids = <Vec<String>>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, crate::error::CoreError>((move || {
-                    let mut api_that_guard = None;
-                    let decode_indices_ =
-                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
-                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, false,
-                            ),
-                        ]);
-                    for i in decode_indices_ {
-                        match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
-                            _ => unreachable!(),
-                        }
-                    }
-                    let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::api::core::KeveraCore::reorder_custom_prompts(
-                        &*api_that_guard,
-                        api_ordered_ids,
-                    )?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
 fn wire__crate__api__core__KeveraCore_reorder_custom_prompts_in_preset_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2459,60 +2248,6 @@ fn wire__crate__api__core__KeveraCore_retry_generation_impl(
                         api_conversation_id,
                         api_assistant_message_id,
                         api_sink,
-                    )?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
-fn wire__crate__api__core__KeveraCore_save_prompt_configuration_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "KeveraCore_save_prompt_configuration",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
-            >>::sse_decode(&mut deserializer);
-            let api_input =
-                <crate::api::core::PromptConfigurationInput>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, crate::error::CoreError>((move || {
-                    let mut api_that_guard = None;
-                    let decode_indices_ =
-                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
-                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, false,
-                            ),
-                        ]);
-                    for i in decode_indices_ {
-                        match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
-                            _ => unreachable!(),
-                        }
-                    }
-                    let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::api::core::KeveraCore::save_prompt_configuration(
-                        &*api_that_guard,
-                        api_input,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -2746,65 +2481,6 @@ fn wire__crate__api__core__KeveraCore_update_conversation_profile_impl(
                         api_character_id,
                         api_persona_id,
                         api_prompt_preset_id,
-                    )?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
-fn wire__crate__api__core__KeveraCore_update_custom_prompt_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "KeveraCore_update_custom_prompt",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
-            >>::sse_decode(&mut deserializer);
-            let api_id = <String>::sse_decode(&mut deserializer);
-            let api_name = <String>::sse_decode(&mut deserializer);
-            let api_content = <String>::sse_decode(&mut deserializer);
-            let api_enabled = <bool>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, crate::error::CoreError>((move || {
-                    let mut api_that_guard = None;
-                    let decode_indices_ =
-                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
-                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, false,
-                            ),
-                        ]);
-                    for i in decode_indices_ {
-                        match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
-                            _ => unreachable!(),
-                        }
-                    }
-                    let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::api::core::KeveraCore::update_custom_prompt(
-                        &*api_that_guard,
-                        api_id,
-                        api_name,
-                        api_content,
-                        api_enabled,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -3752,55 +3428,6 @@ impl SseDecode for crate::api::core::PersonaView {
     }
 }
 
-impl SseDecode for crate::api::core::PromptConfigurationInput {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_systemPrompt = <String>::sse_decode(deserializer);
-        let mut var_characterName = <String>::sse_decode(deserializer);
-        let mut var_characterDefinition = <String>::sse_decode(deserializer);
-        let mut var_personaName = <String>::sse_decode(deserializer);
-        let mut var_personaContent = <String>::sse_decode(deserializer);
-        let mut var_scenario = <String>::sse_decode(deserializer);
-        let mut var_exampleDialogue =
-            <Vec<crate::api::core::ExampleDialogueTurnInput>>::sse_decode(deserializer);
-        return crate::api::core::PromptConfigurationInput {
-            system_prompt: var_systemPrompt,
-            character_name: var_characterName,
-            character_definition: var_characterDefinition,
-            persona_name: var_personaName,
-            persona_content: var_personaContent,
-            scenario: var_scenario,
-            example_dialogue: var_exampleDialogue,
-        };
-    }
-}
-
-impl SseDecode for crate::api::core::PromptConfigurationView {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_systemPrompt = <String>::sse_decode(deserializer);
-        let mut var_characterName = <String>::sse_decode(deserializer);
-        let mut var_characterDefinition = <String>::sse_decode(deserializer);
-        let mut var_personaName = <String>::sse_decode(deserializer);
-        let mut var_personaContent = <String>::sse_decode(deserializer);
-        let mut var_scenario = <String>::sse_decode(deserializer);
-        let mut var_exampleDialogue =
-            <Vec<crate::api::core::ExampleDialogueTurnView>>::sse_decode(deserializer);
-        let mut var_customModules =
-            <Vec<crate::api::core::CustomPromptModuleView>>::sse_decode(deserializer);
-        return crate::api::core::PromptConfigurationView {
-            system_prompt: var_systemPrompt,
-            character_name: var_characterName,
-            character_definition: var_characterDefinition,
-            persona_name: var_personaName,
-            persona_content: var_personaContent,
-            scenario: var_scenario,
-            example_dialogue: var_exampleDialogue,
-            custom_modules: var_customModules,
-        };
-    }
-}
-
 impl SseDecode for crate::api::core::PromptInspectionEntryView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3984,296 +3611,260 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        1 => wire__crate__api__core__KeveraCore_add_custom_prompt_impl(
+        1 => wire__crate__api__core__KeveraCore_add_custom_prompt_to_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        2 => wire__crate__api__core__KeveraCore_add_custom_prompt_to_preset_impl(
+        2 => wire__crate__api__core__KeveraCore_cancel_conversation_generation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        3 => wire__crate__api__core__KeveraCore_cancel_conversation_generation_impl(
+        3 => wire__crate__api__core__KeveraCore_cancel_generation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4 => wire__crate__api__core__KeveraCore_cancel_generation_impl(
+        4 => wire__crate__api__core__KeveraCore_configure_gemini_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        5 => wire__crate__api__core__KeveraCore_configure_gemini_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        6 => {
+        5 => {
             wire__crate__api__core__KeveraCore_configure_mcp_impl(port, ptr, rust_vec_len, data_len)
         }
-        7 => wire__crate__api__core__KeveraCore_configure_open_ai_compatible_impl(
+        6 => wire__crate__api__core__KeveraCore_configure_open_ai_compatible_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        8 => wire__crate__api__core__KeveraCore_connect_mcp_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__core__KeveraCore_create_character_impl(
+        7 => wire__crate__api__core__KeveraCore_connect_mcp_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__core__KeveraCore_create_character_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        10 => wire__crate__api__core__KeveraCore_create_conversation_impl(
+        9 => wire__crate__api__core__KeveraCore_create_conversation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        11 => wire__crate__api__core__KeveraCore_create_conversation_with_profile_impl(
+        10 => wire__crate__api__core__KeveraCore_create_conversation_with_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        12 => wire__crate__api__core__KeveraCore_create_persona_impl(
+        11 => wire__crate__api__core__KeveraCore_create_persona_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        13 => wire__crate__api__core__KeveraCore_create_prompt_preset_impl(
+        12 => wire__crate__api__core__KeveraCore_create_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        14 => wire__crate__api__core__KeveraCore_delete_character_impl(
+        13 => wire__crate__api__core__KeveraCore_delete_character_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        15 => wire__crate__api__core__KeveraCore_delete_conversation_impl(
+        14 => wire__crate__api__core__KeveraCore_delete_conversation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        16 => wire__crate__api__core__KeveraCore_delete_custom_prompt_impl(
+        15 => wire__crate__api__core__KeveraCore_delete_custom_prompt_from_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        17 => wire__crate__api__core__KeveraCore_delete_custom_prompt_from_preset_impl(
+        16 => wire__crate__api__core__KeveraCore_delete_message_and_subsequent_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        18 => wire__crate__api__core__KeveraCore_delete_message_and_subsequent_impl(
+        17 => wire__crate__api__core__KeveraCore_delete_persona_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        19 => wire__crate__api__core__KeveraCore_delete_persona_impl(
+        18 => wire__crate__api__core__KeveraCore_delete_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        20 => wire__crate__api__core__KeveraCore_delete_prompt_preset_impl(
+        19 => wire__crate__api__core__KeveraCore_disconnect_mcp_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        21 => wire__crate__api__core__KeveraCore_disconnect_mcp_impl(
+        20 => wire__crate__api__core__KeveraCore_duplicate_character_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        22 => wire__crate__api__core__KeveraCore_duplicate_character_impl(
+        21 => wire__crate__api__core__KeveraCore_duplicate_persona_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__core__KeveraCore_duplicate_persona_impl(
+        22 => wire__crate__api__core__KeveraCore_duplicate_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => wire__crate__api__core__KeveraCore_duplicate_prompt_preset_impl(
+        23 => wire__crate__api__core__KeveraCore_edit_user_message_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        25 => wire__crate__api__core__KeveraCore_edit_user_message_impl(
+        24 => wire__crate__api__core__KeveraCore_edit_user_message_and_regenerate_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        26 => wire__crate__api__core__KeveraCore_edit_user_message_and_regenerate_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        27 => wire__crate__api__core__KeveraCore_get_asset_impl(port, ptr, rust_vec_len, data_len),
-        28 => {
+        25 => wire__crate__api__core__KeveraCore_get_asset_impl(port, ptr, rust_vec_len, data_len),
+        26 => {
             wire__crate__api__core__KeveraCore_get_character_impl(port, ptr, rust_vec_len, data_len)
         }
-        29 => {
+        27 => {
             wire__crate__api__core__KeveraCore_get_persona_impl(port, ptr, rust_vec_len, data_len)
         }
-        30 => wire__crate__api__core__KeveraCore_get_prompt_preset_impl(
+        28 => wire__crate__api__core__KeveraCore_get_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        31 => {
+        29 => {
             wire__crate__api__core__KeveraCore_import_asset_impl(port, ptr, rust_vec_len, data_len)
         }
-        32 => wire__crate__api__core__KeveraCore_list_characters_impl(
+        30 => wire__crate__api__core__KeveraCore_list_characters_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        33 => wire__crate__api__core__KeveraCore_list_conversations_impl(
+        31 => wire__crate__api__core__KeveraCore_list_conversations_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        32 => {
+            wire__crate__api__core__KeveraCore_list_personas_impl(port, ptr, rust_vec_len, data_len)
+        }
+        33 => wire__crate__api__core__KeveraCore_list_prompt_presets_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
         34 => {
-            wire__crate__api__core__KeveraCore_list_personas_impl(port, ptr, rust_vec_len, data_len)
-        }
-        35 => wire__crate__api__core__KeveraCore_list_prompt_presets_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        36 => {
             wire__crate__api__core__KeveraCore_load_messages_impl(port, ptr, rust_vec_len, data_len)
         }
-        37 => wire__crate__api__core__KeveraCore_load_prompt_configuration_impl(
+        35 => wire__crate__api__core__KeveraCore_mcp_status_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__core__KeveraCore_open_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__core__KeveraCore_preview_prompt_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        38 => wire__crate__api__core__KeveraCore_mcp_status_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__core__KeveraCore_open_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__core__KeveraCore_preview_prompt_impl(
+        38 => wire__crate__api__core__KeveraCore_provider_summary_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        41 => wire__crate__api__core__KeveraCore_provider_summary_impl(
+        39 => wire__crate__api__core__KeveraCore_regenerate_assistant_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        42 => wire__crate__api__core__KeveraCore_regenerate_assistant_impl(
+        40 => wire__crate__api__core__KeveraCore_reorder_custom_prompts_in_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        43 => wire__crate__api__core__KeveraCore_reorder_custom_prompts_impl(
+        41 => wire__crate__api__core__KeveraCore_retry_generation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        44 => wire__crate__api__core__KeveraCore_reorder_custom_prompts_in_preset_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        45 => wire__crate__api__core__KeveraCore_retry_generation_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        46 => wire__crate__api__core__KeveraCore_save_prompt_configuration_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        47 => {
+        42 => {
             wire__crate__api__core__KeveraCore_send_message_impl(port, ptr, rust_vec_len, data_len)
         }
-        48 => wire__crate__api__core__KeveraCore_truncate_conversation_after_impl(
+        43 => wire__crate__api__core__KeveraCore_truncate_conversation_after_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        49 => wire__crate__api__core__KeveraCore_update_character_impl(
+        44 => wire__crate__api__core__KeveraCore_update_character_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        50 => wire__crate__api__core__KeveraCore_update_conversation_profile_impl(
+        45 => wire__crate__api__core__KeveraCore_update_conversation_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        51 => wire__crate__api__core__KeveraCore_update_custom_prompt_impl(
+        46 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        52 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_impl(
+        47 => wire__crate__api__core__KeveraCore_update_persona_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        53 => wire__crate__api__core__KeveraCore_update_persona_impl(
+        48 => wire__crate__api__core__KeveraCore_update_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        54 => wire__crate__api__core__KeveraCore_update_prompt_preset_impl(
+        49 => wire__crate__api__core__KeveraCore_use_mock_provider_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        55 => wire__crate__api__core__KeveraCore_use_mock_provider_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        56 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4807,59 +4398,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core::PersonaView>
     for crate::api::core::PersonaView
 {
     fn into_into_dart(self) -> crate::api::core::PersonaView {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::core::PromptConfigurationInput {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.system_prompt.into_into_dart().into_dart(),
-            self.character_name.into_into_dart().into_dart(),
-            self.character_definition.into_into_dart().into_dart(),
-            self.persona_name.into_into_dart().into_dart(),
-            self.persona_content.into_into_dart().into_dart(),
-            self.scenario.into_into_dart().into_dart(),
-            self.example_dialogue.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::core::PromptConfigurationInput
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::core::PromptConfigurationInput>
-    for crate::api::core::PromptConfigurationInput
-{
-    fn into_into_dart(self) -> crate::api::core::PromptConfigurationInput {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::core::PromptConfigurationView {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.system_prompt.into_into_dart().into_dart(),
-            self.character_name.into_into_dart().into_dart(),
-            self.character_definition.into_into_dart().into_dart(),
-            self.persona_name.into_into_dart().into_dart(),
-            self.persona_content.into_into_dart().into_dart(),
-            self.scenario.into_into_dart().into_dart(),
-            self.example_dialogue.into_into_dart().into_dart(),
-            self.custom_modules.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::core::PromptConfigurationView
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::core::PromptConfigurationView>
-    for crate::api::core::PromptConfigurationView
-{
-    fn into_into_dart(self) -> crate::api::core::PromptConfigurationView {
         self
     }
 }
@@ -5634,42 +5172,6 @@ impl SseEncode for crate::api::core::PersonaView {
         <String>::sse_encode(self.content, serializer);
         <i64>::sse_encode(self.created_at_ms, serializer);
         <i64>::sse_encode(self.updated_at_ms, serializer);
-    }
-}
-
-impl SseEncode for crate::api::core::PromptConfigurationInput {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.system_prompt, serializer);
-        <String>::sse_encode(self.character_name, serializer);
-        <String>::sse_encode(self.character_definition, serializer);
-        <String>::sse_encode(self.persona_name, serializer);
-        <String>::sse_encode(self.persona_content, serializer);
-        <String>::sse_encode(self.scenario, serializer);
-        <Vec<crate::api::core::ExampleDialogueTurnInput>>::sse_encode(
-            self.example_dialogue,
-            serializer,
-        );
-    }
-}
-
-impl SseEncode for crate::api::core::PromptConfigurationView {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.system_prompt, serializer);
-        <String>::sse_encode(self.character_name, serializer);
-        <String>::sse_encode(self.character_definition, serializer);
-        <String>::sse_encode(self.persona_name, serializer);
-        <String>::sse_encode(self.persona_content, serializer);
-        <String>::sse_encode(self.scenario, serializer);
-        <Vec<crate::api::core::ExampleDialogueTurnView>>::sse_encode(
-            self.example_dialogue,
-            serializer,
-        );
-        <Vec<crate::api::core::CustomPromptModuleView>>::sse_encode(
-            self.custom_modules,
-            serializer,
-        );
     }
 }
 

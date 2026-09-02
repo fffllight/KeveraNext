@@ -7,9 +7,8 @@ use crate::{
     generation::{CoreInner, EventSink, ProviderKind, ProviderSummary},
     mcp::{McpConnectionState, McpStatus},
     prompt::{
-        Character, CharacterPrompt, CustomPromptModule, ExampleDialogueRole, ExampleDialogueTurn,
-        Persona, PersonaPrompt, PromptConfiguration, PromptInspectionEntry, PromptPreset,
-        PromptPresetSummary, PromptSource,
+        Character, CustomPromptModule, ExampleDialogueRole, ExampleDialogueTurn, Persona,
+        PromptInspectionEntry, PromptPreset, PromptPresetSummary, PromptSource,
     },
     provider::CanonicalMessageRole,
     storage::Storage,
@@ -146,17 +145,6 @@ pub struct ExampleDialogueTurnInput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PromptConfigurationInput {
-    pub system_prompt: String,
-    pub character_name: String,
-    pub character_definition: String,
-    pub persona_name: String,
-    pub persona_content: String,
-    pub scenario: String,
-    pub example_dialogue: Vec<ExampleDialogueTurnInput>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExampleDialogueTurnView {
     pub role: ExampleDialogueRoleView,
     pub content: String,
@@ -169,18 +157,6 @@ pub struct CustomPromptModuleView {
     pub content: String,
     pub enabled: bool,
     pub order: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PromptConfigurationView {
-    pub system_prompt: String,
-    pub character_name: String,
-    pub character_definition: String,
-    pub persona_name: String,
-    pub persona_content: String,
-    pub scenario: String,
-    pub example_dialogue: Vec<ExampleDialogueTurnView>,
-    pub custom_modules: Vec<CustomPromptModuleView>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -552,7 +528,7 @@ impl KeveraCore {
     }
 
     pub fn delete_conversation(&self, conversation_id: String) -> Result<(), CoreError> {
-        self.inner.storage.delete_conversation(&conversation_id)
+        self.inner.delete_conversation(&conversation_id)
     }
 
     pub fn list_conversations(&self) -> Result<Vec<ConversationView>, CoreError> {
@@ -654,94 +630,6 @@ impl KeveraCore {
 
     pub async fn disconnect_mcp(&self) -> Result<McpStatusView, CoreError> {
         self.inner.disconnect_mcp().await.map(Into::into)
-    }
-
-    pub fn load_prompt_configuration(&self) -> Result<PromptConfigurationView, CoreError> {
-        self.inner
-            .storage
-            .load_prompt_configuration()
-            .map(Into::into)
-    }
-
-    pub fn save_prompt_configuration(
-        &self,
-        input: PromptConfigurationInput,
-    ) -> Result<PromptConfigurationView, CoreError> {
-        let mut configuration = self.inner.storage.load_prompt_configuration()?;
-        configuration.system_prompt = input.system_prompt;
-        configuration.character = (!input.character_name.is_empty()
-            || !input.character_definition.is_empty())
-        .then_some(CharacterPrompt {
-            name: input.character_name,
-            definition: input.character_definition,
-        });
-        configuration.persona = (!input.persona_name.is_empty()
-            || !input.persona_content.is_empty())
-        .then_some(PersonaPrompt {
-            name: input.persona_name,
-            content: input.persona_content,
-        });
-        configuration.scenario = input.scenario;
-        configuration.example_dialogue = input
-            .example_dialogue
-            .into_iter()
-            .map(|turn| ExampleDialogueTurn {
-                role: turn.role.into(),
-                content: turn.content,
-            })
-            .collect();
-        self.inner.storage.save_prompt_fields(&configuration)?;
-        self.inner
-            .storage
-            .load_prompt_configuration()
-            .map(Into::into)
-    }
-
-    pub fn add_custom_prompt(
-        &self,
-        name: String,
-        content: String,
-    ) -> Result<PromptConfigurationView, CoreError> {
-        self.inner.storage.add_custom_prompt(&name, &content)?;
-        self.inner
-            .storage
-            .load_prompt_configuration()
-            .map(Into::into)
-    }
-
-    pub fn update_custom_prompt(
-        &self,
-        id: String,
-        name: String,
-        content: String,
-        enabled: bool,
-    ) -> Result<PromptConfigurationView, CoreError> {
-        self.inner
-            .storage
-            .update_custom_prompt(&id, &name, &content, enabled)?;
-        self.inner
-            .storage
-            .load_prompt_configuration()
-            .map(Into::into)
-    }
-
-    pub fn delete_custom_prompt(&self, id: String) -> Result<PromptConfigurationView, CoreError> {
-        self.inner.storage.delete_custom_prompt(&id)?;
-        self.inner
-            .storage
-            .load_prompt_configuration()
-            .map(Into::into)
-    }
-
-    pub fn reorder_custom_prompts(
-        &self,
-        ordered_ids: Vec<String>,
-    ) -> Result<PromptConfigurationView, CoreError> {
-        self.inner.storage.reorder_custom_prompts(&ordered_ids)?;
-        self.inner
-            .storage
-            .load_prompt_configuration()
-            .map(Into::into)
     }
 
     pub fn preview_prompt(
@@ -947,36 +835,6 @@ impl From<ExampleDialogueRole> for ExampleDialogueRoleView {
         match value {
             ExampleDialogueRole::User => Self::User,
             ExampleDialogueRole::Assistant => Self::Assistant,
-        }
-    }
-}
-
-impl From<PromptConfiguration> for PromptConfigurationView {
-    fn from(value: PromptConfiguration) -> Self {
-        let (character_name, character_definition) = value
-            .character
-            .map(|character| (character.name, character.definition))
-            .unwrap_or_default();
-        let (persona_name, persona_content) = value
-            .persona
-            .map(|persona| (persona.name, persona.content))
-            .unwrap_or_default();
-        Self {
-            system_prompt: value.system_prompt,
-            character_name,
-            character_definition,
-            persona_name,
-            persona_content,
-            scenario: value.scenario,
-            example_dialogue: value
-                .example_dialogue
-                .into_iter()
-                .map(|turn| ExampleDialogueTurnView {
-                    role: turn.role.into(),
-                    content: turn.content,
-                })
-                .collect(),
-            custom_modules: value.custom_modules.into_iter().map(Into::into).collect(),
         }
     }
 }

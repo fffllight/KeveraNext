@@ -76,11 +76,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PersonaView dco_decode_box_autoadd_persona_view(dynamic raw);
 
   @protected
-  PromptConfigurationInput dco_decode_box_autoadd_prompt_configuration_input(
-    dynamic raw,
-  );
-
-  @protected
   PromptPresetInput dco_decode_box_autoadd_prompt_preset_input(dynamic raw);
 
   @protected
@@ -211,12 +206,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PersonaView dco_decode_persona_view(dynamic raw);
 
   @protected
-  PromptConfigurationInput dco_decode_prompt_configuration_input(dynamic raw);
-
-  @protected
-  PromptConfigurationView dco_decode_prompt_configuration_view(dynamic raw);
-
-  @protected
   PromptInspectionEntryView dco_decode_prompt_inspection_entry_view(
     dynamic raw,
   );
@@ -308,11 +297,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonaView sse_decode_box_autoadd_persona_view(SseDeserializer deserializer);
-
-  @protected
-  PromptConfigurationInput sse_decode_box_autoadd_prompt_configuration_input(
-    SseDeserializer deserializer,
-  );
 
   @protected
   PromptPresetInput sse_decode_box_autoadd_prompt_preset_input(
@@ -477,16 +461,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PersonaView sse_decode_persona_view(SseDeserializer deserializer);
 
   @protected
-  PromptConfigurationInput sse_decode_prompt_configuration_input(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  PromptConfigurationView sse_decode_prompt_configuration_view(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   PromptInspectionEntryView sse_decode_prompt_inspection_entry_view(
     SseDeserializer deserializer,
   );
@@ -603,12 +577,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_persona_view(
     PersonaView self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_prompt_configuration_input(
-    PromptConfigurationInput self,
     SseSerializer serializer,
   );
 
@@ -815,18 +783,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_persona_view(PersonaView self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_prompt_configuration_input(
-    PromptConfigurationInput self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_prompt_configuration_view(
-    PromptConfigurationView self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_prompt_inspection_entry_view(

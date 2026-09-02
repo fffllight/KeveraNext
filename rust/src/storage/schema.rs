@@ -1,0 +1,327 @@
+use std::collections::HashSet;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use uuid::Uuid;
+
+use super::now_ms;
+use crate::{error::CoreError, prompt::DEFAULT_SYSTEM_PROMPT};
+
+pub(super) fn init_database(connection: &mut Connection) -> Result<(), CoreError> {
+    connection.execute_batch(
+        "PRAGMA foreign_keys = ON;
+             PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS assets (
+               id TEXT PRIMARY KEY,
+               mime_type TEXT NOT NULL,
+               byte_size INTEGER NOT NULL,
+               width INTEGER NOT NULL,
+               height INTEGER NOT NULL,
+               sha256 TEXT NOT NULL,
+               relative_path TEXT NOT NULL,
+               original_file_name TEXT,
+               created_at_ms INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS conversations (
+               id TEXT PRIMARY KEY,
+               title TEXT NOT NULL,
+               created_at_ms INTEGER NOT NULL,
+               updated_at_ms INTEGER NOT NULL,
+               character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+               persona_id TEXT REFERENCES personas(id) ON DELETE SET NULL,
+               prompt_preset_id TEXT REFERENCES prompt_presets(id)
+             );
+             CREATE TABLE IF NOT EXISTS messages (
+               id TEXT PRIMARY KEY,
+               conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+               generation_id TEXT,
+               role TEXT NOT NULL,
+               status TEXT NOT NULL,
+               position INTEGER NOT NULL,
+               created_at_ms INTEGER NOT NULL,
+               UNIQUE(conversation_id, position)
+             );
+             CREATE TABLE IF NOT EXISTS message_parts (
+               message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+               part_index INTEGER NOT NULL,
+               part_json TEXT NOT NULL,
+               PRIMARY KEY(message_id, part_index)
+             );
+             CREATE TABLE IF NOT EXISTS generations (
+               id TEXT PRIMARY KEY,
+               conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+               user_message_id TEXT NOT NULL REFERENCES messages(id),
+               assistant_message_id TEXT NOT NULL REFERENCES messages(id),
+               provider TEXT NOT NULL,
+               status TEXT NOT NULL,
+               error_kind TEXT,
+               error_user_message TEXT,
+               error_debug_context TEXT,
+               created_at_ms INTEGER NOT NULL,
+               updated_at_ms INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS provider_continuations (
+               owner_message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+               provider TEXT NOT NULL,
+               model TEXT NOT NULL,
+               schema_version INTEGER NOT NULL,
+               payload TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS tool_runs (
+               id TEXT PRIMARY KEY,
+               generation_id TEXT NOT NULL REFERENCES generations(id) ON DELETE CASCADE,
+               call_id TEXT NOT NULL,
+               tool_name TEXT NOT NULL,
+               arguments_json TEXT NOT NULL,
+               status TEXT NOT NULL,
+               result_json TEXT,
+               created_at_ms INTEGER NOT NULL,
+               completed_at_ms INTEGER
+             );
+             CREATE TABLE IF NOT EXISTS mcp_config (
+               id INTEGER PRIMARY KEY CHECK(id = 1),
+               enabled INTEGER NOT NULL,
+               server_url TEXT NOT NULL
+             );
+             INSERT OR IGNORE INTO mcp_config(id, enabled, server_url)
+             VALUES (1, 0, '');",
+    )?;
+
+    migrate_schema(connection)?;
+    Ok(())
+}
+
+fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS characters (
+           id TEXT PRIMARY KEY,
+           name TEXT NOT NULL,
+           definition TEXT NOT NULL,
+           created_at_ms INTEGER NOT NULL,
+           updated_at_ms INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS personas (
+           id TEXT PRIMARY KEY,
+           name TEXT NOT NULL,
+           content TEXT NOT NULL,
+           created_at_ms INTEGER NOT NULL,
+           updated_at_ms INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS prompt_presets (
+           id TEXT PRIMARY KEY,
+           name TEXT NOT NULL,
+           system_prompt TEXT NOT NULL,
+           scenario TEXT NOT NULL,
+           example_dialogue_json TEXT NOT NULL,
+           is_default INTEGER NOT NULL,
+           created_at_ms INTEGER NOT NULL,
+           updated_at_ms INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS prompt_preset_modules (
+           id TEXT PRIMARY KEY,
+           preset_id TEXT NOT NULL REFERENCES prompt_presets(id) ON DELETE CASCADE,
+           name TEXT NOT NULL,
+           content TEXT NOT NULL,
+           enabled INTEGER NOT NULL,
+           position INTEGER NOT NULL,
+           UNIQUE(preset_id, position)
+         );",
+    )?;
+
+    let mut stmt = connection.prepare("PRAGMA table_info(conversations)")?;
+    let cols = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<HashSet<String>, _>>()?;
+    drop(stmt);
+
+    if !cols.contains("character_id") {
+        connection.execute(
+            "ALTER TABLE conversations ADD COLUMN character_id TEXT REFERENCES characters(id) ON DELETE SET NULL",
+            [],
+        )?;
+    }
+    if !cols.contains("persona_id") {
+        connection.execute(
+            "ALTER TABLE conversations ADD COLUMN persona_id TEXT REFERENCES personas(id) ON DELETE SET NULL",
+            [],
+        )?;
+    }
+    if !cols.contains("prompt_preset_id") {
+        connection.execute(
+            "ALTER TABLE conversations ADD COLUMN prompt_preset_id TEXT REFERENCES prompt_presets(id)",
+            [],
+        )?;
+    }
+
+    let has_old_prompt_config: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='prompt_configuration')",
+        [],
+        |row| row.get(0),
+    )?;
+
+    let now = now_ms()?;
+
+    if has_old_prompt_config {
+        let tx = connection.transaction()?;
+        let old_config = tx
+            .query_row(
+                "SELECT system_prompt, character_name, character_definition,
+                        persona_name, persona_content, scenario, example_dialogue_json
+                 FROM prompt_configuration WHERE id = 1",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, String>(6)?,
+                    ))
+                },
+            )
+            .optional()?;
+
+        let default_preset_id = if let Some((
+            system_prompt,
+            char_name,
+            char_def,
+            p_name,
+            p_content,
+            scenario,
+            examples,
+        )) = old_config
+        {
+            let migrated_char_id = if !char_name.trim().is_empty() || !char_def.trim().is_empty() {
+                let id = Uuid::new_v4().to_string();
+                let name = if char_name.trim().is_empty() {
+                    "Default Character".to_owned()
+                } else {
+                    char_name.trim().to_owned()
+                };
+                tx.execute(
+                    "INSERT INTO characters(id, name, definition, created_at_ms, updated_at_ms)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![id, name, char_def, now, now],
+                )?;
+                Some(id)
+            } else {
+                None
+            };
+
+            let migrated_persona_id = if !p_name.trim().is_empty() || !p_content.trim().is_empty() {
+                let id = Uuid::new_v4().to_string();
+                let name = if p_name.trim().is_empty() {
+                    "Default Persona".to_owned()
+                } else {
+                    p_name.trim().to_owned()
+                };
+                tx.execute(
+                    "INSERT INTO personas(id, name, content, created_at_ms, updated_at_ms)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![id, name, p_content, now, now],
+                )?;
+                Some(id)
+            } else {
+                None
+            };
+
+            let default_preset_id = Uuid::new_v4().to_string();
+            tx.execute(
+                "INSERT INTO prompt_presets(id, name, system_prompt, scenario, example_dialogue_json, is_default, created_at_ms, updated_at_ms)
+                 VALUES (?1, 'Default', ?2, ?3, ?4, 1, ?5, ?6)",
+                params![default_preset_id, system_prompt, scenario, examples, now, now],
+            )?;
+
+            tx.execute(
+                "UPDATE conversations
+                 SET character_id = ?1, persona_id = ?2, prompt_preset_id = ?3
+                 WHERE prompt_preset_id IS NULL OR prompt_preset_id = ''",
+                params![migrated_char_id, migrated_persona_id, default_preset_id],
+            )?;
+
+            default_preset_id
+        } else {
+            let existing_default: Option<String> = tx
+                .query_row(
+                    "SELECT id FROM prompt_presets WHERE is_default = 1 ORDER BY created_at_ms ASC, id ASC LIMIT 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            match existing_default {
+                Some(id) => id,
+                None => {
+                    let default_preset_id = Uuid::new_v4().to_string();
+                    tx.execute(
+                        "INSERT INTO prompt_presets(id, name, system_prompt, scenario, example_dialogue_json, is_default, created_at_ms, updated_at_ms)
+                         VALUES (?1, 'Default', ?2, '', '[]', 1, ?3, ?4)",
+                        params![default_preset_id, DEFAULT_SYSTEM_PROMPT, now, now],
+                    )?;
+                    default_preset_id
+                }
+            }
+        };
+
+        let has_old_modules: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='prompt_modules')",
+            [],
+            |row| row.get(0),
+        )?;
+        if has_old_modules {
+            tx.execute(
+                "INSERT OR IGNORE INTO prompt_preset_modules(id, preset_id, name, content, enabled, position)
+                 SELECT id, ?1, name, content, enabled, position FROM prompt_modules",
+                params![default_preset_id],
+            )?;
+            tx.execute("DROP TABLE prompt_modules", [])?;
+        }
+
+        tx.execute("DROP TABLE prompt_configuration", [])?;
+        tx.commit()?;
+    }
+
+    connection.execute("DROP TABLE IF EXISTS prompt_modules", [])?;
+
+    let mut stmt = connection.prepare(
+        "SELECT id FROM prompt_presets WHERE is_default = 1 ORDER BY created_at_ms ASC, id ASC",
+    )?;
+    let defaults = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+
+    let canonical_default_id = if defaults.is_empty() {
+        let default_preset_id = Uuid::new_v4().to_string();
+        connection.execute(
+            "INSERT INTO prompt_presets(id, name, system_prompt, scenario, example_dialogue_json, is_default, created_at_ms, updated_at_ms)
+             VALUES (?1, 'Default', ?2, '', '[]', 1, ?3, ?4)",
+            params![default_preset_id, DEFAULT_SYSTEM_PROMPT, now, now],
+        )?;
+        default_preset_id
+    } else {
+        for extra_default_id in &defaults[1..] {
+            connection.execute(
+                "UPDATE prompt_presets SET is_default = 0 WHERE id = ?1",
+                [extra_default_id],
+            )?;
+        }
+        defaults[0].clone()
+    };
+
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_prompt_presets_single_default
+         ON prompt_presets(is_default)
+         WHERE is_default = 1",
+        [],
+    )?;
+
+    connection.execute(
+        "UPDATE conversations
+         SET prompt_preset_id = ?1
+         WHERE prompt_preset_id IS NULL OR prompt_preset_id = ''",
+        [&canonical_default_id],
+    )?;
+
+    Ok(())
+}

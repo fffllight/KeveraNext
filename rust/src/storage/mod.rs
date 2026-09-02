@@ -1,0 +1,69 @@
+pub mod asset;
+pub mod conversation;
+pub mod generation;
+pub mod message;
+pub mod mutation;
+pub mod prompt_library;
+pub mod schema;
+pub mod tool;
+
+#[cfg(test)]
+mod tests;
+
+pub use generation::StartedGeneration;
+pub use mutation::EditUserMessageParams;
+
+use std::{
+    fs,
+    path::Path,
+    sync::{Mutex, MutexGuard},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use rusqlite::Connection;
+
+use crate::{asset::AssetStore, error::CoreError};
+
+pub struct Storage {
+    connection: Mutex<Connection>,
+    pub(crate) asset_store: AssetStore,
+}
+
+impl Storage {
+    pub fn open(data_directory: impl AsRef<Path>) -> Result<Self, CoreError> {
+        fs::create_dir_all(data_directory.as_ref())?;
+        let asset_store = AssetStore::new(data_directory.as_ref())?;
+        let mut connection = Connection::open(data_directory.as_ref().join("kevera.sqlite3"))?;
+        schema::init_database(&mut connection)?;
+
+        let storage = Self {
+            connection: Mutex::new(connection),
+            asset_store,
+        };
+        storage.recover_interrupted_generations()?;
+        storage.recover_interrupted_tool_runs()?;
+        Ok(storage)
+    }
+
+    pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Connection>, CoreError> {
+        self.connection
+            .lock()
+            .map_err(|error| CoreError::internal(format!("storage mutex poisoned: {error}")))
+    }
+
+    pub fn asset_store(&self) -> &AssetStore {
+        &self.asset_store
+    }
+
+    pub fn root_dir(&self) -> &Path {
+        self.asset_store.root_dir()
+    }
+}
+
+pub(crate) fn now_ms() -> Result<i64, CoreError> {
+    let duration = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| CoreError::storage(format!("system clock error: {error}")))?;
+    i64::try_from(duration.as_millis())
+        .map_err(|error| CoreError::storage(format!("timestamp overflow: {error}")))
+}

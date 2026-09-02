@@ -1,0 +1,1260 @@
+use std::{fs, path::Path};
+
+use serde_json::json;
+use uuid::Uuid;
+
+use super::*;
+use crate::{
+    asset::Asset,
+    domain::{GenerationStatus, MessagePart, MessageRole, MessageStatus},
+    error::CoreErrorKind,
+    mcp::McpConfig,
+    prompt::{ExampleDialogueRole, ExampleDialogueTurn},
+    provider::ProviderContinuation,
+    tool::{ToolCall, ToolResult, ToolRunStatus},
+};
+
+#[test]
+fn messages_survive_reopen_and_keep_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let conversation_id;
+    {
+        let storage = Storage::open(directory.path()).unwrap();
+        let conversation = storage.create_conversation("Test").unwrap();
+        conversation_id = conversation.id;
+        let started = storage
+            .start_generation(&conversation_id, "hello", &[], "mock")
+            .unwrap();
+        storage
+            .finish_generation(
+                &started.generation_id,
+                &started.assistant_message_id,
+                GenerationStatus::Completed,
+                &[MessagePart::Text {
+                    text: "world".to_owned(),
+                }],
+                None,
+            )
+            .unwrap();
+    }
+    let reopened = Storage::open(directory.path()).unwrap();
+    let messages = reopened.load_messages(&conversation_id).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].role, MessageRole::User);
+    assert_eq!(messages[1].role, MessageRole::Assistant);
+    assert_eq!(
+        messages[1].parts,
+        vec![MessagePart::Text {
+            text: "world".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn reopening_marks_nonterminal_generation_interrupted() {
+    let directory = tempfile::tempdir().unwrap();
+    let conversation_id;
+    {
+        let storage = Storage::open(directory.path()).unwrap();
+        let conversation = storage.create_conversation("Test").unwrap();
+        conversation_id = conversation.id;
+        storage
+            .start_generation(&conversation_id, "hello", &[], "mock")
+            .unwrap();
+    }
+    let reopened = Storage::open(directory.path()).unwrap();
+    let messages = reopened.load_messages(&conversation_id).unwrap();
+    assert_eq!(messages[1].status, MessageStatus::Interrupted);
+    assert!(matches!(messages[1].parts[0], MessagePart::Error { .. }));
+}
+
+#[test]
+fn provider_continuation_is_committed_with_completed_message() {
+    let directory = tempfile::tempdir().unwrap();
+    let conversation_id;
+    let assistant_message_id;
+    {
+        let storage = Storage::open(directory.path()).unwrap();
+        conversation_id = storage.create_conversation("Test").unwrap().id;
+        let started = storage
+            .start_generation(&conversation_id, "hello", &[], "gemini_interactions")
+            .unwrap();
+        assistant_message_id = started.assistant_message_id.clone();
+        let continuation = ProviderContinuation {
+            owner_message_id: started.assistant_message_id.clone(),
+            provider: "gemini_interactions".to_owned(),
+            model: "gemini-test".to_owned(),
+            schema_version: 1,
+            payload: "{\"steps\":[]}".to_owned(),
+        };
+        storage
+            .finish_generation_with_continuation(
+                &started.generation_id,
+                &started.assistant_message_id,
+                GenerationStatus::Completed,
+                &[MessagePart::Text {
+                    text: "world".to_owned(),
+                }],
+                None,
+                Some(&continuation),
+            )
+            .unwrap();
+    }
+    let reopened = Storage::open(directory.path()).unwrap();
+    let messages = reopened.load_messages(&conversation_id).unwrap();
+    assert_eq!(messages[1].status, MessageStatus::Complete);
+    let continuations = reopened
+        .load_provider_continuations(&conversation_id, "gemini_interactions")
+        .unwrap();
+    assert_eq!(continuations.len(), 1);
+    assert_eq!(continuations[0].owner_message_id, assistant_message_id);
+    assert_eq!(continuations[0].schema_version, 1);
+}
+
+#[test]
+fn tool_run_lifecycle_survives_reopen() {
+    let directory = tempfile::tempdir().unwrap();
+    let generation_id;
+    let tool_run_id;
+    {
+        let storage = Storage::open(directory.path()).unwrap();
+        let conversation_id = storage.create_conversation("Test").unwrap().id;
+        let started = storage
+            .start_generation(&conversation_id, "hello", &[], "mock")
+            .unwrap();
+        generation_id = started.generation_id;
+        let call = ToolCall {
+            id: "call-1".to_owned(),
+            name: "echo".to_owned(),
+            arguments: json!({"text": "hello"}),
+        };
+        let run = storage.create_tool_run(&generation_id, &call).unwrap();
+        tool_run_id = run.id.clone();
+        storage.mark_tool_run_running(&run.id).unwrap();
+        storage
+            .finish_tool_run(
+                &run.id,
+                ToolRunStatus::Completed,
+                Some(&ToolResult::Success {
+                    output: json!({"text": "hello"}),
+                }),
+            )
+            .unwrap();
+    }
+    let reopened = Storage::open(directory.path()).unwrap();
+    let runs = reopened.load_tool_runs(&generation_id).unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].id, tool_run_id);
+    assert_eq!(runs[0].status, ToolRunStatus::Completed);
+    assert_eq!(
+        runs[0].result,
+        Some(ToolResult::Success {
+            output: json!({"text": "hello"})
+        })
+    );
+    assert!(runs[0].completed_at_ms.is_some());
+}
+
+#[test]
+fn reopening_marks_requested_and_running_tool_runs_interrupted() {
+    let directory = tempfile::tempdir().unwrap();
+    let generation_id;
+    {
+        let storage = Storage::open(directory.path()).unwrap();
+        let conversation_id = storage.create_conversation("Test").unwrap().id;
+        let started = storage
+            .start_generation(&conversation_id, "hello", &[], "mock")
+            .unwrap();
+        generation_id = started.generation_id;
+        let requested = ToolCall {
+            id: "call-requested".to_owned(),
+            name: "echo".to_owned(),
+            arguments: json!({"text": "requested"}),
+        };
+        let running = ToolCall {
+            id: "call-running".to_owned(),
+            name: "echo".to_owned(),
+            arguments: json!({"text": "running"}),
+        };
+        storage.create_tool_run(&generation_id, &requested).unwrap();
+        let running = storage.create_tool_run(&generation_id, &running).unwrap();
+        storage.mark_tool_run_running(&running.id).unwrap();
+    }
+    let reopened = Storage::open(directory.path()).unwrap();
+    let runs = reopened.load_tool_runs(&generation_id).unwrap();
+    assert_eq!(runs.len(), 2);
+    assert!(
+        runs.iter().all(|run| {
+            run.status == ToolRunStatus::Interrupted && run.completed_at_ms.is_some()
+        })
+    );
+    assert!(runs.iter().all(|run| run.result.is_none()));
+}
+
+#[test]
+fn mcp_config_survives_reopen_without_transport_state() {
+    let directory = tempfile::tempdir().unwrap();
+    {
+        let storage = Storage::open(directory.path()).unwrap();
+        assert_eq!(storage.load_mcp_config().unwrap(), McpConfig::default());
+        storage
+            .save_mcp_config(&McpConfig {
+                enabled: true,
+                server_url: "http://10.0.2.2:8000/mcp".to_owned(),
+            })
+            .unwrap();
+    }
+    let reopened = Storage::open(directory.path()).unwrap();
+    assert_eq!(
+        reopened.load_mcp_config().unwrap(),
+        McpConfig {
+            enabled: true,
+            server_url: "http://10.0.2.2:8000/mcp".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn prompt_configuration_and_module_order_survive_restart() {
+    let directory = tempfile::tempdir().unwrap();
+    let (a_id, b_id, c_id, char_id, persona_id, default_id);
+    {
+        let storage = Storage::open(directory.path()).unwrap();
+        default_id = storage
+            .list_prompt_presets()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.is_default)
+            .unwrap()
+            .id;
+        let preset = storage.get_prompt_preset(&default_id).unwrap().unwrap();
+        assert_eq!(preset.system_prompt, "You are a helpful assistant.");
+        let examples = vec![
+            ExampleDialogueTurn {
+                role: crate::prompt::ExampleDialogueRole::User,
+                content: "例子 A".to_owned(),
+            },
+            ExampleDialogueTurn {
+                role: crate::prompt::ExampleDialogueRole::Assistant,
+                content: "Example B".to_owned(),
+            },
+        ];
+        storage
+            .update_prompt_preset_fields(&default_id, "Default", "系统 👋", "场景", &examples)
+            .unwrap();
+
+        let character = storage.create_character("角色", "第一行\n第二行").unwrap();
+        char_id = character.id;
+        let persona = storage
+            .create_persona("ユーザー", "persona content")
+            .unwrap();
+        persona_id = persona.id;
+
+        let a = storage
+            .add_custom_prompt_to_preset(&default_id, "A", "alpha")
+            .unwrap();
+        let b = storage
+            .add_custom_prompt_to_preset(&default_id, "B", "beta")
+            .unwrap();
+        let c = storage
+            .add_custom_prompt_to_preset(&default_id, "C", "gamma")
+            .unwrap();
+        (a_id, b_id, c_id) = (a.id, b.id, c.id);
+        storage
+            .reorder_custom_prompts_in_preset(
+                &default_id,
+                &[c_id.clone(), a_id.clone(), b_id.clone()],
+            )
+            .unwrap();
+        storage
+            .update_custom_prompt_in_preset(&default_id, &b_id, "B", "beta", false)
+            .unwrap();
+    }
+
+    let reopened = Storage::open(directory.path()).unwrap();
+    let preset = reopened.get_prompt_preset(&default_id).unwrap().unwrap();
+    assert_eq!(preset.system_prompt, "系统 👋");
+    assert_eq!(preset.scenario, "场景");
+    assert_eq!(preset.example_dialogue.len(), 2);
+
+    let char_loaded = reopened.get_character(&char_id).unwrap().unwrap();
+    assert_eq!(char_loaded.definition, "第一行\n第二行");
+    let persona_loaded = reopened.get_persona(&persona_id).unwrap().unwrap();
+    assert_eq!(persona_loaded.name, "ユーザー");
+
+    assert_eq!(
+        preset
+            .custom_modules
+            .iter()
+            .map(|module| (module.id.as_str(), module.order, module.enabled))
+            .collect::<Vec<_>>(),
+        vec![
+            (c_id.as_str(), 0, true),
+            (a_id.as_str(), 1, true),
+            (b_id.as_str(), 2, false),
+        ]
+    );
+
+    reopened
+        .delete_custom_prompt_from_preset(&default_id, &a_id)
+        .unwrap();
+    let after_delete = reopened.get_prompt_preset(&default_id).unwrap().unwrap();
+    assert_eq!(
+        after_delete
+            .custom_modules
+            .iter()
+            .map(|module| (module.id.as_str(), module.order))
+            .collect::<Vec<_>>(),
+        vec![(c_id.as_str(), 0), (b_id.as_str(), 1)]
+    );
+}
+
+#[test]
+fn example_dialogue_does_not_create_conversation_messages() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation = storage.create_conversation("Conversation").unwrap();
+    let default_id = storage
+        .list_prompt_presets()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.is_default)
+        .unwrap()
+        .id;
+    let examples = vec![
+        ExampleDialogueTurn {
+            role: crate::prompt::ExampleDialogueRole::User,
+            content: "Example user".to_owned(),
+        },
+        ExampleDialogueTurn {
+            role: crate::prompt::ExampleDialogueRole::Assistant,
+            content: "Example assistant".to_owned(),
+        },
+    ];
+
+    storage
+        .update_prompt_preset_fields(
+            &default_id,
+            "Default",
+            "You are a helpful assistant.",
+            "",
+            &examples,
+        )
+        .unwrap();
+
+    assert!(storage.load_messages(&conversation.id).unwrap().is_empty());
+}
+
+#[test]
+fn prompt_reorder_rejects_partial_or_duplicate_identity_lists() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let default_id = storage
+        .list_prompt_presets()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.is_default)
+        .unwrap()
+        .id;
+    let a = storage
+        .add_custom_prompt_to_preset(&default_id, "A", "alpha")
+        .unwrap();
+    let b = storage
+        .add_custom_prompt_to_preset(&default_id, "B", "beta")
+        .unwrap();
+
+    assert!(
+        storage
+            .reorder_custom_prompts_in_preset(&default_id, std::slice::from_ref(&a.id))
+            .is_err()
+    );
+    assert!(
+        storage
+            .reorder_custom_prompts_in_preset(&default_id, &[a.id.clone(), a.id.clone()])
+            .is_err()
+    );
+    let preset = storage.get_prompt_preset(&default_id).unwrap().unwrap();
+    assert_eq!(
+        preset
+            .custom_modules
+            .iter()
+            .map(|module| module.id.as_str())
+            .collect::<Vec<_>>(),
+        vec![a.id.as_str(), b.id.as_str()]
+    );
+}
+
+#[test]
+fn asset_and_images_persist_and_restore_after_reopen() {
+    let directory = tempfile::tempdir().unwrap();
+    let src_dir = tempfile::tempdir().unwrap();
+    let png_bytes = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90,
+        0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08, 0xD7, 0x63, 0x60,
+        0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01, 0x27, 0x34, 0x27, 0x0A, 0x00, 0x00, 0x00,
+        0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    let src_path = src_dir.path().join("photo.png");
+    fs::write(&src_path, png_bytes).unwrap();
+
+    let storage = Storage::open(directory.path()).unwrap();
+    let asset = storage
+        .asset_store()
+        .import_file(&src_path, Some("photo.png".to_owned()))
+        .unwrap();
+
+    let conversation = storage.create_conversation("Chat with Image").unwrap();
+    let started = storage
+        .start_generation(
+            &conversation.id,
+            "What is this?",
+            std::slice::from_ref(&asset),
+            "mock",
+        )
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "It is a 1x1 PNG".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    // Close storage and reopen
+    drop(storage);
+    let reopened = Storage::open(directory.path()).unwrap();
+
+    // Verify message was loaded with Image part
+    let messages = reopened.load_messages(&conversation.id).unwrap();
+    assert_eq!(messages.len(), 2);
+    let user_msg = &messages[0];
+    assert_eq!(user_msg.parts.len(), 2);
+    match &user_msg.parts[0] {
+        MessagePart::Text { text } => assert_eq!(text, "What is this?"),
+        other => panic!("expected text part, got {:?}", other),
+    }
+    match &user_msg.parts[1] {
+        MessagePart::Image {
+            attachment_id,
+            reference,
+            mime_type,
+            width,
+            height,
+        } => {
+            assert_eq!(attachment_id, &asset.id);
+            assert_eq!(reference, &asset.relative_path);
+            assert_eq!(mime_type, "image/png");
+            assert_eq!(*width, Some(1));
+            assert_eq!(*height, Some(1));
+        }
+        other => panic!("expected image part, got {:?}", other),
+    }
+
+    // Verify asset metadata query
+    let fetched = reopened.get_asset(&asset.id).unwrap().unwrap();
+    assert_eq!(fetched.id, asset.id);
+    assert_eq!(fetched.mime_type, "image/png");
+    assert_eq!(fetched.byte_size, asset.byte_size);
+    assert_eq!(fetched.width, 1);
+    assert_eq!(fetched.height, 1);
+
+    // Verify file resolution on disk
+    let resolved = reopened.resolve_asset_file(&asset.id).unwrap();
+    assert!(resolved.exists());
+    assert_eq!(fs::read(&resolved).unwrap(), png_bytes);
+}
+
+#[test]
+fn delete_conversation_cleans_up_orphaned_asset_file_and_row() {
+    let directory = tempfile::tempdir().unwrap();
+    let src_dir = tempfile::tempdir().unwrap();
+    let png_bytes = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90,
+        0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08, 0xD7, 0x63, 0x60,
+        0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01, 0x27, 0x34, 0x27, 0x0A, 0x00, 0x00, 0x00,
+        0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    let src1 = src_dir.path().join("img1.png");
+    let src2 = src_dir.path().join("img2.png");
+    fs::write(&src1, png_bytes).unwrap();
+    fs::write(&src2, png_bytes).unwrap();
+
+    let storage = Storage::open(directory.path()).unwrap();
+    let asset1 = storage.asset_store().import_file(&src1, None).unwrap();
+    let asset2 = storage.asset_store().import_file(&src2, None).unwrap();
+
+    let conv1 = storage.create_conversation("Conv 1").unwrap();
+    let conv2 = storage.create_conversation("Conv 2").unwrap();
+
+    // Conv 1 has asset 1 and asset 2
+    storage
+        .start_generation(&conv1.id, "q1", &[asset1.clone(), asset2.clone()], "mock")
+        .unwrap();
+
+    // Conv 2 also has asset 2
+    storage
+        .start_generation(&conv2.id, "q2", std::slice::from_ref(&asset2), "mock")
+        .unwrap();
+
+    let path1 = storage.resolve_asset_file(&asset1.id).unwrap();
+    let path2 = storage.resolve_asset_file(&asset2.id).unwrap();
+    assert!(path1.exists());
+    assert!(path2.exists());
+
+    // Delete Conv 1: asset 1 is unreferenced and should be deleted; asset 2 is still referenced by Conv 2!
+    storage.delete_conversation(&conv1.id).unwrap();
+
+    assert!(!path1.exists(), "asset1 file must be deleted");
+    assert!(
+        storage.get_asset(&asset1.id).unwrap().is_none(),
+        "asset1 row must be deleted"
+    );
+
+    assert!(
+        path2.exists(),
+        "asset2 file must remain because conv2 references it"
+    );
+    assert!(
+        storage.get_asset(&asset2.id).unwrap().is_some(),
+        "asset2 row must remain"
+    );
+
+    // Now delete Conv 2: asset 2 should be deleted
+    storage.delete_conversation(&conv2.id).unwrap();
+    assert!(!path2.exists(), "asset2 file must now be deleted");
+    assert!(
+        storage.get_asset(&asset2.id).unwrap().is_none(),
+        "asset2 row must now be deleted"
+    );
+}
+
+#[test]
+fn truncate_primitive_cleans_up_downstream_state_and_preserves_prefix() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conv = storage.create_conversation("Linear").unwrap();
+
+    // Turn 1: U1, A1
+    let s1 = storage
+        .start_generation(&conv.id, "U1", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text { text: "A1".into() }],
+            None,
+        )
+        .unwrap();
+
+    // Turn 2: U2, A2
+    let s2 = storage
+        .start_generation(&conv.id, "U2", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s2.generation_id,
+            &s2.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text { text: "A2".into() }],
+            None,
+        )
+        .unwrap();
+    let call = ToolCall {
+        id: "call-1".into(),
+        name: "echo".into(),
+        arguments: json!({ "msg": "hi" }),
+    };
+    let run = storage.create_tool_run(&s2.generation_id, &call).unwrap();
+    storage
+        .finish_tool_run(
+            &run.id,
+            ToolRunStatus::Completed,
+            Some(&ToolResult::Success {
+                output: json!({ "msg": "hi" }),
+            }),
+        )
+        .unwrap();
+
+    // Turn 3: U3, A3
+    let s3 = storage
+        .start_generation(&conv.id, "U3", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s3.generation_id,
+            &s3.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text { text: "A3".into() }],
+            None,
+        )
+        .unwrap();
+
+    let messages = storage.load_messages(&conv.id).unwrap();
+    assert_eq!(messages.len(), 6);
+    let u2_id = &messages[2].id;
+
+    // Truncate after U2 (keep through U2):
+    // Remaining should be exactly U1, A1, U2. (positions 0, 1, 2)
+    storage
+        .truncate_conversation_after(&conv.id, u2_id)
+        .unwrap();
+
+    let remaining = storage.load_messages(&conv.id).unwrap();
+    assert_eq!(remaining.len(), 3);
+    assert_eq!(remaining[0].role, MessageRole::User);
+    assert_eq!(remaining[1].role, MessageRole::Assistant);
+    assert_eq!(remaining[2].role, MessageRole::User);
+    assert_eq!(remaining[2].id, *u2_id);
+
+    // ToolRun from generation s2 (which was for A2, position 3) must be deleted
+    let tool_runs = storage.load_tool_runs(&s2.generation_id).unwrap();
+    assert!(tool_runs.is_empty());
+}
+
+#[test]
+fn delete_message_and_subsequent_removes_target_and_future() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conv = storage.create_conversation("DeleteTurn").unwrap();
+
+    let s1 = storage
+        .start_generation(&conv.id, "U1", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text { text: "A1".into() }],
+            None,
+        )
+        .unwrap();
+
+    let s2 = storage
+        .start_generation(&conv.id, "U2", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s2.generation_id,
+            &s2.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text { text: "A2".into() }],
+            None,
+        )
+        .unwrap();
+
+    let messages = storage.load_messages(&conv.id).unwrap();
+    assert_eq!(messages.len(), 4);
+    let u2_id = &messages[2].id;
+
+    // Delete from U2 onwards:
+    storage
+        .delete_message_and_subsequent(&conv.id, u2_id)
+        .unwrap();
+
+    let remaining = storage.load_messages(&conv.id).unwrap();
+    assert_eq!(remaining.len(), 2);
+    assert_eq!(remaining[0].role, MessageRole::User);
+    assert_eq!(remaining[1].role, MessageRole::Assistant);
+}
+
+#[test]
+fn edit_user_message_stage_a_retains_and_prunes_assets_correctly() {
+    let directory = tempfile::tempdir().unwrap();
+    let src_dir = tempfile::tempdir().unwrap();
+    let png_bytes = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90,
+        0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08, 0xD7, 0x63, 0x60,
+        0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01, 0x27, 0x34, 0x27, 0x0A, 0x00, 0x00, 0x00,
+        0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    let src_a = src_dir.path().join("a.png");
+    let src_b = src_dir.path().join("b.png");
+    let src_c = src_dir.path().join("c.png");
+    fs::write(&src_a, png_bytes).unwrap();
+    fs::write(&src_b, png_bytes).unwrap();
+    fs::write(&src_c, png_bytes).unwrap();
+
+    let storage = Storage::open(directory.path()).unwrap();
+    let asset_a = storage.asset_store().import_file(&src_a, None).unwrap();
+    let asset_b = storage.asset_store().import_file(&src_b, None).unwrap();
+    let asset_c = storage.asset_store().import_file(&src_c, None).unwrap();
+
+    let conv = storage.create_conversation("Assets").unwrap();
+    let s = storage
+        .start_generation(
+            &conv.id,
+            "initial text",
+            &[asset_a.clone(), asset_b.clone()],
+            "mock",
+        )
+        .unwrap();
+    storage
+        .finish_generation(
+            &s.generation_id,
+            &s.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "done".into(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let messages = storage.load_messages(&conv.id).unwrap();
+    let user_id = &messages[0].id;
+
+    let path_a = storage.resolve_asset_file(&asset_a.id).unwrap();
+    let path_b = storage.resolve_asset_file(&asset_b.id).unwrap();
+    let path_c = storage
+        .asset_store()
+        .resolve_path(&asset_c.relative_path)
+        .unwrap();
+    assert!(path_a.exists());
+    assert!(path_b.exists());
+    assert!(path_c.exists());
+
+    // Edit user message: retain B, add C, drop A
+    let edit_started = storage
+        .edit_user_message_stage_a(EditUserMessageParams {
+            conversation_id: &conv.id,
+            user_message_id: user_id,
+            new_text: "edited text",
+            retained_asset_ids: std::slice::from_ref(&asset_b.id),
+            new_assets: std::slice::from_ref(&asset_c),
+            regenerate: true,
+            provider: "mock",
+        })
+        .unwrap()
+        .expect("should start new generation placeholder");
+
+    // Old assistant was truncated, new assistant placeholder exists
+    let messages = storage.load_messages(&conv.id).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].id, *user_id);
+    assert_eq!(messages[1].id, edit_started.assistant_message_id);
+
+    // A was dropped and had no other references, so file & row must be gone
+    assert!(!path_a.exists(), "Asset A should be deleted");
+    assert!(storage.get_asset(&asset_a.id).unwrap().is_none());
+
+    // B was retained, so file & row must exist
+    assert!(path_b.exists(), "Asset B should remain");
+    assert!(storage.get_asset(&asset_b.id).unwrap().is_some());
+
+    // C was added, so file & row must exist
+    assert!(path_c.exists(), "Asset C should exist");
+    assert!(storage.get_asset(&asset_c.id).unwrap().is_some());
+}
+
+#[test]
+fn phase7_to_phase11_migration_test() {
+    let directory = tempfile::tempdir().unwrap();
+    let db_path = directory.path().join("kevera.sqlite3");
+
+    // Set up old Phase 7 schema directly
+    {
+        let connection = rusqlite::Connection::open(&db_path).unwrap();
+        connection
+                .execute_batch(
+                    "CREATE TABLE conversations (
+                       id TEXT PRIMARY KEY,
+                       title TEXT NOT NULL,
+                       created_at_ms INTEGER NOT NULL,
+                       updated_at_ms INTEGER NOT NULL
+                     );
+                     CREATE TABLE prompt_configuration (
+                       id INTEGER PRIMARY KEY CHECK(id = 1),
+                       system_prompt TEXT NOT NULL,
+                       character_name TEXT NOT NULL,
+                       character_definition TEXT NOT NULL,
+                       persona_name TEXT NOT NULL,
+                       persona_content TEXT NOT NULL,
+                       scenario TEXT NOT NULL,
+                       example_dialogue_json TEXT NOT NULL
+                     );
+                     CREATE TABLE prompt_modules (
+                       id TEXT PRIMARY KEY,
+                       name TEXT NOT NULL,
+                       content TEXT NOT NULL,
+                       enabled INTEGER NOT NULL,
+                       position INTEGER NOT NULL
+                     );
+                     INSERT INTO prompt_configuration VALUES (
+                       1,
+                       'Migrated System Prompt',
+                       'Alice',
+                       'Alice is a detective.',
+                       'Bob',
+                       'Bob is a witness.',
+                       'Crime scene',
+                       '[{\"role\":\"user\",\"content\":\"Hello\"},{\"role\":\"assistant\",\"content\":\"Hi\"}]'
+                     );
+                     INSERT INTO prompt_modules VALUES (
+                       'mod-1', 'Rules', 'Be polite', 1, 0
+                     );
+                     INSERT INTO conversations VALUES (
+                       'conv-1', 'Test Conv', 1000, 1000
+                     );",
+                )
+                .unwrap();
+    }
+
+    // Open with Phase 11 Storage::open
+    let storage = Storage::open(directory.path()).unwrap();
+
+    // 1. Verify Character was migrated
+    let characters = storage.list_characters().unwrap();
+    assert_eq!(characters.len(), 1);
+    assert_eq!(characters[0].name, "Alice");
+    assert_eq!(characters[0].definition, "Alice is a detective.");
+
+    // 2. Verify Persona was migrated
+    let personas = storage.list_personas().unwrap();
+    assert_eq!(personas.len(), 1);
+    assert_eq!(personas[0].name, "Bob");
+    assert_eq!(personas[0].content, "Bob is a witness.");
+
+    // 3. Verify Default PromptPreset was migrated with modules
+    let presets = storage.list_prompt_presets().unwrap();
+    assert_eq!(presets.len(), 1);
+    assert_eq!(presets[0].name, "Default");
+    assert!(presets[0].is_default);
+
+    let default_preset = storage.get_prompt_preset(&presets[0].id).unwrap().unwrap();
+    assert_eq!(default_preset.system_prompt, "Migrated System Prompt");
+    assert_eq!(default_preset.scenario, "Crime scene");
+    assert_eq!(default_preset.example_dialogue.len(), 2);
+    assert_eq!(default_preset.custom_modules.len(), 1);
+    assert_eq!(default_preset.custom_modules[0].name, "Rules");
+    assert_eq!(default_preset.custom_modules[0].content, "Be polite");
+
+    // 4. Verify conversation bindings were migrated
+    let convs = storage.list_conversations().unwrap();
+    assert_eq!(convs.len(), 1);
+    assert_eq!(convs[0].character_id, Some(characters[0].id.clone()));
+    assert_eq!(convs[0].persona_id, Some(personas[0].id.clone()));
+    assert_eq!(convs[0].prompt_preset_id, default_preset.id);
+
+    // 5. Verify resolved prompt configuration matches original assembly
+    let resolved = storage.resolve_prompt_configuration("conv-1").unwrap();
+    assert_eq!(resolved.system_prompt, "Migrated System Prompt");
+    assert_eq!(resolved.character.as_ref().unwrap().name, "Alice");
+    assert_eq!(
+        resolved.character.as_ref().unwrap().definition,
+        "Alice is a detective."
+    );
+    assert_eq!(resolved.persona.as_ref().unwrap().name, "Bob");
+    assert_eq!(
+        resolved.persona.as_ref().unwrap().content,
+        "Bob is a witness."
+    );
+    assert_eq!(resolved.scenario, "Crime scene");
+    assert_eq!(resolved.example_dialogue.len(), 2);
+    assert_eq!(resolved.custom_modules.len(), 1);
+
+    // 6. Test idempotency on reopen
+    drop(storage);
+    let reopened = Storage::open(directory.path()).unwrap();
+    assert_eq!(reopened.list_characters().unwrap().len(), 1);
+    assert_eq!(reopened.list_personas().unwrap().len(), 1);
+    assert_eq!(reopened.list_prompt_presets().unwrap().len(), 1);
+}
+
+#[test]
+fn migration_empty_character_and_persona_does_not_create_garbage() {
+    let directory = tempfile::tempdir().unwrap();
+    let db_path = directory.path().join("kevera.sqlite3");
+
+    {
+        let connection = rusqlite::Connection::open(&db_path).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE conversations (
+                       id TEXT PRIMARY KEY,
+                       title TEXT NOT NULL,
+                       created_at_ms INTEGER NOT NULL,
+                       updated_at_ms INTEGER NOT NULL
+                     );
+                     CREATE TABLE prompt_configuration (
+                       id INTEGER PRIMARY KEY CHECK(id = 1),
+                       system_prompt TEXT NOT NULL,
+                       character_name TEXT NOT NULL,
+                       character_definition TEXT NOT NULL,
+                       persona_name TEXT NOT NULL,
+                       persona_content TEXT NOT NULL,
+                       scenario TEXT NOT NULL,
+                       example_dialogue_json TEXT NOT NULL
+                     );
+                     INSERT INTO prompt_configuration VALUES (
+                       1, 'Only System', '', '', '  ', '', '', '[]'
+                     );
+                     INSERT INTO conversations VALUES (
+                       'conv-1', 'Test Conv', 1000, 1000
+                     );",
+            )
+            .unwrap();
+    }
+
+    let storage = Storage::open(directory.path()).unwrap();
+    assert!(storage.list_characters().unwrap().is_empty());
+    assert!(storage.list_personas().unwrap().is_empty());
+
+    let convs = storage.list_conversations().unwrap();
+    assert_eq!(convs.len(), 1);
+    assert_eq!(convs[0].character_id, None);
+    assert_eq!(convs[0].persona_id, None);
+}
+
+#[test]
+fn character_crud_and_cascade_null() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let c = storage.create_character("Hero", "Courageous").unwrap();
+    assert_eq!(c.name, "Hero");
+    assert_eq!(c.definition, "Courageous");
+
+    let updated = storage
+        .update_character(&c.id, "Super Hero", "Braver")
+        .unwrap();
+    assert_eq!(updated.name, "Super Hero");
+    assert_eq!(updated.definition, "Braver");
+
+    let dup = storage.duplicate_character(&c.id).unwrap();
+    assert_eq!(dup.name, "Super Hero Copy");
+    assert_ne!(dup.id, c.id);
+
+    let conv = storage
+        .create_conversation_with_profile("Chat", Some(&c.id), None, None)
+        .unwrap();
+    assert_eq!(conv.character_id, Some(c.id.clone()));
+
+    // Delete character -> conversation character_id becomes NULL
+    storage.delete_character(&c.id).unwrap();
+    assert!(storage.get_character(&c.id).unwrap().is_none());
+
+    let loaded_conv = storage
+        .list_conversations()
+        .unwrap()
+        .into_iter()
+        .find(|item| item.id == conv.id)
+        .unwrap();
+    assert_eq!(loaded_conv.character_id, None);
+}
+
+#[test]
+fn persona_crud_and_cascade_null() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let p = storage.create_persona("Player 1", "Level 10").unwrap();
+    assert_eq!(p.name, "Player 1");
+
+    let dup = storage.duplicate_persona(&p.id).unwrap();
+    assert_eq!(dup.name, "Player 1 Copy");
+    assert_ne!(dup.id, p.id);
+
+    let conv = storage
+        .create_conversation_with_profile("Chat", None, Some(&p.id), None)
+        .unwrap();
+    assert_eq!(conv.persona_id, Some(p.id.clone()));
+
+    storage.delete_persona(&p.id).unwrap();
+    assert!(storage.get_persona(&p.id).unwrap().is_none());
+
+    let loaded_conv = storage
+        .list_conversations()
+        .unwrap()
+        .into_iter()
+        .find(|item| item.id == conv.id)
+        .unwrap();
+    assert_eq!(loaded_conv.persona_id, None);
+}
+
+#[test]
+fn prompt_preset_crud_and_delete_rebinds_to_default() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let default_preset_id = storage.list_prompt_presets().unwrap()[0].id.clone();
+
+    // Default preset cannot be deleted
+    let err = storage.delete_prompt_preset(&default_preset_id);
+    assert!(err.is_err());
+
+    // Create custom preset with modules
+    let custom = storage
+        .create_prompt_preset("RPG Mode", "You are DM", "Dungeon", &[])
+        .unwrap();
+    storage
+        .add_custom_prompt_to_preset(&custom.id, "Lore", "Ancient kingdom")
+        .unwrap();
+
+    // Duplicate custom preset deep-copies module
+    let duplicated = storage.duplicate_prompt_preset(&custom.id).unwrap();
+    assert_eq!(duplicated.name, "RPG Mode Copy");
+    assert_eq!(duplicated.custom_modules.len(), 1);
+    assert_ne!(
+        duplicated.custom_modules[0].id,
+        storage
+            .get_prompt_preset(&custom.id)
+            .unwrap()
+            .unwrap()
+            .custom_modules[0]
+            .id
+    );
+
+    // Bind conversation to custom preset
+    let conv = storage
+        .create_conversation_with_profile("Game", None, None, Some(&custom.id))
+        .unwrap();
+    assert_eq!(conv.prompt_preset_id, custom.id);
+
+    // Delete custom preset -> conversation rebinds to default
+    storage.delete_prompt_preset(&custom.id).unwrap();
+    assert!(storage.get_prompt_preset(&custom.id).unwrap().is_none());
+
+    let loaded_conv = storage
+        .list_conversations()
+        .unwrap()
+        .into_iter()
+        .find(|item| item.id == conv.id)
+        .unwrap();
+    assert_eq!(loaded_conv.prompt_preset_id, default_preset_id);
+}
+
+#[test]
+fn prompt_preset_module_mutation_touches_parent_updated_at() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let custom = storage
+        .create_prompt_preset("Preset A", "System", "Scenario", &[])
+        .unwrap();
+    let t0 = custom.updated_at_ms;
+
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    let m1 = storage
+        .add_custom_prompt_to_preset(&custom.id, "Mod1", "Content1")
+        .unwrap();
+    let t1 = storage
+        .get_prompt_preset(&custom.id)
+        .unwrap()
+        .unwrap()
+        .updated_at_ms;
+    assert!(t1 >= t0);
+
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    storage
+        .update_custom_prompt_in_preset(&custom.id, &m1.id, "Mod1 Updated", "Content1", true)
+        .unwrap();
+    let t2 = storage
+        .get_prompt_preset(&custom.id)
+        .unwrap()
+        .unwrap()
+        .updated_at_ms;
+    assert!(t2 >= t1);
+
+    let m2 = storage
+        .add_custom_prompt_to_preset(&custom.id, "Mod2", "Content2")
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    storage
+        .reorder_custom_prompts_in_preset(&custom.id, &[m2.id.clone(), m1.id.clone()])
+        .unwrap();
+    let t3 = storage
+        .get_prompt_preset(&custom.id)
+        .unwrap()
+        .unwrap()
+        .updated_at_ms;
+    assert!(t3 >= t2);
+
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    storage
+        .delete_custom_prompt_from_preset(&custom.id, &m1.id)
+        .unwrap();
+    let t4 = storage
+        .get_prompt_preset(&custom.id)
+        .unwrap()
+        .unwrap()
+        .updated_at_ms;
+    assert!(t4 >= t3);
+}
+
+#[test]
+fn default_preset_uniqueness_enforced_by_unique_index() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conn = storage.lock().unwrap();
+    let second_id = Uuid::new_v4().to_string();
+    let err = conn.execute(
+            "INSERT INTO prompt_presets(id, name, system_prompt, scenario, example_dialogue_json, is_default, created_at_ms, updated_at_ms)
+             VALUES (?1, 'Another Default', 'Sys', '', '[]', 1, 100, 100)",
+            [&second_id],
+        );
+    assert!(
+        err.is_err(),
+        "second is_default=1 must violate unique partial index"
+    );
+}
+
+#[test]
+fn multiple_defaults_migration_normalizes_to_single_default() {
+    let directory = tempfile::tempdir().unwrap();
+    let db_path = directory.path().join("kevera.sqlite3");
+
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+                "CREATE TABLE characters (
+                   id TEXT PRIMARY KEY, name TEXT NOT NULL, definition TEXT NOT NULL,
+                   created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
+                 );
+                 CREATE TABLE personas (
+                   id TEXT PRIMARY KEY, name TEXT NOT NULL, content TEXT NOT NULL,
+                   created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
+                 );
+                 CREATE TABLE prompt_presets (
+                   id TEXT PRIMARY KEY, name TEXT NOT NULL, system_prompt TEXT NOT NULL,
+                   scenario TEXT NOT NULL, example_dialogue_json TEXT NOT NULL,
+                   is_default INTEGER NOT NULL, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
+                 );
+                 CREATE TABLE prompt_preset_modules (
+                   id TEXT PRIMARY KEY, preset_id TEXT NOT NULL, name TEXT NOT NULL,
+                   content TEXT NOT NULL, enabled INTEGER NOT NULL, position INTEGER NOT NULL
+                 );
+                 CREATE TABLE conversations (
+                   id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at_ms INTEGER NOT NULL,
+                   updated_at_ms INTEGER NOT NULL, prompt_preset_id TEXT
+                 );
+                 INSERT INTO prompt_presets VALUES ('d1', 'First Default', 'Sys1', '', '[]', 1, 10, 10);
+                 INSERT INTO prompt_presets VALUES ('d2', 'Second Default', 'Sys2', '', '[]', 1, 20, 20);
+                 INSERT INTO conversations VALUES ('c1', 'Conv 1', 100, 100, 'd2');
+                 INSERT INTO conversations VALUES ('c2', 'Conv 2', 200, 200, NULL);",
+            )
+            .unwrap();
+    }
+
+    let storage = Storage::open(directory.path()).unwrap();
+    let presets = storage.list_prompt_presets().unwrap();
+    let defaults: Vec<_> = presets.iter().filter(|p| p.is_default).collect();
+    assert_eq!(defaults.len(), 1, "exactly one default preset must remain");
+    assert_eq!(
+        defaults[0].id, "d1",
+        "oldest created_at_ms should be the canonical default"
+    );
+
+    let d2 = storage.get_prompt_preset("d2").unwrap().unwrap();
+    assert!(!d2.is_default);
+
+    let c1 = storage
+        .list_conversations()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == "c1")
+        .unwrap();
+    assert_eq!(c1.prompt_preset_id, "d2");
+
+    let c2 = storage
+        .list_conversations()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == "c2")
+        .unwrap();
+    assert_eq!(c2.prompt_preset_id, "d1");
+}
+
+#[test]
+fn migration_handles_missing_prompt_config_row_and_drops_old_tables() {
+    let directory = tempfile::tempdir().unwrap();
+    let db_path = directory.path().join("kevera.sqlite3");
+
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE prompt_configuration (
+                   id INTEGER PRIMARY KEY, system_prompt TEXT NOT NULL,
+                   character_name TEXT NOT NULL, character_definition TEXT NOT NULL,
+                   persona_name TEXT NOT NULL, persona_content TEXT NOT NULL,
+                   scenario TEXT NOT NULL, example_dialogue_json TEXT NOT NULL
+                 );
+                 CREATE TABLE prompt_modules (
+                   id TEXT PRIMARY KEY, name TEXT NOT NULL, content TEXT NOT NULL,
+                   enabled INTEGER NOT NULL, position INTEGER NOT NULL
+                 );
+                 CREATE TABLE conversations (
+                   id TEXT PRIMARY KEY, title TEXT NOT NULL,
+                   created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
+                 );
+                 INSERT INTO prompt_modules VALUES ('m-old', 'Old Mod', 'Old Content', 1, 0);",
+        )
+        .unwrap();
+    }
+
+    let storage = Storage::open(directory.path()).unwrap();
+    let default_id = storage
+        .list_prompt_presets()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.is_default)
+        .unwrap()
+        .id;
+    let default_preset = storage.get_prompt_preset(&default_id).unwrap().unwrap();
+    assert_eq!(default_preset.custom_modules.len(), 1);
+    assert_eq!(default_preset.custom_modules[0].name, "Old Mod");
+
+    let conn = storage.lock().unwrap();
+    let old_config_exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='prompt_configuration')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+    let old_modules_exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='prompt_modules')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+    assert!(!old_config_exists);
+    assert!(!old_modules_exists);
+}
+
+#[test]
+fn resolve_prompt_configuration_fails_on_missing_bound_preset() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conv = storage.create_conversation("Conv").unwrap();
+
+    {
+        let conn = storage.lock().unwrap();
+        conn.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+                 UPDATE conversations SET prompt_preset_id = 'nonexistent-preset';
+                 PRAGMA foreign_keys = ON;",
+        )
+        .unwrap();
+    }
+
+    let err = storage.resolve_prompt_configuration(&conv.id);
+    assert!(err.is_err(), "must fail explicitly on missing bound preset");
+    let err = err.unwrap_err();
+    assert_eq!(err.kind, crate::error::CoreErrorKind::Storage);
+    assert!(
+        err.debug_context
+            .contains("bound prompt preset 'nonexistent-preset' does not exist")
+    );
+}

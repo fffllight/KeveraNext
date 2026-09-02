@@ -1,0 +1,97 @@
+use rusqlite::{OptionalExtension, Transaction, params};
+
+use super::Storage;
+use crate::{asset::Asset, error::CoreError};
+
+impl Storage {
+    pub fn insert_asset(&self, asset: &Asset) -> Result<(), CoreError> {
+        self.lock()?.execute(
+            "INSERT OR IGNORE INTO assets(
+               id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                asset.id,
+                asset.mime_type,
+                asset.byte_size as i64,
+                asset.width as i64,
+                asset.height as i64,
+                asset.sha256,
+                asset.relative_path,
+                asset.original_file_name,
+                asset.created_at_ms,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_asset(&self, id: &str) -> Result<Option<Asset>, CoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms
+             FROM assets WHERE id = ?1",
+        )?;
+        let mut rows = statement.query_map([id], |row| {
+            let byte_size: i64 = row.get(2)?;
+            let width: i64 = row.get(3)?;
+            let height: i64 = row.get(4)?;
+            Ok(Asset {
+                id: row.get(0)?,
+                mime_type: row.get(1)?,
+                byte_size: byte_size as u64,
+                width: width as u32,
+                height: height as u32,
+                sha256: row.get(5)?,
+                relative_path: row.get(6)?,
+                original_file_name: row.get(7)?,
+                created_at_ms: row.get(8)?,
+            })
+        })?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn resolve_asset_file(&self, asset_id: &str) -> Result<std::path::PathBuf, CoreError> {
+        use crate::provider::AssetResolver;
+        self.resolve_asset(asset_id).map(|(_, path)| path)
+    }
+}
+
+impl crate::provider::AssetResolver for Storage {
+    fn resolve_asset(&self, asset_id: &str) -> Result<(Asset, std::path::PathBuf), CoreError> {
+        let asset = self.get_asset(asset_id)?.ok_or_else(|| {
+            CoreError::storage(format!("Asset not found in database: {asset_id}"))
+        })?;
+        let path = self.asset_store.resolve_path(&asset.relative_path)?;
+        Ok((asset, path))
+    }
+}
+
+pub(super) fn prune_unreferenced_assets(
+    transaction: &Transaction<'_>,
+    asset_ids: &[String],
+) -> Result<Vec<String>, CoreError> {
+    let mut unreferenced_paths = Vec::new();
+    for asset_id in asset_ids {
+        let count: i64 = transaction.query_row(
+            "SELECT COUNT(*) FROM message_parts WHERE part_json LIKE '%' || ?1 || '%'",
+            [asset_id],
+            |row| row.get(0),
+        )?;
+        if count == 0 {
+            let relative_path: Option<String> = transaction
+                .query_row(
+                    "SELECT relative_path FROM assets WHERE id = ?1",
+                    [asset_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            transaction.execute("DELETE FROM assets WHERE id = ?1", [asset_id])?;
+            if let Some(path) = relative_path {
+                unreferenced_paths.push(path);
+            }
+        }
+    }
+    Ok(unreferenced_paths)
+}

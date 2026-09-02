@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
 };
 
@@ -51,7 +51,35 @@ pub struct CoreInner {
     tool_runtime: Arc<ToolRuntime>,
     mcp_client: McpClient,
     provider: Mutex<ActiveProvider>,
-    sessions: Mutex<HashMap<String, SessionControl>>,
+    generation_state: Mutex<GenerationState>,
+}
+
+struct GenerationState {
+    sessions: HashMap<String, SessionControl>,
+    active_conversations: HashSet<String>,
+}
+
+pub(crate) struct ConversationReservation {
+    core: Arc<CoreInner>,
+    conversation_id: String,
+    active: bool,
+}
+
+impl ConversationReservation {
+    pub(crate) fn disarm(mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for ConversationReservation {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        if let Ok(mut state) = self.core.generation_state.lock() {
+            state.active_conversations.remove(&self.conversation_id);
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,7 +129,10 @@ impl CoreInner {
                     model: "deterministic".to_owned(),
                 },
             }),
-            sessions: Mutex::new(HashMap::new()),
+            generation_state: Mutex::new(GenerationState {
+                sessions: HashMap::new(),
+                active_conversations: HashSet::new(),
+            }),
         })
     }
 
@@ -180,6 +211,27 @@ impl CoreInner {
         Ok(summary)
     }
 
+    pub(crate) fn reserve_conversation(
+        self: &Arc<Self>,
+        conversation_id: &str,
+    ) -> Result<ConversationReservation, CoreError> {
+        let mut state = self
+            .generation_state
+            .lock()
+            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+        if state.active_conversations.contains(conversation_id) {
+            return Err(CoreError::conversation_busy());
+        }
+        state
+            .active_conversations
+            .insert(conversation_id.to_owned());
+        Ok(ConversationReservation {
+            core: Arc::clone(self),
+            conversation_id: conversation_id.to_owned(),
+            active: true,
+        })
+    }
+
     pub fn start_generation(
         self: &Arc<Self>,
         conversation_id: String,
@@ -187,6 +239,7 @@ impl CoreInner {
         image_paths: Vec<String>,
         sink: Arc<dyn EventSink>,
     ) -> Result<String, CoreError> {
+        let reservation = self.reserve_conversation(&conversation_id)?;
         let user_text = user_text.trim().to_owned();
         if user_text.is_empty() && image_paths.is_empty() {
             return Err(CoreError::invalid_input("Message cannot be empty."));
@@ -244,6 +297,7 @@ impl CoreInner {
             provider_name,
             provider_summary.model,
             sink,
+            reservation,
         )
     }
 
@@ -302,7 +356,7 @@ impl CoreInner {
         new_image_paths: Vec<String>,
         sink: Arc<dyn EventSink>,
     ) -> Result<String, CoreError> {
-        self.ensure_conversation_not_busy(&conversation_id)?;
+        let reservation = self.reserve_conversation(&conversation_id)?;
         let mut imported_assets = Vec::new();
         for path in &new_image_paths {
             match self.storage.asset_store().import_file(path, None) {
@@ -364,6 +418,7 @@ impl CoreInner {
             provider_name,
             provider_summary.model,
             sink,
+            reservation,
         )
     }
 
@@ -373,7 +428,7 @@ impl CoreInner {
         assistant_message_id: String,
         sink: Arc<dyn EventSink>,
     ) -> Result<String, CoreError> {
-        self.ensure_conversation_not_busy(&conversation_id)?;
+        let reservation = self.reserve_conversation(&conversation_id)?;
         let (provider, provider_summary) = {
             let active = self
                 .provider
@@ -398,6 +453,7 @@ impl CoreInner {
             provider_name,
             provider_summary.model,
             sink,
+            reservation,
         )
     }
 
@@ -407,7 +463,7 @@ impl CoreInner {
         assistant_message_id: String,
         sink: Arc<dyn EventSink>,
     ) -> Result<String, CoreError> {
-        self.ensure_conversation_not_busy(&conversation_id)?;
+        let reservation = self.reserve_conversation(&conversation_id)?;
         let (provider, provider_summary) = {
             let active = self
                 .provider
@@ -432,6 +488,7 @@ impl CoreInner {
             provider_name,
             provider_summary.model,
             sink,
+            reservation,
         )
     }
 
@@ -455,6 +512,7 @@ impl CoreInner {
             .truncate_conversation_after(conversation_id, message_id)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn launch_generation_session(
         self: &Arc<Self>,
         conversation_id: String,
@@ -463,6 +521,7 @@ impl CoreInner {
         provider_name: &'static str,
         provider_model: String,
         sink: Arc<dyn EventSink>,
+        reservation: ConversationReservation,
     ) -> Result<String, CoreError> {
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
@@ -515,6 +574,7 @@ impl CoreInner {
         let tool_runtime = Arc::clone(&self.tool_runtime);
         let weak_inner = Arc::downgrade(self);
         let task_generation_id = generation_id.clone();
+        let task_conversation_id = conversation_id.clone();
         let task = self.executor.handle().spawn(
             async move {
                 if start_receiver.await.is_err() {
@@ -536,9 +596,10 @@ impl CoreInner {
                 )
                 .await;
                 if let Some(inner) = weak_inner.upgrade()
-                    && let Ok(mut sessions) = inner.sessions.lock()
+                    && let Ok(mut state) = inner.generation_state.lock()
                 {
-                    sessions.remove(&task_generation_id);
+                    state.sessions.remove(&task_generation_id);
+                    state.active_conversations.remove(&task_conversation_id);
                 }
             }
             .instrument(tracing::info_span!(
@@ -549,9 +610,10 @@ impl CoreInner {
                 model = %provider_model
             )),
         );
-        self.sessions
+        self.generation_state
             .lock()
-            .map_err(|_| CoreError::internal("generation controls lock was poisoned"))?
+            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?
+            .sessions
             .insert(
                 generation_id.clone(),
                 SessionControl {
@@ -560,6 +622,7 @@ impl CoreInner {
                     abort: task.abort_handle(),
                 },
             );
+        reservation.disarm();
         let _ = start_sender.send(());
         Ok(generation_id)
     }
@@ -615,12 +678,17 @@ impl CoreInner {
         )
     }
 
+    pub fn delete_conversation(&self, conversation_id: &str) -> Result<(), CoreError> {
+        self.ensure_conversation_not_busy(conversation_id)?;
+        self.storage.delete_conversation(conversation_id)
+    }
+
     pub fn cancel_generation(&self, generation_id: &str) -> Result<bool, CoreError> {
-        let sessions = self
-            .sessions
+        let state = self
+            .generation_state
             .lock()
-            .map_err(|_| CoreError::internal("generation controls lock was poisoned"))?;
-        let Some(control) = sessions.get(generation_id) else {
+            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+        let Some(control) = state.sessions.get(generation_id) else {
             return Ok(false);
         };
         control.cancellation.cancel();
@@ -628,12 +696,12 @@ impl CoreInner {
     }
 
     pub fn cancel_conversation_generation(&self, conversation_id: &str) -> Result<bool, CoreError> {
-        let sessions = self
-            .sessions
+        let state = self
+            .generation_state
             .lock()
-            .map_err(|_| CoreError::internal("generation controls lock was poisoned"))?;
+            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
         let mut cancelled = false;
-        for control in sessions.values() {
+        for control in state.sessions.values() {
             if control.conversation_id == conversation_id {
                 control.cancellation.cancel();
                 cancelled = true;
@@ -680,25 +748,22 @@ impl CoreInner {
     }
 
     pub fn ensure_conversation_not_busy(&self, conversation_id: &str) -> Result<(), CoreError> {
-        let sessions = self
-            .sessions
+        let state = self
+            .generation_state
             .lock()
-            .map_err(|_| CoreError::internal("generation controls lock was poisoned"))?;
-        for control in sessions.values() {
-            if control.conversation_id == conversation_id {
-                return Err(CoreError::conversation_busy());
-            }
+            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+        if state.active_conversations.contains(conversation_id) {
+            return Err(CoreError::conversation_busy());
         }
         Ok(())
     }
 
     fn ensure_no_active_generation(&self) -> Result<(), CoreError> {
-        if self
-            .sessions
+        let state = self
+            .generation_state
             .lock()
-            .map_err(|_| CoreError::internal("generation controls lock was poisoned"))?
-            .is_empty()
-        {
+            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+        if state.active_conversations.is_empty() && state.sessions.is_empty() {
             Ok(())
         } else {
             Err(CoreError::invalid_input(
@@ -739,11 +804,13 @@ impl GenerationExecutor {
 
 impl Drop for CoreInner {
     fn drop(&mut self) {
-        if let Ok(sessions) = self.sessions.get_mut() {
-            for control in sessions.values() {
+        if let Ok(state) = self.generation_state.get_mut() {
+            for control in state.sessions.values() {
                 control.cancellation.cancel();
                 control.abort.abort();
             }
+            state.sessions.clear();
+            state.active_conversations.clear();
         }
     }
 }
@@ -4183,5 +4250,168 @@ mod tests {
                 .any(|e| e.content.contains("Villain definition"))
         );
         assert!(!insp_b.iter().any(|e| e.content.contains("Hero definition")));
+    }
+
+    #[tokio::test]
+    async fn concurrent_start_generation_race_on_same_conversation_enforces_exclusivity() {
+        let (_dir, core, conv_id) = test_core();
+
+        let barrier = Arc::new(tokio::sync::Barrier::new(2));
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        let (s2, r2) = mpsc::unbounded_channel();
+        let sink1: Arc<dyn EventSink> = Arc::new(ChannelSink(s1));
+        let sink2: Arc<dyn EventSink> = Arc::new(ChannelSink(s2));
+
+        let core1 = Arc::clone(&core);
+        let conv_id1 = conv_id.clone();
+        let b1 = Arc::clone(&barrier);
+        let handle1 = tokio::spawn(async move {
+            b1.wait().await;
+            core1.start_text_generation(conv_id1, "Prompt 1".to_string(), sink1)
+        });
+
+        let core2 = Arc::clone(&core);
+        let conv_id2 = conv_id.clone();
+        let b2 = Arc::clone(&barrier);
+        let handle2 = tokio::spawn(async move {
+            b2.wait().await;
+            core2.start_text_generation(conv_id2, "Prompt 2".to_string(), sink2)
+        });
+
+        let (res1, res2) = tokio::join!(handle1, handle2);
+        let res1 = res1.unwrap();
+        let res2 = res2.unwrap();
+
+        let (winner_res, loser_res) = match (&res1, &res2) {
+            (Ok(_), Err(_)) => (res1, res2),
+            (Err(_), Ok(_)) => (res2, res1),
+            _ => panic!("Expected exactly one winner and one loser, got: ({res1:?}, {res2:?})"),
+        };
+
+        assert!(winner_res.is_ok());
+        let loser_err = loser_res.unwrap_err();
+        assert_eq!(loser_err.kind, CoreErrorKind::ConversationBusy);
+
+        // Verify that the winner can complete normally
+        let mut completed = false;
+        let mut active_receiver = if r1.recv().await.is_some() { r1 } else { r2 };
+        while let Some(event) = active_receiver.recv().await {
+            if matches!(event, GenerationEvent::Completed { .. }) {
+                completed = true;
+                break;
+            }
+        }
+        assert!(completed);
+
+        // Verify exactly one active/completed generation session was persisted in SQLite
+        let messages = core.storage.load_messages(&conv_id).unwrap();
+        let user_messages: Vec<_> = messages
+            .iter()
+            .filter(|m| m.role == MessageRole::User)
+            .collect();
+        assert_eq!(
+            user_messages.len(),
+            1,
+            "only the winning turn should be inserted into SQLite"
+        );
+    }
+
+    #[tokio::test]
+    async fn concurrent_start_generation_on_different_conversations_does_not_block() {
+        let (_dir, core, conv1) = test_core();
+        let conv2 = core.storage.create_conversation("Second").unwrap().id;
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        let (s2, mut r2) = mpsc::unbounded_channel();
+
+        let res1 =
+            core.start_text_generation(conv1, "Prompt 1".to_string(), Arc::new(ChannelSink(s1)));
+        let res2 =
+            core.start_text_generation(conv2, "Prompt 2".to_string(), Arc::new(ChannelSink(s2)));
+
+        assert!(res1.is_ok(), "conv1 generation should succeed");
+        assert!(
+            res2.is_ok(),
+            "conv2 generation should succeed without blocking conv1"
+        );
+
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+        while !matches!(next_event(&mut r2).await, GenerationEvent::Completed { .. }) {}
+    }
+
+    #[tokio::test]
+    async fn reservation_cleans_up_on_failure_and_does_not_leak_busy_state() {
+        let (_dir, core, conv_id) = test_core();
+
+        let (s1, _r1) = mpsc::unbounded_channel();
+        // Empty message fails validation before session spawn
+        let err = core.start_generation(
+            conv_id.clone(),
+            "".to_string(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        );
+        assert!(err.is_err());
+        assert_eq!(err.unwrap_err().kind, CoreErrorKind::InvalidInput);
+
+        // Conversation must NOT be left in reserved/busy state
+        let (s2, mut r2) = mpsc::unbounded_channel();
+        let ok = core.start_text_generation(
+            conv_id,
+            "Valid message".to_string(),
+            Arc::new(ChannelSink(s2)),
+        );
+        assert!(
+            ok.is_ok(),
+            "subsequent send must succeed if reservation cleaned up properly"
+        );
+
+        while !matches!(next_event(&mut r2).await, GenerationEvent::Completed { .. }) {}
+    }
+
+    #[tokio::test]
+    async fn delete_active_conversation_is_blocked_by_busy_guard() {
+        let (_dir, core, conv_id) = test_core();
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        let _gen_id = core
+            .start_text_generation(
+                conv_id.clone(),
+                "Hello".to_string(),
+                Arc::new(ChannelSink(s1)),
+            )
+            .unwrap();
+
+        // While active, deleting the conversation must fail with ConversationBusy
+        let delete_err = core.delete_conversation(&conv_id);
+        assert!(delete_err.is_err());
+        assert_eq!(
+            delete_err.unwrap_err().kind,
+            CoreErrorKind::ConversationBusy
+        );
+
+        // Conversation still exists in storage
+        assert!(
+            core.storage
+                .list_conversations()
+                .unwrap()
+                .iter()
+                .any(|c| c.id == conv_id)
+        );
+
+        // Wait for generation to complete
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+
+        // Now deletion must succeed
+        assert!(core.delete_conversation(&conv_id).is_ok());
+        assert!(
+            !core
+                .storage
+                .list_conversations()
+                .unwrap()
+                .iter()
+                .any(|c| c.id == conv_id)
+        );
     }
 }

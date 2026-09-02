@@ -1,0 +1,491 @@
+use rusqlite::{OptionalExtension, Transaction, params};
+use uuid::Uuid;
+
+use super::{
+    StartedGeneration, Storage, asset::prune_unreferenced_assets, message::insert_parts, now_ms,
+};
+use crate::{
+    asset::Asset,
+    domain::{GenerationStatus, MessagePart, MessageRole, MessageStatus},
+    error::CoreError,
+};
+
+#[derive(Clone, Debug)]
+pub struct EditUserMessageParams<'a> {
+    pub conversation_id: &'a str,
+    pub user_message_id: &'a str,
+    pub new_text: &'a str,
+    pub retained_asset_ids: &'a [String],
+    pub new_assets: &'a [Asset],
+    pub regenerate: bool,
+    pub provider: &'a str,
+}
+
+impl Storage {
+    pub fn truncate_conversation_after(
+        &self,
+        conversation_id: &str,
+        target_message_id: &str,
+    ) -> Result<(), CoreError> {
+        let now = now_ms()?;
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+        let position: i64 = transaction
+            .query_row(
+                "SELECT position FROM messages WHERE id = ?1 AND conversation_id = ?2",
+                params![target_message_id, conversation_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::invalid_input("Target message does not exist."))?;
+
+        let asset_ids = truncate_messages_internal(&transaction, conversation_id, position, false)?;
+        let unreferenced = prune_unreferenced_assets(&transaction, &asset_ids)?;
+        transaction.execute(
+            "UPDATE conversations SET updated_at_ms = ?2 WHERE id = ?1",
+            params![conversation_id, now],
+        )?;
+        transaction.commit()?;
+        for path in unreferenced {
+            let _ = self.asset_store.delete_file(&path);
+        }
+        Ok(())
+    }
+
+    pub fn delete_message_and_subsequent(
+        &self,
+        conversation_id: &str,
+        target_message_id: &str,
+    ) -> Result<(), CoreError> {
+        let now = now_ms()?;
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+        let position: i64 = transaction
+            .query_row(
+                "SELECT position FROM messages WHERE id = ?1 AND conversation_id = ?2",
+                params![target_message_id, conversation_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::invalid_input("Target message does not exist."))?;
+
+        let asset_ids = truncate_messages_internal(&transaction, conversation_id, position, true)?;
+        let unreferenced = prune_unreferenced_assets(&transaction, &asset_ids)?;
+        transaction.execute(
+            "UPDATE conversations SET updated_at_ms = ?2 WHERE id = ?1",
+            params![conversation_id, now],
+        )?;
+        transaction.commit()?;
+        for path in unreferenced {
+            let _ = self.asset_store.delete_file(&path);
+        }
+        Ok(())
+    }
+
+    pub fn edit_user_message_stage_a(
+        &self,
+        params: EditUserMessageParams<'_>,
+    ) -> Result<Option<StartedGeneration>, CoreError> {
+        let trimmed_text = params.new_text.trim();
+        if trimmed_text.is_empty()
+            && params.retained_asset_ids.is_empty()
+            && params.new_assets.is_empty()
+        {
+            return Err(CoreError::invalid_input("Message cannot be empty."));
+        }
+        let conversation_id = params.conversation_id;
+        let user_message_id = params.user_message_id;
+        let new_assets = params.new_assets;
+        let retained_asset_ids = params.retained_asset_ids;
+        let regenerate = params.regenerate;
+        let provider = params.provider;
+
+        let now = now_ms()?;
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+
+        let (position, role): (i64, String) = transaction
+            .query_row(
+                "SELECT position, role FROM messages WHERE id = ?1 AND conversation_id = ?2",
+                params![user_message_id, conversation_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| {
+                CoreError::invalid_input("User message does not exist in conversation.")
+            })?;
+
+        if role != MessageRole::User.as_str() {
+            return Err(CoreError::invalid_input(
+                "Only user messages can be edited.",
+            ));
+        }
+
+        for asset in new_assets {
+            transaction.execute(
+                "INSERT OR IGNORE INTO assets(
+                   id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    asset.id,
+                    asset.mime_type,
+                    asset.byte_size as i64,
+                    asset.width as i64,
+                    asset.height as i64,
+                    asset.sha256,
+                    asset.relative_path,
+                    asset.original_file_name,
+                    asset.created_at_ms,
+                ],
+            )?;
+        }
+
+        let mut candidate_asset_ids = Vec::new();
+        {
+            let mut statement =
+                transaction.prepare("SELECT part_json FROM message_parts WHERE message_id = ?1")?;
+            let rows = statement.query_map([user_message_id], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                let part_json = row?;
+                if let Ok(MessagePart::Image { attachment_id, .. }) =
+                    serde_json::from_str::<MessagePart>(&part_json)
+                {
+                    candidate_asset_ids.push(attachment_id);
+                }
+            }
+        }
+
+        let downstream_asset_ids =
+            truncate_messages_internal(&transaction, conversation_id, position, false)?;
+        candidate_asset_ids.extend(downstream_asset_ids);
+
+        transaction.execute(
+            "DELETE FROM generations WHERE conversation_id = ?1 AND user_message_id = ?2",
+            params![conversation_id, user_message_id],
+        )?;
+
+        let mut new_parts = Vec::new();
+        if !trimmed_text.is_empty() {
+            new_parts.push(MessagePart::Text {
+                text: trimmed_text.to_owned(),
+            });
+        }
+        for asset_id in retained_asset_ids {
+            let asset: Option<Asset> = transaction
+                .query_row(
+                    "SELECT id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms
+                     FROM assets WHERE id = ?1",
+                    [asset_id],
+                    |row| {
+                        let byte_size: i64 = row.get(2)?;
+                        let width: i64 = row.get(3)?;
+                        let height: i64 = row.get(4)?;
+                        Ok(Asset {
+                            id: row.get(0)?,
+                            mime_type: row.get(1)?,
+                            byte_size: byte_size as u64,
+                            width: width as u32,
+                            height: height as u32,
+                            sha256: row.get(5)?,
+                            relative_path: row.get(6)?,
+                            original_file_name: row.get(7)?,
+                            created_at_ms: row.get(8)?,
+                        })
+                    },
+                )
+                .optional()?;
+            let asset = asset.ok_or_else(|| {
+                CoreError::invalid_input(format!("Retained asset not found: {asset_id}"))
+            })?;
+            new_parts.push(MessagePart::Image {
+                attachment_id: asset.id,
+                reference: asset.relative_path,
+                mime_type: asset.mime_type,
+                width: Some(asset.width),
+                height: Some(asset.height),
+            });
+        }
+        for asset in new_assets {
+            new_parts.push(MessagePart::Image {
+                attachment_id: asset.id.clone(),
+                reference: asset.relative_path.clone(),
+                mime_type: asset.mime_type.clone(),
+                width: Some(asset.width),
+                height: Some(asset.height),
+            });
+        }
+
+        transaction.execute(
+            "DELETE FROM message_parts WHERE message_id = ?1",
+            [user_message_id],
+        )?;
+        insert_parts(&transaction, user_message_id, &new_parts)?;
+
+        let started = if regenerate {
+            let new_generation_id = Uuid::new_v4().to_string();
+            let assistant_message_id = Uuid::new_v4().to_string();
+            transaction.execute(
+                "UPDATE messages SET generation_id = ?2 WHERE id = ?1",
+                params![user_message_id, new_generation_id],
+            )?;
+            transaction.execute(
+                "INSERT INTO messages(
+                   id, conversation_id, generation_id, role, status, position, created_at_ms
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    assistant_message_id,
+                    conversation_id,
+                    new_generation_id,
+                    MessageRole::Assistant.as_str(),
+                    MessageStatus::Generating.as_str(),
+                    position + 1,
+                    now
+                ],
+            )?;
+            transaction.execute(
+                "INSERT INTO generations(
+                   id, conversation_id, user_message_id, assistant_message_id,
+                   provider, status, created_at_ms, updated_at_ms
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+                params![
+                    new_generation_id,
+                    conversation_id,
+                    user_message_id,
+                    assistant_message_id,
+                    provider,
+                    GenerationStatus::Generating.as_str(),
+                    now
+                ],
+            )?;
+            Some(StartedGeneration {
+                generation_id: new_generation_id,
+                assistant_message_id,
+            })
+        } else {
+            transaction.execute(
+                "UPDATE messages SET generation_id = NULL WHERE id = ?1",
+                [user_message_id],
+            )?;
+            None
+        };
+
+        let unreferenced = prune_unreferenced_assets(&transaction, &candidate_asset_ids)?;
+        transaction.execute(
+            "UPDATE conversations SET updated_at_ms = ?2 WHERE id = ?1",
+            params![conversation_id, now],
+        )?;
+        transaction.commit()?;
+
+        for path in unreferenced {
+            let _ = self.asset_store.delete_file(&path);
+        }
+        Ok(started)
+    }
+
+    pub fn prepare_regenerate_assistant_stage_a(
+        &self,
+        conversation_id: &str,
+        assistant_message_id: &str,
+        provider: &str,
+    ) -> Result<StartedGeneration, CoreError> {
+        let now = now_ms()?;
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+
+        let (position, role): (i64, String) = transaction
+            .query_row(
+                "SELECT position, role FROM messages WHERE id = ?1 AND conversation_id = ?2",
+                params![assistant_message_id, conversation_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::invalid_input("Assistant message does not exist."))?;
+
+        if role != MessageRole::Assistant.as_str() {
+            return Err(CoreError::invalid_input(
+                "Only assistant messages can be regenerated.",
+            ));
+        }
+
+        let user_message_id: Option<String> = transaction
+            .query_row(
+                "SELECT user_message_id FROM generations WHERE assistant_message_id = ?1",
+                [assistant_message_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .or_else(|| {
+                transaction
+                    .query_row(
+                        "SELECT id FROM messages WHERE conversation_id = ?1 AND position = ?2 AND role = 'user'",
+                        params![conversation_id, position - 1],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .unwrap_or(None)
+            });
+
+        let user_message_id = user_message_id.ok_or_else(|| {
+            CoreError::invalid_input("Preceding user message not found for regeneration.")
+        })?;
+
+        let user_role: String = transaction.query_row(
+            "SELECT role FROM messages WHERE id = ?1 AND conversation_id = ?2",
+            params![user_message_id, conversation_id],
+            |row| row.get(0),
+        )?;
+        if user_role != MessageRole::User.as_str() {
+            return Err(CoreError::invalid_input(
+                "Preceding message is not a user message.",
+            ));
+        }
+
+        let user_position: i64 = transaction.query_row(
+            "SELECT position FROM messages WHERE id = ?1",
+            [&user_message_id],
+            |row| row.get(0),
+        )?;
+
+        let asset_ids = truncate_messages_internal(&transaction, conversation_id, position, true)?;
+
+        let new_generation_id = Uuid::new_v4().to_string();
+        let new_assistant_message_id = Uuid::new_v4().to_string();
+
+        transaction.execute(
+            "UPDATE messages SET generation_id = ?2 WHERE id = ?1",
+            params![user_message_id, new_generation_id],
+        )?;
+        transaction.execute(
+            "INSERT INTO messages(
+               id, conversation_id, generation_id, role, status, position, created_at_ms
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                new_assistant_message_id,
+                conversation_id,
+                new_generation_id,
+                MessageRole::Assistant.as_str(),
+                MessageStatus::Generating.as_str(),
+                user_position + 1,
+                now
+            ],
+        )?;
+        transaction.execute(
+            "INSERT INTO generations(
+               id, conversation_id, user_message_id, assistant_message_id,
+               provider, status, created_at_ms, updated_at_ms
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            params![
+                new_generation_id,
+                conversation_id,
+                user_message_id,
+                new_assistant_message_id,
+                provider,
+                GenerationStatus::Generating.as_str(),
+                now
+            ],
+        )?;
+
+        let unreferenced = prune_unreferenced_assets(&transaction, &asset_ids)?;
+        transaction.execute(
+            "UPDATE conversations SET updated_at_ms = ?2 WHERE id = ?1",
+            params![conversation_id, now],
+        )?;
+        transaction.commit()?;
+
+        for path in unreferenced {
+            let _ = self.asset_store.delete_file(&path);
+        }
+
+        Ok(StartedGeneration {
+            generation_id: new_generation_id,
+            assistant_message_id: new_assistant_message_id,
+        })
+    }
+
+    pub fn prepare_retry_generation_stage_a(
+        &self,
+        conversation_id: &str,
+        assistant_message_id: &str,
+        provider: &str,
+    ) -> Result<StartedGeneration, CoreError> {
+        let (role, status): (String, String) = {
+            let connection = self.lock()?;
+            connection
+                .query_row(
+                    "SELECT role, status FROM messages WHERE id = ?1 AND conversation_id = ?2",
+                    params![assistant_message_id, conversation_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?
+                .ok_or_else(|| CoreError::invalid_input("Assistant message does not exist."))?
+        };
+        if role != MessageRole::Assistant.as_str() {
+            return Err(CoreError::invalid_input(
+                "Only assistant messages can be retried.",
+            ));
+        }
+        let status = MessageStatus::parse(&status).ok_or_else(|| {
+            CoreError::storage(format!("unknown status for {assistant_message_id}"))
+        })?;
+        match status {
+            MessageStatus::Failed | MessageStatus::Interrupted | MessageStatus::Cancelled => {}
+            MessageStatus::Complete => {
+                return Err(CoreError::invalid_input(
+                    "Cannot retry a completed generation. Use regenerate instead.",
+                ));
+            }
+            MessageStatus::Generating => {
+                return Err(CoreError::conversation_busy());
+            }
+        }
+        self.prepare_regenerate_assistant_stage_a(conversation_id, assistant_message_id, provider)
+    }
+}
+
+pub(super) fn truncate_messages_internal(
+    transaction: &Transaction<'_>,
+    conversation_id: &str,
+    threshold_position: i64,
+    inclusive: bool,
+) -> Result<Vec<String>, CoreError> {
+    let op = if inclusive { ">=" } else { ">" };
+    let sql_parts = format!(
+        "SELECT part_json FROM message_parts
+         JOIN messages ON messages.id = message_parts.message_id
+         WHERE messages.conversation_id = ?1 AND messages.position {op} ?2"
+    );
+    let mut statement = transaction.prepare(&sql_parts)?;
+    let rows = statement.query_map(params![conversation_id, threshold_position], |row| {
+        row.get::<_, String>(0)
+    })?;
+    let mut candidate_asset_ids = Vec::new();
+    for row in rows {
+        let part_json = row?;
+        if let Ok(MessagePart::Image { attachment_id, .. }) =
+            serde_json::from_str::<MessagePart>(&part_json)
+        {
+            candidate_asset_ids.push(attachment_id);
+        }
+    }
+    drop(statement);
+
+    let sql_gen = format!(
+        "DELETE FROM generations WHERE conversation_id = ?1 AND (
+           user_message_id IN (SELECT id FROM messages WHERE conversation_id = ?1 AND position {op} ?2)
+           OR assistant_message_id IN (SELECT id FROM messages WHERE conversation_id = ?1 AND position {op} ?2)
+         )"
+    );
+    transaction.execute(&sql_gen, params![conversation_id, threshold_position])?;
+
+    let sql_pc = format!(
+        "DELETE FROM provider_continuations WHERE owner_message_id IN (
+           SELECT id FROM messages WHERE conversation_id = ?1 AND position {op} ?2
+         )"
+    );
+    transaction.execute(&sql_pc, params![conversation_id, threshold_position])?;
+
+    let sql_msg = format!("DELETE FROM messages WHERE conversation_id = ?1 AND position {op} ?2");
+    transaction.execute(&sql_msg, params![conversation_id, threshold_position])?;
+
+    Ok(candidate_asset_ids)
+}

@@ -12,16 +12,11 @@ part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `message_to_view`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
 abstract class KeveraCore implements RustOpaqueInterface {
-  Future<PromptConfigurationView> addCustomPrompt({
-    required String name,
-    required String content,
-  });
-
   Future<PromptPresetView> addCustomPromptToPreset({
     required String presetId,
     required String name,
@@ -76,8 +71,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<void> deleteCharacter({required String id});
 
   Future<void> deleteConversation({required String conversationId});
-
-  Future<PromptConfigurationView> deleteCustomPrompt({required String id});
 
   Future<PromptPresetView> deleteCustomPromptFromPreset({
     required String presetId,
@@ -137,8 +130,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<List<MessageView>> loadMessages({required String conversationId});
 
-  Future<PromptConfigurationView> loadPromptConfiguration();
-
   Future<McpStatusView> mcpStatus();
 
   static Future<KeveraCore> open({
@@ -161,10 +152,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String assistantMessageId,
   });
 
-  Future<PromptConfigurationView> reorderCustomPrompts({
-    required List<String> orderedIds,
-  });
-
   Future<PromptPresetView> reorderCustomPromptsInPreset({
     required String presetId,
     required List<String> orderedIds,
@@ -173,10 +160,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Stream<GenerationEvent> retryGeneration({
     required String conversationId,
     required String assistantMessageId,
-  });
-
-  Future<PromptConfigurationView> savePromptConfiguration({
-    required PromptConfigurationInput input,
   });
 
   Stream<GenerationEvent> sendMessage({
@@ -201,13 +184,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
     String? characterId,
     String? personaId,
     required String promptPresetId,
-  });
-
-  Future<PromptConfigurationView> updateCustomPrompt({
-    required String id,
-    required String name,
-    required String content,
-    required bool enabled,
   });
 
   Future<PromptPresetView> updateCustomPromptInPreset({
@@ -641,96 +617,6 @@ class PersonaView {
           content == other.content &&
           createdAtMs == other.createdAtMs &&
           updatedAtMs == other.updatedAtMs;
-}
-
-class PromptConfigurationInput {
-  final String systemPrompt;
-  final String characterName;
-  final String characterDefinition;
-  final String personaName;
-  final String personaContent;
-  final String scenario;
-  final List<ExampleDialogueTurnInput> exampleDialogue;
-
-  const PromptConfigurationInput({
-    required this.systemPrompt,
-    required this.characterName,
-    required this.characterDefinition,
-    required this.personaName,
-    required this.personaContent,
-    required this.scenario,
-    required this.exampleDialogue,
-  });
-
-  @override
-  int get hashCode =>
-      systemPrompt.hashCode ^
-      characterName.hashCode ^
-      characterDefinition.hashCode ^
-      personaName.hashCode ^
-      personaContent.hashCode ^
-      scenario.hashCode ^
-      exampleDialogue.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is PromptConfigurationInput &&
-          runtimeType == other.runtimeType &&
-          systemPrompt == other.systemPrompt &&
-          characterName == other.characterName &&
-          characterDefinition == other.characterDefinition &&
-          personaName == other.personaName &&
-          personaContent == other.personaContent &&
-          scenario == other.scenario &&
-          exampleDialogue == other.exampleDialogue;
-}
-
-class PromptConfigurationView {
-  final String systemPrompt;
-  final String characterName;
-  final String characterDefinition;
-  final String personaName;
-  final String personaContent;
-  final String scenario;
-  final List<ExampleDialogueTurnView> exampleDialogue;
-  final List<CustomPromptModuleView> customModules;
-
-  const PromptConfigurationView({
-    required this.systemPrompt,
-    required this.characterName,
-    required this.characterDefinition,
-    required this.personaName,
-    required this.personaContent,
-    required this.scenario,
-    required this.exampleDialogue,
-    required this.customModules,
-  });
-
-  @override
-  int get hashCode =>
-      systemPrompt.hashCode ^
-      characterName.hashCode ^
-      characterDefinition.hashCode ^
-      personaName.hashCode ^
-      personaContent.hashCode ^
-      scenario.hashCode ^
-      exampleDialogue.hashCode ^
-      customModules.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is PromptConfigurationView &&
-          runtimeType == other.runtimeType &&
-          systemPrompt == other.systemPrompt &&
-          characterName == other.characterName &&
-          characterDefinition == other.characterDefinition &&
-          personaName == other.personaName &&
-          personaContent == other.personaContent &&
-          scenario == other.scenario &&
-          exampleDialogue == other.exampleDialogue &&
-          customModules == other.customModules;
 }
 
 class PromptInspectionEntryView {
