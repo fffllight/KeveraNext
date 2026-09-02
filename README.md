@@ -4,16 +4,16 @@ Kevera Next is a from-scratch Android LLM chat/RP app for HyperOS 4 and
 Android 17. It intentionally does not migrate or translate the legacy Kevera
 backend.
 
-The current Phase 7 slice is deliberately narrow:
+The current Phase 8 slice is deliberately narrow:
 
 ```text
-Flutter chat UI
+Flutter chat UI + Photo Picker
   -> flutter_rust_bridge
-  -> Rust conversation + generation core
+  -> Rust conversation + AssetStore + generation core
   -> ContextProjection + PromptAssembler
   -> canonical ToolRuntime + optional remote MCP tools
-  -> MockProvider, OpenAI-compatible, or native Gemini Interactions provider
-  -> Rust-owned SQLite
+  -> MockProvider, OpenAI-compatible, or native Gemini Interactions provider (Vision-enabled)
+  -> Rust-owned SQLite (metadata-only) + disk assets
 ```
 
 Flutter owns rendering and frame scheduling. Rust owns domain state,
@@ -79,15 +79,17 @@ and past tool transcript are excluded from ordinary future semantic context;
 the assistant's final text remains. Tools stay in the structured request field,
 and Gemini protocol continuity remains separate provider-owned metadata.
 
-Phase 7 intentionally has no World Book, long-term memory, RAG, token trimming,
+Phase 8 intentionally has no World Book, long-term memory, RAG, token trimming,
 prompt-template language, prompt presets, or character/persona libraries.
 
 The provider dialog can select an OpenAI-compatible endpoint at runtime. Its
 `base_url` is the API root, for example `https://api.openai.com/v1`; Kevera
-posts to `{base_url}/chat/completions`. The minimal Phase 4 configuration
-(`base_url`, API key, and model) is restored from Android secure storage into
-Rust Core. The API key is never persisted to SQLite or logged. Automatic
-retries, images, and provider discovery are not part of this phase.
+posts to `{base_url}/chat/completions`. Multimodal requests serialize typed
+parts (`text` and `image_url` data URLs with Base64 encoding at HTTP dispatch);
+text-only requests preserve plain string content. Supported vision formats are
+JPEG, PNG, and WebP. The minimal configuration (`base_url`, API key, and model)
+is restored from Android secure storage into Rust Core. The API key is never
+persisted to SQLite or logged.
 
 The native Gemini option uses `POST /v1beta/interactions` against Google's
 fixed official API root. Every request is streamed with `store=false`; Rust

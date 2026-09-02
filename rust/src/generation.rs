@@ -16,8 +16,8 @@ use crate::{
     mcp::{McpClient, McpConfig, McpStatus},
     prompt::{PromptAssembler, PromptAssembly, PromptInspectionEntry},
     provider::{
-        CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole,
-        GeminiInteractionsConfig, GeminiInteractionsProvider, MockProvider,
+        AssetResolver, CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart,
+        CanonicalMessageRole, GeminiInteractionsConfig, GeminiInteractionsProvider, MockProvider,
         NewProviderContinuation, OpenAiCompatibleConfig, OpenAiCompatibleProvider, Provider,
         ProviderContinuation, ProviderEvent, TokenUsage,
     },
@@ -243,8 +243,7 @@ impl CoreInner {
             let continuations = self
                 .storage
                 .load_provider_continuations(&conversation_id, provider_name)?;
-            let prompt =
-                self.assemble_prompt(&conversation_id, &user_text, Some(&started.user_message_id))?;
+            let prompt = self.assemble_prompt(&conversation_id, "", None)?;
             Ok::<_, CoreError>((continuations, prompt))
         })();
         let (continuations, prompt) = match prepared {
@@ -273,14 +272,16 @@ impl CoreInner {
                 return Ok(generation_id);
             }
         };
+        let cancellation = CancellationToken::new();
+        let task_cancellation = cancellation.clone();
         let request = CanonicalGenerationRequest {
             messages: prompt.messages,
             continuations,
             tool_definitions: self.tool_runtime.definitions(),
             response_message_id: assistant_message_id.clone(),
+            asset_resolver: Some(Arc::clone(&self.storage) as Arc<dyn AssetResolver>),
+            cancellation: Some(task_cancellation.clone()),
         };
-        let cancellation = CancellationToken::new();
-        let task_cancellation = cancellation.clone();
         let provider_model = provider_summary.model.clone();
         let task_provider_model = provider_model.clone();
         let (start_sender, start_receiver) = tokio::sync::oneshot::channel();
@@ -2945,5 +2946,328 @@ mod tests {
             core.storage.load_messages(&conversation_id).unwrap()[1].status,
             MessageStatus::Cancelled
         );
+    }
+
+    #[tokio::test]
+    async fn mock_provider_deterministic_image_counting_and_followup() {
+        let (directory, core, conversation_id) = test_core();
+        let src_png = directory.path().join("fixture.png");
+        std::fs::write(&src_png, crate::asset::tests::MIN_PNG).unwrap();
+
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_generation(
+            conversation_id.clone(),
+            "first look".to_owned(),
+            vec![src_png.to_str().unwrap().to_owned()],
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+
+        let mut turn1_text = String::new();
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::TextDelta { delta, .. } => turn1_text.push_str(&delta),
+                GenerationEvent::Completed { .. } => break,
+                _ => {}
+            }
+        }
+        assert_eq!(turn1_text, "Mock received 1 image: first look");
+
+        // Turn 2 follow up without re-attaching image
+        let (sender2, mut receiver2) = mpsc::unbounded_channel();
+        core.start_text_generation(
+            conversation_id.clone(),
+            "follow up question".to_owned(),
+            Arc::new(ChannelSink(sender2)),
+        )
+        .unwrap();
+
+        let mut turn2_text = String::new();
+        loop {
+            match next_event(&mut receiver2).await {
+                GenerationEvent::TextDelta { delta, .. } => turn2_text.push_str(&delta),
+                GenerationEvent::Completed { .. } => break,
+                _ => {}
+            }
+        }
+        // Historical image from Turn 1 must still be counted in canonical context!
+        assert_eq!(turn2_text, "Mock received 1 image: follow up question");
+    }
+
+    #[tokio::test]
+    async fn openai_vision_roundtrip_with_fake_server() {
+        let server = test_server(TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![
+                (Duration::ZERO, b"data: {\"choices\":[{\"delta\":{\"content\":\"saw photo\"},\"finish_reason\":null}]}\n\n".to_vec()),
+                (Duration::from_millis(5), success_tail()),
+            ],
+        })
+        .await;
+        let TestServer {
+            base_url,
+            request,
+            client_closed: _,
+        } = server;
+
+        let (directory, core, conversation_id) = test_core();
+        configure_network(&core, base_url);
+
+        let src_png = directory.path().join("photo.png");
+        std::fs::write(&src_png, crate::asset::tests::MIN_PNG).unwrap();
+
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_generation(
+            conversation_id.clone(),
+            "What is this?".to_owned(),
+            vec![src_png.to_str().unwrap().to_owned()],
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+
+        let req_body = request.await.unwrap();
+        let body_json = request_json(&req_body);
+        assert_eq!(body_json["stream"], true);
+
+        let messages = body_json["messages"].as_array().unwrap();
+        // System message + User message
+        assert_eq!(messages[0]["role"], "system");
+        assert_eq!(messages[1]["role"], "user");
+
+        let content_parts = messages[1]["content"].as_array().unwrap();
+        assert_eq!(content_parts[0]["type"], "text");
+        assert_eq!(content_parts[0]["text"], "What is this?");
+        assert_eq!(content_parts[1]["type"], "image_url");
+
+        let url = content_parts[1]["image_url"]["url"].as_str().unwrap();
+        assert!(url.starts_with("data:image/png;base64,"));
+        let base64_payload = url.strip_prefix("data:image/png;base64,").unwrap();
+        use base64::prelude::{BASE64_STANDARD, Engine};
+        let decoded = BASE64_STANDARD.decode(base64_payload).unwrap();
+        assert_eq!(decoded, crate::asset::tests::MIN_PNG);
+
+        // Await generation complete
+        loop {
+            if matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::Completed { .. }
+            ) {
+                break;
+            }
+        }
+
+        // Safety check 1: Prompt preview does NOT contain data:image/ or base64
+        let preview = core.inspect_prompt(&conversation_id, "").unwrap();
+        for entry in &preview {
+            assert!(!entry.content.contains("data:image/"));
+            assert!(!entry.content.contains(base64_payload));
+            if entry.content.contains("[Image]") {
+                assert!(entry.content.contains("mime: image/png"));
+            }
+        }
+
+        // Safety check 2: SQLite verification
+        let db_messages = core.storage.load_messages(&conversation_id).unwrap();
+        assert_eq!(db_messages.len(), 2);
+        let user_msg = &db_messages[0];
+        assert_eq!(user_msg.parts.len(), 2);
+        assert!(
+            matches!(user_msg.parts[0], MessagePart::Text { ref text } if text == "What is this?")
+        );
+        assert!(
+            matches!(user_msg.parts[1], MessagePart::Image { ref mime_type, .. } if mime_type == "image/png")
+        );
+
+        let continuations = core
+            .storage
+            .load_provider_continuations(&conversation_id, "openai_compatible")
+            .unwrap();
+        assert!(continuations.is_empty());
+    }
+
+    #[tokio::test]
+    async fn gemini_vision_and_restart_continuity_with_fake_server() {
+        let mut server = sequence_test_server(vec![
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(
+                    Duration::ZERO,
+                    gemini_success("turn 1 answer", Some("sig-turn1")),
+                )],
+            },
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(
+                    Duration::ZERO,
+                    gemini_success("turn 2 answer", Some("sig-turn2")),
+                )],
+            },
+        ])
+        .await;
+
+        let (directory, core, conversation_id) = test_core();
+        configure_gemini_test(&core, server.base_url.clone());
+
+        let src_jpg = directory.path().join("photo.jpg");
+        std::fs::write(&src_jpg, crate::asset::tests::MIN_JPEG).unwrap();
+
+        // Round 1: user text + image
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_generation(
+            conversation_id.clone(),
+            "Describe the scene".to_owned(),
+            vec![src_jpg.to_str().unwrap().to_owned()],
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+
+        let raw1 = server.requests.recv().await.unwrap();
+        let json1 = request_json(&raw1);
+        assert_eq!(json1["stream"], true);
+        assert_eq!(json1["store"], false);
+        let user_content1 = json1["input"][0]["content"].as_array().unwrap();
+        assert_eq!(user_content1[0]["type"], "text");
+        assert_eq!(user_content1[0]["text"], "Describe the scene");
+        assert_eq!(user_content1[1]["type"], "image");
+        assert_eq!(user_content1[1]["mime_type"], "image/jpeg");
+        let base64_data = user_content1[1]["data"].as_str().unwrap();
+        use base64::prelude::{BASE64_STANDARD, Engine};
+        let decoded = BASE64_STANDARD.decode(base64_data).unwrap();
+        assert_eq!(decoded, crate::asset::tests::MIN_JPEG);
+
+        loop {
+            if matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::Completed { .. }
+            ) {
+                break;
+            }
+        }
+
+        // Verify continuation saved, but has NO image
+        let continuations = core
+            .storage
+            .load_provider_continuations(&conversation_id, "gemini_interactions")
+            .unwrap();
+        assert_eq!(continuations.len(), 1);
+        assert!(!continuations[0].payload.contains(base64_data));
+        assert!(!continuations[0].payload.contains("image"));
+
+        // Close Core, reopen storage
+        drop(core);
+        let reopened_storage = Storage::open(directory.path()).unwrap();
+        let core2 = Arc::new(CoreInner::new(reopened_storage).unwrap());
+        configure_gemini_test(&core2, server.base_url);
+
+        // Round 2: follow-up text only
+        let (sender2, mut receiver2) = mpsc::unbounded_channel();
+        core2
+            .start_text_generation(
+                conversation_id.clone(),
+                "what about the tree on the left?".to_owned(),
+                Arc::new(ChannelSink(sender2)),
+            )
+            .unwrap();
+
+        let raw2 = server.requests.recv().await.unwrap();
+        let json2 = request_json(&raw2);
+        let input2 = json2["input"].as_array().unwrap();
+
+        // Must have:
+        // 1. Historical UserInput (Round 1 text + image)
+        // 2. Continued Assistant steps (Thought + ModelOutput)
+        // 3. New UserInput (Round 2 text)
+        assert_eq!(input2[0]["type"], "user_input");
+        assert_eq!(input2[0]["content"][1]["type"], "image");
+        assert_eq!(input2[0]["content"][1]["data"], base64_data);
+
+        assert_eq!(input2[1]["type"], "thought");
+        assert_eq!(input2[1]["signature"], "sig-turn1");
+        assert_eq!(input2[2]["type"], "model_output");
+
+        assert_eq!(input2[3]["type"], "user_input");
+        assert_eq!(
+            input2[3]["content"][0]["text"],
+            "what about the tree on the left?"
+        );
+
+        loop {
+            if matches!(
+                next_event(&mut receiver2).await,
+                GenerationEvent::Completed { .. }
+            ) {
+                break;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn vision_tool_loop_preserves_images_across_turns() {
+        let calls = [("call-vision-1", "echo", serde_json::json!({"text": "done"}))];
+        let tool_turn = openai_tool_turn(&calls);
+        let final_turn = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Final answer after echo.\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+            "data: [DONE]\n\n"
+        )
+        .as_bytes()
+        .to_vec();
+
+        let mut server = sequence_test_server(vec![
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(Duration::ZERO, tool_turn)],
+            },
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(Duration::ZERO, final_turn)],
+            },
+        ])
+        .await;
+
+        let (directory, core, conversation_id) = test_core();
+        configure_network(&core, server.base_url);
+
+        let src_png = directory.path().join("photo.png");
+        std::fs::write(&src_png, crate::asset::tests::MIN_PNG).unwrap();
+
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_generation(
+            conversation_id.clone(),
+            "/tool echo".to_owned(),
+            vec![src_png.to_str().unwrap().to_owned()],
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+
+        let req1_raw = server.requests.recv().await.unwrap();
+        let req1_json = request_json(&req1_raw);
+        let user_content1 = req1_json["messages"][1]["content"].as_array().unwrap();
+        assert_eq!(user_content1[1]["type"], "image_url");
+
+        let req2_raw = server.requests.recv().await.unwrap();
+        let req2_json = request_json(&req2_raw);
+        let user_content2 = req2_json["messages"][1]["content"].as_array().unwrap();
+        // Request #2 in the tool loop MUST still contain the image!
+        assert_eq!(user_content2[1]["type"], "image_url");
+
+        loop {
+            if matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::Completed { .. }
+            ) {
+                break;
+            }
+        }
     }
 }

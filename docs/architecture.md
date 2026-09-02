@@ -83,8 +83,10 @@ future semantic context:
 - past tool calls/results are excluded when the final assistant text is the
   semantic turn record; the active tool loop still carries canonical tool
   semantics inside its current generation request;
-- image, file, and reference projection remain unsupported and fail explicitly
-  rather than being silently flattened.
+- user `MessagePart::Image` parts project into `CanonicalMessagePart::Image`
+  preserving intra-message ordering; non-user image parts are rejected;
+  unsupported audio/file/reference projections fail explicitly rather than being
+  silently flattened.
 
 `PromptAssembler` is pure provider-neutral logic. It emits deterministic
 canonical messages in this order: visible System/Character/Persona/Scenario,
@@ -236,18 +238,59 @@ Only `enabled` and `server_url` persist. Peer objects, HTTP connections,
 request/session IDs, and SSE state are ephemeral. Startup reconnect is
 best-effort and never blocks access to local conversations.
 
+## Multimodal attachment domain and vision wire mapping
+
+```text
+MessagePart::Image (attachment_id, asset reference)
+  -> ContextProjection (user images only, preserves order)
+  -> CanonicalMessagePart::Image
+  -> CanonicalGenerationRequest (asset_resolver)
+  -> Provider request serialization:
+       - AssetResolver reads file bytes from AssetStore
+       - Base64 encoding only immediately before HTTP dispatch
+       - OpenAI: data URL parts ("data:image/png;base64,...")
+       - Gemini: InteractionContent::Image ("data": "<raw base64>", "mime_type": "...")
+```
+
+### Single bytes boundary
+
+`MessagePart::Image` stores only canonical metadata and asset references. SQLite
+never stores image BLOBs or Base64 payloads. Base64 encoding occurs strictly
+during provider serialization immediately prior to HTTP dispatch. Base64 strings
+never enter SQLite, message parts, PromptInspection, logs, Flutter state, or
+provider continuation records.
+
+### Canonical context and resolution
+
+`CanonicalGenerationRequest` carries an `Arc<dyn AssetResolver>` trait instance.
+When building provider payloads, providers resolve the asset file path via
+Rust-owned storage without passing file paths or binary data through Flutter.
+
+Historical images from earlier turns project into ordinary semantic context
+on follow-up turns. In multi-turn conversations and across Core restarts,
+images are re-projected from the persistent conversation store.
+
+### Provider-specific wire rules
+
+- **OpenAI-compatible**: User messages containing images use typed content parts
+  (`type: "text"` and `type: "image_url"` with `url: "data:<mime>;base64,<payload>"`).
+  Text-only messages preserve plain string `content` serialization for full regression
+  compatibility. JPEG, PNG, and WebP are supported; GIF is explicitly rejected for
+  vision requests.
+- **Gemini Interactions**: Multimodal inputs map to `InteractionStep::UserInput`
+  containing `InteractionContent::Text` and `InteractionContent::Image`
+  (`data: "<RAW_BASE64>"`, `mime_type: "<MIME>"`). No data URL scheme is used.
+  The provider strictly enforces the 20MB inline request size limit via conservative
+  pre-flight estimation and post-serialization size verification. Images never enter
+  `ProviderContinuation`.
+- **Prompt Preview**: Displays formatted metadata only (`[Image]\nasset_id: ...\nmime: ...\ndimensions: ...`),
+  never leaking Base64 or data URLs into the inspection UI.
+
 ## Current boundary
 
-Phase 7 includes the Rust-owned canonical prompt engine and deterministic RP
-configuration described above, plus deterministic Mock, OpenAI-compatible chat
-completions, native Gemini Interactions, their shared canonical function-tool runtime, and one
-optional Streamable HTTP MCP tool backend. Provider selection is one small in-memory
-Core-owned switch; active generations retain the provider snapshot they started
-with. Flutter's platform adapter restores separate OpenAI-compatible and Gemini
-credentials from Android secure storage into Core at startup; Core remains the
-active configuration owner, and API keys are never stored in SQLite. A
-settings/account framework, MCP OAuth/resources/prompts, image input,
-attachment bytes, World Book, long-term memory, RAG, token budgeting, prompt
-template variables, multiple prompt presets, character/persona libraries, and
-HyperOS presentation remain later work and do not have placeholder frameworks
-here.
+Phase 8 completes the persistent attachment domain baseline (Phase 8A) and
+canonical vision context projection with OpenAI-compatible and Gemini Interactions
+wire mapping (Phase 8B). MockProvider deterministically reports the count of
+received images. Supported vision formats are JPEG, PNG, and WebP (with GIF
+retained for local attachments and UI only). World Book, long-term memory, RAG,
+token budgeting, and prompt template variables remain future work.

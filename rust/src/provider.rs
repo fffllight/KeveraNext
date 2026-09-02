@@ -22,16 +22,6 @@ pub(crate) enum CanonicalMessageRole {
     Assistant,
 }
 
-impl CanonicalMessageRole {
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::System => "system",
-            Self::User => "user",
-            Self::Assistant => "assistant",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CanonicalMessage {
     pub source_message_id: Option<String>,
@@ -42,6 +32,12 @@ pub(crate) struct CanonicalMessage {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CanonicalMessagePart {
     Text(String),
+    Image {
+        asset_id: String,
+        mime_type: String,
+        width: Option<u32>,
+        height: Option<u32>,
+    },
     ToolCall(ToolCall),
     ToolResult {
         call_id: String,
@@ -50,12 +46,21 @@ pub(crate) enum CanonicalMessagePart {
     },
 }
 
+pub(crate) trait AssetResolver: Send + Sync {
+    fn resolve_asset(
+        &self,
+        asset_id: &str,
+    ) -> Result<(crate::asset::Asset, std::path::PathBuf), CoreError>;
+}
+
 #[derive(Clone)]
 pub(crate) struct CanonicalGenerationRequest {
     pub messages: Vec<CanonicalMessage>,
     pub continuations: Vec<ProviderContinuation>,
     pub tool_definitions: Vec<ToolDefinition>,
     pub response_message_id: String,
+    pub asset_resolver: Option<std::sync::Arc<dyn AssetResolver>>,
+    pub cancellation: Option<tokio_util::sync::CancellationToken>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,12 +128,18 @@ impl Provider for MockProvider {
             .and_then(|message| {
                 message.parts.iter().find_map(|part| match part {
                     CanonicalMessagePart::Text(text) => Some(text.as_str()),
-                    CanonicalMessagePart::ToolCall(_) | CanonicalMessagePart::ToolResult { .. } => {
-                        None
-                    }
+                    CanonicalMessagePart::Image { .. }
+                    | CanonicalMessagePart::ToolCall(_)
+                    | CanonicalMessagePart::ToolResult { .. } => None,
                 })
             })
             .unwrap_or_default();
+        let image_count = request
+            .messages
+            .iter()
+            .flat_map(|message| &message.parts)
+            .filter(|part| matches!(part, CanonicalMessagePart::Image { .. }))
+            .count();
         let tool_result = request
             .messages
             .iter()
@@ -138,7 +149,9 @@ impl Provider for MockProvider {
             .and_then(|message| {
                 message.parts.iter().rev().find_map(|part| match part {
                     CanonicalMessagePart::ToolResult { result, .. } => Some(result.clone()),
-                    CanonicalMessagePart::Text(_) | CanonicalMessagePart::ToolCall(_) => None,
+                    CanonicalMessagePart::Text(_)
+                    | CanonicalMessagePart::Image { .. }
+                    | CanonicalMessagePart::ToolCall(_) => None,
                 })
             });
         #[cfg(test)]
@@ -207,7 +220,16 @@ impl Provider for MockProvider {
                     "Mock native reasoning. ".to_owned(),
                 ));
             }
-            let response = format!("Mock response: {response_input}");
+            let response = if image_count > 0 {
+                let noun = if image_count == 1 { "image" } else { "images" };
+                if response_input.is_empty() {
+                    format!("Mock received {image_count} {noun}")
+                } else {
+                    format!("Mock received {image_count} {noun}: {response_input}")
+                }
+            } else {
+                format!("Mock response: {response_input}")
+            };
             for delta in response.split_inclusive(' ') {
                 events.push(ProviderEvent::TextDelta(delta.to_owned()));
             }

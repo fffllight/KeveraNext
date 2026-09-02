@@ -253,6 +253,20 @@ fn render_parts(parts: &[CanonicalMessagePart]) -> String {
     for part in parts {
         match part {
             CanonicalMessagePart::Text(text) => rendered.push(text.clone()),
+            CanonicalMessagePart::Image {
+                asset_id,
+                mime_type,
+                width,
+                height,
+            } => {
+                let dim_str = match (width, height) {
+                    (Some(w), Some(h)) => format!("\ndimensions: {w}×{h}"),
+                    _ => String::new(),
+                };
+                rendered.push(format!(
+                    "[Image]\nasset_id: {asset_id}\nmime: {mime_type}{dim_str}"
+                ));
+            }
             CanonicalMessagePart::ToolCall(call) => rendered.push(format!(
                 "Tool call {}: {}",
                 call.name,
@@ -380,5 +394,40 @@ mod tests {
             assembly.messages[0].parts,
             vec![CanonicalMessagePart::Text("你好 👋\n日本語".to_owned())]
         );
+    }
+
+    #[test]
+    fn image_parts_render_metadata_only_without_base64() {
+        let configuration = PromptConfiguration::default();
+        let projected = ProjectedConversation {
+            messages: vec![CanonicalMessage {
+                source_message_id: Some("msg-img-1".to_owned()),
+                role: CanonicalMessageRole::User,
+                parts: vec![
+                    CanonicalMessagePart::Text("Look at this:".to_owned()),
+                    CanonicalMessagePart::Image {
+                        asset_id: "asset-uuid-123".to_owned(),
+                        mime_type: "image/jpeg".to_owned(),
+                        width: Some(1920),
+                        height: Some(1080),
+                    },
+                ],
+            }],
+        };
+        let assembly = PromptAssembler::assemble(&configuration, projected, "");
+        let user_entry = assembly
+            .inspection
+            .iter()
+            .find(|e| matches!(e.source, PromptSource::Conversation { ref message_id } if message_id == "msg-img-1"))
+            .expect("conversation entry exists");
+
+        assert!(user_entry.content.contains("Look at this:"));
+        assert!(user_entry.content.contains("[Image]"));
+        assert!(user_entry.content.contains("asset_id: asset-uuid-123"));
+        assert!(user_entry.content.contains("mime: image/jpeg"));
+        assert!(user_entry.content.contains("dimensions: 1920×1080"));
+        // Absolute check: NO base64 or data URL
+        assert!(!user_entry.content.contains("data:image/"));
+        assert!(!user_entry.content.contains("base64"));
     }
 }

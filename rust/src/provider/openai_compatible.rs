@@ -78,11 +78,17 @@ impl Provider for OpenAiCompatibleProvider {
         let client = self.client.clone();
         let endpoint = self.endpoint.clone();
         let api_key = self.api_key.clone();
+        let cancellation = request.cancellation.clone();
         let body = match build_request(&self.model, request) {
             Ok(body) => body,
             Err(error) => return Box::pin(async move { Err(error) }),
         };
         Box::pin(async move {
+            if let Some(c) = &cancellation
+                && c.is_cancelled()
+            {
+                return Err(CoreError::cancelled());
+            }
             let endpoint_host = endpoint.host_str().unwrap_or("unknown").to_owned();
             let response = client
                 .post(endpoint)
@@ -102,7 +108,7 @@ impl Provider for OpenAiCompatibleProvider {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 struct ChatCompletionRequest {
     model: String,
     messages: Vec<ChatMessage>,
@@ -114,11 +120,33 @@ struct ChatCompletionRequest {
 #[derive(Serialize, Debug, PartialEq)]
 struct ChatMessage {
     role: &'static str,
-    content: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content: Option<ChatMessageContent>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tool_calls: Vec<AssistantToolCall>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool_call_id: Option<String>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(untagged)]
+enum ChatMessageContent {
+    Text(String),
+    Parts(Vec<OpenAiContentPart>),
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum OpenAiContentPart {
+    Text { text: String },
+    ImageUrl { image_url: OpenAiImageUrl },
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+struct OpenAiImageUrl {
+    url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<&'static str>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -153,14 +181,24 @@ fn build_request(
     model: &str,
     request: CanonicalGenerationRequest,
 ) -> Result<ChatCompletionRequest, CoreError> {
+    if let Some(c) = &request.cancellation
+        && c.is_cancelled()
+    {
+        return Err(CoreError::cancelled());
+    }
     let mut messages = Vec::new();
     for message in request.messages {
         match message.role {
-            CanonicalMessageRole::System | CanonicalMessageRole::User => {
+            CanonicalMessageRole::System => {
                 let mut text = String::new();
                 for part in message.parts {
                     match part {
                         CanonicalMessagePart::Text(value) => text.push_str(&value),
+                        CanonicalMessagePart::Image { .. } => {
+                            return Err(CoreError::protocol(
+                                "OpenAI system messages cannot contain image parts",
+                            ));
+                        }
                         CanonicalMessagePart::ToolCall(_)
                         | CanonicalMessagePart::ToolResult { .. } => {
                             return Err(CoreError::protocol(
@@ -170,11 +208,103 @@ fn build_request(
                     }
                 }
                 messages.push(ChatMessage {
-                    role: message.role.as_str(),
-                    content: Some(text),
+                    role: "system",
+                    content: Some(ChatMessageContent::Text(text)),
                     tool_calls: Vec::new(),
                     tool_call_id: None,
                 });
+            }
+            CanonicalMessageRole::User => {
+                let has_images = message
+                    .parts
+                    .iter()
+                    .any(|part| matches!(part, CanonicalMessagePart::Image { .. }));
+                if has_images {
+                    let mut content_parts = Vec::new();
+                    for part in message.parts {
+                        match part {
+                            CanonicalMessagePart::Text(value) => {
+                                if !value.is_empty() {
+                                    content_parts.push(OpenAiContentPart::Text { text: value });
+                                }
+                            }
+                            CanonicalMessagePart::Image {
+                                asset_id,
+                                mime_type,
+                                ..
+                            } => {
+                                if let Some(c) = &request.cancellation
+                                    && c.is_cancelled()
+                                {
+                                    return Err(CoreError::cancelled());
+                                }
+                                if mime_type == "image/gif" {
+                                    return Err(CoreError::invalid_input(
+                                        "GIF format is not supported for vision requests.",
+                                    ));
+                                }
+                                if !matches!(
+                                    mime_type.as_str(),
+                                    "image/jpeg" | "image/png" | "image/webp"
+                                ) {
+                                    return Err(CoreError::invalid_input(format!(
+                                        "Image format '{mime_type}' is not supported for vision requests.",
+                                    )));
+                                }
+                                let resolver =
+                                    request.asset_resolver.as_ref().ok_or_else(|| {
+                                        CoreError::storage(
+                                            "Asset resolver is not available for vision request.",
+                                        )
+                                    })?;
+                                let (_asset, path) = resolver.resolve_asset(&asset_id)?;
+                                let bytes = std::fs::read(&path).map_err(|e| {
+                                    CoreError::storage(format!("Could not read asset file: {e}"))
+                                })?;
+                                use base64::prelude::{BASE64_STANDARD, Engine};
+                                let encoded = BASE64_STANDARD.encode(&bytes);
+                                content_parts.push(OpenAiContentPart::ImageUrl {
+                                    image_url: OpenAiImageUrl {
+                                        url: format!("data:{mime_type};base64,{encoded}"),
+                                        detail: None,
+                                    },
+                                });
+                            }
+                            CanonicalMessagePart::ToolCall(_)
+                            | CanonicalMessagePart::ToolResult { .. } => {
+                                return Err(CoreError::protocol(
+                                    "OpenAI user messages cannot contain tool parts",
+                                ));
+                            }
+                        }
+                    }
+                    messages.push(ChatMessage {
+                        role: "user",
+                        content: Some(ChatMessageContent::Parts(content_parts)),
+                        tool_calls: Vec::new(),
+                        tool_call_id: None,
+                    });
+                } else {
+                    let mut text = String::new();
+                    for part in message.parts {
+                        match part {
+                            CanonicalMessagePart::Text(value) => text.push_str(&value),
+                            CanonicalMessagePart::Image { .. } => unreachable!(),
+                            CanonicalMessagePart::ToolCall(_)
+                            | CanonicalMessagePart::ToolResult { .. } => {
+                                return Err(CoreError::protocol(
+                                    "OpenAI system and user messages cannot contain tool parts",
+                                ));
+                            }
+                        }
+                    }
+                    messages.push(ChatMessage {
+                        role: "user",
+                        content: Some(ChatMessageContent::Text(text)),
+                        tool_calls: Vec::new(),
+                        tool_call_id: None,
+                    });
+                }
             }
             CanonicalMessageRole::Assistant => {
                 let mut text = String::new();
@@ -182,6 +312,11 @@ fn build_request(
                 for part in message.parts {
                     match part {
                         CanonicalMessagePart::Text(value) => text.push_str(&value),
+                        CanonicalMessagePart::Image { .. } => {
+                            return Err(CoreError::protocol(
+                                "OpenAI assistant messages cannot contain image parts",
+                            ));
+                        }
                         CanonicalMessagePart::ToolCall(call) => {
                             calls.push(assistant_tool_call(call)?);
                         }
@@ -193,15 +328,18 @@ fn build_request(
                             if !text.is_empty() || !calls.is_empty() {
                                 messages.push(ChatMessage {
                                     role: "assistant",
-                                    content: (!text.is_empty())
-                                        .then_some(std::mem::take(&mut text)),
+                                    content: (!text.is_empty()).then_some(
+                                        ChatMessageContent::Text(std::mem::take(&mut text)),
+                                    ),
                                     tool_calls: std::mem::take(&mut calls),
                                     tool_call_id: None,
                                 });
                             }
                             messages.push(ChatMessage {
                                 role: "tool",
-                                content: Some(tool_result_content(result)?),
+                                content: Some(ChatMessageContent::Text(tool_result_content(
+                                    result,
+                                )?)),
                                 tool_calls: Vec::new(),
                                 tool_call_id: Some(call_id),
                             });
@@ -211,7 +349,7 @@ fn build_request(
                 if !text.is_empty() || !calls.is_empty() {
                     messages.push(ChatMessage {
                         role: "assistant",
-                        content: (!text.is_empty()).then_some(text),
+                        content: (!text.is_empty()).then_some(ChatMessageContent::Text(text)),
                         tool_calls: calls,
                         tool_call_id: None,
                     });
@@ -616,6 +754,8 @@ mod tests {
             continuations: Vec::new(),
             tool_definitions: tools,
             response_message_id: "response".to_owned(),
+            asset_resolver: None,
+            cancellation: None,
         }
     }
 
@@ -794,5 +934,135 @@ mod tests {
         assert!(
             matches!(events.as_slice(), [ProviderEvent::TextDelta(text), ProviderEvent::Completed { finish_reason: ProviderFinishReason::Stop, .. }] if text == "hello")
         );
+    }
+
+    struct TestAssetResolver {
+        asset: crate::asset::Asset,
+        path: std::path::PathBuf,
+    }
+
+    impl crate::provider::AssetResolver for TestAssetResolver {
+        fn resolve_asset(
+            &self,
+            asset_id: &str,
+        ) -> Result<(crate::asset::Asset, std::path::PathBuf), CoreError> {
+            if asset_id == self.asset.id {
+                Ok((self.asset.clone(), self.path.clone()))
+            } else {
+                Err(CoreError::storage(format!("Asset not found: {asset_id}")))
+            }
+        }
+    }
+
+    #[test]
+    fn user_multimodal_vision_request_preserves_order_and_base64_data_url() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let file_path = temp_dir.path().join("test.png");
+        let png_bytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]; // PNG magic
+        std::fs::write(&file_path, png_bytes).unwrap();
+
+        let asset = crate::asset::Asset {
+            id: "test-asset-1".to_owned(),
+            mime_type: "image/png".to_owned(),
+            byte_size: png_bytes.len() as u64,
+            width: 100,
+            height: 100,
+            sha256: "dummy".to_owned(),
+            relative_path: "assets/test.png".to_owned(),
+            original_file_name: None,
+            created_at_ms: 0,
+        };
+        let resolver = std::sync::Arc::new(TestAssetResolver {
+            asset,
+            path: file_path,
+        });
+
+        let mut req = request(
+            CanonicalMessageRole::User,
+            vec![
+                CanonicalMessagePart::Text("Describe this:".to_owned()),
+                CanonicalMessagePart::Image {
+                    asset_id: "test-asset-1".to_owned(),
+                    mime_type: "image/png".to_owned(),
+                    width: Some(100),
+                    height: Some(100),
+                },
+                CanonicalMessagePart::Text("And focus on details.".to_owned()),
+            ],
+            vec![],
+        );
+        req.asset_resolver = Some(resolver);
+
+        let body = build_request("gpt-4o", req).unwrap();
+        let json = serde_json::to_value(body).unwrap();
+        let messages = json["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 1);
+        let user_msg = &messages[0];
+        assert_eq!(user_msg["role"], "user");
+
+        let content_parts = user_msg["content"].as_array().unwrap();
+        assert_eq!(content_parts.len(), 3);
+        assert_eq!(content_parts[0]["type"], "text");
+        assert_eq!(content_parts[0]["text"], "Describe this:");
+
+        assert_eq!(content_parts[1]["type"], "image_url");
+        let url = content_parts[1]["image_url"]["url"].as_str().unwrap();
+        assert!(url.starts_with("data:image/png;base64,"));
+        let base64_str = url.strip_prefix("data:image/png;base64,").unwrap();
+        use base64::prelude::{BASE64_STANDARD, Engine};
+        let decoded = BASE64_STANDARD.decode(base64_str).unwrap();
+        assert_eq!(decoded, png_bytes);
+
+        assert_eq!(content_parts[2]["type"], "text");
+        assert_eq!(content_parts[2]["text"], "And focus on details.");
+    }
+
+    #[test]
+    fn gif_format_is_explicitly_rejected() {
+        let req = request(
+            CanonicalMessageRole::User,
+            vec![CanonicalMessagePart::Image {
+                asset_id: "gif-asset".to_owned(),
+                mime_type: "image/gif".to_owned(),
+                width: None,
+                height: None,
+            }],
+            vec![],
+        );
+        let err = build_request("gpt-4o", req).unwrap_err();
+        assert!(err.user_message.contains("GIF format is not supported"));
+    }
+
+    #[test]
+    fn missing_asset_fails_explicitly() {
+        let req = request(
+            CanonicalMessageRole::User,
+            vec![CanonicalMessagePart::Image {
+                asset_id: "missing-asset".to_owned(),
+                mime_type: "image/jpeg".to_owned(),
+                width: None,
+                height: None,
+            }],
+            vec![],
+        );
+        let err = build_request("gpt-4o", req).unwrap_err();
+        assert!(
+            err.debug_context
+                .contains("Asset resolver is not available")
+        );
+    }
+
+    #[test]
+    fn cancellation_stops_before_network_dispatch() {
+        let token = tokio_util::sync::CancellationToken::new();
+        token.cancel();
+        let mut req = request(
+            CanonicalMessageRole::User,
+            vec![CanonicalMessagePart::Text("hi".to_owned())],
+            vec![],
+        );
+        req.cancellation = Some(token);
+        let err = build_request("gpt-4o", req).unwrap_err();
+        assert_eq!(err.kind, CoreErrorKind::Cancelled);
     }
 }

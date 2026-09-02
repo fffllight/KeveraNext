@@ -93,6 +93,14 @@ impl CoreError {
             debug_context: context.into(),
         }
     }
+
+    pub fn cancelled() -> Self {
+        Self {
+            kind: CoreErrorKind::Cancelled,
+            user_message: "Generation was cancelled.".to_owned(),
+            debug_context: "cancelled by user or system".to_owned(),
+        }
+    }
 }
 
 impl fmt::Display for CoreError {

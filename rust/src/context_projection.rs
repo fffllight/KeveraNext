@@ -42,14 +42,31 @@ impl ContextProjection {
                             parts.push(CanonicalMessagePart::Text(text));
                         }
                     }
+                    MessagePart::Image {
+                        attachment_id,
+                        mime_type,
+                        width,
+                        height,
+                        ..
+                    } => {
+                        if role != CanonicalMessageRole::User {
+                            return Err(CoreError::invalid_input(
+                                "Assistant image parts are not supported by context projection.",
+                            ));
+                        }
+                        parts.push(CanonicalMessagePart::Image {
+                            asset_id: attachment_id,
+                            mime_type,
+                            width,
+                            height,
+                        });
+                    }
                     MessagePart::NativeReasoning { .. }
                     | MessagePart::TaggedDraft { .. }
                     | MessagePart::ToolCall { .. }
                     | MessagePart::ToolResult { .. }
                     | MessagePart::Error { .. } => {}
-                    MessagePart::Image { .. }
-                    | MessagePart::File { .. }
-                    | MessagePart::Reference { .. } => {
+                    MessagePart::File { .. } | MessagePart::Reference { .. } => {
                         return Err(CoreError::invalid_input(
                             "The conversation contains content unsupported by context projection.",
                         ));
@@ -168,6 +185,78 @@ mod tests {
                 .unwrap()
                 .messages
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn user_images_are_projected_and_order_is_preserved() {
+        let msg = message(
+            MessageRole::User,
+            vec![
+                MessagePart::Text {
+                    text: "Text A".to_owned(),
+                },
+                MessagePart::Image {
+                    attachment_id: "asset-1".to_owned(),
+                    reference: "assets/asset-1.png".to_owned(),
+                    mime_type: "image/png".to_owned(),
+                    width: Some(800),
+                    height: Some(600),
+                },
+                MessagePart::Text {
+                    text: "Text B".to_owned(),
+                },
+                MessagePart::Image {
+                    attachment_id: "asset-2".to_owned(),
+                    reference: "assets/asset-2.jpg".to_owned(),
+                    mime_type: "image/jpeg".to_owned(),
+                    width: None,
+                    height: None,
+                },
+            ],
+        );
+        let projected = ContextProjection::project(vec![msg], None).unwrap();
+        assert_eq!(projected.messages.len(), 1);
+        assert_eq!(
+            projected.messages[0].parts,
+            vec![
+                CanonicalMessagePart::Text("Text A".to_owned()),
+                CanonicalMessagePart::Image {
+                    asset_id: "asset-1".to_owned(),
+                    mime_type: "image/png".to_owned(),
+                    width: Some(800),
+                    height: Some(600),
+                },
+                CanonicalMessagePart::Text("Text B".to_owned()),
+                CanonicalMessagePart::Image {
+                    asset_id: "asset-2".to_owned(),
+                    mime_type: "image/jpeg".to_owned(),
+                    width: None,
+                    height: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn assistant_image_part_is_explicitly_rejected() {
+        let msg = message(
+            MessageRole::Assistant,
+            vec![MessagePart::Image {
+                attachment_id: "asset-1".to_owned(),
+                reference: "assets/asset-1.png".to_owned(),
+                mime_type: "image/png".to_owned(),
+                width: Some(800),
+                height: Some(600),
+            }],
+        );
+        let result = ContextProjection::project(vec![msg], None);
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .user_message
+                .contains("Assistant image parts are not supported")
         );
     }
 }

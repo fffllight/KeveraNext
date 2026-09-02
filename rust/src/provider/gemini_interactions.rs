@@ -74,11 +74,18 @@ impl GeminiInteractionsProvider {
     }
 }
 
+pub const GEMINI_MAX_INLINE_REQUEST_BYTES: usize = 20 * 1024 * 1024; // 20 MB
+
+pub fn base64_encoded_len(raw_bytes: usize) -> usize {
+    raw_bytes.div_ceil(3) * 4
+}
+
 impl Provider for GeminiInteractionsProvider {
     fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
         let client = self.client.clone();
         let endpoint = self.endpoint.clone();
         let api_key = self.api_key.clone();
+        let cancellation = request.cancellation.clone();
         let prepared = match build_request(&self.model, request) {
             Ok(prepared) => prepared,
             Err(error) => return Box::pin(async move { Err(error) }),
@@ -88,6 +95,11 @@ impl Provider for GeminiInteractionsProvider {
             response_prefix,
         } = prepared;
         Box::pin(async move {
+            if let Some(c) = &cancellation
+                && c.is_cancelled()
+            {
+                return Err(CoreError::cancelled());
+            }
             let endpoint_host = endpoint.host_str().unwrap_or("unknown").to_owned();
             let response = client
                 .post(endpoint)
@@ -107,7 +119,7 @@ impl Provider for GeminiInteractionsProvider {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 struct InteractionRequest {
     model: String,
     input: Vec<InteractionStep>,
@@ -120,12 +132,13 @@ struct InteractionRequest {
     tools: Vec<FunctionTool>,
 }
 
+#[derive(Debug)]
 struct PreparedInteractionRequest {
     body: InteractionRequest,
     response_prefix: Vec<InteractionStep>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 struct FunctionTool {
     #[serde(rename = "type")]
     kind: &'static str,
@@ -134,7 +147,7 @@ struct FunctionTool {
     parameters: serde_json::Value,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 struct GenerationConfig {
     thinking_summaries: &'static str,
 }
@@ -143,7 +156,7 @@ struct GenerationConfig {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum InteractionStep {
     UserInput {
-        content: Vec<TextContent>,
+        content: Vec<InteractionContent>,
     },
     ModelOutput {
         content: Vec<TextContent>,
@@ -164,6 +177,13 @@ enum InteractionStep {
         name: String,
         result: Vec<TextContent>,
     },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum InteractionContent {
+    Text { text: String },
+    Image { data: String, mime_type: String },
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -188,7 +208,37 @@ fn build_request(
     model: &str,
     request: CanonicalGenerationRequest,
 ) -> Result<PreparedInteractionRequest, CoreError> {
+    if let Some(c) = &request.cancellation
+        && c.is_cancelled()
+    {
+        return Err(CoreError::cancelled());
+    }
+    // Pre-flight check on estimated payload size
+    let mut estimated_size: usize = 4096;
+    for message in &request.messages {
+        for part in &message.parts {
+            match part {
+                CanonicalMessagePart::Text(t) => estimated_size += t.len(),
+                CanonicalMessagePart::Image { asset_id, .. } => {
+                    if let Some(resolver) = &request.asset_resolver
+                        && let Ok((asset, _)) = resolver.resolve_asset(asset_id)
+                    {
+                        estimated_size += base64_encoded_len(asset.byte_size as usize);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if estimated_size > GEMINI_MAX_INLINE_REQUEST_BYTES {
+        return Err(CoreError::provider(format!(
+            "Gemini inline request size (estimated ~{estimated_size} bytes) exceeds limit of {GEMINI_MAX_INLINE_REQUEST_BYTES} bytes"
+        )));
+    }
+
     let response_message_id = request.response_message_id.clone();
+    let asset_resolver = request.asset_resolver.as_deref();
+    let cancellation = request.cancellation.as_ref();
     let tools = request
         .tool_definitions
         .into_iter()
@@ -213,7 +263,9 @@ fn build_request(
     for message in request.messages {
         match message.role {
             CanonicalMessageRole::System => system_parts.push(message_text(&message)?),
-            CanonicalMessageRole::User => input.push(text_step(true, message_text(&message)?)),
+            CanonicalMessageRole::User => {
+                input.push(user_step(&message, asset_resolver, cancellation)?)
+            }
             CanonicalMessageRole::Assistant => {
                 let continued = if let Some(continuation) = message
                     .source_message_id
@@ -248,20 +300,88 @@ fn build_request(
             }
         }
     }
-    Ok(PreparedInteractionRequest {
-        body: InteractionRequest {
-            model: model.to_owned(),
-            input,
-            system_instruction: (!system_parts.is_empty()).then(|| system_parts.join("\n\n")),
-            stream: true,
-            store: false,
-            generation_config: GenerationConfig {
-                thinking_summaries: "auto",
-            },
-            tools,
+    let body = InteractionRequest {
+        model: model.to_owned(),
+        input,
+        system_instruction: (!system_parts.is_empty()).then(|| system_parts.join("\n\n")),
+        stream: true,
+        store: false,
+        generation_config: GenerationConfig {
+            thinking_summaries: "auto",
         },
+        tools,
+    };
+    let serialized_size = serde_json::to_vec(&body)
+        .map_err(|e| CoreError::internal(format!("could not check Gemini request size: {e}")))?
+        .len();
+    if serialized_size > GEMINI_MAX_INLINE_REQUEST_BYTES {
+        return Err(CoreError::provider(format!(
+            "Gemini inline request size ({serialized_size} bytes) exceeds limit of {GEMINI_MAX_INLINE_REQUEST_BYTES} bytes"
+        )));
+    }
+    Ok(PreparedInteractionRequest {
+        body,
         response_prefix,
     })
+}
+
+fn user_step(
+    message: &CanonicalMessage,
+    asset_resolver: Option<&dyn crate::provider::AssetResolver>,
+    cancellation: Option<&tokio_util::sync::CancellationToken>,
+) -> Result<InteractionStep, CoreError> {
+    let mut content = Vec::new();
+    for part in &message.parts {
+        match part {
+            CanonicalMessagePart::Text(text) => {
+                if !text.is_empty() {
+                    content.push(InteractionContent::Text { text: text.clone() });
+                }
+            }
+            CanonicalMessagePart::Image {
+                asset_id,
+                mime_type,
+                ..
+            } => {
+                if let Some(c) = cancellation
+                    && c.is_cancelled()
+                {
+                    return Err(CoreError::cancelled());
+                }
+                if mime_type == "image/gif" {
+                    return Err(CoreError::invalid_input(
+                        "GIF format is not supported for vision requests.",
+                    ));
+                }
+                if !matches!(
+                    mime_type.as_str(),
+                    "image/jpeg" | "image/png" | "image/webp"
+                ) {
+                    return Err(CoreError::invalid_input(format!(
+                        "Image format '{mime_type}' is not supported for vision requests.",
+                    )));
+                }
+                let resolver = asset_resolver.ok_or_else(|| {
+                    CoreError::storage("Asset resolver is not available for vision request.")
+                })?;
+                let (_asset, path) = resolver.resolve_asset(asset_id)?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| CoreError::storage(format!("Could not read asset file: {e}")))?;
+                use base64::prelude::{BASE64_STANDARD, Engine};
+                let data = BASE64_STANDARD.encode(&bytes);
+                content.push(InteractionContent::Image {
+                    data,
+                    mime_type: mime_type.clone(),
+                });
+            }
+            CanonicalMessagePart::ToolCall(_) | CanonicalMessagePart::ToolResult { .. } => {
+                return Err(CoreError::protocol(
+                    "Gemini user messages cannot contain tool parts",
+                ));
+            }
+        }
+    }
+    Ok(InteractionStep::UserInput { content })
 }
 
 fn message_text(message: &CanonicalMessage) -> Result<String, CoreError> {
@@ -269,6 +389,11 @@ fn message_text(message: &CanonicalMessage) -> Result<String, CoreError> {
     for part in &message.parts {
         match part {
             CanonicalMessagePart::Text(value) => text.push_str(value),
+            CanonicalMessagePart::Image { .. } => {
+                return Err(CoreError::invalid_input(
+                    "Images are not supported in system messages.",
+                ));
+            }
             CanonicalMessagePart::ToolCall(_) | CanonicalMessagePart::ToolResult { .. } => {
                 return Err(CoreError::invalid_input(
                     "Tool content is only valid in assistant messages.",
@@ -295,7 +420,9 @@ fn replay_assistant(
                 call_id.clone(),
                 (name.clone(), canonical_tool_result_value(result)),
             )),
-            CanonicalMessagePart::Text(_) | CanonicalMessagePart::ToolCall(_) => None,
+            CanonicalMessagePart::Text(_)
+            | CanonicalMessagePart::Image { .. }
+            | CanonicalMessagePart::ToolCall(_) => None,
         })
         .collect::<HashMap<_, _>>();
     if !provider_steps.is_empty() {
@@ -318,26 +445,27 @@ fn replay_assistant(
     let mut replayed = Vec::new();
     for part in &message.parts {
         match part {
-            CanonicalMessagePart::Text(text) if !text.is_empty() => {
+            CanonicalMessagePart::Text(text) => {
                 replayed.push(text_step(false, text.clone()));
             }
+            CanonicalMessagePart::Image { .. } => {
+                return Err(CoreError::invalid_input(
+                    "Assistant image parts are not supported by Gemini provider.",
+                ));
+            }
             CanonicalMessagePart::ToolCall(call) => {
+                let id = call.id.clone();
+                let name = call.name.clone();
                 replayed.push(InteractionStep::FunctionCall {
-                    id: call.id.clone(),
-                    name: call.name.clone(),
+                    id: id.clone(),
+                    name: name.clone(),
                     arguments: call.arguments.clone(),
                 });
+                if let Some((_, output)) = results.get(&id) {
+                    replayed.push(function_result(&id, &name, output)?);
+                }
             }
-            CanonicalMessagePart::ToolResult {
-                call_id,
-                name,
-                result,
-            } => replayed.push(function_result(
-                call_id,
-                name,
-                &canonical_tool_result_value(result),
-            )?),
-            CanonicalMessagePart::Text(_) => {}
+            CanonicalMessagePart::ToolResult { .. } => {}
         }
     }
     Ok(replayed)
@@ -346,7 +474,9 @@ fn replay_assistant(
 fn canonical_tool_result_value(result: &ToolResult) -> serde_json::Value {
     match result {
         ToolResult::Success { output } => output.clone(),
-        ToolResult::Failure { error } => serde_json::json!({"error": error}),
+        ToolResult::Failure { error } => serde_json::json!({
+            "error": error.message,
+        }),
     }
 }
 
@@ -369,14 +499,17 @@ fn function_result(
 }
 
 fn text_step(user: bool, text: String) -> InteractionStep {
-    let content = vec![TextContent {
-        kind: TextContentKind::Text,
-        text,
-    }];
     if user {
-        InteractionStep::UserInput { content }
+        InteractionStep::UserInput {
+            content: vec![InteractionContent::Text { text }],
+        }
     } else {
-        InteractionStep::ModelOutput { content }
+        InteractionStep::ModelOutput {
+            content: vec![TextContent {
+                kind: TextContentKind::Text,
+                text,
+            }],
+        }
     }
 }
 
@@ -963,6 +1096,8 @@ mod tests {
             continuations,
             tool_definitions: Vec::new(),
             response_message_id: "assistant-2".to_owned(),
+            asset_resolver: None,
+            cancellation: None,
         }
     }
 
@@ -982,6 +1117,8 @@ mod tests {
                 continuations: Vec::new(),
                 tool_definitions: Vec::new(),
                 response_message_id: "assistant-1".to_owned(),
+                asset_resolver: None,
+                cancellation: None,
             },
         )
         .unwrap();
@@ -1152,6 +1289,8 @@ mod tests {
                     input_schema: serde_json::json!({"type": "object"}),
                 }],
                 response_message_id: "assistant-tool".to_owned(),
+                asset_resolver: None,
+                cancellation: None,
             },
         )
         .unwrap();
@@ -1268,6 +1407,8 @@ mod tests {
                 continuations: Vec::new(),
                 tool_definitions: Vec::new(),
                 response_message_id: "live-assistant".to_owned(),
+                asset_resolver: None,
+                cancellation: None,
             })
             .await
             .unwrap();
@@ -1287,5 +1428,162 @@ mod tests {
         }
         assert!(!text.is_empty());
         assert!(completed);
+    }
+
+    struct TestAssetResolver {
+        asset: crate::asset::Asset,
+        path: std::path::PathBuf,
+    }
+
+    impl crate::provider::AssetResolver for TestAssetResolver {
+        fn resolve_asset(
+            &self,
+            asset_id: &str,
+        ) -> Result<(crate::asset::Asset, std::path::PathBuf), CoreError> {
+            if asset_id == self.asset.id {
+                Ok((self.asset.clone(), self.path.clone()))
+            } else {
+                Err(CoreError::storage(format!("Asset not found: {asset_id}")))
+            }
+        }
+    }
+
+    #[test]
+    fn gemini_vision_maps_image_step_with_base64() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let file_path = temp_dir.path().join("test.jpg");
+        let jpeg_bytes = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46]; // JPEG magic
+        std::fs::write(&file_path, jpeg_bytes).unwrap();
+
+        let asset = crate::asset::Asset {
+            id: "gemini-asset-1".to_owned(),
+            mime_type: "image/jpeg".to_owned(),
+            byte_size: jpeg_bytes.len() as u64,
+            width: 200,
+            height: 200,
+            sha256: "dummy".to_owned(),
+            relative_path: "assets/test.jpg".to_owned(),
+            original_file_name: None,
+            created_at_ms: 0,
+        };
+        let resolver = std::sync::Arc::new(TestAssetResolver {
+            asset,
+            path: file_path,
+        });
+
+        let req = CanonicalGenerationRequest {
+            messages: vec![CanonicalMessage {
+                source_message_id: Some("user-1".to_owned()),
+                role: CanonicalMessageRole::User,
+                parts: vec![
+                    CanonicalMessagePart::Text("Look at image:".to_owned()),
+                    CanonicalMessagePart::Image {
+                        asset_id: "gemini-asset-1".to_owned(),
+                        mime_type: "image/jpeg".to_owned(),
+                        width: Some(200),
+                        height: Some(200),
+                    },
+                ],
+            }],
+            continuations: Vec::new(),
+            tool_definitions: Vec::new(),
+            response_message_id: "resp-1".to_owned(),
+            asset_resolver: Some(resolver),
+            cancellation: None,
+        };
+
+        let prepared = build_request("gemini-2.5-flash", req).unwrap();
+        let json = serde_json::to_value(prepared.body).unwrap();
+        assert_eq!(json["input"].as_array().unwrap().len(), 1);
+
+        let user_step = &json["input"][0];
+        assert_eq!(user_step["type"], "user_input");
+        let content = user_step["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2);
+
+        assert_eq!(content[0]["type"], "text");
+        assert_eq!(content[0]["text"], "Look at image:");
+
+        assert_eq!(content[1]["type"], "image");
+        assert_eq!(content[1]["mime_type"], "image/jpeg");
+        let base64_str = content[1]["data"].as_str().unwrap();
+        use base64::prelude::{BASE64_STANDARD, Engine};
+        let decoded = BASE64_STANDARD.decode(base64_str).unwrap();
+        assert_eq!(decoded, jpeg_bytes);
+    }
+
+    #[test]
+    fn gemini_size_estimator_and_guard_tests() {
+        assert_eq!(base64_encoded_len(0), 0);
+        assert_eq!(base64_encoded_len(1), 4);
+        assert_eq!(base64_encoded_len(2), 4);
+        assert_eq!(base64_encoded_len(3), 4);
+        assert_eq!(base64_encoded_len(4), 8);
+        assert_eq!(base64_encoded_len(15 * 1024 * 1024), 20971520);
+
+        // Pre-flight check rejection: asset metadata says 16 MiB raw (> 20 MB base64)
+        let asset = crate::asset::Asset {
+            id: "big-asset".to_owned(),
+            mime_type: "image/jpeg".to_owned(),
+            byte_size: 16 * 1024 * 1024,
+            width: 4000,
+            height: 4000,
+            sha256: "dummy".to_owned(),
+            relative_path: "assets/big.jpg".to_owned(),
+            original_file_name: None,
+            created_at_ms: 0,
+        };
+        let resolver = std::sync::Arc::new(TestAssetResolver {
+            asset,
+            path: std::path::PathBuf::from("/nonexistent"),
+        });
+
+        let req = CanonicalGenerationRequest {
+            messages: vec![CanonicalMessage {
+                source_message_id: Some("user-1".to_owned()),
+                role: CanonicalMessageRole::User,
+                parts: vec![CanonicalMessagePart::Image {
+                    asset_id: "big-asset".to_owned(),
+                    mime_type: "image/jpeg".to_owned(),
+                    width: Some(4000),
+                    height: Some(4000),
+                }],
+            }],
+            continuations: Vec::new(),
+            tool_definitions: Vec::new(),
+            response_message_id: "resp-1".to_owned(),
+            asset_resolver: Some(resolver),
+            cancellation: None,
+        };
+
+        let err = build_request("gemini-2.5-flash", req).unwrap_err();
+        assert!(
+            err.user_message
+                .contains("model provider could not complete")
+        );
+        assert!(err.debug_context.contains("exceeds limit"));
+    }
+
+    #[test]
+    fn gemini_gif_format_is_explicitly_rejected() {
+        let req = CanonicalGenerationRequest {
+            messages: vec![CanonicalMessage {
+                source_message_id: Some("user-1".to_owned()),
+                role: CanonicalMessageRole::User,
+                parts: vec![CanonicalMessagePart::Image {
+                    asset_id: "gif-asset".to_owned(),
+                    mime_type: "image/gif".to_owned(),
+                    width: None,
+                    height: None,
+                }],
+            }],
+            continuations: Vec::new(),
+            tool_definitions: Vec::new(),
+            response_message_id: "resp-1".to_owned(),
+            asset_resolver: None,
+            cancellation: None,
+        };
+        let err = build_request("gemini-2.5-flash", req).unwrap_err();
+        assert!(err.user_message.contains("GIF format is not supported"));
     }
 }

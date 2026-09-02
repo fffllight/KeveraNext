@@ -24,7 +24,6 @@ use crate::{
 
 pub struct StartedGeneration {
     pub generation_id: String,
-    pub user_message_id: String,
     pub assistant_message_id: String,
 }
 
@@ -559,12 +558,22 @@ impl Storage {
     }
 
     pub fn resolve_asset_file(&self, asset_id: &str) -> Result<std::path::PathBuf, CoreError> {
+        use crate::provider::AssetResolver;
+        self.resolve_asset(asset_id).map(|(_, path)| path)
+    }
+}
+
+impl crate::provider::AssetResolver for Storage {
+    fn resolve_asset(&self, asset_id: &str) -> Result<(Asset, std::path::PathBuf), CoreError> {
         let asset = self.get_asset(asset_id)?.ok_or_else(|| {
             CoreError::storage(format!("Asset not found in database: {asset_id}"))
         })?;
-        self.asset_store.resolve_path(&asset.relative_path)
+        let path = self.asset_store.resolve_path(&asset.relative_path)?;
+        Ok((asset, path))
     }
+}
 
+impl Storage {
     pub fn delete_conversation(&self, conversation_id: &str) -> Result<(), CoreError> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
@@ -740,7 +749,6 @@ impl Storage {
         transaction.commit()?;
         Ok(StartedGeneration {
             generation_id,
-            user_message_id,
             assistant_message_id,
         })
     }
