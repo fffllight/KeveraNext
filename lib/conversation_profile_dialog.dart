@@ -125,7 +125,15 @@ class _ConversationProfileDialogState extends State<ConversationProfileDialog> {
     }
   }
 
+  bool get _hasUnsavedChanges =>
+      _selectedCharacterId != widget.conversation.characterId ||
+      _selectedPersonaId != widget.conversation.personaId ||
+      _selectedPresetId != widget.conversation.promptPresetId;
+
   void _openPreview() {
+    if (_hasUnsavedChanges) {
+      return;
+    }
     Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (context) => PromptPreviewPage(
@@ -176,6 +184,7 @@ class _ConversationProfileDialogState extends State<ConversationProfileDialog> {
                     selectedCharacterId: _selectedCharacterId,
                     selectedPersonaId: _selectedPersonaId,
                     selectedPresetId: _selectedPresetId,
+                    hasUnsavedChanges: _hasUnsavedChanges,
                     onCharacterChanged: (val) =>
                         setState(() => _selectedCharacterId = val),
                     onPersonaChanged: (val) =>
@@ -213,6 +222,7 @@ class ConversationProfileForm extends StatelessWidget {
     required this.selectedCharacterId,
     required this.selectedPersonaId,
     required this.selectedPresetId,
+    required this.hasUnsavedChanges,
     required this.onCharacterChanged,
     required this.onPersonaChanged,
     required this.onPresetChanged,
@@ -227,6 +237,7 @@ class ConversationProfileForm extends StatelessWidget {
   final String? selectedCharacterId;
   final String? selectedPersonaId;
   final String selectedPresetId;
+  final bool hasUnsavedChanges;
   final ValueChanged<String?> onCharacterChanged;
   final ValueChanged<String?> onPersonaChanged;
   final ValueChanged<String?> onPresetChanged;
@@ -320,10 +331,15 @@ class ConversationProfileForm extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: OutlinedButton.icon(
-                onPressed: onPreview,
-                icon: const Icon(Icons.preview_outlined, size: 18),
-                label: const Text('Preview'),
+              child: Tooltip(
+                message: hasUnsavedChanges
+                    ? 'Save profile before previewing.'
+                    : '',
+                child: OutlinedButton.icon(
+                  onPressed: hasUnsavedChanges ? null : onPreview,
+                  icon: const Icon(Icons.preview_outlined, size: 18),
+                  label: const Text('Preview'),
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -336,6 +352,18 @@ class ConversationProfileForm extends StatelessWidget {
             ),
           ],
         ),
+        if (hasUnsavedChanges)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Save profile before previewing.',
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ),
       ],
     );
   }

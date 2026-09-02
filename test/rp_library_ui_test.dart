@@ -66,6 +66,7 @@ void main() {
                   selectedPresetId: updatedPresetId == 'initial'
                       ? 'preset-default'
                       : updatedPresetId!,
+                  hasUnsavedChanges: false,
                   onCharacterChanged: (val) {
                     setState(() => updatedCharId = val);
                   },
@@ -107,6 +108,49 @@ void main() {
       await tester.pump();
       expect(libraryCalled, isTrue);
     });
+
+    testWidgets(
+      'disables preview and shows helper text when hasUnsavedChanges is true',
+      (tester) async {
+        var previewCalled = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ConversationProfileForm(
+                characters: const [],
+                personas: const [],
+                presets: const [
+                  PromptPresetSummaryView(
+                    id: 'preset-default',
+                    name: 'Default',
+                    isDefault: true,
+                    updatedAtMs: 0,
+                  ),
+                ],
+                selectedCharacterId: null,
+                selectedPersonaId: null,
+                selectedPresetId: 'preset-default',
+                hasUnsavedChanges: true,
+                onCharacterChanged: (_) {},
+                onPersonaChanged: (_) {},
+                onPresetChanged: (_) {},
+                onPreview: () => previewCalled = true,
+                onOpenRpLibrary: () {},
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text('Save profile before previewing.'), findsOneWidget);
+        final previewButton = tester.widget<OutlinedButton>(
+          find.widgetWithText(OutlinedButton, 'Preview'),
+        );
+        expect(previewButton.onPressed, isNull);
+        await tester.tap(find.text('Preview'));
+        await tester.pump();
+        expect(previewCalled, isFalse);
+      },
+    );
   });
 
   group('PromptPreviewEntriesView UI', () {

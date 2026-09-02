@@ -21,6 +21,7 @@ class PromptSettingsPage extends StatefulWidget {
 class _PromptSettingsPageState extends State<PromptSettingsPage> {
   String? _presetId;
   bool _loading = true;
+  String? _errorMessage;
 
   @override
   void initState() {
@@ -31,21 +32,29 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
   Future<void> _loadPresetId() async {
     try {
       final conversations = await widget.core.listConversations();
-      final current = conversations.firstWhere(
-        (conv) => conv.id == widget.conversationId,
-        orElse: () => conversations.first,
-      );
-      if (mounted) {
+      final current = conversations
+          .where((conv) => conv.id == widget.conversationId)
+          .firstOrNull;
+      if (!mounted) {
+        return;
+      }
+      if (current == null) {
         setState(() {
-          _presetId = current.promptPresetId;
+          _errorMessage = 'Conversation no longer exists.';
           _loading = false;
         });
+        return;
       }
-    } catch (_) {
-      final presets = await widget.core.listPromptPresets();
+      setState(() {
+        _presetId = current.promptPresetId;
+        _loading = false;
+      });
+    } on Object catch (error) {
       if (mounted) {
         setState(() {
-          _presetId = presets.first.id;
+          _errorMessage = error is CoreError
+              ? error.userMessage
+              : 'Failed to load conversation.';
           _loading = false;
         });
       }
@@ -54,8 +63,19 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading || _presetId == null) {
+    if (_loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_errorMessage != null || _presetId == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Prompt Settings')),
+        body: Center(
+          child: Text(
+            _errorMessage ?? 'Conversation no longer exists.',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+      );
     }
     return PromptPresetEditorPage(
       core: widget.core,
