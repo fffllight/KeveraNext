@@ -4,7 +4,8 @@ Repository: <https://github.com/fffllight/KeveraNext>
 
 ## Current milestone
 
-Phase 0-6B establishes the smallest persistent chat and canonical function-tool loop:
+Phase 0-7 establishes the smallest persistent chat, canonical function-tool loop,
+and provider-neutral RP prompt path:
 
 1. Android-only Flutter app targeting SDK 37.
 2. Rust canonical conversation/message domain and SQLite storage.
@@ -16,6 +17,10 @@ Phase 0-6B establishes the smallest persistent chat and canonical function-tool 
    continuation.
 7. One official-rmcp Streamable HTTP backend whose discovered tools enter that
    same ToolRuntime through an atomic remote snapshot.
+8. One Rust-owned active Prompt Configuration with System, Character, Persona,
+   Scenario, structured example dialogue, and ordered custom prompt modules.
+9. ContextProjection and PromptAssembler prepare the same canonical sequence for
+   Mock, OpenAI-compatible, Gemini Interactions, and Prompt Preview.
 
 ## Acceptance
 
@@ -28,12 +33,30 @@ The milestone is accepted when:
 - cancellation and provider failure reach stable terminal states;
 - Rust storage/session tests, Flutter analysis/tests, and an Android debug build
   pass;
+- custom prompt add/update/enable/delete/reorder persists across Core reopen;
+- reasoning, tagged drafts, UI errors, and past tool transcript do not re-enter
+  ordinary future context, while assistant final text does;
+- the current user input appears exactly once, examples never enter the messages
+  table, and tool definitions remain structured request data;
+- Prompt Preview uses the real ContextProjection and PromptAssembler without
+  provider wire JSON or continuation metadata;
 - no legacy Kevera backend code, provider protocol DTO, fixed-period streaming
   timer, or local backend server exists.
 
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
+
+Phase 7 deliberately does not include World Book, long-term memory, embedding,
+RAG, automatic summarization/compression, token-budget optimization, a template
+DSL, multiple prompt presets, a prompt marketplace, or character/persona
+libraries.
+
+Current Phase 7 validation passes the Rust format/test/clippy gates, Flutter
+format/analyze/tests, and the SDK 37 debug APK build. The API 37 emulator was
+used to verify Character/Persona editing, custom add/drag-reorder/disable,
+canonical preview, Mock generation, and restoration after restart. HyperOS 4
+real-device validation has not been performed for this milestone.
 
 ## 外部项目参考策略
 

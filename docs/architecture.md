@@ -19,6 +19,8 @@ Flutter business model.
 user input
   -> thin FRB call
   -> GenerationSession
+  -> persist user message and assistant placeholder
+  -> PromptConfiguration snapshot + ContextProjection + PromptAssembler
   -> CanonicalGenerationRequest
   -> selected Provider
   -> provider-specific HTTP/SSE decoder or deterministic mock
@@ -52,6 +54,52 @@ persists the assistant parts, any required provider continuation, and terminal
 status before the terminal event is shown to Flutter. On restart, nonterminal
 generations are marked interrupted; they are never treated as still running.
 
+## Canonical prompt engine
+
+Prompt configuration, conversation history, and provider protocol are separate
+responsibility domains:
+
+```text
+PromptConfiguration + Conversation + current user input
+  -> ContextProjection
+  -> PromptAssembler
+  -> CanonicalGenerationRequest
+  -> Provider adapter
+```
+
+`PromptConfiguration` is one Rust-owned active profile. SQLite stores its
+visible system prompt, Character name/definition, optional Persona name/content,
+Scenario, structured ordered user/assistant example turns, and custom modules
+with stable IDs, enabled state, and explicit order. Example turns are not real
+conversation messages. Custom reorder is one validated SQLite transaction and
+must contain every current module exactly once.
+
+`ContextProjection` decides which persisted domain parts return to ordinary
+future semantic context:
+
+- completed user text and assistant final text are included;
+- native reasoning, tagged draft/scratchpad, UI errors, and incomplete messages
+  are excluded;
+- past tool calls/results are excluded when the final assistant text is the
+  semantic turn record; the active tool loop still carries canonical tool
+  semantics inside its current generation request;
+- image, file, and reference projection remain unsupported and fail explicitly
+  rather than being silently flattened.
+
+`PromptAssembler` is pure provider-neutral logic. It emits deterministic
+canonical messages in this order: visible System/Character/Persona/Scenario,
+enabled custom modules by persisted order, example dialogue, projected history,
+then the current user input exactly once. Empty blocks are skipped. The prompt
+preview consumes the same assembly result and adds source metadata only for UI
+inspection; that metadata is not sent to providers.
+
+A generation snapshots prompt configuration after its user message is persisted.
+Editing prompt configuration later affects the next generation, not the active
+one. Flutter edits configuration and renders inspection only; it never assembles
+canonical messages. Provider adapters have no Character, Persona, or Scenario
+knowledge, and tool schemas remain `CanonicalGenerationRequest.tool_definitions`
+rather than system-prompt text.
+
 ## Provider protocol continuity
 
 Domain history determines the semantic conversation context. Some stateless
@@ -67,6 +115,12 @@ building the next stateless request. Flutter, MessagePart, prompt projection,
 and OpenAI-compatible requests never see Gemini steps or signatures. The
 continuation is committed in the same transaction as the completed assistant
 message, so a completion is never published with missing protocol state.
+
+`ContextProjection` and `ProviderContinuation` therefore solve different
+problems: projection selects what the model should semantically see, while a
+provider continuation preserves whatever opaque wire metadata is required to
+express that selected history faithfully. The prompt engine never parses Gemini
+steps or signatures.
 
 ## Streaming and rendering
 
@@ -184,13 +238,16 @@ best-effort and never blocks access to local conversations.
 
 ## Current boundary
 
-Phase 6B includes deterministic Mock, OpenAI-compatible chat completions, native
-Gemini Interactions, their shared canonical function-tool runtime, and one
+Phase 7 includes the Rust-owned canonical prompt engine and deterministic RP
+configuration described above, plus deterministic Mock, OpenAI-compatible chat
+completions, native Gemini Interactions, their shared canonical function-tool runtime, and one
 optional Streamable HTTP MCP tool backend. Provider selection is one small in-memory
 Core-owned switch; active generations retain the provider snapshot they started
 with. Flutter's platform adapter restores separate OpenAI-compatible and Gemini
 credentials from Android secure storage into Core at startup; Core remains the
 active configuration owner, and API keys are never stored in SQLite. A
 settings/account framework, MCP OAuth/resources/prompts, image input,
-attachment bytes, and HyperOS presentation remain later work and do not have
-placeholder frameworks here.
+attachment bytes, World Book, long-term memory, RAG, token budgeting, prompt
+template variables, multiple prompt presets, character/persona libraries, and
+HyperOS presentation remain later work and do not have placeholder frameworks
+here.

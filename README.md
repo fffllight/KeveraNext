@@ -4,12 +4,13 @@ Kevera Next is a from-scratch Android LLM chat/RP app for HyperOS 4 and
 Android 17. It intentionally does not migrate or translate the legacy Kevera
 backend.
 
-The current Phase 6B slice is deliberately narrow:
+The current Phase 7 slice is deliberately narrow:
 
 ```text
 Flutter chat UI
   -> flutter_rust_bridge
   -> Rust conversation + generation core
+  -> ContextProjection + PromptAssembler
   -> canonical ToolRuntime + optional remote MCP tools
   -> MockProvider, OpenAI-compatible, or native Gemini Interactions provider
   -> Rust-owned SQLite
@@ -52,6 +53,34 @@ flutter build apk --debug
 The mock provider remains the startup default and accepts `/reason <text>` to
 exercise a reasoning delta and `/fail` to exercise a recoverable provider
 failure.
+
+## Prompt / RP configuration
+
+Rust owns one active prompt configuration containing a visible system prompt,
+Character, Persona, Scenario, structured example dialogue, and ordered custom
+prompt modules. The chat toolbar opens a minimal editor where custom modules can
+be added, edited, enabled or disabled, deleted, and reordered by drag. Order and
+enabled state persist in SQLite.
+
+Every normal generation uses one provider-neutral path:
+
+```text
+PromptConfiguration + Rust-owned Conversation + current user input
+  -> ContextProjection
+  -> PromptAssembler
+  -> CanonicalGenerationRequest
+  -> selected Provider
+```
+
+The canonical preview calls the same projection and assembler as real
+generation. It never displays provider request JSON, credentials, tool schemas,
+or provider-continuation payloads. Native reasoning, tagged drafts, UI errors,
+and past tool transcript are excluded from ordinary future semantic context;
+the assistant's final text remains. Tools stay in the structured request field,
+and Gemini protocol continuity remains separate provider-owned metadata.
+
+Phase 7 intentionally has no World Book, long-term memory, RAG, token trimming,
+prompt-template language, prompt presets, or character/persona libraries.
 
 The provider dialog can select an OpenAI-compatible endpoint at runtime. Its
 `base_url` is the API root, for example `https://api.openai.com/v1`; Kevera
