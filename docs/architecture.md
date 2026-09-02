@@ -97,9 +97,45 @@ CanonicalGenerationRequest + matching provider continuation
 
 `model_output` text maps to canonical text deltas, thought-summary text maps to
 canonical reasoning deltas, and common usage fields map to canonical usage.
-`interaction.completed` is the only successful interaction terminal signal;
-an optional trailing `done` frame is not a substitute. Tool, search, vision,
-structured-output, and background steps remain unsupported and fail explicitly.
+`interaction.completed` is the only successful final-response terminal signal;
+an optional trailing `done` frame is not a substitute. Function-call
+`requires_action` is a nonterminal provider turn; search, vision,
+structured-output, background, and provider-native tool steps remain unsupported
+and fail explicitly.
+
+## Canonical tool runtime
+
+Function tools use one Rust-owned path:
+
+```text
+Provider tool protocol
+  -> canonical ToolCall
+  -> GenerationSession
+  -> ToolRuntime
+  -> canonical ToolResult
+  -> provider continuation protocol
+```
+
+`ToolRuntime` is a small name-to-tool registry. It knows neither Provider wire
+formats nor SQLite or Flutter. `GenerationSession` owns the bounded tool loop,
+executes multiple calls sequentially, accumulates usage across provider turns,
+and uses its existing cancellation token for both HTTP and tool execution. The
+debug/test build registers the deterministic `echo` tool; release builds have
+an empty registry until real tools are configured.
+
+OpenAI-compatible adapters accumulate indexed `delta.tool_calls` arguments until
+the tool turn is complete, then map canonical results back to assistant
+`tool_calls` and `tool` messages. Gemini Interactions accumulates
+`function_call` argument deltas and maps canonical results to `function_result`
+steps. Gemini thought signatures and exact model steps remain opaque
+`ProviderContinuation` data; they never enter `ToolCall`, `ToolRun`, messages,
+or Flutter.
+
+Each ToolRun transition is committed as requested, running, then a terminal
+completed/failed/cancelled state. Startup converts requested or running rows to
+interrupted and never resumes a tool automatically. Final assistant content,
+generation status, and final provider continuation still commit together before
+Flutter sees terminal completion.
 
 The SSE framer is independent of OpenAI JSON and accepts arbitrary network and
 UTF-8 boundaries. `[DONE]` completes only after a supported protocol finish
@@ -119,12 +155,12 @@ verification is never disabled.
 
 ## Current boundary
 
-Phase 5 includes deterministic Mock, OpenAI-compatible chat completions, and
-native Gemini Interactions. Provider selection is one small in-memory
+Phase 6A includes deterministic Mock, OpenAI-compatible chat completions, native
+Gemini Interactions, and their shared canonical function-tool runtime. Provider selection is one small in-memory
 Core-owned switch; active generations retain the provider snapshot they started
 with. Flutter's platform adapter restores separate OpenAI-compatible and Gemini
 credentials from Android secure storage into Core at startup; Core remains the
 active configuration owner, and API keys are never stored in SQLite. A
-settings/account framework, tools/MCP, image input, attachment bytes, and
+settings/account framework, MCP transport, image input, attachment bytes, and
 HyperOS presentation remain later work and do not have placeholder frameworks
 here.

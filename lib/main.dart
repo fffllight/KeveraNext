@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:kevera_next/frame_event_coalescer.dart';
@@ -14,7 +15,10 @@ Future<void> main() async {
   try {
     await RustLib.init();
     final dataDirectory = await getApplicationSupportDirectory();
-    final core = await KeveraCore.open(dataDirectory: dataDirectory.path);
+    final core = await KeveraCore.open(
+      dataDirectory: dataDirectory.path,
+      enableDebugTools: kDebugMode,
+    );
     final credentialStore = ProviderCredentialStore();
     try {
       final selected = await credentialStore.readSelectedKind();
@@ -121,6 +125,8 @@ class _ChatPageState extends State<ChatPage> {
   String? _assistantMessageId;
   String _liveReasoning = '';
   String _liveText = '';
+  String? _liveToolName;
+  ToolStateView? _liveToolState;
   String? _liveError;
   bool _loading = true;
   bool _generating = false;
@@ -398,6 +404,11 @@ class _ChatPageState extends State<ChatPage> {
           usageUpdated: (generationId, inputTokens, outputTokens, totalTokens) {
             _generationId = generationId;
           },
+          toolStateUpdated: (generationId, toolRunId, toolName, status) {
+            _generationId = generationId;
+            _liveToolName = toolName;
+            _liveToolState = status;
+          },
           completed: (generationId, assistantMessageId) {
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
@@ -457,6 +468,8 @@ class _ChatPageState extends State<ChatPage> {
           _assistantMessageId = null;
           _liveReasoning = '';
           _liveText = '';
+          _liveToolName = null;
+          _liveToolState = null;
           _liveError = null;
         }
       });
@@ -471,6 +484,8 @@ class _ChatPageState extends State<ChatPage> {
     _assistantMessageId = null;
     _liveReasoning = '';
     _liveText = '';
+    _liveToolName = null;
+    _liveToolState = null;
     _liveError = null;
   }
 
@@ -565,6 +580,8 @@ class _ChatPageState extends State<ChatPage> {
         liveAssistantId: _assistantMessageId,
         liveReasoning: _liveReasoning,
         liveText: _liveText,
+        liveToolName: _liveToolName,
+        liveToolState: _liveToolState,
         liveError: _liveError,
       ),
     );
@@ -815,6 +832,8 @@ class _MessageBubble extends StatelessWidget {
     required this.liveAssistantId,
     required this.liveReasoning,
     required this.liveText,
+    required this.liveToolName,
+    required this.liveToolState,
     required this.liveError,
   });
 
@@ -822,6 +841,8 @@ class _MessageBubble extends StatelessWidget {
   final String? liveAssistantId;
   final String liveReasoning;
   final String liveText;
+  final String? liveToolName;
+  final ToolStateView? liveToolState;
   final String? liveError;
 
   @override
@@ -832,9 +853,21 @@ class _MessageBubble extends StatelessWidget {
       for (final part in message.parts) _buildPart(context, part),
       if (isLive && liveReasoning.isNotEmpty)
         _ReasoningPart(text: liveReasoning),
+      if (isLive && liveToolName != null && liveToolState != null)
+        Text(
+          'Tool: $liveToolName — ${switch (liveToolState!) {
+            ToolStateView.running => 'Running…',
+            ToolStateView.completed => 'Completed',
+            ToolStateView.failed => 'Failed',
+          }}',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
       if (isLive && liveText.isNotEmpty) SelectableText(liveText),
       if (isLive && liveError != null) _ErrorPart(text: liveError!),
-      if (isLive && liveReasoning.isEmpty && liveText.isEmpty)
+      if (isLive &&
+          liveReasoning.isEmpty &&
+          liveText.isEmpty &&
+          liveToolName == null)
         const SizedBox(
           width: 18,
           height: 18,

@@ -9,16 +9,20 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
 use crate::{
-    api::GenerationEvent,
+    api::{GenerationEvent, ToolStateView},
     domain::{GenerationStatus, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
     provider::{
-        CanonicalGenerationRequest, CanonicalMessage, CanonicalMessageRole,
-        GeminiInteractionsConfig, GeminiInteractionsProvider, MockProvider, OpenAiCompatibleConfig,
-        OpenAiCompatibleProvider, Provider, ProviderContinuation, ProviderEvent,
+        CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole,
+        GeminiInteractionsConfig, GeminiInteractionsProvider, MockProvider,
+        NewProviderContinuation, OpenAiCompatibleConfig, OpenAiCompatibleProvider, Provider,
+        ProviderContinuation, ProviderEvent, TokenUsage,
     },
     storage::Storage,
+    tool::{ToolExecution, ToolResult, ToolRunStatus, ToolRuntime},
 };
+
+const MAX_TOOL_ITERATIONS: usize = 8;
 
 pub trait EventSink: Send + Sync {
     fn add(&self, event: GenerationEvent);
@@ -41,6 +45,7 @@ struct SessionContext {
 pub struct CoreInner {
     pub storage: Arc<Storage>,
     executor: GenerationExecutor,
+    tool_runtime: Arc<ToolRuntime>,
     provider: Mutex<ActiveProvider>,
     sessions: Mutex<HashMap<String, SessionControl>>,
 }
@@ -65,10 +70,23 @@ struct ActiveProvider {
 }
 
 impl CoreInner {
+    #[cfg(test)]
     pub fn new(storage: Storage) -> Result<Self, CoreError> {
+        Self::new_with_debug_tools(storage, cfg!(test))
+    }
+
+    pub fn new_with_debug_tools(
+        storage: Storage,
+        enable_debug_tools: bool,
+    ) -> Result<Self, CoreError> {
         Ok(Self {
             storage: Arc::new(storage),
             executor: GenerationExecutor::new()?,
+            tool_runtime: Arc::new(if enable_debug_tools {
+                ToolRuntime::with_echo()
+            } else {
+                ToolRuntime::empty()
+            }),
             provider: Mutex::new(ActiveProvider {
                 instance: Arc::new(MockProvider::default()),
                 summary: ProviderSummary {
@@ -179,18 +197,25 @@ impl CoreInner {
         let continuations = self
             .storage
             .load_provider_continuations(&conversation_id, provider_name)?;
-        let request = canonical_request(prior_messages, &user_text, continuations)?;
+        let messages = canonical_messages(prior_messages, &user_text)?;
         let started = self
             .storage
             .start_generation(&conversation_id, &user_text, provider_name)?;
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
+        let request = CanonicalGenerationRequest {
+            messages,
+            continuations,
+            tool_definitions: self.tool_runtime.definitions(),
+            response_message_id: assistant_message_id.clone(),
+        };
         let cancellation = CancellationToken::new();
         let task_cancellation = cancellation.clone();
         let provider_model = provider_summary.model.clone();
         let task_provider_model = provider_model.clone();
         let (start_sender, start_receiver) = tokio::sync::oneshot::channel();
         let storage = Arc::clone(&self.storage);
+        let tool_runtime = Arc::clone(&self.tool_runtime);
         let weak_inner = Arc::downgrade(self);
         let task_generation_id = generation_id.clone();
         let task = self.executor.handle().spawn(
@@ -202,6 +227,7 @@ impl CoreInner {
                     storage,
                     request,
                     provider,
+                    tool_runtime,
                     SessionContext {
                         generation_id: task_generation_id.clone(),
                         assistant_message_id,
@@ -307,8 +333,9 @@ impl Drop for CoreInner {
 
 async fn run_session(
     storage: Arc<Storage>,
-    request: CanonicalGenerationRequest,
+    mut request: CanonicalGenerationRequest,
     provider: Arc<dyn Provider>,
+    tool_runtime: Arc<ToolRuntime>,
     context: SessionContext,
     cancellation: CancellationToken,
     sink: Arc<dyn EventSink>,
@@ -324,132 +351,316 @@ async fn run_session(
         assistant_message_id: assistant_message_id.clone(),
     });
     let mut parts = Vec::new();
-    let mut stream = tokio::select! {
-        biased;
-        () = cancellation.cancelled() => {
-            finish_cancelled(&storage, &generation_id, &assistant_message_id, &parts, &sink);
-            return;
-        }
-        result = provider.generate(request) => match result {
-            Ok(stream) => stream,
-            Err(error) => {
-                finish_failed(
-                    &storage,
-                    &generation_id,
-                    &assistant_message_id,
-                    &mut parts,
-                    error,
-                    &sink,
-                );
-                return;
-            }
-        },
+    let mut usage = TokenUsage {
+        input_tokens: None,
+        output_tokens: None,
+        total_tokens: None,
     };
+    let mut tool_iterations = 0_usize;
 
-    loop {
-        let event = tokio::select! {
+    'provider_turn: loop {
+        let mut stream = tokio::select! {
             biased;
             () = cancellation.cancelled() => {
                 finish_cancelled(&storage, &generation_id, &assistant_message_id, &parts, &sink);
                 return;
             }
-            event = stream.next() => event,
-        };
-        let Some(event) = event else {
-            if cancellation.is_cancelled() {
-                finish_cancelled(
-                    &storage,
-                    &generation_id,
-                    &assistant_message_id,
-                    &parts,
-                    &sink,
-                );
-            } else {
-                finish_failed(
-                    &storage,
-                    &generation_id,
-                    &assistant_message_id,
-                    &mut parts,
-                    CoreError::protocol("provider stream ended without a terminal event"),
-                    &sink,
-                );
-            }
-            return;
+            result = provider.generate(request.clone()) => match result {
+                Ok(stream) => stream,
+                Err(error) => {
+                    finish_failed(
+                        &storage,
+                        &generation_id,
+                        &assistant_message_id,
+                        &mut parts,
+                        error,
+                        &sink,
+                    );
+                    return;
+                }
+            },
         };
 
-        match event {
-            ProviderEvent::TextDelta(delta) => {
-                append_text_part(&mut parts, &delta, false);
-                sink.add(GenerationEvent::TextDelta {
-                    generation_id: generation_id.clone(),
-                    assistant_message_id: assistant_message_id.clone(),
-                    delta,
-                });
-            }
-            ProviderEvent::ReasoningDelta(delta) => {
-                append_text_part(&mut parts, &delta, true);
-                sink.add(GenerationEvent::ReasoningDelta {
-                    generation_id: generation_id.clone(),
-                    assistant_message_id: assistant_message_id.clone(),
-                    delta,
-                });
-            }
-            ProviderEvent::UsageUpdated(usage) => {
-                sink.add(GenerationEvent::UsageUpdated {
-                    generation_id: generation_id.clone(),
-                    input_tokens: usage.input_tokens,
-                    output_tokens: usage.output_tokens,
-                    total_tokens: usage.total_tokens,
-                });
-            }
-            ProviderEvent::Completed {
-                finish_reason,
-                continuation,
-            } => {
-                tracing::debug!(?finish_reason, "provider stream completed");
-                let continuation = continuation.map(|continuation| ProviderContinuation {
-                    owner_message_id: assistant_message_id.clone(),
-                    provider: provider_name,
-                    model: provider_model,
-                    schema_version: continuation.schema_version,
-                    payload: continuation.payload,
-                });
-                match storage.finish_generation_with_continuation(
-                    &generation_id,
-                    &assistant_message_id,
-                    GenerationStatus::Completed,
-                    &parts,
-                    None,
-                    continuation.as_ref(),
-                ) {
-                    Ok(()) => sink.add(GenerationEvent::Completed {
-                        generation_id,
-                        assistant_message_id,
-                    }),
-                    Err(error) => sink.add_error(error),
+        loop {
+            let event = tokio::select! {
+                biased;
+                () = cancellation.cancelled() => {
+                    finish_cancelled(&storage, &generation_id, &assistant_message_id, &parts, &sink);
+                    return;
+                }
+                event = stream.next() => event,
+            };
+            let Some(event) = event else {
+                if cancellation.is_cancelled() {
+                    finish_cancelled(
+                        &storage,
+                        &generation_id,
+                        &assistant_message_id,
+                        &parts,
+                        &sink,
+                    );
+                } else {
+                    finish_failed(
+                        &storage,
+                        &generation_id,
+                        &assistant_message_id,
+                        &mut parts,
+                        CoreError::protocol("provider stream ended without a terminal event"),
+                        &sink,
+                    );
                 }
                 return;
-            }
-            ProviderEvent::Failed(error) => {
-                finish_failed(
-                    &storage,
-                    &generation_id,
-                    &assistant_message_id,
-                    &mut parts,
-                    error,
-                    &sink,
-                );
-                return;
+            };
+
+            match event {
+                ProviderEvent::TextDelta(delta) => {
+                    append_text_part(&mut parts, &delta, false);
+                    sink.add(GenerationEvent::TextDelta {
+                        generation_id: generation_id.clone(),
+                        assistant_message_id: assistant_message_id.clone(),
+                        delta,
+                    });
+                }
+                ProviderEvent::ReasoningDelta(delta) => {
+                    append_text_part(&mut parts, &delta, true);
+                    sink.add(GenerationEvent::ReasoningDelta {
+                        generation_id: generation_id.clone(),
+                        assistant_message_id: assistant_message_id.clone(),
+                        delta,
+                    });
+                }
+                ProviderEvent::UsageUpdated(update) => {
+                    accumulate_usage(&mut usage, update);
+                    sink.add(GenerationEvent::UsageUpdated {
+                        generation_id: generation_id.clone(),
+                        input_tokens: usage.input_tokens,
+                        output_tokens: usage.output_tokens,
+                        total_tokens: usage.total_tokens,
+                    });
+                }
+                ProviderEvent::ToolCallsRequested {
+                    calls,
+                    continuation,
+                } => {
+                    if calls.is_empty() {
+                        finish_failed(
+                            &storage,
+                            &generation_id,
+                            &assistant_message_id,
+                            &mut parts,
+                            CoreError::protocol("provider requested an empty tool-call turn"),
+                            &sink,
+                        );
+                        return;
+                    }
+                    if tool_iterations >= MAX_TOOL_ITERATIONS {
+                        finish_failed(
+                            &storage,
+                            &generation_id,
+                            &assistant_message_id,
+                            &mut parts,
+                            CoreError::tool(
+                                "The model requested too many tool rounds.",
+                                "ToolLoopLimitExceeded",
+                            ),
+                            &sink,
+                        );
+                        return;
+                    }
+                    tool_iterations += 1;
+                    if let Some(continuation) = continuation {
+                        upsert_current_continuation(
+                            &mut request,
+                            &assistant_message_id,
+                            &provider_name,
+                            &provider_model,
+                            continuation,
+                        );
+                    }
+                    parts.extend(
+                        calls
+                            .iter()
+                            .cloned()
+                            .map(|call| MessagePart::ToolCall { call }),
+                    );
+                    sync_current_response_message(&mut request, &parts);
+                    for call in calls {
+                        let tool_run = match storage.create_tool_run(&generation_id, &call) {
+                            Ok(tool_run) => tool_run,
+                            Err(error) => {
+                                finish_failed(
+                                    &storage,
+                                    &generation_id,
+                                    &assistant_message_id,
+                                    &mut parts,
+                                    error,
+                                    &sink,
+                                );
+                                return;
+                            }
+                        };
+                        if let Err(error) = storage.mark_tool_run_running(&tool_run.id) {
+                            finish_failed(
+                                &storage,
+                                &generation_id,
+                                &assistant_message_id,
+                                &mut parts,
+                                error,
+                                &sink,
+                            );
+                            return;
+                        }
+                        sink.add(GenerationEvent::ToolStateUpdated {
+                            generation_id: generation_id.clone(),
+                            tool_run_id: tool_run.id.clone(),
+                            tool_name: call.name.clone(),
+                            status: ToolStateView::Running,
+                        });
+
+                        match tool_runtime.execute(&call, cancellation.clone()).await {
+                            ToolExecution::Cancelled => {
+                                if let Err(error) = storage.finish_tool_run(
+                                    &tool_run.id,
+                                    ToolRunStatus::Cancelled,
+                                    None,
+                                ) {
+                                    sink.add_error(error);
+                                    return;
+                                }
+                                finish_cancelled(
+                                    &storage,
+                                    &generation_id,
+                                    &assistant_message_id,
+                                    &parts,
+                                    &sink,
+                                );
+                                return;
+                            }
+                            ToolExecution::Result(result @ ToolResult::Success { .. }) => {
+                                if let Err(error) = storage.finish_tool_run(
+                                    &tool_run.id,
+                                    ToolRunStatus::Completed,
+                                    Some(&result),
+                                ) {
+                                    finish_failed(
+                                        &storage,
+                                        &generation_id,
+                                        &assistant_message_id,
+                                        &mut parts,
+                                        error,
+                                        &sink,
+                                    );
+                                    return;
+                                }
+                                parts.push(MessagePart::ToolResult {
+                                    call_id: call.id,
+                                    name: call.name.clone(),
+                                    result,
+                                });
+                                sink.add(GenerationEvent::ToolStateUpdated {
+                                    generation_id: generation_id.clone(),
+                                    tool_run_id: tool_run.id,
+                                    tool_name: call.name,
+                                    status: ToolStateView::Completed,
+                                });
+                            }
+                            ToolExecution::Result(result @ ToolResult::Failure { .. }) => {
+                                let tool_error = match &result {
+                                    ToolResult::Failure { error } => error.clone(),
+                                    ToolResult::Success { .. } => unreachable!(),
+                                };
+                                if let Err(storage_error) = storage.finish_tool_run(
+                                    &tool_run.id,
+                                    ToolRunStatus::Failed,
+                                    Some(&result),
+                                ) {
+                                    sink.add_error(storage_error);
+                                    return;
+                                }
+                                parts.push(MessagePart::ToolResult {
+                                    call_id: call.id,
+                                    name: call.name.clone(),
+                                    result: result.clone(),
+                                });
+                                sink.add(GenerationEvent::ToolStateUpdated {
+                                    generation_id: generation_id.clone(),
+                                    tool_run_id: tool_run.id,
+                                    tool_name: call.name,
+                                    status: ToolStateView::Failed,
+                                });
+                                finish_failed(
+                                    &storage,
+                                    &generation_id,
+                                    &assistant_message_id,
+                                    &mut parts,
+                                    CoreError::tool(&tool_error.message, &tool_error.debug_context),
+                                    &sink,
+                                );
+                                return;
+                            }
+                        }
+                        if cancellation.is_cancelled() {
+                            finish_cancelled(
+                                &storage,
+                                &generation_id,
+                                &assistant_message_id,
+                                &parts,
+                                &sink,
+                            );
+                            return;
+                        }
+                    }
+                    sync_current_response_message(&mut request, &parts);
+                    continue 'provider_turn;
+                }
+                ProviderEvent::Completed {
+                    finish_reason,
+                    continuation,
+                } => {
+                    tracing::debug!(?finish_reason, "provider stream completed");
+                    let continuation = continuation.map(|continuation| ProviderContinuation {
+                        owner_message_id: assistant_message_id.clone(),
+                        provider: provider_name,
+                        model: provider_model,
+                        schema_version: continuation.schema_version,
+                        payload: continuation.payload,
+                    });
+                    match storage.finish_generation_with_continuation(
+                        &generation_id,
+                        &assistant_message_id,
+                        GenerationStatus::Completed,
+                        &parts,
+                        None,
+                        continuation.as_ref(),
+                    ) {
+                        Ok(()) => sink.add(GenerationEvent::Completed {
+                            generation_id,
+                            assistant_message_id,
+                        }),
+                        Err(error) => sink.add_error(error),
+                    }
+                    return;
+                }
+                ProviderEvent::Failed(error) => {
+                    finish_failed(
+                        &storage,
+                        &generation_id,
+                        &assistant_message_id,
+                        &mut parts,
+                        error,
+                        &sink,
+                    );
+                    return;
+                }
             }
         }
     }
 }
 
-fn canonical_request(
+fn canonical_messages(
     messages: Vec<Message>,
     user_text: &str,
-    continuations: Vec<ProviderContinuation>,
-) -> Result<CanonicalGenerationRequest, CoreError> {
+) -> Result<Vec<CanonicalMessage>, CoreError> {
     let mut projected = Vec::new();
     for message in messages {
         if message.status != MessageStatus::Complete {
@@ -465,16 +676,26 @@ fn canonical_request(
                 ));
             }
         };
-        let mut content = String::new();
+        let mut parts = Vec::new();
         for part in message.parts {
             match part {
-                MessagePart::Text { text } => content.push_str(&text),
+                MessagePart::Text { text } => parts.push(CanonicalMessagePart::Text(text)),
                 MessagePart::NativeReasoning { .. } | MessagePart::TaggedDraft { .. } => {}
                 MessagePart::Error { .. } => {}
+                MessagePart::ToolCall { call } => {
+                    parts.push(CanonicalMessagePart::ToolCall(call));
+                }
+                MessagePart::ToolResult {
+                    call_id,
+                    name,
+                    result,
+                } => parts.push(CanonicalMessagePart::ToolResult {
+                    call_id,
+                    name,
+                    result,
+                }),
                 MessagePart::Image { .. }
                 | MessagePart::File { .. }
-                | MessagePart::ToolCall { .. }
-                | MessagePart::ToolResult { .. }
                 | MessagePart::Reference { .. } => {
                     return Err(CoreError::invalid_input(
                         "The conversation contains content unsupported by this provider phase.",
@@ -482,23 +703,92 @@ fn canonical_request(
                 }
             }
         }
-        if !content.is_empty() {
+        if !parts.is_empty() {
             projected.push(CanonicalMessage {
                 source_message_id: Some(message.id),
                 role,
-                content,
+                parts,
             });
         }
     }
     projected.push(CanonicalMessage {
         source_message_id: None,
         role: CanonicalMessageRole::User,
-        content: user_text.to_owned(),
+        parts: vec![CanonicalMessagePart::Text(user_text.to_owned())],
     });
-    Ok(CanonicalGenerationRequest {
-        messages: projected,
-        continuations,
-    })
+    Ok(projected)
+}
+
+fn sync_current_response_message(request: &mut CanonicalGenerationRequest, parts: &[MessagePart]) {
+    let canonical_parts = parts
+        .iter()
+        .filter_map(|part| match part {
+            MessagePart::Text { text } => Some(CanonicalMessagePart::Text(text.clone())),
+            MessagePart::ToolCall { call } => Some(CanonicalMessagePart::ToolCall(call.clone())),
+            MessagePart::ToolResult {
+                call_id,
+                name,
+                result,
+            } => Some(CanonicalMessagePart::ToolResult {
+                call_id: call_id.clone(),
+                name: name.clone(),
+                result: result.clone(),
+            }),
+            MessagePart::NativeReasoning { .. }
+            | MessagePart::TaggedDraft { .. }
+            | MessagePart::Image { .. }
+            | MessagePart::File { .. }
+            | MessagePart::Reference { .. }
+            | MessagePart::Error { .. } => None,
+        })
+        .collect();
+    if let Some(message) = request
+        .messages
+        .iter_mut()
+        .find(|message| message.source_message_id.as_deref() == Some(&request.response_message_id))
+    {
+        message.parts = canonical_parts;
+    } else {
+        request.messages.push(CanonicalMessage {
+            source_message_id: Some(request.response_message_id.clone()),
+            role: CanonicalMessageRole::Assistant,
+            parts: canonical_parts,
+        });
+    }
+}
+
+fn upsert_current_continuation(
+    request: &mut CanonicalGenerationRequest,
+    assistant_message_id: &str,
+    provider_name: &str,
+    provider_model: &str,
+    continuation: NewProviderContinuation,
+) {
+    request.continuations.retain(|item| {
+        item.owner_message_id != assistant_message_id || item.provider != provider_name
+    });
+    request.continuations.push(ProviderContinuation {
+        owner_message_id: assistant_message_id.to_owned(),
+        provider: provider_name.to_owned(),
+        model: provider_model.to_owned(),
+        schema_version: continuation.schema_version,
+        payload: continuation.payload,
+    });
+}
+
+fn accumulate_usage(total: &mut TokenUsage, update: TokenUsage) {
+    total.input_tokens = add_optional(total.input_tokens, update.input_tokens);
+    total.output_tokens = add_optional(total.output_tokens, update.output_tokens);
+    total.total_tokens = add_optional(total.total_tokens, update.total_tokens);
+}
+
+fn add_optional(current: Option<u64>, update: Option<u64>) -> Option<u64> {
+    match (current, update) {
+        (Some(current), Some(update)) => Some(current.saturating_add(update)),
+        (Some(current), None) => Some(current),
+        (None, Some(update)) => Some(update),
+        (None, None) => None,
+    }
 }
 
 fn finish_cancelled(
@@ -567,10 +857,17 @@ fn append_text_part(parts: &mut Vec<MessagePart>, delta: &str, reasoning: bool) 
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{
+        sync::atomic::{AtomicUsize, Ordering},
+        time::Duration,
+    };
 
     use super::*;
-    use crate::{domain::MessageStatus, error::CoreErrorKind};
+    use crate::{
+        domain::MessageStatus,
+        error::CoreErrorKind,
+        provider::{ProviderFuture, ProviderStream},
+    };
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
@@ -622,6 +919,11 @@ mod tests {
         client_closed: oneshot::Receiver<bool>,
     }
 
+    struct SequenceTestServer {
+        base_url: String,
+        requests: mpsc::UnboundedReceiver<String>,
+    }
+
     async fn test_server(response: TestResponse) -> TestServer {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -668,6 +970,44 @@ mod tests {
             request,
             client_closed,
         }
+    }
+
+    async fn sequence_test_server(responses: Vec<TestResponse>) -> SequenceTestServer {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (request_sender, requests) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            for response in responses {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let raw_request = read_http_request(&mut socket).await;
+                request_sender.send(raw_request).unwrap();
+                let body_length = response
+                    .chunks
+                    .iter()
+                    .map(|(_, chunk)| chunk.len())
+                    .sum::<usize>();
+                let headers = format!(
+                    "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    response.status, response.reason, response.content_type, body_length
+                );
+                socket.write_all(headers.as_bytes()).await.unwrap();
+                for (delay, chunk) in response.chunks {
+                    tokio::time::sleep(delay).await;
+                    socket.write_all(&chunk).await.unwrap();
+                    socket.flush().await.unwrap();
+                }
+                socket.shutdown().await.unwrap();
+            }
+        });
+        SequenceTestServer {
+            base_url: format!("http://{address}/v1"),
+            requests,
+        }
+    }
+
+    fn request_json(raw_request: &str) -> serde_json::Value {
+        let (_, body) = raw_request.split_once("\r\n\r\n").unwrap();
+        serde_json::from_str(body).unwrap()
     }
 
     async fn read_http_request(socket: &mut tokio::net::TcpStream) -> String {
@@ -777,6 +1117,95 @@ mod tests {
         .to_vec()
     }
 
+    fn openai_tool_turn(calls: &[(&str, &str, serde_json::Value)]) -> Vec<u8> {
+        let tool_calls = calls
+            .iter()
+            .enumerate()
+            .map(|(index, (id, name, arguments))| {
+                serde_json::json!({
+                    "index": index,
+                    "id": id,
+                    "type": "function",
+                    "function": {
+                        "name": name,
+                        "arguments": serde_json::to_string(arguments).unwrap(),
+                    },
+                })
+            })
+            .collect::<Vec<_>>();
+        format!(
+            concat!(
+                "data: {{\"choices\":[{{\"delta\":{{\"tool_calls\":{tool_calls}}},\"finish_reason\":\"tool_calls\"}}]}}\n\n",
+                "data: {{\"choices\":[],\"usage\":{{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}}}\n\n",
+                "data: [DONE]\n\n"
+            ),
+            tool_calls = serde_json::to_string(&tool_calls).unwrap(),
+        )
+        .into_bytes()
+    }
+
+    fn openai_success(answer: &str) -> Vec<u8> {
+        format!(
+            concat!(
+                "data: {{\"choices\":[{{\"delta\":{{\"content\":{answer}}},\"finish_reason\":null}}]}}\n\n",
+                "data: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"stop\"}}]}}\n\n",
+                "data: {{\"choices\":[],\"usage\":{{\"prompt_tokens\":3,\"completion_tokens\":4,\"total_tokens\":7}}}}\n\n",
+                "data: [DONE]\n\n"
+            ),
+            answer = serde_json::to_string(answer).unwrap(),
+        )
+        .into_bytes()
+    }
+
+    fn gemini_tool_turn(
+        call_id: &str,
+        name: &str,
+        arguments: &serde_json::Value,
+        signature: &str,
+    ) -> Vec<u8> {
+        let arguments = serde_json::to_string(arguments).unwrap();
+        let split = arguments.len() / 2;
+        let (first, second) = arguments.split_at(split);
+        format!(
+            concat!(
+                "data: {{\"interaction\":{{\"status\":\"in_progress\"}},\"event_type\":\"interaction.created\"}}\n\n",
+                "data: {{\"index\":0,\"step\":{{\"type\":\"thought\"}},\"event_type\":\"step.start\"}}\n\n",
+                "data: {{\"index\":0,\"delta\":{{\"signature\":{signature},\"type\":\"thought_signature\"}},\"event_type\":\"step.delta\"}}\n\n",
+                "data: {{\"index\":0,\"event_type\":\"step.stop\"}}\n\n",
+                "data: {{\"index\":1,\"step\":{{\"id\":{call_id},\"name\":{name},\"type\":\"function_call\"}},\"event_type\":\"step.start\"}}\n\n",
+                "data: {{\"index\":1,\"delta\":{{\"type\":\"arguments_delta\",\"arguments\":{first}}},\"event_type\":\"step.delta\"}}\n\n",
+                "data: {{\"index\":1,\"delta\":{{\"type\":\"arguments_delta\",\"arguments\":{second}}},\"event_type\":\"step.delta\"}}\n\n",
+                "data: {{\"index\":1,\"event_type\":\"step.stop\"}}\n\n",
+                "data: {{\"interaction\":{{\"status\":\"requires_action\",\"usage\":{{\"total_input_tokens\":2,\"total_output_tokens\":1,\"total_tokens\":3}}}},\"event_type\":\"interaction.requires_action\"}}\n\n"
+            ),
+            signature = serde_json::to_string(signature).unwrap(),
+            call_id = serde_json::to_string(call_id).unwrap(),
+            name = serde_json::to_string(name).unwrap(),
+            first = serde_json::to_string(first).unwrap(),
+            second = serde_json::to_string(second).unwrap(),
+        )
+        .into_bytes()
+    }
+
+    struct EndlessToolProvider(AtomicUsize);
+
+    impl Provider for EndlessToolProvider {
+        fn generate(&self, _request: CanonicalGenerationRequest) -> ProviderFuture {
+            let index = self.0.fetch_add(1, Ordering::SeqCst);
+            let event = ProviderEvent::ToolCallsRequested {
+                calls: vec![crate::tool::ToolCall {
+                    id: format!("loop-{index}"),
+                    name: "echo".to_owned(),
+                    arguments: serde_json::json!({"text": index.to_string()}),
+                }],
+                continuation: None,
+            };
+            Box::pin(
+                async move { Ok(Box::pin(futures_util::stream::iter([event])) as ProviderStream) },
+            )
+        }
+    }
+
     #[tokio::test]
     async fn success_is_persisted_before_completed_event() {
         let (_directory, core, conversation_id) = test_core();
@@ -804,6 +1233,14 @@ mod tests {
                 text: "Mock response: hello".to_owned()
             }]
         );
+    }
+
+    #[test]
+    fn production_core_has_no_debug_tools() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = CoreInner::new_with_debug_tools(Storage::open(directory.path()).unwrap(), false)
+            .unwrap();
+        assert!(core.tool_runtime.definitions().is_empty());
     }
 
     #[tokio::test]
@@ -1068,6 +1505,469 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn openai_tool_loop_uses_one_runtime_and_accumulates_usage() {
+        let mut server = sequence_test_server(vec![
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(
+                    Duration::ZERO,
+                    openai_tool_turn(&[(
+                        "call-openai-1",
+                        "echo",
+                        serde_json::json!({"text": "hello"}),
+                    )]),
+                )],
+            },
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(Duration::ZERO, openai_success("phase6-openai-ok"))],
+            },
+        ])
+        .await;
+        let (_directory, core, conversation_id) = test_core();
+        configure_network(&core, server.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                conversation_id.clone(),
+                "use echo".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        let mut events = Vec::new();
+        loop {
+            let event = next_event(&mut receiver).await;
+            let terminal = matches!(event, GenerationEvent::Completed { .. });
+            events.push(event);
+            if terminal {
+                break;
+            }
+        }
+
+        assert!(matches!(
+            events
+                .iter()
+                .rev()
+                .find(|event| matches!(event, GenerationEvent::UsageUpdated { .. })),
+            Some(GenerationEvent::UsageUpdated {
+                input_tokens: Some(5),
+                output_tokens: Some(5),
+                total_tokens: Some(10),
+                ..
+            })
+        ));
+        let first = request_json(&server.requests.recv().await.unwrap());
+        assert_eq!(first["tools"][0]["function"]["name"], "echo");
+        let second = request_json(&server.requests.recv().await.unwrap());
+        assert_eq!(second["messages"][1]["role"], "assistant");
+        assert_eq!(
+            second["messages"][1]["tool_calls"][0]["id"],
+            "call-openai-1"
+        );
+        assert_eq!(second["messages"][2]["role"], "tool");
+        assert_eq!(second["messages"][2]["tool_call_id"], "call-openai-1");
+
+        let runs = core.storage.load_tool_runs(&generation_id).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status, ToolRunStatus::Completed);
+        let messages = core.storage.load_messages(&conversation_id).unwrap();
+        assert_eq!(messages[1].status, MessageStatus::Complete);
+        assert!(matches!(
+            messages[1].parts.last(),
+            Some(MessagePart::Text { text }) if text == "phase6-openai-ok"
+        ));
+    }
+
+    #[tokio::test]
+    async fn gemini_tool_loop_replays_function_result_and_survives_restart() {
+        let mut server = sequence_test_server(vec![
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(
+                    Duration::ZERO,
+                    gemini_tool_turn(
+                        "call-gemini-1",
+                        "echo",
+                        &serde_json::json!({"text": "hello"}),
+                        "sig-tool-1",
+                    ),
+                )],
+            },
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(Duration::ZERO, gemini_success("phase6-gemini-ok", None))],
+            },
+        ])
+        .await;
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let conversation_id = storage.create_conversation("Test").unwrap().id;
+        let core = Arc::new(CoreInner::new(storage).unwrap());
+        configure_gemini_test(&core, server.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                conversation_id.clone(),
+                "use echo".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        let mut last_usage = None;
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::UsageUpdated {
+                    input_tokens,
+                    output_tokens,
+                    total_tokens,
+                    ..
+                } => last_usage = Some((input_tokens, output_tokens, total_tokens)),
+                GenerationEvent::Completed { .. } => break,
+                GenerationEvent::Failed { error, .. } => panic!("unexpected failure: {error:?}"),
+                _ => {}
+            }
+        }
+        assert_eq!(last_usage, Some((Some(4), Some(4), Some(8))));
+        let first = request_json(&server.requests.recv().await.unwrap());
+        assert_eq!(first["tools"][0]["name"], "echo");
+        assert_eq!(first["store"], false);
+        let second = request_json(&server.requests.recv().await.unwrap());
+        assert_eq!(second["store"], false);
+        let function_call = second["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|step| step["type"] == "function_call")
+            .unwrap();
+        assert_eq!(function_call["id"], "call-gemini-1");
+        let function_result = second["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|step| step["type"] == "function_result")
+            .unwrap();
+        assert_eq!(function_result["call_id"], "call-gemini-1");
+        assert_eq!(function_result["name"], "echo");
+        assert!(second.to_string().contains("sig-tool-1"));
+
+        drop(core);
+        let reopened = Storage::open(directory.path()).unwrap();
+        let runs = reopened.load_tool_runs(&generation_id).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status, ToolRunStatus::Completed);
+        let messages = reopened.load_messages(&conversation_id).unwrap();
+        assert_eq!(messages[1].status, MessageStatus::Complete);
+        assert!(matches!(
+            messages[1].parts.last(),
+            Some(MessagePart::Text { text }) if text == "phase6-gemini-ok"
+        ));
+        let continuations = reopened
+            .load_provider_continuations(&conversation_id, "gemini_interactions")
+            .unwrap();
+        assert_eq!(continuations.len(), 1);
+        assert!(continuations[0].payload.contains("sig-tool-1"));
+    }
+
+    #[tokio::test]
+    async fn cancellation_during_tool_marks_run_cancelled_without_late_completion() {
+        let (_directory, core, conversation_id) = test_core();
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                conversation_id.clone(),
+                "/tool delay".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        loop {
+            if matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::ToolStateUpdated {
+                    status: ToolStateView::Running,
+                    ..
+                }
+            ) {
+                break;
+            }
+        }
+        assert!(core.cancel_generation(&generation_id).unwrap());
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::Cancelled { .. } => break,
+                GenerationEvent::Completed { .. }
+                | GenerationEvent::ToolStateUpdated {
+                    status: ToolStateView::Completed,
+                    ..
+                } => panic!("cancelled tool emitted completion"),
+                _ => {}
+            }
+        }
+        let runs = core.storage.load_tool_runs(&generation_id).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status, ToolRunStatus::Cancelled);
+        assert_eq!(
+            core.storage.load_messages(&conversation_id).unwrap()[1].status,
+            MessageStatus::Cancelled
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        while let Ok(event) = receiver.try_recv() {
+            assert!(!matches!(
+                event,
+                GenerationEvent::Completed { .. }
+                    | GenerationEvent::ToolStateUpdated {
+                        status: ToolStateView::Completed,
+                        ..
+                    }
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn mock_tool_result_is_scoped_to_the_current_generation() {
+        let (_directory, core, conversation_id) = test_core();
+        for expected in ["first", "second"] {
+            let (sender, mut receiver) = mpsc::unbounded_channel();
+            core.start_generation(
+                conversation_id.clone(),
+                format!("/tool echo {expected}"),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+            loop {
+                if matches!(
+                    next_event(&mut receiver).await,
+                    GenerationEvent::Completed { .. }
+                ) {
+                    break;
+                }
+            }
+            let messages = core.storage.load_messages(&conversation_id).unwrap();
+            assert!(matches!(
+                messages.last().unwrap().parts.last(),
+                Some(MessagePart::Text { text }) if text == &format!("Mock tool response: {expected}")
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn unknown_and_failing_tools_fail_for_both_provider_adapters() {
+        for (gemini, tool_name, arguments) in [
+            (false, "missing", serde_json::json!({"text": "hello"})),
+            (
+                false,
+                "echo",
+                serde_json::json!({"text": "hello", "fail": true}),
+            ),
+            (true, "missing", serde_json::json!({"text": "hello"})),
+            (
+                true,
+                "echo",
+                serde_json::json!({"text": "hello", "fail": true}),
+            ),
+        ] {
+            let body = if gemini {
+                gemini_tool_turn("call-fail", tool_name, &arguments, "sig-fail")
+            } else {
+                openai_tool_turn(&[("call-fail", tool_name, arguments)])
+            };
+            let server = test_server(TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(Duration::ZERO, body)],
+            })
+            .await;
+            let (_directory, core, conversation_id) = test_core();
+            if gemini {
+                configure_gemini_test(&core, server.base_url);
+            } else {
+                configure_network(&core, server.base_url);
+            }
+            let (sender, mut receiver) = mpsc::unbounded_channel();
+            let generation_id = core
+                .start_generation(
+                    conversation_id.clone(),
+                    "use tool".to_owned(),
+                    Arc::new(ChannelSink(sender)),
+                )
+                .unwrap();
+            let error = loop {
+                match next_event(&mut receiver).await {
+                    GenerationEvent::Failed { error, .. } => break error,
+                    GenerationEvent::Completed { .. } => panic!("failing tool completed"),
+                    _ => {}
+                }
+            };
+            assert_eq!(error.kind, CoreErrorKind::Tool);
+            let runs = core.storage.load_tool_runs(&generation_id).unwrap();
+            assert_eq!(runs.len(), 1);
+            assert_eq!(runs[0].status, ToolRunStatus::Failed);
+            assert_eq!(
+                core.storage.load_messages(&conversation_id).unwrap()[1].status,
+                MessageStatus::Failed
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn multiple_calls_execute_serially_and_persist_independent_runs() {
+        let mut server = sequence_test_server(vec![
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(
+                    Duration::ZERO,
+                    openai_tool_turn(&[
+                        ("call-a", "echo", serde_json::json!({"text": "A"})),
+                        ("call-b", "echo", serde_json::json!({"text": "B"})),
+                    ]),
+                )],
+            },
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(Duration::ZERO, openai_success("both-done"))],
+            },
+        ])
+        .await;
+        let (_directory, core, conversation_id) = test_core();
+        configure_network(&core, server.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                conversation_id,
+                "use two tools".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        let mut states = Vec::new();
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::ToolStateUpdated {
+                    tool_name, status, ..
+                } => states.push((tool_name, status)),
+                GenerationEvent::Completed { .. } => break,
+                GenerationEvent::Failed { error, .. } => panic!("unexpected failure: {error:?}"),
+                _ => {}
+            }
+        }
+        assert_eq!(
+            states,
+            [
+                ("echo".to_owned(), ToolStateView::Running),
+                ("echo".to_owned(), ToolStateView::Completed),
+                ("echo".to_owned(), ToolStateView::Running),
+                ("echo".to_owned(), ToolStateView::Completed),
+            ]
+        );
+        assert_eq!(
+            core.storage.load_tool_runs(&generation_id).unwrap().len(),
+            2
+        );
+        let _first = server.requests.recv().await.unwrap();
+        let second = request_json(&server.requests.recv().await.unwrap());
+        assert_eq!(second["messages"][0]["role"], "user");
+        assert_eq!(
+            second["messages"][1]["tool_calls"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn tool_loop_limit_is_structured_and_stops_before_ninth_execution() {
+        let (_directory, core, conversation_id) = test_core();
+        *core.provider.lock().unwrap() = ActiveProvider {
+            instance: Arc::new(EndlessToolProvider(AtomicUsize::new(0))),
+            summary: ProviderSummary {
+                kind: ProviderKind::Mock,
+                base_url: None,
+                model: "endless-tools".to_owned(),
+            },
+        };
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                conversation_id,
+                "loop".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        let error = loop {
+            if let GenerationEvent::Failed { error, .. } = next_event(&mut receiver).await {
+                break error;
+            }
+        };
+        assert_eq!(error.kind, CoreErrorKind::Tool);
+        assert!(error.debug_context.contains("ToolLoopLimitExceeded"));
+        let runs = core.storage.load_tool_runs(&generation_id).unwrap();
+        assert_eq!(runs.len(), MAX_TOOL_ITERATIONS);
+        assert!(
+            runs.iter()
+                .all(|run| run.status == ToolRunStatus::Completed)
+        );
+    }
+
+    #[tokio::test]
+    async fn provider_failure_after_tool_success_keeps_completed_tool_run() {
+        let server = sequence_test_server(vec![
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(
+                    Duration::ZERO,
+                    openai_tool_turn(&[(
+                        "call-before-failure",
+                        "echo",
+                        serde_json::json!({"text": "done"}),
+                    )]),
+                )],
+            },
+            TestResponse {
+                status: 500,
+                reason: "Internal Server Error",
+                content_type: "application/json",
+                chunks: vec![(
+                    Duration::ZERO,
+                    br#"{"error":{"message":"continuation failed"}}"#.to_vec(),
+                )],
+            },
+        ])
+        .await;
+        let (_directory, core, conversation_id) = test_core();
+        configure_network(&core, server.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                conversation_id,
+                "use echo".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        let error = loop {
+            if let GenerationEvent::Failed { error, .. } = next_event(&mut receiver).await {
+                break error;
+            }
+        };
+        assert_eq!(error.kind, CoreErrorKind::Provider);
+        let runs = core.storage.load_tool_runs(&generation_id).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status, ToolRunStatus::Completed);
+    }
+
+    #[tokio::test]
     async fn openai_http_statuses_are_structured_and_persisted() {
         for (status, reason, expected) in [
             (401, "Unauthorized", CoreErrorKind::Authentication),
@@ -1117,7 +2017,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn malformed_json_eof_and_unsupported_tools_fail_explicitly() {
+    async fn malformed_json_eof_and_invalid_tool_calls_fail_explicitly() {
         for (body, expected) in [
             (
                 b"data: {\"choices\":\n\n".to_vec(),
@@ -1131,7 +2031,7 @@ mod tests {
             (
                 b"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"call-1\"}]},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n"
                     .to_vec(),
-                CoreErrorKind::Provider,
+                CoreErrorKind::Protocol,
             ),
             (b"data: [DONE]\n\n".to_vec(), CoreErrorKind::Protocol),
         ] {

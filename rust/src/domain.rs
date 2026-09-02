@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::tool::{ToolCall, ToolResult};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Conversation {
     pub id: String,
@@ -96,14 +98,12 @@ pub enum MessagePart {
         size_bytes: u64,
     },
     ToolCall {
-        call_id: String,
-        name: String,
-        arguments_json: String,
+        call: ToolCall,
     },
     ToolResult {
         call_id: String,
-        content_json: String,
-        is_error: bool,
+        name: String,
+        result: ToolResult,
     },
     Reference {
         label: String,

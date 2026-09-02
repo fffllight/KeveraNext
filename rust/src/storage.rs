@@ -12,6 +12,7 @@ use crate::{
     domain::{Conversation, GenerationStatus, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
     provider::ProviderContinuation,
+    tool::{ToolCall, ToolResult, ToolRun, ToolRunStatus},
 };
 
 pub struct StartedGeneration {
@@ -71,6 +72,17 @@ impl Storage {
                model TEXT NOT NULL,
                schema_version INTEGER NOT NULL,
                payload TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS tool_runs (
+               id TEXT PRIMARY KEY,
+               generation_id TEXT NOT NULL REFERENCES generations(id) ON DELETE CASCADE,
+               call_id TEXT NOT NULL,
+               tool_name TEXT NOT NULL,
+               arguments_json TEXT NOT NULL,
+               status TEXT NOT NULL,
+               result_json TEXT,
+               created_at_ms INTEGER NOT NULL,
+               completed_at_ms INTEGER
              );",
         )?;
 
@@ -78,6 +90,7 @@ impl Storage {
             connection: Mutex::new(connection),
         };
         storage.recover_interrupted_generations()?;
+        storage.recover_interrupted_tool_runs()?;
         Ok(storage)
     }
 
@@ -375,6 +388,163 @@ impl Storage {
         Ok(())
     }
 
+    pub fn create_tool_run(
+        &self,
+        generation_id: &str,
+        call: &ToolCall,
+    ) -> Result<ToolRun, CoreError> {
+        let created_at_ms = now_ms()?;
+        let run = ToolRun {
+            id: Uuid::new_v4().to_string(),
+            generation_id: generation_id.to_owned(),
+            call_id: call.id.clone(),
+            tool_name: call.name.clone(),
+            arguments: call.arguments.clone(),
+            status: ToolRunStatus::Requested,
+            result: None,
+            created_at_ms,
+            completed_at_ms: None,
+        };
+        let arguments_json = serde_json::to_string(&run.arguments)
+            .map_err(|error| CoreError::storage(error.to_string()))?;
+        let connection = self.lock()?;
+        let exists = connection
+            .query_row(
+                "SELECT 1 FROM generations WHERE id = ?1",
+                [generation_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !exists {
+            return Err(CoreError::invalid_input("Generation does not exist."));
+        }
+        connection.execute(
+            "INSERT INTO tool_runs(
+               id, generation_id, call_id, tool_name, arguments_json,
+               status, created_at_ms
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                run.id,
+                run.generation_id,
+                run.call_id,
+                run.tool_name,
+                arguments_json,
+                run.status.as_str(),
+                run.created_at_ms
+            ],
+        )?;
+        Ok(run)
+    }
+
+    pub fn mark_tool_run_running(&self, tool_run_id: &str) -> Result<(), CoreError> {
+        let connection = self.lock()?;
+        let changed = connection.execute(
+            "UPDATE tool_runs SET status = 'running'
+             WHERE id = ?1 AND status = 'requested'",
+            [tool_run_id],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::invalid_input(
+                "Tool run does not exist or is not requested.",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn finish_tool_run(
+        &self,
+        tool_run_id: &str,
+        status: ToolRunStatus,
+        result: Option<&ToolResult>,
+    ) -> Result<(), CoreError> {
+        if !status.is_terminal() {
+            return Err(CoreError::internal(
+                "finish_tool_run received a nonterminal status",
+            ));
+        }
+        let result_json = result
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|error| CoreError::storage(error.to_string()))?;
+        let completed_at_ms = now_ms()?;
+        let connection = self.lock()?;
+        let changed = connection.execute(
+            "UPDATE tool_runs
+             SET status = ?2, result_json = ?3, completed_at_ms = ?4
+             WHERE id = ?1 AND status IN ('requested', 'running')",
+            params![tool_run_id, status.as_str(), result_json, completed_at_ms],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::invalid_input(
+                "Tool run does not exist or is already terminal.",
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn load_tool_runs(&self, generation_id: &str) -> Result<Vec<ToolRun>, CoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, generation_id, call_id, tool_name, arguments_json,
+                    status, result_json, created_at_ms, completed_at_ms
+             FROM tool_runs
+             WHERE generation_id = ?1
+             ORDER BY created_at_ms ASC, id ASC",
+        )?;
+        let rows = statement.query_map([generation_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, i64>(7)?,
+                row.get::<_, Option<i64>>(8)?,
+            ))
+        })?;
+        let rows = rows.collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(
+                |(
+                    id,
+                    generation_id,
+                    call_id,
+                    tool_name,
+                    arguments_json,
+                    status,
+                    result_json,
+                    created_at_ms,
+                    completed_at_ms,
+                )| {
+                    let status = ToolRunStatus::parse(&status).ok_or_else(|| {
+                        CoreError::storage(format!("unknown tool run status for {id}"))
+                    })?;
+                    let arguments = serde_json::from_str(&arguments_json)
+                        .map_err(|error| CoreError::storage(error.to_string()))?;
+                    let result = result_json
+                        .map(|json| serde_json::from_str(&json))
+                        .transpose()
+                        .map_err(|error| CoreError::storage(error.to_string()))?;
+                    Ok(ToolRun {
+                        id,
+                        generation_id,
+                        call_id,
+                        tool_name,
+                        arguments,
+                        status,
+                        result,
+                        created_at_ms,
+                        completed_at_ms,
+                    })
+                },
+            )
+            .collect()
+    }
+
     fn recover_interrupted_generations(&self) -> Result<(), CoreError> {
         let now = now_ms()?;
         let mut connection = self.lock()?;
@@ -415,6 +585,17 @@ impl Storage {
             )?;
         }
         transaction.commit()?;
+        Ok(())
+    }
+
+    fn recover_interrupted_tool_runs(&self) -> Result<(), CoreError> {
+        let now = now_ms()?;
+        self.lock()?.execute(
+            "UPDATE tool_runs
+             SET status = 'interrupted', completed_at_ms = ?1
+             WHERE status IN ('requested', 'running')",
+            [now],
+        )?;
         Ok(())
     }
 
@@ -464,6 +645,7 @@ fn now_ms() -> Result<i64, CoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn messages_survive_reopen_and_keep_order() {
@@ -560,5 +742,84 @@ mod tests {
         assert_eq!(continuations.len(), 1);
         assert_eq!(continuations[0].owner_message_id, assistant_message_id);
         assert_eq!(continuations[0].schema_version, 1);
+    }
+
+    #[test]
+    fn tool_run_lifecycle_survives_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let generation_id;
+        let tool_run_id;
+        {
+            let storage = Storage::open(directory.path()).unwrap();
+            let conversation_id = storage.create_conversation("Test").unwrap().id;
+            let started = storage
+                .start_generation(&conversation_id, "hello", "mock")
+                .unwrap();
+            generation_id = started.generation_id;
+            let call = ToolCall {
+                id: "call-1".to_owned(),
+                name: "echo".to_owned(),
+                arguments: json!({"text": "hello"}),
+            };
+            let run = storage.create_tool_run(&generation_id, &call).unwrap();
+            assert_eq!(run.status, ToolRunStatus::Requested);
+            tool_run_id = run.id;
+            storage.mark_tool_run_running(&tool_run_id).unwrap();
+            storage
+                .finish_tool_run(
+                    &tool_run_id,
+                    ToolRunStatus::Completed,
+                    Some(&ToolResult::Success {
+                        output: json!({"text": "hello"}),
+                    }),
+                )
+                .unwrap();
+        }
+        let reopened = Storage::open(directory.path()).unwrap();
+        let runs = reopened.load_tool_runs(&generation_id).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].id, tool_run_id);
+        assert_eq!(runs[0].status, ToolRunStatus::Completed);
+        assert_eq!(
+            runs[0].result,
+            Some(ToolResult::Success {
+                output: json!({"text": "hello"})
+            })
+        );
+        assert!(runs[0].completed_at_ms.is_some());
+    }
+
+    #[test]
+    fn reopening_marks_requested_and_running_tool_runs_interrupted() {
+        let directory = tempfile::tempdir().unwrap();
+        let generation_id;
+        {
+            let storage = Storage::open(directory.path()).unwrap();
+            let conversation_id = storage.create_conversation("Test").unwrap().id;
+            let started = storage
+                .start_generation(&conversation_id, "hello", "mock")
+                .unwrap();
+            generation_id = started.generation_id;
+            let requested = ToolCall {
+                id: "call-requested".to_owned(),
+                name: "echo".to_owned(),
+                arguments: json!({"text": "requested"}),
+            };
+            let running = ToolCall {
+                id: "call-running".to_owned(),
+                name: "echo".to_owned(),
+                arguments: json!({"text": "running"}),
+            };
+            storage.create_tool_run(&generation_id, &requested).unwrap();
+            let running = storage.create_tool_run(&generation_id, &running).unwrap();
+            storage.mark_tool_run_running(&running.id).unwrap();
+        }
+        let reopened = Storage::open(directory.path()).unwrap();
+        let runs = reopened.load_tool_runs(&generation_id).unwrap();
+        assert_eq!(runs.len(), 2);
+        assert!(runs.iter().all(|run| {
+            run.status == ToolRunStatus::Interrupted && run.completed_at_ms.is_some()
+        }));
+        assert!(runs.iter().all(|run| run.result.is_none()));
     }
 }

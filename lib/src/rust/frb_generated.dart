@@ -121,6 +121,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<KeveraCore> crateApiCoreKeveraCoreOpen({
     required String dataDirectory,
+    required bool enableDebugTools,
   });
 
   Future<ProviderSummaryView> crateApiCoreKeveraCoreProviderSummary({
@@ -430,12 +431,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<KeveraCore> crateApiCoreKeveraCoreOpen({
     required String dataDirectory,
+    required bool enableDebugTools,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(dataDirectory, serializer);
+          sse_encode_bool(enableDebugTools, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -449,7 +452,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreOpenConstMeta,
-        argValues: [dataDirectory],
+        argValues: [dataDirectory, enableDebugTools],
         apiImpl: this,
       ),
     );
@@ -457,7 +460,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiCoreKeveraCoreOpenConstMeta => const TaskConstMeta(
     debugName: "KeveraCore_open",
-    argNames: ["dataDirectory"],
+    argNames: ["dataDirectory", "enableDebugTools"],
   );
 
   @override
@@ -739,16 +742,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           totalTokens: dco_decode_opt_box_autoadd_u_64(raw[4]),
         );
       case 4:
+        return GenerationEvent_ToolStateUpdated(
+          generationId: dco_decode_String(raw[1]),
+          toolRunId: dco_decode_String(raw[2]),
+          toolName: dco_decode_String(raw[3]),
+          status: dco_decode_tool_state_view(raw[4]),
+        );
+      case 5:
         return GenerationEvent_Completed(
           generationId: dco_decode_String(raw[1]),
           assistantMessageId: dco_decode_String(raw[2]),
         );
-      case 5:
+      case 6:
         return GenerationEvent_Cancelled(
           generationId: dco_decode_String(raw[1]),
           assistantMessageId: dco_decode_String(raw[2]),
         );
-      case 6:
+      case 7:
         return GenerationEvent_Failed(
           generationId: dco_decode_String(raw[1]),
           assistantMessageId: dco_decode_String(raw[2]),
@@ -873,6 +883,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       baseUrl: dco_decode_opt_String(arr[1]),
       model: dco_decode_String(arr[2]),
     );
+  }
+
+  @protected
+  ToolStateView dco_decode_tool_state_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ToolStateView.values[raw as int];
   }
 
   @protected
@@ -1054,19 +1070,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         );
       case 4:
         var var_generationId = sse_decode_String(deserializer);
+        var var_toolRunId = sse_decode_String(deserializer);
+        var var_toolName = sse_decode_String(deserializer);
+        var var_status = sse_decode_tool_state_view(deserializer);
+        return GenerationEvent_ToolStateUpdated(
+          generationId: var_generationId,
+          toolRunId: var_toolRunId,
+          toolName: var_toolName,
+          status: var_status,
+        );
+      case 5:
+        var var_generationId = sse_decode_String(deserializer);
         var var_assistantMessageId = sse_decode_String(deserializer);
         return GenerationEvent_Completed(
           generationId: var_generationId,
           assistantMessageId: var_assistantMessageId,
         );
-      case 5:
+      case 6:
         var var_generationId = sse_decode_String(deserializer);
         var var_assistantMessageId = sse_decode_String(deserializer);
         return GenerationEvent_Cancelled(
           generationId: var_generationId,
           assistantMessageId: var_assistantMessageId,
         );
-      case 6:
+      case 7:
         var var_generationId = sse_decode_String(deserializer);
         var var_assistantMessageId = sse_decode_String(deserializer);
         var var_error = sse_decode_box_autoadd_core_error(deserializer);
@@ -1242,6 +1269,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       baseUrl: var_baseUrl,
       model: var_model,
     );
+  }
+
+  @protected
+  ToolStateView sse_decode_tool_state_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return ToolStateView.values[inner];
   }
 
   @protected
@@ -1431,18 +1465,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_box_autoadd_u_64(inputTokens, serializer);
         sse_encode_opt_box_autoadd_u_64(outputTokens, serializer);
         sse_encode_opt_box_autoadd_u_64(totalTokens, serializer);
+      case GenerationEvent_ToolStateUpdated(
+        generationId: final generationId,
+        toolRunId: final toolRunId,
+        toolName: final toolName,
+        status: final status,
+      ):
+        sse_encode_i_32(4, serializer);
+        sse_encode_String(generationId, serializer);
+        sse_encode_String(toolRunId, serializer);
+        sse_encode_String(toolName, serializer);
+        sse_encode_tool_state_view(status, serializer);
       case GenerationEvent_Completed(
         generationId: final generationId,
         assistantMessageId: final assistantMessageId,
       ):
-        sse_encode_i_32(4, serializer);
+        sse_encode_i_32(5, serializer);
         sse_encode_String(generationId, serializer);
         sse_encode_String(assistantMessageId, serializer);
       case GenerationEvent_Cancelled(
         generationId: final generationId,
         assistantMessageId: final assistantMessageId,
       ):
-        sse_encode_i_32(5, serializer);
+        sse_encode_i_32(6, serializer);
         sse_encode_String(generationId, serializer);
         sse_encode_String(assistantMessageId, serializer);
       case GenerationEvent_Failed(
@@ -1450,7 +1495,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         assistantMessageId: final assistantMessageId,
         error: final error,
       ):
-        sse_encode_i_32(6, serializer);
+        sse_encode_i_32(7, serializer);
         sse_encode_String(generationId, serializer);
         sse_encode_String(assistantMessageId, serializer);
         sse_encode_box_autoadd_core_error(error, serializer);
@@ -1604,6 +1649,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_provider_kind_view(self.kind, serializer);
     sse_encode_opt_String(self.baseUrl, serializer);
     sse_encode_String(self.model, serializer);
+  }
+
+  @protected
+  void sse_encode_tool_state_view(
+    ToolStateView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

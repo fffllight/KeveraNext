@@ -4,11 +4,15 @@ use futures_util::{StreamExt, stream};
 use reqwest::{Client, Url, header};
 use serde::{Deserialize, Serialize};
 
-use crate::error::CoreError;
+use crate::{
+    error::CoreError,
+    tool::{ToolCall, ToolResult},
+};
 
 use super::{
-    CanonicalGenerationRequest, CanonicalMessageRole, NewProviderContinuation, Provider,
-    ProviderEvent, ProviderFinishReason, ProviderFuture, ProviderStream, TokenUsage,
+    CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole,
+    NewProviderContinuation, Provider, ProviderEvent, ProviderFinishReason, ProviderFuture,
+    ProviderStream, TokenUsage,
     http::{build_http_client, decode_http_error},
     sse::SseDecoder,
 };
@@ -75,10 +79,14 @@ impl Provider for GeminiInteractionsProvider {
         let client = self.client.clone();
         let endpoint = self.endpoint.clone();
         let api_key = self.api_key.clone();
-        let body = match build_request(&self.model, request) {
-            Ok(body) => body,
+        let prepared = match build_request(&self.model, request) {
+            Ok(prepared) => prepared,
             Err(error) => return Box::pin(async move { Err(error) }),
         };
+        let PreparedInteractionRequest {
+            body,
+            response_prefix,
+        } = prepared;
         Box::pin(async move {
             let endpoint_host = endpoint.host_str().unwrap_or("unknown").to_owned();
             let response = client
@@ -94,7 +102,7 @@ impl Provider for GeminiInteractionsProvider {
             if !status.is_success() {
                 return Err(decode_http_error(response).await);
             }
-            Ok(decode_stream(response.bytes_stream()) as ProviderStream)
+            Ok(decode_stream(response.bytes_stream(), response_prefix) as ProviderStream)
         })
     }
 }
@@ -108,6 +116,22 @@ struct InteractionRequest {
     stream: bool,
     store: bool,
     generation_config: GenerationConfig,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tools: Vec<FunctionTool>,
+}
+
+struct PreparedInteractionRequest {
+    body: InteractionRequest,
+    response_prefix: Vec<InteractionStep>,
+}
+
+#[derive(Serialize)]
+struct FunctionTool {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    name: String,
+    description: String,
+    parameters: serde_json::Value,
 }
 
 #[derive(Serialize)]
@@ -129,6 +153,16 @@ enum InteractionStep {
         signature: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         summary: Vec<TextContent>,
+    },
+    FunctionCall {
+        id: String,
+        name: String,
+        arguments: serde_json::Value,
+    },
+    FunctionResult {
+        call_id: String,
+        name: String,
+        result: Vec<TextContent>,
     },
 }
 
@@ -153,19 +187,33 @@ struct ContinuationPayload {
 fn build_request(
     model: &str,
     request: CanonicalGenerationRequest,
-) -> Result<InteractionRequest, CoreError> {
+) -> Result<PreparedInteractionRequest, CoreError> {
+    let response_message_id = request.response_message_id.clone();
+    let tools = request
+        .tool_definitions
+        .into_iter()
+        .map(|definition| FunctionTool {
+            kind: "function",
+            name: definition.name,
+            description: definition.description,
+            parameters: definition.input_schema,
+        })
+        .collect();
     let continuations = request
         .continuations
         .into_iter()
-        .filter(|continuation| continuation.provider == "gemini_interactions")
+        .filter(|continuation| {
+            continuation.provider == "gemini_interactions" && continuation.model == model
+        })
         .map(|continuation| (continuation.owner_message_id.clone(), continuation))
         .collect::<HashMap<_, _>>();
     let mut input = Vec::new();
     let mut system_parts = Vec::new();
+    let mut response_prefix = Vec::new();
     for message in request.messages {
         match message.role {
-            CanonicalMessageRole::System => system_parts.push(message.content),
-            CanonicalMessageRole::User => input.push(text_step(true, message.content)),
+            CanonicalMessageRole::System => system_parts.push(message_text(&message)?),
+            CanonicalMessageRole::User => input.push(text_step(true, message_text(&message)?)),
             CanonicalMessageRole::Assistant => {
                 let continued = if let Some(continuation) = message
                     .source_message_id
@@ -190,22 +238,128 @@ fn build_request(
                     None
                 };
                 if let Some(continuation) = continued {
-                    input.extend(continuation.steps);
+                    if message.source_message_id.as_deref() == Some(&response_message_id) {
+                        response_prefix = continuation.steps.clone();
+                    }
+                    input.extend(replay_assistant(&message, continuation.steps)?);
                 } else {
-                    input.push(text_step(false, message.content));
+                    input.extend(replay_assistant(&message, Vec::new())?);
                 }
             }
         }
     }
-    Ok(InteractionRequest {
-        model: model.to_owned(),
-        input,
-        system_instruction: (!system_parts.is_empty()).then(|| system_parts.join("\n\n")),
-        stream: true,
-        store: false,
-        generation_config: GenerationConfig {
-            thinking_summaries: "auto",
+    Ok(PreparedInteractionRequest {
+        body: InteractionRequest {
+            model: model.to_owned(),
+            input,
+            system_instruction: (!system_parts.is_empty()).then(|| system_parts.join("\n\n")),
+            stream: true,
+            store: false,
+            generation_config: GenerationConfig {
+                thinking_summaries: "auto",
+            },
+            tools,
         },
+        response_prefix,
+    })
+}
+
+fn message_text(message: &CanonicalMessage) -> Result<String, CoreError> {
+    let mut text = String::new();
+    for part in &message.parts {
+        match part {
+            CanonicalMessagePart::Text(value) => text.push_str(value),
+            CanonicalMessagePart::ToolCall(_) | CanonicalMessagePart::ToolResult { .. } => {
+                return Err(CoreError::invalid_input(
+                    "Tool content is only valid in assistant messages.",
+                ));
+            }
+        }
+    }
+    Ok(text)
+}
+
+fn replay_assistant(
+    message: &CanonicalMessage,
+    provider_steps: Vec<InteractionStep>,
+) -> Result<Vec<InteractionStep>, CoreError> {
+    let results = message
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            CanonicalMessagePart::ToolResult {
+                call_id,
+                name,
+                result: ToolResult::Success { output },
+            } => Some((call_id.clone(), (name.clone(), output.clone()))),
+            CanonicalMessagePart::Text(_)
+            | CanonicalMessagePart::ToolCall(_)
+            | CanonicalMessagePart::ToolResult {
+                result: ToolResult::Failure { .. },
+                ..
+            } => None,
+        })
+        .collect::<HashMap<_, _>>();
+    if !provider_steps.is_empty() {
+        let mut replayed = Vec::new();
+        for step in provider_steps {
+            let result = match &step {
+                InteractionStep::FunctionCall { id, name, .. } => results
+                    .get(id)
+                    .map(|(_, output)| function_result(id, name, output)),
+                _ => None,
+            };
+            replayed.push(step);
+            if let Some(result) = result {
+                replayed.push(result?);
+            }
+        }
+        return Ok(replayed);
+    }
+
+    let mut replayed = Vec::new();
+    for part in &message.parts {
+        match part {
+            CanonicalMessagePart::Text(text) if !text.is_empty() => {
+                replayed.push(text_step(false, text.clone()));
+            }
+            CanonicalMessagePart::ToolCall(call) => {
+                replayed.push(InteractionStep::FunctionCall {
+                    id: call.id.clone(),
+                    name: call.name.clone(),
+                    arguments: call.arguments.clone(),
+                });
+            }
+            CanonicalMessagePart::ToolResult {
+                call_id,
+                name,
+                result: ToolResult::Success { output },
+            } => replayed.push(function_result(call_id, name, output)?),
+            CanonicalMessagePart::Text(_)
+            | CanonicalMessagePart::ToolResult {
+                result: ToolResult::Failure { .. },
+                ..
+            } => {}
+        }
+    }
+    Ok(replayed)
+}
+
+fn function_result(
+    call_id: &str,
+    name: &str,
+    output: &serde_json::Value,
+) -> Result<InteractionStep, CoreError> {
+    let text = serde_json::to_string(output).map_err(|error| {
+        CoreError::internal(format!("could not serialize Gemini tool result: {error}"))
+    })?;
+    Ok(InteractionStep::FunctionResult {
+        call_id: call_id.to_owned(),
+        name: name.to_owned(),
+        result: vec![TextContent {
+            kind: TextContentKind::Text,
+            text,
+        }],
     })
 }
 
@@ -225,13 +379,24 @@ struct DecodeState<S> {
     body: S,
     sse: SseDecoder,
     pending: VecDeque<ProviderEvent>,
-    steps: BTreeMap<usize, InteractionStep>,
+    response_prefix: Vec<InteractionStep>,
+    steps: BTreeMap<usize, StreamingStep>,
     open_step: Option<usize>,
     completion: Option<NewProviderContinuation>,
     terminal: bool,
 }
 
-fn decode_stream<S, B>(body: S) -> ProviderStream
+enum StreamingStep {
+    Complete(InteractionStep),
+    FunctionCall {
+        id: String,
+        name: String,
+        initial_arguments: Option<serde_json::Value>,
+        arguments_json: String,
+    },
+}
+
+fn decode_stream<S, B>(body: S, response_prefix: Vec<InteractionStep>) -> ProviderStream
 where
     S: futures_util::Stream<Item = Result<B, reqwest::Error>> + Send + Unpin + 'static,
     B: AsRef<[u8]> + Send + 'static,
@@ -240,6 +405,7 @@ where
         body,
         sse: SseDecoder::default(),
         pending: VecDeque::new(),
+        response_prefix,
         steps: BTreeMap::new(),
         open_step: None,
         completion: None,
@@ -325,7 +491,9 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
     let event_type = required_str(&event, "event_type")?;
     match event_type {
         "interaction.created" => validate_interaction_status(&event, "in_progress"),
-        "interaction.status_update" => decode_status_update(&event),
+        "interaction.in_progress" => validate_interaction_status(&event, "in_progress"),
+        "interaction.status_update" => decode_status_update(&event, state),
+        "interaction.requires_action" => finish_requires_action(&event, state),
         "step.start" => decode_step_start(&event, state),
         "step.delta" => decode_step_delta(&event, state),
         "step.stop" => decode_step_stop(&event, state),
@@ -359,12 +527,13 @@ fn validate_interaction_status(event: &serde_json::Value, expected: &str) -> Res
     }
 }
 
-fn decode_status_update(event: &serde_json::Value) -> Result<(), CoreError> {
+fn decode_status_update<S>(
+    event: &serde_json::Value,
+    state: &mut DecodeState<S>,
+) -> Result<(), CoreError> {
     match required_str(event, "status")? {
         "in_progress" => Ok(()),
-        "requires_action" => Err(CoreError::provider(
-            "Gemini requested tool action, which is not supported yet",
-        )),
+        "requires_action" => finish_requires_action(event, state),
         "failed" => Err(CoreError::provider("Gemini interaction failed remotely")),
         "cancelled" => Err(CoreError::provider(
             "Gemini interaction was cancelled remotely",
@@ -411,7 +580,7 @@ fn decode_step_start<S>(
                         .push_back(ProviderEvent::ReasoningDelta(content.text.clone()));
                 }
             }
-            InteractionStep::Thought { signature, summary }
+            StreamingStep::Complete(InteractionStep::Thought { signature, summary })
         }
         "model_output" => {
             let content = parse_content_array(step.get("content"), "model output")?;
@@ -422,10 +591,15 @@ fn decode_step_start<S>(
                         .push_back(ProviderEvent::TextDelta(item.text.clone()));
                 }
             }
-            InteractionStep::ModelOutput { content }
+            StreamingStep::Complete(InteractionStep::ModelOutput { content })
         }
-        "function_call"
-        | "google_search_call"
+        "function_call" => StreamingStep::FunctionCall {
+            id: required_str(step, "id")?.to_owned(),
+            name: required_str(step, "name")?.to_owned(),
+            initial_arguments: step.get("arguments").cloned(),
+            arguments_json: String::new(),
+        },
+        "google_search_call"
         | "google_search_result"
         | "google_maps_call"
         | "google_maps_result"
@@ -469,7 +643,7 @@ fn decode_step_delta<S>(
         .get_mut(&index)
         .ok_or_else(|| CoreError::protocol("Gemini delta referenced an unknown step"))?;
     match (step, delta_type) {
-        (InteractionStep::ModelOutput { content }, "text") => {
+        (StreamingStep::Complete(InteractionStep::ModelOutput { content }), "text") => {
             let text = required_str(delta, "text")?.to_owned();
             if !text.is_empty() {
                 if let Some(last) = content.last_mut() {
@@ -484,7 +658,7 @@ fn decode_step_delta<S>(
             }
             Ok(())
         }
-        (InteractionStep::Thought { summary, .. }, "thought_summary") => {
+        (StreamingStep::Complete(InteractionStep::Thought { summary, .. }), "thought_summary") => {
             let content_value = delta
                 .get("content")
                 .ok_or_else(|| CoreError::protocol("Gemini thought summary omitted content"))?;
@@ -497,7 +671,10 @@ fn decode_step_delta<S>(
             }
             Ok(())
         }
-        (InteractionStep::Thought { signature, .. }, "thought_signature") => {
+        (
+            StreamingStep::Complete(InteractionStep::Thought { signature, .. }),
+            "thought_signature",
+        ) => {
             let value = required_str(delta, "signature")?;
             if value.is_empty() {
                 return Err(CoreError::protocol(
@@ -507,9 +684,20 @@ fn decode_step_delta<S>(
             *signature = Some(value.to_owned());
             Ok(())
         }
-        (_, "function_call" | "google_search_call" | "google_search_result") => Err(
-            CoreError::provider("Gemini requested tools, which are not supported yet"),
-        ),
+        (StreamingStep::FunctionCall { arguments_json, .. }, "arguments_delta" | "arguments") => {
+            let value = delta
+                .get("arguments")
+                .or_else(|| delta.get("partial_arguments"))
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| {
+                    CoreError::protocol("Gemini function argument delta omitted JSON fragment")
+                })?;
+            arguments_json.push_str(value);
+            Ok(())
+        }
+        (_, "google_search_call" | "google_search_result") => Err(CoreError::provider(
+            "Gemini requested a provider-native tool, which is not supported in this phase",
+        )),
         _ => Err(CoreError::protocol(format!(
             "Gemini delta {delta_type} did not match its step"
         ))),
@@ -527,6 +715,37 @@ fn decode_step_stop<S>(
         ));
     }
     state.open_step = None;
+    let step = state
+        .steps
+        .get_mut(&index)
+        .ok_or_else(|| CoreError::protocol("Gemini stopped an unknown step"))?;
+    if let StreamingStep::FunctionCall {
+        id,
+        name,
+        initial_arguments,
+        arguments_json,
+    } = step
+    {
+        let arguments = if arguments_json.is_empty() {
+            initial_arguments
+                .take()
+                .unwrap_or_else(|| serde_json::json!({}))
+        } else {
+            serde_json::from_str(arguments_json).map_err(|error| {
+                CoreError::protocol(format!("invalid Gemini function arguments: {error}"))
+            })?
+        };
+        if !arguments.is_object() {
+            return Err(CoreError::protocol(
+                "Gemini function arguments were not a JSON object",
+            ));
+        }
+        *step = StreamingStep::Complete(InteractionStep::FunctionCall {
+            id: id.clone(),
+            name: name.clone(),
+            arguments,
+        });
+    }
     Ok(())
 }
 
@@ -539,7 +758,18 @@ fn decode_completed<S>(
             "Gemini completed while a step was still active",
         ));
     }
-    validate_interaction_status(event, "completed")?;
+    let status = event
+        .pointer("/interaction/status")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| CoreError::protocol("Gemini completion omitted interaction status"))?;
+    if status == "requires_action" {
+        return finish_requires_action(event, state);
+    }
+    if status != "completed" {
+        return Err(CoreError::protocol(format!(
+            "Gemini completion had unexpected status: {status}"
+        )));
+    }
     if let Some(usage) = event.pointer("/interaction/usage") {
         state
             .pending
@@ -549,17 +779,80 @@ fn decode_completed<S>(
                 total_tokens: optional_u64(usage, "total_tokens")?,
             }));
     }
-    let payload = serde_json::to_string(&ContinuationPayload {
-        steps: std::mem::take(&mut state.steps).into_values().collect(),
-    })
-    .map_err(|error| {
+    state.completion = Some(build_continuation(state)?);
+    Ok(())
+}
+
+fn finish_requires_action<S>(
+    event: &serde_json::Value,
+    state: &mut DecodeState<S>,
+) -> Result<(), CoreError> {
+    if state.open_step.is_some() {
+        return Err(CoreError::protocol(
+            "Gemini required action while a step was still active",
+        ));
+    }
+    if let Some(usage) = event
+        .pointer("/interaction/usage")
+        .or_else(|| event.get("usage"))
+    {
+        state
+            .pending
+            .push_back(ProviderEvent::UsageUpdated(TokenUsage {
+                input_tokens: optional_u64(usage, "total_input_tokens")?,
+                output_tokens: optional_u64(usage, "total_output_tokens")?,
+                total_tokens: optional_u64(usage, "total_tokens")?,
+            }));
+    }
+    let calls = state
+        .steps
+        .values()
+        .filter_map(|step| match step {
+            StreamingStep::Complete(InteractionStep::FunctionCall {
+                id,
+                name,
+                arguments,
+            }) => Some(ToolCall {
+                id: id.clone(),
+                name: name.clone(),
+                arguments: arguments.clone(),
+            }),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    if calls.is_empty() {
+        return Err(CoreError::protocol(
+            "Gemini required action without a function call",
+        ));
+    }
+    let continuation = build_continuation(state)?;
+    state.pending.push_back(ProviderEvent::ToolCallsRequested {
+        calls,
+        continuation: Some(continuation),
+    });
+    state.terminal = true;
+    Ok(())
+}
+
+fn build_continuation<S>(state: &DecodeState<S>) -> Result<NewProviderContinuation, CoreError> {
+    let mut steps = state.response_prefix.clone();
+    for step in state.steps.values() {
+        match step {
+            StreamingStep::Complete(step) => steps.push(step.clone()),
+            StreamingStep::FunctionCall { .. } => {
+                return Err(CoreError::protocol(
+                    "Gemini continuation contained an incomplete function call",
+                ));
+            }
+        }
+    }
+    let payload = serde_json::to_string(&ContinuationPayload { steps }).map_err(|error| {
         CoreError::internal(format!("could not serialize Gemini continuation: {error}"))
     })?;
-    state.completion = Some(NewProviderContinuation {
+    Ok(NewProviderContinuation {
         schema_version: CONTINUATION_SCHEMA_VERSION,
         payload,
-    });
-    Ok(())
+    })
 }
 
 fn finish_completed<S>(state: &mut DecodeState<S>) -> Result<(), CoreError> {
@@ -634,28 +927,37 @@ mod tests {
     use futures_util::stream;
 
     use super::*;
-    use crate::provider::{CanonicalMessage, ProviderContinuation};
+    use crate::{
+        provider::{CanonicalMessage, ProviderContinuation},
+        tool::{ToolCall, ToolDefinition, ToolResult},
+    };
+
+    fn text_message(
+        source_message_id: Option<&str>,
+        role: CanonicalMessageRole,
+        text: &str,
+    ) -> CanonicalMessage {
+        CanonicalMessage {
+            source_message_id: source_message_id.map(str::to_owned),
+            role,
+            parts: vec![CanonicalMessagePart::Text(text.to_owned())],
+        }
+    }
 
     fn request_with(continuations: Vec<ProviderContinuation>) -> CanonicalGenerationRequest {
         CanonicalGenerationRequest {
             messages: vec![
-                CanonicalMessage {
-                    source_message_id: Some("user-1".to_owned()),
-                    role: CanonicalMessageRole::User,
-                    content: "first".to_owned(),
-                },
-                CanonicalMessage {
-                    source_message_id: Some("assistant-1".to_owned()),
-                    role: CanonicalMessageRole::Assistant,
-                    content: "answer".to_owned(),
-                },
-                CanonicalMessage {
-                    source_message_id: None,
-                    role: CanonicalMessageRole::User,
-                    content: "second".to_owned(),
-                },
+                text_message(Some("user-1"), CanonicalMessageRole::User, "first"),
+                text_message(
+                    Some("assistant-1"),
+                    CanonicalMessageRole::Assistant,
+                    "answer",
+                ),
+                text_message(None, CanonicalMessageRole::User, "second"),
             ],
             continuations,
+            tool_definitions: Vec::new(),
+            response_message_id: "assistant-2".to_owned(),
         }
     }
 
@@ -665,22 +967,20 @@ mod tests {
             "gemini-3.7-flash",
             CanonicalGenerationRequest {
                 messages: vec![
-                    CanonicalMessage {
-                        source_message_id: Some("system-1".to_owned()),
-                        role: CanonicalMessageRole::System,
-                        content: "system rule".to_owned(),
-                    },
-                    CanonicalMessage {
-                        source_message_id: None,
-                        role: CanonicalMessageRole::User,
-                        content: "hello".to_owned(),
-                    },
+                    text_message(
+                        Some("system-1"),
+                        CanonicalMessageRole::System,
+                        "system rule",
+                    ),
+                    text_message(None, CanonicalMessageRole::User, "hello"),
                 ],
                 continuations: Vec::new(),
+                tool_definitions: Vec::new(),
+                response_message_id: "assistant-1".to_owned(),
             },
         )
         .unwrap();
-        let json = serde_json::to_value(body).unwrap();
+        let json = serde_json::to_value(body.body).unwrap();
         assert_eq!(json["system_instruction"], "system rule");
         assert_eq!(json["input"].as_array().unwrap().len(), 1);
         assert_eq!(json["input"][0]["type"], "user_input");
@@ -703,13 +1003,13 @@ mod tests {
             request_with(vec![ProviderContinuation {
                 owner_message_id: "assistant-1".to_owned(),
                 provider: "gemini_interactions".to_owned(),
-                model: "older-model".to_owned(),
+                model: "gemini-3.7-flash".to_owned(),
                 schema_version: CONTINUATION_SCHEMA_VERSION,
                 payload,
             }]),
         )
         .unwrap();
-        let json = serde_json::to_value(body).unwrap();
+        let json = serde_json::to_value(body.body).unwrap();
         assert_eq!(json["stream"], true);
         assert_eq!(json["store"], false);
         assert_eq!(json["input"][1]["type"], "thought");
@@ -750,7 +1050,7 @@ mod tests {
             body[split..].to_vec(),
         ];
         let input = stream::iter(chunks.into_iter().map(Ok::<_, reqwest::Error>));
-        let events = decode_stream(input).collect::<Vec<_>>().await;
+        let events = decode_stream(input, Vec::new()).collect::<Vec<_>>().await;
         assert!(matches!(&events[0], ProviderEvent::ReasoningDelta(value) if value == "思考🙂"));
         assert!(matches!(&events[1], ProviderEvent::TextDelta(value) if value == "答案"));
         assert!(matches!(
@@ -788,9 +1088,142 @@ mod tests {
             "data: {\"interaction\":{\"status\":\"completed\"},\"event_type\":\"interaction.completed\"}\n\n"
         );
         let input = stream::iter(vec![Ok::<_, reqwest::Error>(body.as_bytes().to_vec())]);
-        let events = decode_stream(input).collect::<Vec<_>>().await;
+        let events = decode_stream(input, Vec::new()).collect::<Vec<_>>().await;
         assert_eq!(events.len(), 1);
         assert!(matches!(events[0], ProviderEvent::Completed { .. }));
+    }
+
+    #[test]
+    fn tool_definition_and_result_replay_use_gemini_function_steps() {
+        let call = ToolCall {
+            id: "fc-1".to_owned(),
+            name: "echo".to_owned(),
+            arguments: serde_json::json!({"text": "hello"}),
+        };
+        let payload = serde_json::to_string(&ContinuationPayload {
+            steps: vec![
+                InteractionStep::Thought {
+                    signature: Some("sig-tool".to_owned()),
+                    summary: Vec::new(),
+                },
+                InteractionStep::FunctionCall {
+                    id: call.id.clone(),
+                    name: call.name.clone(),
+                    arguments: call.arguments.clone(),
+                },
+            ],
+        })
+        .unwrap();
+        let prepared = build_request(
+            "gemini-test",
+            CanonicalGenerationRequest {
+                messages: vec![
+                    text_message(None, CanonicalMessageRole::User, "use echo"),
+                    CanonicalMessage {
+                        source_message_id: Some("assistant-tool".to_owned()),
+                        role: CanonicalMessageRole::Assistant,
+                        parts: vec![
+                            CanonicalMessagePart::ToolCall(call),
+                            CanonicalMessagePart::ToolResult {
+                                call_id: "fc-1".to_owned(),
+                                name: "echo".to_owned(),
+                                result: ToolResult::Success {
+                                    output: serde_json::json!({"text": "hello"}),
+                                },
+                            },
+                        ],
+                    },
+                ],
+                continuations: vec![ProviderContinuation {
+                    owner_message_id: "assistant-tool".to_owned(),
+                    provider: "gemini_interactions".to_owned(),
+                    model: "gemini-test".to_owned(),
+                    schema_version: CONTINUATION_SCHEMA_VERSION,
+                    payload,
+                }],
+                tool_definitions: vec![ToolDefinition {
+                    name: "echo".to_owned(),
+                    description: "Echo text".to_owned(),
+                    input_schema: serde_json::json!({"type": "object"}),
+                }],
+                response_message_id: "assistant-tool".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(prepared.response_prefix.len(), 2);
+        let json = serde_json::to_value(prepared.body).unwrap();
+        assert_eq!(json["tools"][0]["type"], "function");
+        assert_eq!(json["tools"][0]["name"], "echo");
+        assert_eq!(json["input"][1]["type"], "thought");
+        assert_eq!(json["input"][1]["signature"], "sig-tool");
+        assert_eq!(json["input"][2]["type"], "function_call");
+        assert_eq!(json["input"][3]["type"], "function_result");
+        assert_eq!(json["input"][3]["call_id"], "fc-1");
+    }
+
+    #[test]
+    fn continuation_from_another_model_is_not_replayed() {
+        let body = build_request(
+            "gemini-new",
+            request_with(vec![ProviderContinuation {
+                owner_message_id: "assistant-1".to_owned(),
+                provider: "gemini_interactions".to_owned(),
+                model: "gemini-old".to_owned(),
+                schema_version: CONTINUATION_SCHEMA_VERSION,
+                payload: serde_json::to_string(&ContinuationPayload {
+                    steps: vec![InteractionStep::Thought {
+                        signature: Some("old-signature".to_owned()),
+                        summary: Vec::new(),
+                    }],
+                })
+                .unwrap(),
+            }]),
+        )
+        .unwrap();
+        let json = serde_json::to_value(body.body).unwrap();
+        assert!(!json.to_string().contains("old-signature"));
+        assert_eq!(json["input"][1]["type"], "model_output");
+        assert_eq!(json["input"][1]["content"][0]["text"], "answer");
+    }
+
+    #[tokio::test]
+    async fn function_arguments_are_accumulated_until_requires_action() {
+        let body = concat!(
+            "data: {\"interaction\":{\"status\":\"in_progress\"},\"event_type\":\"interaction.created\"}\n\n",
+            "data: {\"index\":0,\"step\":{\"type\":\"thought\"},\"event_type\":\"step.start\"}\n\n",
+            "data: {\"index\":0,\"delta\":{\"signature\":\"sig-fc\",\"type\":\"thought_signature\"},\"event_type\":\"step.delta\"}\n\n",
+            "data: {\"index\":0,\"event_type\":\"step.stop\"}\n\n",
+            "data: {\"index\":1,\"step\":{\"id\":\"fc-1\",\"name\":\"echo\",\"type\":\"function_call\"},\"event_type\":\"step.start\"}\n\n",
+            "data: {\"index\":1,\"delta\":{\"arguments\":\"{\\\"text\\\":\",\"type\":\"arguments_delta\"},\"event_type\":\"step.delta\"}\n\n",
+            "data: {\"index\":1,\"delta\":{\"arguments\":\"\\\"hello\\\"}\",\"type\":\"arguments_delta\"},\"event_type\":\"step.delta\"}\n\n",
+            "data: {\"index\":1,\"event_type\":\"step.stop\"}\n\n",
+            "data: {\"interaction\":{\"status\":\"requires_action\",\"usage\":{\"total_input_tokens\":2,\"total_output_tokens\":1,\"total_tokens\":3}},\"event_type\":\"interaction.requires_action\"}\n\n"
+        );
+        let input = stream::iter(vec![Ok::<_, reqwest::Error>(body.as_bytes().to_vec())]);
+        let events = decode_stream(input, Vec::new()).collect::<Vec<_>>().await;
+        assert!(matches!(events[0], ProviderEvent::UsageUpdated(_)));
+        let ProviderEvent::ToolCallsRequested {
+            calls,
+            continuation: Some(continuation),
+        } = &events[1]
+        else {
+            panic!("missing Gemini tool request");
+        };
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, "echo");
+        assert_eq!(calls[0].arguments, serde_json::json!({"text": "hello"}));
+        let stored: ContinuationPayload = serde_json::from_str(&continuation.payload).unwrap();
+        assert!(matches!(
+            &stored.steps[0],
+            InteractionStep::Thought {
+                signature: Some(signature),
+                ..
+            } if signature == "sig-fc"
+        ));
+        assert!(matches!(
+            stored.steps[1],
+            InteractionStep::FunctionCall { .. }
+        ));
     }
 
     #[tokio::test]
@@ -804,7 +1237,7 @@ mod tests {
             "data: {\"status\":\"cancelled\",\"event_type\":\"interaction.status_update\"}\n\n",
         ] {
             let input = stream::iter(vec![Ok::<_, reqwest::Error>(body.as_bytes().to_vec())]);
-            let events = decode_stream(input).collect::<Vec<_>>().await;
+            let events = decode_stream(input, Vec::new()).collect::<Vec<_>>().await;
             assert!(matches!(events.last(), Some(ProviderEvent::Failed(_))));
         }
     }
@@ -822,13 +1255,14 @@ mod tests {
         .unwrap();
         let mut stream = provider
             .generate(CanonicalGenerationRequest {
-                messages: vec![CanonicalMessage {
-                    source_message_id: None,
-                    role: CanonicalMessageRole::User,
-                    content: "Alice is not in the red house. Bob is not in the green house. Carol is neither red nor green. They occupy red, green, and blue houses. Explain the assignment briefly."
-                        .to_owned(),
-                }],
+                messages: vec![text_message(
+                    None,
+                    CanonicalMessageRole::User,
+                    "Alice is not in the red house. Bob is not in the green house. Carol is neither red nor green. They occupy red, green, and blue houses. Explain the assignment briefly.",
+                )],
                 continuations: Vec::new(),
+                tool_definitions: Vec::new(),
+                response_message_id: "live-assistant".to_owned(),
             })
             .await
             .unwrap();
@@ -841,6 +1275,9 @@ mod tests {
                 ProviderEvent::Completed { .. } => completed = true,
                 ProviderEvent::Failed(error) => panic!("live Gemini request failed: {error:?}"),
                 ProviderEvent::UsageUpdated(_) => {}
+                ProviderEvent::ToolCallsRequested { .. } => {
+                    panic!("live text fixture unexpectedly requested a tool")
+                }
             }
         }
         assert!(!text.is_empty());

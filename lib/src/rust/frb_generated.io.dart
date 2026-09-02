@@ -122,6 +122,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProviderSummaryView dco_decode_provider_summary_view(dynamic raw);
 
   @protected
+  ToolStateView dco_decode_tool_state_view(dynamic raw);
+
+  @protected
   BigInt dco_decode_u_64(dynamic raw);
 
   @protected
@@ -237,6 +240,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProviderSummaryView sse_decode_provider_summary_view(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ToolStateView sse_decode_tool_state_view(SseDeserializer deserializer);
 
   @protected
   BigInt sse_decode_u_64(SseDeserializer deserializer);
@@ -390,6 +396,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ProviderSummaryView self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_tool_state_view(ToolStateView self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_64(BigInt self, SseSerializer serializer);

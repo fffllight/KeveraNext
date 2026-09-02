@@ -1,14 +1,17 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use futures_util::{StreamExt, stream};
 use reqwest::{Client, Url, header};
 use serde::{Deserialize, Serialize};
 
-use crate::error::CoreError;
+use crate::{
+    error::CoreError,
+    tool::{ToolCall, ToolDefinition, ToolResult},
+};
 
 use super::{
-    CanonicalGenerationRequest, Provider, ProviderEvent, ProviderFinishReason, ProviderFuture,
-    ProviderStream, TokenUsage,
+    CanonicalGenerationRequest, CanonicalMessagePart, CanonicalMessageRole, Provider,
+    ProviderEvent, ProviderFinishReason, ProviderFuture, ProviderStream, TokenUsage,
     http::{build_http_client, decode_http_error},
     sse::SseDecoder,
 };
@@ -75,17 +78,9 @@ impl Provider for OpenAiCompatibleProvider {
         let client = self.client.clone();
         let endpoint = self.endpoint.clone();
         let api_key = self.api_key.clone();
-        let body = ChatCompletionRequest {
-            model: self.model.clone(),
-            messages: request
-                .messages
-                .into_iter()
-                .map(|message| ChatMessage {
-                    role: message.role.as_str(),
-                    content: message.content,
-                })
-                .collect(),
-            stream: true,
+        let body = match build_request(&self.model, request) {
+            Ok(body) => body,
+            Err(error) => return Box::pin(async move { Err(error) }),
         };
         Box::pin(async move {
             let endpoint_host = endpoint.host_str().unwrap_or("unknown").to_owned();
@@ -112,12 +107,169 @@ struct ChatCompletionRequest {
     model: String,
     messages: Vec<ChatMessage>,
     stream: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tools: Vec<OpenAiTool>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug, PartialEq)]
 struct ChatMessage {
     role: &'static str,
-    content: String,
+    content: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tool_calls: Vec<AssistantToolCall>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_call_id: Option<String>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+struct AssistantToolCall {
+    id: String,
+    #[serde(rename = "type")]
+    call_type: &'static str,
+    function: AssistantFunctionCall,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+struct AssistantFunctionCall {
+    name: String,
+    arguments: String,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+struct OpenAiTool {
+    #[serde(rename = "type")]
+    tool_type: &'static str,
+    function: OpenAiFunctionDefinition,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+struct OpenAiFunctionDefinition {
+    name: String,
+    description: String,
+    parameters: serde_json::Value,
+}
+
+fn build_request(
+    model: &str,
+    request: CanonicalGenerationRequest,
+) -> Result<ChatCompletionRequest, CoreError> {
+    let mut messages = Vec::new();
+    for message in request.messages {
+        match message.role {
+            CanonicalMessageRole::System | CanonicalMessageRole::User => {
+                let mut text = String::new();
+                for part in message.parts {
+                    match part {
+                        CanonicalMessagePart::Text(value) => text.push_str(&value),
+                        CanonicalMessagePart::ToolCall(_)
+                        | CanonicalMessagePart::ToolResult { .. } => {
+                            return Err(CoreError::protocol(
+                                "OpenAI system and user messages cannot contain tool parts",
+                            ));
+                        }
+                    }
+                }
+                messages.push(ChatMessage {
+                    role: message.role.as_str(),
+                    content: Some(text),
+                    tool_calls: Vec::new(),
+                    tool_call_id: None,
+                });
+            }
+            CanonicalMessageRole::Assistant => {
+                let mut text = String::new();
+                let mut calls = Vec::new();
+                for part in message.parts {
+                    match part {
+                        CanonicalMessagePart::Text(value) => text.push_str(&value),
+                        CanonicalMessagePart::ToolCall(call) => {
+                            calls.push(assistant_tool_call(call)?);
+                        }
+                        CanonicalMessagePart::ToolResult {
+                            call_id,
+                            name: _,
+                            result,
+                        } => {
+                            if !text.is_empty() || !calls.is_empty() {
+                                messages.push(ChatMessage {
+                                    role: "assistant",
+                                    content: (!text.is_empty())
+                                        .then_some(std::mem::take(&mut text)),
+                                    tool_calls: std::mem::take(&mut calls),
+                                    tool_call_id: None,
+                                });
+                            }
+                            messages.push(ChatMessage {
+                                role: "tool",
+                                content: Some(tool_result_content(result)?),
+                                tool_calls: Vec::new(),
+                                tool_call_id: Some(call_id),
+                            });
+                        }
+                    }
+                }
+                if !text.is_empty() || !calls.is_empty() {
+                    messages.push(ChatMessage {
+                        role: "assistant",
+                        content: (!text.is_empty()).then_some(text),
+                        tool_calls: calls,
+                        tool_call_id: None,
+                    });
+                }
+            }
+        }
+    }
+    let tools = request
+        .tool_definitions
+        .into_iter()
+        .map(openai_tool)
+        .collect();
+    Ok(ChatCompletionRequest {
+        model: model.to_owned(),
+        messages,
+        stream: true,
+        tools,
+    })
+}
+
+fn openai_tool(definition: ToolDefinition) -> OpenAiTool {
+    OpenAiTool {
+        tool_type: "function",
+        function: OpenAiFunctionDefinition {
+            name: definition.name,
+            description: definition.description,
+            parameters: definition.input_schema,
+        },
+    }
+}
+
+fn assistant_tool_call(call: ToolCall) -> Result<AssistantToolCall, CoreError> {
+    if call.id.is_empty() || call.name.is_empty() {
+        return Err(CoreError::protocol(
+            "OpenAI assistant tool call is missing an id or name",
+        ));
+    }
+    let arguments = serde_json::to_string(&call.arguments).map_err(|error| {
+        CoreError::protocol(format!("could not encode tool arguments: {error}"))
+    })?;
+    Ok(AssistantToolCall {
+        id: call.id,
+        call_type: "function",
+        function: AssistantFunctionCall {
+            name: call.name,
+            arguments,
+        },
+    })
+}
+
+fn tool_result_content(result: ToolResult) -> Result<String, CoreError> {
+    match result {
+        ToolResult::Success { output } => serde_json::to_string(&output),
+        ToolResult::Failure { error } => serde_json::to_string(&serde_json::json!({
+            "error": error,
+        })),
+    }
+    .map_err(|error| CoreError::protocol(format!("could not encode tool result: {error}")))
 }
 
 #[derive(Deserialize)]
@@ -139,7 +291,22 @@ struct Delta {
     content: Option<String>,
     reasoning_content: Option<String>,
     reasoning: Option<String>,
-    tool_calls: Option<serde_json::Value>,
+    tool_calls: Option<Vec<ToolCallDelta>>,
+}
+
+#[derive(Deserialize)]
+struct ToolCallDelta {
+    index: Option<usize>,
+    id: Option<String>,
+    #[serde(rename = "type")]
+    call_type: Option<String>,
+    function: Option<FunctionDelta>,
+}
+
+#[derive(Deserialize)]
+struct FunctionDelta {
+    name: Option<String>,
+    arguments: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -149,11 +316,20 @@ struct UsageDto {
     total_tokens: Option<u64>,
 }
 
+struct PartialToolCall {
+    id: Option<String>,
+    name: Option<String>,
+    call_type: Option<String>,
+    arguments: String,
+}
+
 struct DecodeState<S> {
     body: S,
     sse: SseDecoder,
     pending: VecDeque<ProviderEvent>,
+    tool_calls: BTreeMap<usize, PartialToolCall>,
     finish_reason: Option<ProviderFinishReason>,
+    tool_calls_finished: bool,
     terminal: bool,
 }
 
@@ -166,7 +342,9 @@ where
         body,
         sse: SseDecoder::default(),
         pending: VecDeque::new(),
+        tool_calls: BTreeMap::new(),
         finish_reason: None,
+        tool_calls_finished: false,
         terminal: false,
     };
     Box::pin(stream::unfold(state, |mut state| async move {
@@ -229,17 +407,26 @@ where
 
 fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreError> {
     if data.trim() == "[DONE]" {
-        let finish_reason = state.finish_reason.ok_or_else(|| {
-            CoreError::protocol("OpenAI-compatible stream ended without a finish reason")
-        })?;
-        state.pending.push_back(ProviderEvent::Completed {
-            finish_reason,
-            continuation: None,
-        });
+        if state.tool_calls_finished {
+            finish_tool_calls(state)?;
+        } else {
+            let finish_reason = state.finish_reason.ok_or_else(|| {
+                CoreError::protocol("OpenAI-compatible stream ended without a finish reason")
+            })?;
+            if !state.tool_calls.is_empty() {
+                return Err(CoreError::protocol(
+                    "OpenAI tool calls ended without finish_reason=tool_calls",
+                ));
+            }
+            state.pending.push_back(ProviderEvent::Completed {
+                finish_reason,
+                continuation: None,
+            });
+        }
         state.terminal = true;
         return Ok(());
     }
-    if state.finish_reason.is_some() {
+    if state.finish_reason.is_some() || state.tool_calls_finished {
         let usage_only: StreamChunk = serde_json::from_str(data).map_err(|error| {
             CoreError::protocol(format!("malformed OpenAI stream event: {error}"))
         })?;
@@ -259,12 +446,10 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
         ));
     }
     if let Some(choice) = chunk.choices.into_iter().next() {
-        if choice.delta.tool_calls.as_ref().is_some_and(|value| {
-            !value.is_null() && value.as_array().is_none_or(|items| !items.is_empty())
-        }) {
-            return Err(CoreError::provider(
-                "tool calls are not supported in the current generation runtime",
-            ));
+        if let Some(tool_calls) = choice.delta.tool_calls {
+            for tool_call in tool_calls {
+                merge_tool_call(tool_call, state)?;
+            }
         }
         if let Some(reasoning) = choice
             .delta
@@ -280,14 +465,10 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
             state.pending.push_back(ProviderEvent::TextDelta(content));
         }
         if let Some(reason) = choice.finish_reason {
-            state.finish_reason = Some(match reason.as_str() {
-                "stop" => ProviderFinishReason::Stop,
-                "length" => ProviderFinishReason::Length,
-                "tool_calls" => {
-                    return Err(CoreError::provider(
-                        "the model requested tools, which are not supported yet",
-                    ));
-                }
+            match reason.as_str() {
+                "stop" => state.finish_reason = Some(ProviderFinishReason::Stop),
+                "length" => state.finish_reason = Some(ProviderFinishReason::Length),
+                "tool_calls" => state.tool_calls_finished = true,
                 "content_filter" => {
                     return Err(CoreError::provider(
                         "the model response was blocked by the provider content filter",
@@ -298,10 +479,111 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
                         "unsupported OpenAI finish reason: {other}"
                     )));
                 }
-            });
+            }
         }
     }
     push_usage(chunk.usage, &mut state.pending);
+    Ok(())
+}
+
+fn merge_tool_call<S>(delta: ToolCallDelta, state: &mut DecodeState<S>) -> Result<(), CoreError> {
+    let index = delta
+        .index
+        .ok_or_else(|| CoreError::protocol("OpenAI tool call delta is missing its index"))?;
+    let entry = state
+        .tool_calls
+        .entry(index)
+        .or_insert_with(|| PartialToolCall {
+            id: None,
+            name: None,
+            call_type: None,
+            arguments: String::new(),
+        });
+    merge_stable(&mut entry.id, delta.id, "id")?;
+    merge_stable(&mut entry.call_type, delta.call_type, "type")?;
+    if let Some(call_type) = entry.call_type.as_deref()
+        && call_type != "function"
+    {
+        return Err(CoreError::protocol(format!(
+            "unsupported OpenAI tool call type: {call_type}"
+        )));
+    }
+    if let Some(function) = delta.function {
+        merge_stable(&mut entry.name, function.name, "name")?;
+        if let Some(arguments) = function.arguments {
+            entry.arguments.push_str(&arguments);
+        }
+    }
+    Ok(())
+}
+
+fn merge_stable<T: PartialEq>(
+    current: &mut Option<T>,
+    incoming: Option<T>,
+    field: &str,
+) -> Result<(), CoreError> {
+    let Some(incoming) = incoming else {
+        return Ok(());
+    };
+    if let Some(current) = current {
+        if *current != incoming {
+            return Err(CoreError::protocol(format!(
+                "OpenAI tool call {field} changed across deltas"
+            )));
+        }
+    } else {
+        *current = Some(incoming);
+    }
+    Ok(())
+}
+
+fn finish_tool_calls<S>(state: &mut DecodeState<S>) -> Result<(), CoreError> {
+    if state.tool_calls.is_empty() {
+        return Err(CoreError::protocol(
+            "OpenAI stream requested tool calls without any calls",
+        ));
+    }
+    let mut calls = Vec::with_capacity(state.tool_calls.len());
+    for (index, partial) in std::mem::take(&mut state.tool_calls) {
+        let id = partial.id.ok_or_else(|| {
+            CoreError::protocol(format!("OpenAI tool call index {index} is missing its id"))
+        })?;
+        let name = partial.name.ok_or_else(|| {
+            CoreError::protocol(format!(
+                "OpenAI tool call index {index} is missing its name"
+            ))
+        })?;
+        if id.is_empty() || name.is_empty() {
+            return Err(CoreError::protocol(format!(
+                "OpenAI tool call index {index} has an empty id or name"
+            )));
+        }
+        if partial.call_type.as_deref() != Some("function") {
+            return Err(CoreError::protocol(format!(
+                "OpenAI tool call index {index} is missing type=function"
+            )));
+        }
+        let arguments: serde_json::Value =
+            serde_json::from_str(&partial.arguments).map_err(|error| {
+                CoreError::protocol(format!(
+                    "OpenAI tool call index {index} has malformed arguments: {error}"
+                ))
+            })?;
+        if !arguments.is_object() {
+            return Err(CoreError::protocol(format!(
+                "OpenAI tool call index {index} arguments were not a JSON object"
+            )));
+        }
+        calls.push(ToolCall {
+            id,
+            name,
+            arguments,
+        });
+    }
+    state.pending.push_back(ProviderEvent::ToolCallsRequested {
+        calls,
+        continuation: None,
+    });
     Ok(())
 }
 
@@ -312,5 +594,163 @@ fn push_usage(usage: Option<UsageDto>, pending: &mut VecDeque<ProviderEvent>) {
             output_tokens: usage.completion_tokens,
             total_tokens: usage.total_tokens,
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::CoreErrorKind;
+
+    fn request(
+        role: CanonicalMessageRole,
+        parts: Vec<CanonicalMessagePart>,
+        tools: Vec<ToolDefinition>,
+    ) -> CanonicalGenerationRequest {
+        CanonicalGenerationRequest {
+            messages: vec![super::super::CanonicalMessage {
+                source_message_id: None,
+                role,
+                parts,
+            }],
+            continuations: Vec::new(),
+            tool_definitions: tools,
+            response_message_id: "response".to_owned(),
+        }
+    }
+
+    fn tool_call(id: &str, name: &str, arguments: serde_json::Value) -> ToolCall {
+        ToolCall {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            arguments,
+        }
+    }
+
+    fn tool_definition() -> ToolDefinition {
+        ToolDefinition {
+            name: "echo".to_owned(),
+            description: "Echoes text".to_owned(),
+            input_schema: serde_json::json!({
+                "type": "object",
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"]
+            }),
+        }
+    }
+
+    fn stream_data(events: &[&str]) -> Vec<u8> {
+        events
+            .iter()
+            .flat_map(|event| format!("data: {event}\n\n").into_bytes())
+            .collect()
+    }
+
+    async fn collect_events(body: Vec<u8>) -> Vec<ProviderEvent> {
+        decode_stream(stream::iter(vec![Ok::<_, reqwest::Error>(body)]))
+            .collect()
+            .await
+    }
+
+    #[test]
+    fn maps_tool_definitions_and_continuation_messages() {
+        let body = build_request(
+            "model",
+            request(
+                CanonicalMessageRole::Assistant,
+                vec![
+                    CanonicalMessagePart::Text("before".to_owned()),
+                    CanonicalMessagePart::ToolCall(tool_call(
+                        "call-1",
+                        "echo",
+                        serde_json::json!({"text": "hello"}),
+                    )),
+                    CanonicalMessagePart::ToolResult {
+                        call_id: "call-1".to_owned(),
+                        name: "echo".to_owned(),
+                        result: ToolResult::Success {
+                            output: serde_json::json!({"text": "hello"}),
+                        },
+                    },
+                ],
+                vec![tool_definition()],
+            ),
+        )
+        .unwrap();
+        let json = serde_json::to_value(body).unwrap();
+        assert_eq!(json["tools"][0]["type"], "function");
+        assert_eq!(json["tools"][0]["function"]["name"], "echo");
+        assert_eq!(json["messages"][0]["role"], "assistant");
+        assert_eq!(json["messages"][0]["tool_calls"][0]["id"], "call-1");
+        assert_eq!(json["messages"][1]["role"], "tool");
+        assert_eq!(json["messages"][1]["tool_call_id"], "call-1");
+        assert_eq!(json["messages"][1]["content"], "{\"text\":\"hello\"}");
+    }
+
+    #[test]
+    fn omits_tools_when_no_definitions() {
+        let body = build_request(
+            "model",
+            request(
+                CanonicalMessageRole::User,
+                vec![CanonicalMessagePart::Text("hi".to_owned())],
+                vec![],
+            ),
+        )
+        .unwrap();
+        let json = serde_json::to_value(body).unwrap();
+        assert!(json.get("tools").is_none());
+    }
+
+    #[tokio::test]
+    async fn accumulates_fragmented_arguments() {
+        let events = collect_events(stream_data(&[
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-1","type":"function","function":{"name":"echo","arguments":"{\""}}]}}]}"#,
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"text\":\"he"}}]}}]}"#,
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"llo\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+            "[DONE]",
+        ]))
+        .await;
+        assert!(
+            matches!(events.as_slice(), [ProviderEvent::ToolCallsRequested { calls, continuation: None }] if calls[0].arguments == serde_json::json!({"text":"hello"}))
+        );
+    }
+
+    #[tokio::test]
+    async fn groups_multiple_interleaved_calls_in_index_order() {
+        let events = collect_events(stream_data(&[
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"second","arguments":"{\"n\":2}"}},{"index":0,"id":"a","type":"function","function":{"name":"first","arguments":"{\"n\":"}}]}}]}"#,
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"1}"}}]},"finish_reason":"tool_calls"}]}"#,
+            "[DONE]",
+        ]))
+        .await;
+        assert!(
+            matches!(events.as_slice(), [ProviderEvent::ToolCallsRequested { calls, .. }] if calls.iter().map(|call| call.id.as_str()).collect::<Vec<_>>() == ["a", "b"])
+        );
+    }
+
+    #[tokio::test]
+    async fn malformed_arguments_are_protocol_errors() {
+        let events = collect_events(stream_data(&[
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"echo","arguments":"not-json"}}]},"finish_reason":"tool_calls"}]}"#,
+            "[DONE]",
+        ]))
+        .await;
+        assert!(
+            matches!(events.as_slice(), [ProviderEvent::Failed(error)] if error.kind == CoreErrorKind::Protocol)
+        );
+    }
+
+    #[tokio::test]
+    async fn plain_text_completion_regression() {
+        let events = collect_events(stream_data(&[
+            r#"{"choices":[{"delta":{"content":"hello"}}]}"#,
+            r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
+            "[DONE]",
+        ]))
+        .await;
+        assert!(
+            matches!(events.as_slice(), [ProviderEvent::TextDelta(text), ProviderEvent::Completed { finish_reason: ProviderFinishReason::Stop, .. }] if text == "hello")
+        );
     }
 }

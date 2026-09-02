@@ -7,7 +7,10 @@ use std::{future::Future, pin::Pin, time::Duration};
 
 use futures_util::{Stream, stream};
 
-use crate::error::CoreError;
+use crate::{
+    error::CoreError,
+    tool::{ToolCall, ToolDefinition, ToolResult},
+};
 
 pub(crate) use gemini_interactions::{GeminiInteractionsConfig, GeminiInteractionsProvider};
 pub(crate) use openai_compatible::{OpenAiCompatibleConfig, OpenAiCompatibleProvider};
@@ -33,12 +36,26 @@ impl CanonicalMessageRole {
 pub(crate) struct CanonicalMessage {
     pub source_message_id: Option<String>,
     pub role: CanonicalMessageRole,
-    pub content: String,
+    pub parts: Vec<CanonicalMessagePart>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CanonicalMessagePart {
+    Text(String),
+    ToolCall(ToolCall),
+    ToolResult {
+        call_id: String,
+        name: String,
+        result: ToolResult,
+    },
+}
+
+#[derive(Clone)]
 pub(crate) struct CanonicalGenerationRequest {
     pub messages: Vec<CanonicalMessage>,
     pub continuations: Vec<ProviderContinuation>,
+    pub tool_definitions: Vec<ToolDefinition>,
+    pub response_message_id: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,6 +90,10 @@ pub(crate) enum ProviderEvent {
     TextDelta(String),
     ReasoningDelta(String),
     UsageUpdated(TokenUsage),
+    ToolCallsRequested {
+        calls: Vec<ToolCall>,
+        continuation: Option<NewProviderContinuation>,
+    },
     Completed {
         finish_reason: ProviderFinishReason,
         continuation: Option<NewProviderContinuation>,
@@ -96,14 +117,79 @@ impl Provider for MockProvider {
         let mut events = Vec::new();
         let user_text = request
             .messages
-            .last()
-            .map(|message| message.content.as_str())
+            .iter()
+            .rev()
+            .find(|message| message.role == CanonicalMessageRole::User)
+            .and_then(|message| {
+                message.parts.iter().find_map(|part| match part {
+                    CanonicalMessagePart::Text(text) => Some(text.as_str()),
+                    CanonicalMessagePart::ToolCall(_) | CanonicalMessagePart::ToolResult { .. } => {
+                        None
+                    }
+                })
+            })
             .unwrap_or_default();
+        let tool_result = request
+            .messages
+            .iter()
+            .find(|message| {
+                message.source_message_id.as_deref() == Some(request.response_message_id.as_str())
+            })
+            .and_then(|message| {
+                message.parts.iter().rev().find_map(|part| match part {
+                    CanonicalMessagePart::ToolResult { result, .. } => Some(result.clone()),
+                    CanonicalMessagePart::Text(_) | CanonicalMessagePart::ToolCall(_) => None,
+                })
+            });
         #[cfg(test)]
         if user_text == "/eof" {
             return Box::pin(async { Ok(Box::pin(stream::empty()) as ProviderStream) });
         }
-        if user_text.trim_start().starts_with("/fail") {
+        if let Some(ToolResult::Success { output }) = tool_result {
+            events.push(ProviderEvent::TextDelta(format!(
+                "Mock tool response: {}",
+                output
+                    .get("text")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("completed")
+            )));
+            events.push(ProviderEvent::Completed {
+                finish_reason: ProviderFinishReason::Stop,
+                continuation: None,
+            });
+        } else if user_text.trim_start().starts_with("/tool") {
+            let command = user_text.trim_start_matches("/tool").trim();
+            let (text, delay_ms, fail) = if command == "delay" {
+                ("delayed".to_owned(), Some(5_000_u64), false)
+            } else if command == "fail" {
+                ("failure".to_owned(), None, true)
+            } else {
+                (
+                    command
+                        .strip_prefix("echo")
+                        .unwrap_or(command)
+                        .trim()
+                        .to_owned(),
+                    None,
+                    false,
+                )
+            };
+            let mut arguments = serde_json::json!({ "text": text });
+            if let Some(delay_ms) = delay_ms {
+                arguments["delay_ms"] = serde_json::json!(delay_ms);
+            }
+            if fail {
+                arguments["fail"] = serde_json::json!(true);
+            }
+            events.push(ProviderEvent::ToolCallsRequested {
+                calls: vec![ToolCall {
+                    id: "mock-echo-1".to_owned(),
+                    name: "echo".to_owned(),
+                    arguments,
+                }],
+                continuation: None,
+            });
+        } else if user_text.trim_start().starts_with("/fail") {
             events.push(ProviderEvent::Failed(CoreError::provider(
                 "mock provider failure requested by test input",
             )));

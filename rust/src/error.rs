@@ -54,6 +54,14 @@ impl CoreError {
         }
     }
 
+    pub fn tool(message: impl Into<String>, context: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::Tool,
+            user_message: message.into(),
+            debug_context: context.into(),
+        }
+    }
+
     pub fn network(context: impl Into<String>) -> Self {
         Self {
             kind: CoreErrorKind::Network,

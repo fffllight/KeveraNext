@@ -10,9 +10,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'core.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `empty`, `text`
+// These functions are ignored because they are not marked as `pub`: `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
@@ -38,10 +38,13 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<List<MessageView>> loadMessages({required String conversationId});
 
-  static Future<KeveraCore> open({required String dataDirectory}) => RustLib
-      .instance
-      .api
-      .crateApiCoreKeveraCoreOpen(dataDirectory: dataDirectory);
+  static Future<KeveraCore> open({
+    required String dataDirectory,
+    required bool enableDebugTools,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreOpen(
+    dataDirectory: dataDirectory,
+    enableDebugTools: enableDebugTools,
+  );
 
   Future<ProviderSummaryView> providerSummary();
 
@@ -108,6 +111,12 @@ sealed class GenerationEvent with _$GenerationEvent {
     BigInt? outputTokens,
     BigInt? totalTokens,
   }) = GenerationEvent_UsageUpdated;
+  const factory GenerationEvent.toolStateUpdated({
+    required String generationId,
+    required String toolRunId,
+    required String toolName,
+    required ToolStateView status,
+  }) = GenerationEvent_ToolStateUpdated;
   const factory GenerationEvent.completed({
     required String generationId,
     required String assistantMessageId,
@@ -235,3 +244,5 @@ class ProviderSummaryView {
           baseUrl == other.baseUrl &&
           model == other.model;
 }
+
+enum ToolStateView { running, completed, failed }

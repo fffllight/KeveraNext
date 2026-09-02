@@ -445,10 +445,14 @@ fn wire__crate__api__core__KeveraCore_open_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_data_directory = <String>::sse_decode(&mut deserializer);
+            let api_enable_debug_tools = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
-                    let output_ok = crate::api::core::KeveraCore::open(api_data_directory)?;
+                    let output_ok = crate::api::core::KeveraCore::open(
+                        api_data_directory,
+                        api_enable_debug_tools,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -808,13 +812,25 @@ impl SseDecode for crate::api::core::GenerationEvent {
             }
             4 => {
                 let mut var_generationId = <String>::sse_decode(deserializer);
+                let mut var_toolRunId = <String>::sse_decode(deserializer);
+                let mut var_toolName = <String>::sse_decode(deserializer);
+                let mut var_status = <crate::api::core::ToolStateView>::sse_decode(deserializer);
+                return crate::api::core::GenerationEvent::ToolStateUpdated {
+                    generation_id: var_generationId,
+                    tool_run_id: var_toolRunId,
+                    tool_name: var_toolName,
+                    status: var_status,
+                };
+            }
+            5 => {
+                let mut var_generationId = <String>::sse_decode(deserializer);
                 let mut var_assistantMessageId = <String>::sse_decode(deserializer);
                 return crate::api::core::GenerationEvent::Completed {
                     generation_id: var_generationId,
                     assistant_message_id: var_assistantMessageId,
                 };
             }
-            5 => {
+            6 => {
                 let mut var_generationId = <String>::sse_decode(deserializer);
                 let mut var_assistantMessageId = <String>::sse_decode(deserializer);
                 return crate::api::core::GenerationEvent::Cancelled {
@@ -822,7 +838,7 @@ impl SseDecode for crate::api::core::GenerationEvent {
                     assistant_message_id: var_assistantMessageId,
                 };
             }
-            6 => {
+            7 => {
                 let mut var_generationId = <String>::sse_decode(deserializer);
                 let mut var_assistantMessageId = <String>::sse_decode(deserializer);
                 let mut var_error = <crate::error::CoreError>::sse_decode(deserializer);
@@ -1036,6 +1052,19 @@ impl SseDecode for crate::api::core::ProviderSummaryView {
             kind: var_kind,
             base_url: var_baseUrl,
             model: var_model,
+        };
+    }
+}
+
+impl SseDecode for crate::api::core::ToolStateView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::core::ToolStateView::Running,
+            1 => crate::api::core::ToolStateView::Completed,
+            2 => crate::api::core::ToolStateView::Failed,
+            _ => unreachable!("Invalid variant for ToolStateView: {}", inner),
         };
     }
 }
@@ -1278,11 +1307,24 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::GenerationEvent {
                 total_tokens.into_into_dart().into_dart(),
             ]
             .into_dart(),
+            crate::api::core::GenerationEvent::ToolStateUpdated {
+                generation_id,
+                tool_run_id,
+                tool_name,
+                status,
+            } => [
+                4.into_dart(),
+                generation_id.into_into_dart().into_dart(),
+                tool_run_id.into_into_dart().into_dart(),
+                tool_name.into_into_dart().into_dart(),
+                status.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
             crate::api::core::GenerationEvent::Completed {
                 generation_id,
                 assistant_message_id,
             } => [
-                4.into_dart(),
+                5.into_dart(),
                 generation_id.into_into_dart().into_dart(),
                 assistant_message_id.into_into_dart().into_dart(),
             ]
@@ -1291,7 +1333,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::GenerationEvent {
                 generation_id,
                 assistant_message_id,
             } => [
-                5.into_dart(),
+                6.into_dart(),
                 generation_id.into_into_dart().into_dart(),
                 assistant_message_id.into_into_dart().into_dart(),
             ]
@@ -1301,7 +1343,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::GenerationEvent {
                 assistant_message_id,
                 error,
             } => [
-                6.into_dart(),
+                7.into_dart(),
                 generation_id.into_into_dart().into_dart(),
                 assistant_message_id.into_into_dart().into_dart(),
                 error.into_into_dart().into_dart(),
@@ -1489,6 +1531,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core::ProviderSummaryView>
         self
     }
 }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::ToolStateView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Running => 0.into_dart(),
+            Self::Completed => 1.into_dart(),
+            Self::Failed => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::ToolStateView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::ToolStateView>
+    for crate::api::core::ToolStateView
+{
+    fn into_into_dart(self) -> crate::api::core::ToolStateView {
+        self
+    }
+}
 
 impl SseEncode for flutter_rust_bridge::for_generated::anyhow::Error {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -1625,11 +1689,23 @@ impl SseEncode for crate::api::core::GenerationEvent {
                 <Option<u64>>::sse_encode(output_tokens, serializer);
                 <Option<u64>>::sse_encode(total_tokens, serializer);
             }
+            crate::api::core::GenerationEvent::ToolStateUpdated {
+                generation_id,
+                tool_run_id,
+                tool_name,
+                status,
+            } => {
+                <i32>::sse_encode(4, serializer);
+                <String>::sse_encode(generation_id, serializer);
+                <String>::sse_encode(tool_run_id, serializer);
+                <String>::sse_encode(tool_name, serializer);
+                <crate::api::core::ToolStateView>::sse_encode(status, serializer);
+            }
             crate::api::core::GenerationEvent::Completed {
                 generation_id,
                 assistant_message_id,
             } => {
-                <i32>::sse_encode(4, serializer);
+                <i32>::sse_encode(5, serializer);
                 <String>::sse_encode(generation_id, serializer);
                 <String>::sse_encode(assistant_message_id, serializer);
             }
@@ -1637,7 +1713,7 @@ impl SseEncode for crate::api::core::GenerationEvent {
                 generation_id,
                 assistant_message_id,
             } => {
-                <i32>::sse_encode(5, serializer);
+                <i32>::sse_encode(6, serializer);
                 <String>::sse_encode(generation_id, serializer);
                 <String>::sse_encode(assistant_message_id, serializer);
             }
@@ -1646,7 +1722,7 @@ impl SseEncode for crate::api::core::GenerationEvent {
                 assistant_message_id,
                 error,
             } => {
-                <i32>::sse_encode(6, serializer);
+                <i32>::sse_encode(7, serializer);
                 <String>::sse_encode(generation_id, serializer);
                 <String>::sse_encode(assistant_message_id, serializer);
                 <crate::error::CoreError>::sse_encode(error, serializer);
@@ -1838,6 +1914,23 @@ impl SseEncode for crate::api::core::ProviderSummaryView {
         <crate::api::core::ProviderKindView>::sse_encode(self.kind, serializer);
         <Option<String>>::sse_encode(self.base_url, serializer);
         <String>::sse_encode(self.model, serializer);
+    }
+}
+
+impl SseEncode for crate::api::core::ToolStateView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::core::ToolStateView::Running => 0,
+                crate::api::core::ToolStateView::Completed => 1,
+                crate::api::core::ToolStateView::Failed => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

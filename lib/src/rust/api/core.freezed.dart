@@ -92,14 +92,15 @@ extension GenerationEventPatterns on GenerationEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( GenerationEvent_Started value)?  started,TResult Function( GenerationEvent_TextDelta value)?  textDelta,TResult Function( GenerationEvent_ReasoningDelta value)?  reasoningDelta,TResult Function( GenerationEvent_UsageUpdated value)?  usageUpdated,TResult Function( GenerationEvent_Completed value)?  completed,TResult Function( GenerationEvent_Cancelled value)?  cancelled,TResult Function( GenerationEvent_Failed value)?  failed,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( GenerationEvent_Started value)?  started,TResult Function( GenerationEvent_TextDelta value)?  textDelta,TResult Function( GenerationEvent_ReasoningDelta value)?  reasoningDelta,TResult Function( GenerationEvent_UsageUpdated value)?  usageUpdated,TResult Function( GenerationEvent_ToolStateUpdated value)?  toolStateUpdated,TResult Function( GenerationEvent_Completed value)?  completed,TResult Function( GenerationEvent_Cancelled value)?  cancelled,TResult Function( GenerationEvent_Failed value)?  failed,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case GenerationEvent_Started() when started != null:
 return started(_that);case GenerationEvent_TextDelta() when textDelta != null:
 return textDelta(_that);case GenerationEvent_ReasoningDelta() when reasoningDelta != null:
 return reasoningDelta(_that);case GenerationEvent_UsageUpdated() when usageUpdated != null:
-return usageUpdated(_that);case GenerationEvent_Completed() when completed != null:
+return usageUpdated(_that);case GenerationEvent_ToolStateUpdated() when toolStateUpdated != null:
+return toolStateUpdated(_that);case GenerationEvent_Completed() when completed != null:
 return completed(_that);case GenerationEvent_Cancelled() when cancelled != null:
 return cancelled(_that);case GenerationEvent_Failed() when failed != null:
 return failed(_that);case _:
@@ -120,14 +121,15 @@ return failed(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( GenerationEvent_Started value)  started,required TResult Function( GenerationEvent_TextDelta value)  textDelta,required TResult Function( GenerationEvent_ReasoningDelta value)  reasoningDelta,required TResult Function( GenerationEvent_UsageUpdated value)  usageUpdated,required TResult Function( GenerationEvent_Completed value)  completed,required TResult Function( GenerationEvent_Cancelled value)  cancelled,required TResult Function( GenerationEvent_Failed value)  failed,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( GenerationEvent_Started value)  started,required TResult Function( GenerationEvent_TextDelta value)  textDelta,required TResult Function( GenerationEvent_ReasoningDelta value)  reasoningDelta,required TResult Function( GenerationEvent_UsageUpdated value)  usageUpdated,required TResult Function( GenerationEvent_ToolStateUpdated value)  toolStateUpdated,required TResult Function( GenerationEvent_Completed value)  completed,required TResult Function( GenerationEvent_Cancelled value)  cancelled,required TResult Function( GenerationEvent_Failed value)  failed,}){
 final _that = this;
 switch (_that) {
 case GenerationEvent_Started():
 return started(_that);case GenerationEvent_TextDelta():
 return textDelta(_that);case GenerationEvent_ReasoningDelta():
 return reasoningDelta(_that);case GenerationEvent_UsageUpdated():
-return usageUpdated(_that);case GenerationEvent_Completed():
+return usageUpdated(_that);case GenerationEvent_ToolStateUpdated():
+return toolStateUpdated(_that);case GenerationEvent_Completed():
 return completed(_that);case GenerationEvent_Cancelled():
 return cancelled(_that);case GenerationEvent_Failed():
 return failed(_that);}
@@ -144,14 +146,15 @@ return failed(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( GenerationEvent_Started value)?  started,TResult? Function( GenerationEvent_TextDelta value)?  textDelta,TResult? Function( GenerationEvent_ReasoningDelta value)?  reasoningDelta,TResult? Function( GenerationEvent_UsageUpdated value)?  usageUpdated,TResult? Function( GenerationEvent_Completed value)?  completed,TResult? Function( GenerationEvent_Cancelled value)?  cancelled,TResult? Function( GenerationEvent_Failed value)?  failed,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( GenerationEvent_Started value)?  started,TResult? Function( GenerationEvent_TextDelta value)?  textDelta,TResult? Function( GenerationEvent_ReasoningDelta value)?  reasoningDelta,TResult? Function( GenerationEvent_UsageUpdated value)?  usageUpdated,TResult? Function( GenerationEvent_ToolStateUpdated value)?  toolStateUpdated,TResult? Function( GenerationEvent_Completed value)?  completed,TResult? Function( GenerationEvent_Cancelled value)?  cancelled,TResult? Function( GenerationEvent_Failed value)?  failed,}){
 final _that = this;
 switch (_that) {
 case GenerationEvent_Started() when started != null:
 return started(_that);case GenerationEvent_TextDelta() when textDelta != null:
 return textDelta(_that);case GenerationEvent_ReasoningDelta() when reasoningDelta != null:
 return reasoningDelta(_that);case GenerationEvent_UsageUpdated() when usageUpdated != null:
-return usageUpdated(_that);case GenerationEvent_Completed() when completed != null:
+return usageUpdated(_that);case GenerationEvent_ToolStateUpdated() when toolStateUpdated != null:
+return toolStateUpdated(_that);case GenerationEvent_Completed() when completed != null:
 return completed(_that);case GenerationEvent_Cancelled() when cancelled != null:
 return cancelled(_that);case GenerationEvent_Failed() when failed != null:
 return failed(_that);case _:
@@ -171,13 +174,14 @@ return failed(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String generationId,  String assistantMessageId)?  started,TResult Function( String generationId,  String assistantMessageId,  String delta)?  textDelta,TResult Function( String generationId,  String assistantMessageId,  String delta)?  reasoningDelta,TResult Function( String generationId,  BigInt? inputTokens,  BigInt? outputTokens,  BigInt? totalTokens)?  usageUpdated,TResult Function( String generationId,  String assistantMessageId)?  completed,TResult Function( String generationId,  String assistantMessageId)?  cancelled,TResult Function( String generationId,  String assistantMessageId,  CoreError error)?  failed,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String generationId,  String assistantMessageId)?  started,TResult Function( String generationId,  String assistantMessageId,  String delta)?  textDelta,TResult Function( String generationId,  String assistantMessageId,  String delta)?  reasoningDelta,TResult Function( String generationId,  BigInt? inputTokens,  BigInt? outputTokens,  BigInt? totalTokens)?  usageUpdated,TResult Function( String generationId,  String toolRunId,  String toolName,  ToolStateView status)?  toolStateUpdated,TResult Function( String generationId,  String assistantMessageId)?  completed,TResult Function( String generationId,  String assistantMessageId)?  cancelled,TResult Function( String generationId,  String assistantMessageId,  CoreError error)?  failed,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case GenerationEvent_Started() when started != null:
 return started(_that.generationId,_that.assistantMessageId);case GenerationEvent_TextDelta() when textDelta != null:
 return textDelta(_that.generationId,_that.assistantMessageId,_that.delta);case GenerationEvent_ReasoningDelta() when reasoningDelta != null:
 return reasoningDelta(_that.generationId,_that.assistantMessageId,_that.delta);case GenerationEvent_UsageUpdated() when usageUpdated != null:
-return usageUpdated(_that.generationId,_that.inputTokens,_that.outputTokens,_that.totalTokens);case GenerationEvent_Completed() when completed != null:
+return usageUpdated(_that.generationId,_that.inputTokens,_that.outputTokens,_that.totalTokens);case GenerationEvent_ToolStateUpdated() when toolStateUpdated != null:
+return toolStateUpdated(_that.generationId,_that.toolRunId,_that.toolName,_that.status);case GenerationEvent_Completed() when completed != null:
 return completed(_that.generationId,_that.assistantMessageId);case GenerationEvent_Cancelled() when cancelled != null:
 return cancelled(_that.generationId,_that.assistantMessageId);case GenerationEvent_Failed() when failed != null:
 return failed(_that.generationId,_that.assistantMessageId,_that.error);case _:
@@ -198,13 +202,14 @@ return failed(_that.generationId,_that.assistantMessageId,_that.error);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String generationId,  String assistantMessageId)  started,required TResult Function( String generationId,  String assistantMessageId,  String delta)  textDelta,required TResult Function( String generationId,  String assistantMessageId,  String delta)  reasoningDelta,required TResult Function( String generationId,  BigInt? inputTokens,  BigInt? outputTokens,  BigInt? totalTokens)  usageUpdated,required TResult Function( String generationId,  String assistantMessageId)  completed,required TResult Function( String generationId,  String assistantMessageId)  cancelled,required TResult Function( String generationId,  String assistantMessageId,  CoreError error)  failed,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String generationId,  String assistantMessageId)  started,required TResult Function( String generationId,  String assistantMessageId,  String delta)  textDelta,required TResult Function( String generationId,  String assistantMessageId,  String delta)  reasoningDelta,required TResult Function( String generationId,  BigInt? inputTokens,  BigInt? outputTokens,  BigInt? totalTokens)  usageUpdated,required TResult Function( String generationId,  String toolRunId,  String toolName,  ToolStateView status)  toolStateUpdated,required TResult Function( String generationId,  String assistantMessageId)  completed,required TResult Function( String generationId,  String assistantMessageId)  cancelled,required TResult Function( String generationId,  String assistantMessageId,  CoreError error)  failed,}) {final _that = this;
 switch (_that) {
 case GenerationEvent_Started():
 return started(_that.generationId,_that.assistantMessageId);case GenerationEvent_TextDelta():
 return textDelta(_that.generationId,_that.assistantMessageId,_that.delta);case GenerationEvent_ReasoningDelta():
 return reasoningDelta(_that.generationId,_that.assistantMessageId,_that.delta);case GenerationEvent_UsageUpdated():
-return usageUpdated(_that.generationId,_that.inputTokens,_that.outputTokens,_that.totalTokens);case GenerationEvent_Completed():
+return usageUpdated(_that.generationId,_that.inputTokens,_that.outputTokens,_that.totalTokens);case GenerationEvent_ToolStateUpdated():
+return toolStateUpdated(_that.generationId,_that.toolRunId,_that.toolName,_that.status);case GenerationEvent_Completed():
 return completed(_that.generationId,_that.assistantMessageId);case GenerationEvent_Cancelled():
 return cancelled(_that.generationId,_that.assistantMessageId);case GenerationEvent_Failed():
 return failed(_that.generationId,_that.assistantMessageId,_that.error);}
@@ -221,13 +226,14 @@ return failed(_that.generationId,_that.assistantMessageId,_that.error);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String generationId,  String assistantMessageId)?  started,TResult? Function( String generationId,  String assistantMessageId,  String delta)?  textDelta,TResult? Function( String generationId,  String assistantMessageId,  String delta)?  reasoningDelta,TResult? Function( String generationId,  BigInt? inputTokens,  BigInt? outputTokens,  BigInt? totalTokens)?  usageUpdated,TResult? Function( String generationId,  String assistantMessageId)?  completed,TResult? Function( String generationId,  String assistantMessageId)?  cancelled,TResult? Function( String generationId,  String assistantMessageId,  CoreError error)?  failed,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String generationId,  String assistantMessageId)?  started,TResult? Function( String generationId,  String assistantMessageId,  String delta)?  textDelta,TResult? Function( String generationId,  String assistantMessageId,  String delta)?  reasoningDelta,TResult? Function( String generationId,  BigInt? inputTokens,  BigInt? outputTokens,  BigInt? totalTokens)?  usageUpdated,TResult? Function( String generationId,  String toolRunId,  String toolName,  ToolStateView status)?  toolStateUpdated,TResult? Function( String generationId,  String assistantMessageId)?  completed,TResult? Function( String generationId,  String assistantMessageId)?  cancelled,TResult? Function( String generationId,  String assistantMessageId,  CoreError error)?  failed,}) {final _that = this;
 switch (_that) {
 case GenerationEvent_Started() when started != null:
 return started(_that.generationId,_that.assistantMessageId);case GenerationEvent_TextDelta() when textDelta != null:
 return textDelta(_that.generationId,_that.assistantMessageId,_that.delta);case GenerationEvent_ReasoningDelta() when reasoningDelta != null:
 return reasoningDelta(_that.generationId,_that.assistantMessageId,_that.delta);case GenerationEvent_UsageUpdated() when usageUpdated != null:
-return usageUpdated(_that.generationId,_that.inputTokens,_that.outputTokens,_that.totalTokens);case GenerationEvent_Completed() when completed != null:
+return usageUpdated(_that.generationId,_that.inputTokens,_that.outputTokens,_that.totalTokens);case GenerationEvent_ToolStateUpdated() when toolStateUpdated != null:
+return toolStateUpdated(_that.generationId,_that.toolRunId,_that.toolName,_that.status);case GenerationEvent_Completed() when completed != null:
 return completed(_that.generationId,_that.assistantMessageId);case GenerationEvent_Cancelled() when cancelled != null:
 return cancelled(_that.generationId,_that.assistantMessageId);case GenerationEvent_Failed() when failed != null:
 return failed(_that.generationId,_that.assistantMessageId,_that.error);case _:
@@ -520,6 +526,80 @@ as String,inputTokens: freezed == inputTokens ? _self.inputTokens : inputTokens 
 as BigInt?,outputTokens: freezed == outputTokens ? _self.outputTokens : outputTokens // ignore: cast_nullable_to_non_nullable
 as BigInt?,totalTokens: freezed == totalTokens ? _self.totalTokens : totalTokens // ignore: cast_nullable_to_non_nullable
 as BigInt?,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class GenerationEvent_ToolStateUpdated extends GenerationEvent {
+  const GenerationEvent_ToolStateUpdated({required this.generationId, required this.toolRunId, required this.toolName, required this.status}): super._();
+
+
+@override final  String generationId;
+ final  String toolRunId;
+ final  String toolName;
+ final  ToolStateView status;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GenerationEvent_ToolStateUpdatedCopyWith<GenerationEvent_ToolStateUpdated> get copyWith => _$GenerationEvent_ToolStateUpdatedCopyWithImpl<GenerationEvent_ToolStateUpdated>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GenerationEvent_ToolStateUpdated&&(identical(other.generationId, generationId) || other.generationId == generationId)&&(identical(other.toolRunId, toolRunId) || other.toolRunId == toolRunId)&&(identical(other.toolName, toolName) || other.toolName == toolName)&&(identical(other.status, status) || other.status == status));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,generationId,toolRunId,toolName,status);
+}
+
+@override
+String toString() {
+    return 'GenerationEvent.toolStateUpdated(generationId: $generationId, toolRunId: $toolRunId, toolName: $toolName, status: $status)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GenerationEvent_ToolStateUpdatedCopyWith<$Res> implements $GenerationEventCopyWith<$Res> {
+  factory $GenerationEvent_ToolStateUpdatedCopyWith(GenerationEvent_ToolStateUpdated value, $Res Function(GenerationEvent_ToolStateUpdated) _then) = _$GenerationEvent_ToolStateUpdatedCopyWithImpl;
+@override @useResult
+$Res call({
+ String generationId, String toolRunId, String toolName, ToolStateView status
+});
+
+
+
+
+}
+/// @nodoc
+class _$GenerationEvent_ToolStateUpdatedCopyWithImpl<$Res>
+    implements $GenerationEvent_ToolStateUpdatedCopyWith<$Res> {
+  _$GenerationEvent_ToolStateUpdatedCopyWithImpl(this._self, this._then);
+
+  final GenerationEvent_ToolStateUpdated _self;
+  final $Res Function(GenerationEvent_ToolStateUpdated) _then;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? generationId = null,Object? toolRunId = null,Object? toolName = null,Object? status = null,}) {
+  return _then(GenerationEvent_ToolStateUpdated(
+generationId: null == generationId ? _self.generationId : generationId // ignore: cast_nullable_to_non_nullable
+as String,toolRunId: null == toolRunId ? _self.toolRunId : toolRunId // ignore: cast_nullable_to_non_nullable
+as String,toolName: null == toolName ? _self.toolName : toolName // ignore: cast_nullable_to_non_nullable
+as String,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
+as ToolStateView,
   ));
 }
 

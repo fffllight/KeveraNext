@@ -65,6 +65,13 @@ pub struct MessageView {
     pub created_at_ms: i64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolStateView {
+    Running,
+    Completed,
+    Failed,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GenerationEvent {
     Started {
@@ -86,6 +93,12 @@ pub enum GenerationEvent {
         input_tokens: Option<u64>,
         output_tokens: Option<u64>,
         total_tokens: Option<u64>,
+    },
+    ToolStateUpdated {
+        generation_id: String,
+        tool_run_id: String,
+        tool_name: String,
+        status: ToolStateView,
     },
     Completed {
         generation_id: String,
@@ -121,13 +134,16 @@ pub struct KeveraCore {
 }
 
 impl KeveraCore {
-    pub fn open(data_directory: String) -> Result<Self, CoreError> {
+    pub fn open(data_directory: String, enable_debug_tools: bool) -> Result<Self, CoreError> {
         let path = PathBuf::from(data_directory);
         if path.as_os_str().is_empty() {
             return Err(CoreError::invalid_input("Data directory cannot be empty."));
         }
         Ok(Self {
-            inner: Arc::new(CoreInner::new(Storage::open(path)?)?),
+            inner: Arc::new(CoreInner::new_with_debug_tools(
+                Storage::open(path)?,
+                enable_debug_tools,
+            )?),
         })
     }
 
@@ -305,13 +321,18 @@ impl From<MessagePart> for MessagePartView {
                 reference: Some(reference),
                 name: Some(name),
             },
-            MessagePart::ToolCall { name, .. } => Self {
+            MessagePart::ToolCall { call } => Self {
                 kind: MessagePartKindView::ToolCall,
+                text: None,
+                reference: None,
+                name: Some(call.name),
+            },
+            MessagePart::ToolResult { name, .. } => Self {
+                kind: MessagePartKindView::ToolResult,
                 text: None,
                 reference: None,
                 name: Some(name),
             },
-            MessagePart::ToolResult { .. } => Self::empty(MessagePartKindView::ToolResult),
             MessagePart::Reference { label, uri } => Self {
                 kind: MessagePartKindView::Reference,
                 text: Some(label),
@@ -328,15 +349,6 @@ impl MessagePartView {
         Self {
             kind,
             text: Some(text),
-            reference: None,
-            name: None,
-        }
-    }
-
-    fn empty(kind: MessagePartKindView) -> Self {
-        Self {
-            kind,
-            text: None,
             reference: None,
             name: None,
         }
