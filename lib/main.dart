@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:kevera_next/frame_event_coalescer.dart';
+import 'package:kevera_next/prompt_settings_page.dart';
 import 'package:kevera_next/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -440,6 +441,23 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _showPromptSettings() async {
+    final conversation = _conversation;
+    if (_generating || conversation == null) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => PromptSettingsPage(
+          core: widget.core,
+          conversationId: conversation.id,
+          currentUserInput: _composer.text,
+        ),
+      ),
+    );
+  }
+
   void _applyGenerationEvents(List<GenerationEvent> events) {
     if (!mounted) {
       return;
@@ -580,6 +598,11 @@ class _ChatPageState extends State<ChatPage> {
       appBar: AppBar(
         title: Text(conversation?.title ?? 'Kevera Next'),
         actions: [
+          IconButton(
+            tooltip: 'Prompt / RP settings',
+            onPressed: _generating ? null : _showPromptSettings,
+            icon: const Icon(Icons.tune_outlined),
+          ),
           IconButton(
             tooltip: _mcpTooltip,
             onPressed: _generating ? null : _showMcpSettings,
