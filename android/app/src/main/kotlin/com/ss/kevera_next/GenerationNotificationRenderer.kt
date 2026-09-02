@@ -1,0 +1,103 @@
+package com.ss.kevera_next
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+
+object GenerationNotificationRenderer {
+    const val CHANNEL_ID = "kevera_generation"
+    const val CHANNEL_NAME = "Generation"
+
+    data class NotificationSpec(
+        val channelId: String,
+        val title: String,
+        val text: String,
+        val isOngoing: Boolean,
+        val isIndeterminate: Boolean,
+        val hasCancelAction: Boolean,
+        val autoCancel: Boolean
+    )
+
+    fun createSpec(payload: GenerationPresentationPayload): NotificationSpec {
+        return NotificationSpec(
+            channelId = CHANNEL_ID,
+            title = payload.title,
+            text = payload.detail,
+            isOngoing = !payload.terminal,
+            isIndeterminate = payload.progressMode == "indeterminate",
+            hasCancelAction = !payload.terminal,
+            autoCancel = payload.terminal
+        )
+    }
+
+    fun createNotificationChannel(context: Context) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return
+
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Active LLM generation background execution status"
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    fun buildNotification(context: Context, payload: GenerationPresentationPayload): Notification {
+        createNotificationChannel(context)
+        val spec = createSpec(payload)
+
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val tapPendingIntent = PendingIntent.getActivity(
+            context,
+            0,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, spec.channelId)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(spec.title)
+            .setContentText(spec.text)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setOnlyAlertOnce(true)
+            .setOngoing(spec.isOngoing)
+            .setAutoCancel(spec.autoCancel)
+            .setContentIntent(tapPendingIntent)
+
+        if (spec.isIndeterminate) {
+            builder.setProgress(0, 0, true)
+        } else {
+            builder.setProgress(0, 0, false)
+        }
+
+        if (spec.hasCancelAction) {
+            val cancelIntent = Intent(context, GenerationForegroundService::class.java).apply {
+                action = GenerationForegroundService.ACTION_CANCEL
+                putExtra(GenerationForegroundService.EXTRA_GENERATION_ID, payload.generationId)
+            }
+            val cancelPendingIntent = PendingIntent.getService(
+                context,
+                1,
+                cancelIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                NotificationCompat.Action.Builder(0, "Cancel", cancelPendingIntent).build()
+            )
+        }
+
+        return builder.build()
+    }
+}

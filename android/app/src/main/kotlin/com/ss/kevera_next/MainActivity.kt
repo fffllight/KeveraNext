@@ -2,11 +2,44 @@ package com.ss.kevera_next
 
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterSurfaceView
+import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
 
     private val displayFrameRateController by lazy {
         DisplayFrameRateController(this)
+    }
+
+    private var generationPlatformChannel: GenerationPlatformChannel? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        generationPlatformChannel = GenerationPlatformChannel(
+            this,
+            flutterEngine.dartExecutor.binaryMessenger
+        )
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        generationPlatformChannel?.cleanUp()
+        generationPlatformChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (generationPlatformChannel?.handleRequestPermissionsResult(
+                requestCode,
+                permissions,
+                grantResults
+            ) == true
+        ) {
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     override fun onFlutterSurfaceViewCreated(flutterSurfaceView: FlutterSurfaceView) {
