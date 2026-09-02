@@ -47,11 +47,16 @@ class GenerationForegroundService : Service() {
                     return START_NOT_STICKY
                 }
 
-                // Protect active generation from late terminal events from older generations
-                if (activeGenerationId != null && payload.generationId != activeGenerationId) {
-                    if (payload.terminal) {
-                        return START_NOT_STICKY
+                if (!shouldAcceptPayload(activeGenerationId, payload)) {
+                    Log.d(
+                        TAG,
+                        "Ignoring payload for ${payload.generationId} " +
+                            "(active: $activeGenerationId, terminal: ${payload.terminal})"
+                    )
+                    if (!isForeground && activeGenerationId == null) {
+                        stopSelf()
                     }
+                    return START_NOT_STICKY
                 }
 
                 activeGenerationId = payload.generationId
@@ -86,6 +91,7 @@ class GenerationForegroundService : Service() {
                         manager?.notify(NOTIFICATION_ID, notification)
                         stopSelf()
                     }
+                    activeGenerationId = null
                 }
             }
         }
@@ -129,5 +135,16 @@ class GenerationForegroundService : Service() {
 
         const val EXTRA_GENERATION_ID = "extra_generation_id"
         const val NOTIFICATION_ID = 1001
+
+        fun shouldAcceptPayload(
+            activeGenerationId: String?,
+            payload: GenerationPresentationPayload
+        ): Boolean {
+            return if (activeGenerationId != null) {
+                payload.generationId == activeGenerationId
+            } else {
+                !payload.terminal
+            }
+        }
     }
 }

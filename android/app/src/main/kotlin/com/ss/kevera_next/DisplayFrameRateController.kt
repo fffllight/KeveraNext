@@ -2,7 +2,6 @@ package com.ss.kevera_next
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import android.os.Build
 import android.util.Log
 import android.view.Display
 import android.view.Surface
@@ -148,37 +147,25 @@ class DisplayFrameRateController(private val context: Context) {
             return
         }
 
-        val hasArr = if (Build.VERSION.SDK_INT >= 35) {
-            try {
-                display.hasArrSupport()
-            } catch (e: Exception) {
-                logWarning("Failed to query hasArrSupport: ${e.message}")
-                false
-            }
-        } else {
+        val hasArr = try {
+            display.hasArrSupport()
+        } catch (e: Exception) {
+            logWarning("Failed to query hasArrSupport: ${e.message}")
             false
         }
 
-        val suggestedHigh = if (Build.VERSION.SDK_INT >= 35) {
-            try {
-                val rate = display.getSuggestedFrameRate(Display.FRAME_RATE_CATEGORY_HIGH)
-                if (rate > 0f && rate.isFinite()) rate else null
-            } catch (e: Exception) {
-                logWarning("Failed to query getSuggestedFrameRate: ${e.message}")
-                null
-            }
-        } else {
+        val suggestedHigh = try {
+            val rate = display.getSuggestedFrameRate(Display.FRAME_RATE_CATEGORY_HIGH)
+            if (rate > 0f && rate.isFinite()) rate else null
+        } catch (e: Exception) {
+            logWarning("Failed to query getSuggestedFrameRate: ${e.message}")
             null
         }
 
-        val supportedRates = if (Build.VERSION.SDK_INT >= 35) {
-            try {
-                display.supportedRefreshRates.toList()
-            } catch (e: Exception) {
-                logWarning("Failed to query supportedRefreshRates: ${e.message}")
-                emptyList()
-            }
-        } else {
+        val supportedRates = try {
+            display.supportedRefreshRates.toList()
+        } catch (e: Exception) {
+            logWarning("Failed to query supportedRefreshRates: ${e.message}")
             emptyList()
         }
 
