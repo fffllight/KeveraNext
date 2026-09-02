@@ -1,0 +1,777 @@
+use std::{borrow::Cow, sync::Arc, time::Duration};
+
+use rmcp::{
+    ClientLifecycleMode, ClientServiceExt,
+    model::{
+        CallToolRequest, CallToolRequestParams, CallToolResponse, ClientInfo, ClientRequest,
+        ContentBlock, ProtocolVersion, ServerResult,
+    },
+    service::{Peer, PeerRequestOptions, RoleClient, RunningService},
+    transport::{
+        StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
+    },
+};
+use serde_json::{Value, json};
+use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
+
+use crate::tool::{
+    Tool, ToolDefinition, ToolError, ToolExecution, ToolFuture, ToolResult, ToolRuntime,
+};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct McpConfig {
+    pub enabled: bool,
+    pub server_url: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum McpConnectionState {
+    Disabled,
+    Disconnected,
+    Connecting,
+    Connected,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct McpStatus {
+    pub config: McpConfig,
+    pub state: McpConnectionState,
+    pub tool_count: usize,
+    pub protocol_version: Option<String>,
+    pub error: Option<String>,
+}
+
+type McpService = RunningService<RoleClient, ClientInfo>;
+
+struct McpConnection {
+    service: McpService,
+}
+
+struct McpState {
+    config: McpConfig,
+    connection_state: McpConnectionState,
+    connection: Option<McpConnection>,
+    tool_count: usize,
+    protocol_version: Option<String>,
+    error: Option<String>,
+}
+
+impl McpState {
+    fn new(config: McpConfig) -> Self {
+        let connection_state = if config.enabled {
+            McpConnectionState::Disconnected
+        } else {
+            McpConnectionState::Disabled
+        };
+        Self {
+            config,
+            connection_state,
+            connection: None,
+            tool_count: 0,
+            protocol_version: None,
+            error: None,
+        }
+    }
+
+    fn status(&self) -> McpStatus {
+        McpStatus {
+            config: self.config.clone(),
+            state: self.connection_state,
+            tool_count: self.tool_count,
+            protocol_version: self.protocol_version.clone(),
+            error: self.error.clone(),
+        }
+    }
+
+    fn clear_connection(&mut self) {
+        if let Some(connection) = self.connection.take() {
+            connection.service.cancellation_token().cancel();
+        }
+        self.tool_count = 0;
+        self.protocol_version = None;
+    }
+}
+
+pub(crate) struct McpClient {
+    state: Mutex<McpState>,
+}
+
+impl McpClient {
+    pub(crate) fn new(config: McpConfig) -> Self {
+        Self {
+            state: Mutex::new(McpState::new(config)),
+        }
+    }
+
+    pub(crate) async fn status(&self) -> McpStatus {
+        self.state.lock().await.status()
+    }
+
+    pub(crate) async fn configure(&self, config: McpConfig, runtime: &ToolRuntime) -> McpStatus {
+        let mut state = self.state.lock().await;
+        state.clear_connection();
+        if let Err(error) = runtime.clear_dynamic() {
+            state.connection_state = McpConnectionState::Error;
+            state.error = Some(error.message);
+            state.config = config;
+            return state.status();
+        }
+        state.connection_state = if config.enabled {
+            McpConnectionState::Disconnected
+        } else {
+            McpConnectionState::Disabled
+        };
+        state.config = config;
+        state.error = None;
+        state.status()
+    }
+
+    pub(crate) async fn connect(&self, runtime: &ToolRuntime) -> Result<McpStatus, ToolError> {
+        let mut state = self.state.lock().await;
+        if !state.config.enabled {
+            return Err(ToolError::invalid_arguments(
+                "Enable MCP before connecting.",
+                "MCP connect requested while disabled",
+            ));
+        }
+        validate_server_url(&state.config.server_url)?;
+        state.clear_connection();
+        runtime.clear_dynamic()?;
+        state.connection_state = McpConnectionState::Connecting;
+        state.error = None;
+
+        let result = match tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            establish_connection(state.config.server_url.clone()),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => Err(ToolError::execution(
+                "MCP connection timed out.",
+                format!("MCP connect and tools/list exceeded {CONNECT_TIMEOUT:?}"),
+            )),
+        }
+        .and_then(|(connection, tools, protocol_version)| {
+            let tool_count = tools.len();
+            runtime.replace_dynamic(tools)?;
+            Ok((connection, protocol_version, tool_count))
+        });
+
+        match result {
+            Ok((connection, protocol_version, tool_count)) => {
+                state.tool_count = tool_count;
+                state.protocol_version = Some(protocol_version);
+                state.connection = Some(connection);
+                state.connection_state = McpConnectionState::Connected;
+                Ok(state.status())
+            }
+            Err(error) => {
+                let _ = runtime.clear_dynamic();
+                state.clear_connection();
+                state.connection_state = McpConnectionState::Error;
+                state.error = Some(error.message.clone());
+                Err(error)
+            }
+        }
+    }
+
+    pub(crate) async fn disconnect(&self, runtime: &ToolRuntime) -> Result<McpStatus, ToolError> {
+        let mut state = self.state.lock().await;
+        state.clear_connection();
+        runtime.clear_dynamic()?;
+        state.connection_state = if state.config.enabled {
+            McpConnectionState::Disconnected
+        } else {
+            McpConnectionState::Disabled
+        };
+        state.error = None;
+        Ok(state.status())
+    }
+}
+
+async fn establish_connection(
+    server_url: String,
+) -> Result<(McpConnection, Vec<Arc<dyn Tool>>, String), ToolError> {
+    let transport = StreamableHttpClientTransport::from_config(
+        StreamableHttpClientTransportConfig::with_uri(server_url),
+    );
+    let service = ClientInfo::default()
+        .serve_with_lifecycle(
+            transport,
+            ClientLifecycleMode::Auto {
+                preferred_versions: vec![ProtocolVersion::V_2026_07_28],
+                legacy_version: Some(ProtocolVersion::V_2025_11_25),
+            },
+        )
+        .await
+        .map_err(|error| {
+            ToolError::execution(
+                "Could not connect to the MCP server.",
+                format!("rmcp lifecycle failed: {error}"),
+            )
+        })?;
+    let protocol_version = service
+        .peer_info()
+        .map(|info| info.protocol_version.to_string())
+        .unwrap_or_else(|| "unknown".to_owned());
+    let tools = service.list_all_tools().await.map_err(|error| {
+        ToolError::execution(
+            "Could not list MCP tools.",
+            format!("rmcp tools/list failed: {error}"),
+        )
+    })?;
+    let peer = service.peer().clone();
+    let tools = tools
+        .into_iter()
+        .map(|tool| {
+            Arc::new(McpRemoteTool {
+                definition: ToolDefinition {
+                    name: tool.name.into_owned(),
+                    description: tool.description.map(Cow::into_owned).unwrap_or_default(),
+                    input_schema: Value::Object((*tool.input_schema).clone()),
+                },
+                peer: peer.clone(),
+            }) as Arc<dyn Tool>
+        })
+        .collect();
+    Ok((McpConnection { service }, tools, protocol_version))
+}
+
+pub(crate) fn validate_config(config: &McpConfig) -> Result<(), ToolError> {
+    validate_server_url(&config.server_url)
+}
+
+fn validate_server_url(server_url: &str) -> Result<(), ToolError> {
+    let url = reqwest::Url::parse(server_url.trim()).map_err(|error| {
+        ToolError::invalid_arguments(
+            "MCP server URL is invalid.",
+            format!("could not parse MCP server URL: {error}"),
+        )
+    })?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(ToolError::invalid_arguments(
+            "MCP server URL must use HTTP or HTTPS.",
+            format!("unsupported MCP URL scheme: {}", url.scheme()),
+        ));
+    }
+    if url.host_str().is_none() {
+        return Err(ToolError::invalid_arguments(
+            "MCP server URL must include a host.",
+            "MCP server URL had no host",
+        ));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(ToolError::invalid_arguments(
+            "MCP server URL cannot contain credentials.",
+            "MCP server URL included userinfo that would be persisted as ordinary configuration",
+        ));
+    }
+    Ok(())
+}
+
+struct McpRemoteTool {
+    definition: ToolDefinition,
+    peer: Peer<RoleClient>,
+}
+
+impl Tool for McpRemoteTool {
+    fn definition(&self) -> ToolDefinition {
+        self.definition.clone()
+    }
+
+    fn execute(&self, input: Value, cancellation: CancellationToken) -> ToolFuture {
+        let name = self.definition.name.clone();
+        let peer = self.peer.clone();
+        Box::pin(async move {
+            let arguments = input.as_object().cloned().ok_or_else(|| {
+                ToolError::invalid_arguments(
+                    "MCP tool arguments must be a JSON object.",
+                    format!("MCP tool {name} received non-object arguments"),
+                )
+            })?;
+            let request = ClientRequest::CallToolRequest(CallToolRequest::new(
+                CallToolRequestParams::new(name.clone()).with_arguments(arguments),
+            ));
+            let mut handle = peer
+                .send_cancellable_request(request, PeerRequestOptions::no_options())
+                .await
+                .map_err(|error| mcp_call_error(&name, error))?;
+            let response = tokio::select! {
+                biased;
+                () = cancellation.cancelled() => {
+                    let _ = handle.cancel(Some("Kevera generation cancelled".to_owned())).await;
+                    return Ok(ToolExecution::Cancelled);
+                }
+                response = &mut handle.rx => response
+                    .map_err(|_| ToolError::execution(
+                        "MCP tool connection closed.",
+                        format!("rmcp response channel closed while calling {name}"),
+                    ))?
+                    .map_err(|error| mcp_call_error(&name, error))?,
+            };
+            let response = match response {
+                ServerResult::CallToolResult(result) => CallToolResponse::Complete(result),
+                ServerResult::InputRequiredResult(result) => {
+                    CallToolResponse::InputRequired(result)
+                }
+                ServerResult::CreateTaskResult(result) => CallToolResponse::Task(result),
+                _ => {
+                    return Err(ToolError::execution(
+                        "MCP server returned an unexpected response.",
+                        format!("unexpected rmcp response while calling {name}"),
+                    ));
+                }
+            };
+            map_call_response(&name, response)
+        })
+    }
+}
+
+fn map_call_response(name: &str, response: CallToolResponse) -> Result<ToolExecution, ToolError> {
+    match response {
+        CallToolResponse::Complete(result) => map_call_result(result),
+        CallToolResponse::InputRequired(_) => Err(ToolError::execution(
+            "This MCP tool requires an unsupported interactive input round.",
+            format!("MCP tool {name} returned input_required"),
+        )),
+        CallToolResponse::Task(_) => Err(ToolError::execution(
+            "This MCP tool returned an unsupported long-running task.",
+            format!("MCP tool {name} returned a task result"),
+        )),
+        _ => Err(ToolError::execution(
+            "This MCP tool returned an unsupported result type.",
+            format!("MCP tool {name} returned an unknown CallToolResponse variant"),
+        )),
+    }
+}
+
+fn map_call_result(result: rmcp::model::CallToolResult) -> Result<ToolExecution, ToolError> {
+    let output = if let Some(structured) = result.structured_content {
+        structured
+    } else {
+        let mut content = Vec::with_capacity(result.content.len());
+        for block in result.content {
+            match block {
+                ContentBlock::Text(text) => {
+                    content.push(json!({"type": "text", "text": text.text}));
+                }
+                ContentBlock::Image(_)
+                | ContentBlock::Audio(_)
+                | ContentBlock::Resource(_)
+                | ContentBlock::ResourceLink(_) => {
+                    return Err(ToolError::execution(
+                        "This MCP tool returned unsupported non-text content.",
+                        "MCP Image, Audio, Resource, and ResourceLink content require the future artifact pipeline",
+                    ));
+                }
+                _ => {
+                    return Err(ToolError::execution(
+                        "This MCP tool returned an unsupported content type.",
+                        "MCP CallToolResult contained an unknown ContentBlock variant",
+                    ));
+                }
+            }
+        }
+        json!({"content": content})
+    };
+
+    if result.is_error.unwrap_or(false) {
+        let message = tool_failure_message(&output);
+        Ok(ToolExecution::Result(ToolResult::Failure {
+            error: ToolError::execution(message, "MCP tools/call returned isError=true"),
+        }))
+    } else {
+        Ok(ToolExecution::Result(ToolResult::Success { output }))
+    }
+}
+
+fn tool_failure_message(output: &Value) -> String {
+    if let Some(content) = output.get("content").and_then(Value::as_array) {
+        let text = content
+            .iter()
+            .filter_map(|block| block.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        if !text.is_empty() {
+            return text;
+        }
+    }
+    format!("MCP tool reported failure: {output}")
+}
+
+fn mcp_call_error(name: &str, error: impl std::fmt::Display) -> ToolError {
+    ToolError::execution(
+        "Could not execute the MCP tool.",
+        format!("rmcp tools/call failed for {name}: {error}"),
+    )
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::{borrow::Cow, sync::Arc};
+
+    use axum::Router;
+    use rmcp::{
+        ErrorData as McpError, RoleServer, ServerHandler,
+        model::{
+            CallToolResult, CreateTaskResult, DiscoverResult, ErrorCode, InputRequiredResult,
+            ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerInfo, Task,
+            TaskStatus, Tool as McpTool,
+        },
+        service::RequestContext,
+        transport::streamable_http_server::{
+            StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+        },
+    };
+    use tokio::sync::Notify;
+
+    use super::*;
+
+    #[derive(Clone)]
+    struct TestMcpHandler {
+        legacy: bool,
+        delay_started: Arc<Notify>,
+    }
+
+    impl TestMcpHandler {
+        fn tool(name: &'static str) -> McpTool {
+            McpTool::new(
+                name,
+                format!("Test tool {name}"),
+                serde_json::json!({
+                    "type": "object",
+                    "properties": {"text": {"type": "string"}}
+                })
+                .as_object()
+                .unwrap()
+                .clone(),
+            )
+        }
+    }
+
+    impl ServerHandler for TestMcpHandler {
+        fn get_info(&self) -> ServerInfo {
+            ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+        }
+
+        fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+            if self.legacy {
+                Cow::Borrowed(ProtocolVersion::KNOWN_VERSIONS)
+            } else {
+                Cow::Borrowed(&[ProtocolVersion::V_2026_07_28])
+            }
+        }
+
+        async fn discover(
+            &self,
+            _context: RequestContext<RoleServer>,
+        ) -> Result<DiscoverResult, McpError> {
+            if self.legacy {
+                Err(McpError::new(
+                    ErrorCode::METHOD_NOT_FOUND,
+                    "Method not found",
+                    None,
+                ))
+            } else {
+                Ok(DiscoverResult::from_server_info(
+                    vec![ProtocolVersion::V_2026_07_28],
+                    self.get_info(),
+                ))
+            }
+        }
+
+        async fn list_tools(
+            &self,
+            request: Option<PaginatedRequestParams>,
+            _context: RequestContext<RoleServer>,
+        ) -> Result<ListToolsResult, McpError> {
+            if request.and_then(|request| request.cursor).is_none() {
+                let mut result = ListToolsResult::with_all_items(vec![Self::tool("echo")]);
+                result.next_cursor = Some("page-2".to_owned());
+                Ok(result)
+            } else {
+                Ok(ListToolsResult::with_all_items(vec![
+                    Self::tool("structured"),
+                    Self::tool("tool_error"),
+                    Self::tool("delay"),
+                    Self::tool("protocol_error"),
+                ]))
+            }
+        }
+
+        async fn call_tool(
+            &self,
+            request: CallToolRequestParams,
+            context: RequestContext<RoleServer>,
+        ) -> Result<CallToolResponse, McpError> {
+            match request.name.as_ref() {
+                "echo" => {
+                    let text = request
+                        .arguments
+                        .as_ref()
+                        .and_then(|arguments| arguments.get("text"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    Ok(CallToolResult::success(vec![ContentBlock::text(text)]).into())
+                }
+                "structured" => Ok(CallToolResult::structured(json!({"answer": 42})).into()),
+                "tool_error" => {
+                    Ok(CallToolResult::error(vec![ContentBlock::text("invalid query")]).into())
+                }
+                "delay" => {
+                    self.delay_started.notify_one();
+                    context.ct.cancelled().await;
+                    Ok(CallToolResult::success(vec![ContentBlock::text("cancelled")]).into())
+                }
+                "protocol_error" => Err(McpError::internal_error(
+                    "test transport/protocol failure",
+                    None,
+                )),
+                _ => Err(McpError::invalid_params("unknown test tool", None)),
+            }
+        }
+    }
+
+    pub(crate) struct TestServer {
+        pub(crate) url: String,
+        cancellation: CancellationToken,
+        pub(crate) delay_started: Arc<Notify>,
+        task: Option<tokio::task::JoinHandle<()>>,
+    }
+
+    impl Drop for TestServer {
+        fn drop(&mut self) {
+            self.cancellation.cancel();
+        }
+    }
+
+    impl TestServer {
+        async fn shutdown(mut self) {
+            self.cancellation.cancel();
+            if let Some(task) = self.task.take() {
+                task.await.unwrap();
+            }
+        }
+    }
+
+    pub(crate) async fn spawn_server(legacy: bool) -> TestServer {
+        let cancellation = CancellationToken::new();
+        let delay_started = Arc::new(Notify::new());
+        let handler = TestMcpHandler {
+            legacy,
+            delay_started: Arc::clone(&delay_started),
+        };
+        let config = StreamableHttpServerConfig::default()
+            .with_legacy_session_mode(legacy)
+            .with_json_response(true)
+            .with_cancellation_token(cancellation.child_token());
+        let service: StreamableHttpService<TestMcpHandler, LocalSessionManager> =
+            StreamableHttpService::new(move || Ok(handler.clone()), Default::default(), config);
+        let router = Router::new().nest_service("/mcp", service);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn({
+            let cancellation = cancellation.clone();
+            async move {
+                let _ = axum::serve(listener, router)
+                    .with_graceful_shutdown(async move { cancellation.cancelled_owned().await })
+                    .await;
+            }
+        });
+        TestServer {
+            url: format!("http://{address}/mcp"),
+            cancellation,
+            delay_started,
+            task: Some(task),
+        }
+    }
+
+    fn tool_call(name: &str, arguments: Value) -> crate::tool::ToolCall {
+        crate::tool::ToolCall {
+            id: format!("call-{name}"),
+            name: name.to_owned(),
+            arguments,
+        }
+    }
+
+    #[test]
+    fn server_url_accepts_only_http_and_https() {
+        assert!(validate_server_url("http://10.0.2.2:8000/mcp").is_ok());
+        assert!(validate_server_url("https://example.com/mcp").is_ok());
+        assert!(validate_server_url("file:///tmp/mcp").is_err());
+        assert!(validate_server_url("javascript:alert(1)").is_err());
+        assert!(validate_server_url("https://secret@example.com/mcp").is_err());
+    }
+
+    #[test]
+    fn input_required_and_task_results_fail_explicitly() {
+        let input_error = map_call_response(
+            "interactive",
+            CallToolResponse::InputRequired(InputRequiredResult::new(
+                None,
+                Some("state".to_owned()),
+            )),
+        )
+        .unwrap_err();
+        assert!(input_error.message.contains("interactive input"));
+
+        let task_error = map_call_response(
+            "background",
+            CallToolResponse::Task(CreateTaskResult::new(Task::new(
+                "task-1",
+                TaskStatus::Working,
+                "2026-09-02T00:00:00Z",
+                "2026-09-02T00:00:00Z",
+            ))),
+        )
+        .unwrap_err();
+        assert!(task_error.message.contains("long-running task"));
+    }
+
+    #[tokio::test]
+    async fn modern_connect_paginates_maps_results_and_disconnects_atomically() {
+        let server = spawn_server(false).await;
+        let runtime = ToolRuntime::empty();
+        let client = McpClient::new(McpConfig {
+            enabled: true,
+            server_url: server.url.clone(),
+        });
+
+        let status = client.connect(&runtime).await.unwrap();
+        assert_eq!(status.state, McpConnectionState::Connected);
+        assert_eq!(status.protocol_version.as_deref(), Some("2026-07-28"));
+        assert_eq!(status.tool_count, 5);
+        assert_eq!(runtime.definitions().len(), 5);
+
+        assert_eq!(
+            runtime
+                .execute(
+                    &tool_call("structured", json!({})),
+                    CancellationToken::new(),
+                )
+                .await
+                .unwrap(),
+            ToolExecution::Result(ToolResult::Success {
+                output: json!({"answer": 42})
+            })
+        );
+        assert_eq!(
+            runtime
+                .execute(
+                    &tool_call("echo", json!({"text": "hello"})),
+                    CancellationToken::new(),
+                )
+                .await
+                .unwrap(),
+            ToolExecution::Result(ToolResult::Success {
+                output: json!({
+                    "content": [{"type": "text", "text": "hello"}]
+                })
+            })
+        );
+        assert!(matches!(
+            runtime
+                .execute(
+                    &tool_call("tool_error", json!({})),
+                    CancellationToken::new(),
+                )
+                .await,
+            Ok(ToolExecution::Result(ToolResult::Failure {
+                error: ToolError { message, .. }
+            })) if message == "invalid query"
+        ));
+
+        let status = client.disconnect(&runtime).await.unwrap();
+        assert_eq!(status.state, McpConnectionState::Disconnected);
+        assert!(runtime.definitions().is_empty());
+
+        let status = client.connect(&runtime).await.unwrap();
+        assert_eq!(status.state, McpConnectionState::Connected);
+        assert_eq!(status.tool_count, 5);
+        assert_eq!(runtime.definitions().len(), 5);
+    }
+
+    #[tokio::test]
+    async fn auto_lifecycle_falls_back_to_legacy_initialize() {
+        let server = spawn_server(true).await;
+        let runtime = ToolRuntime::empty();
+        let client = McpClient::new(McpConfig {
+            enabled: true,
+            server_url: server.url.clone(),
+        });
+
+        let status = client.connect(&runtime).await.unwrap();
+        assert_eq!(status.protocol_version.as_deref(), Some("2025-11-25"));
+        assert_eq!(status.tool_count, 5);
+    }
+
+    #[tokio::test]
+    async fn collision_rejects_the_entire_remote_snapshot() {
+        let server = spawn_server(false).await;
+        let runtime = ToolRuntime::with_echo();
+        let client = McpClient::new(McpConfig {
+            enabled: true,
+            server_url: server.url.clone(),
+        });
+
+        let error = client.connect(&runtime).await.unwrap_err();
+        assert!(error.message.contains("Duplicate tool name"));
+        assert_eq!(runtime.definitions().len(), 1);
+        assert_eq!(runtime.definitions()[0].name, "echo");
+        assert_eq!(client.status().await.state, McpConnectionState::Error);
+    }
+
+    #[tokio::test]
+    async fn transport_failure_is_a_fatal_tool_error() {
+        let server = spawn_server(false).await;
+        let runtime = ToolRuntime::empty();
+        let client = McpClient::new(McpConfig {
+            enabled: true,
+            server_url: server.url.clone(),
+        });
+        client.connect(&runtime).await.unwrap();
+        server.shutdown().await;
+
+        let error = runtime
+            .execute(
+                &tool_call("echo", json!({"text": "unreachable"})),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind, crate::tool::ToolErrorKind::Execution);
+        assert_eq!(error.message, "Could not execute the MCP tool.");
+        assert!(
+            error
+                .debug_context
+                .contains("rmcp tools/call failed for echo")
+        );
+    }
+
+    #[tokio::test]
+    async fn cancellation_stops_waiting_and_sends_the_sdk_cancel_signal() {
+        let server = spawn_server(false).await;
+        let runtime = Arc::new(ToolRuntime::empty());
+        let client = McpClient::new(McpConfig {
+            enabled: true,
+            server_url: server.url.clone(),
+        });
+        client.connect(&runtime).await.unwrap();
+        let cancellation = CancellationToken::new();
+        let task_runtime = Arc::clone(&runtime);
+        let task_cancellation = cancellation.clone();
+        let task = tokio::spawn(async move {
+            task_runtime
+                .execute(&tool_call("delay", json!({})), task_cancellation)
+                .await
+        });
+        server.delay_started.notified().await;
+        cancellation.cancel();
+        assert_eq!(task.await.unwrap().unwrap(), ToolExecution::Cancelled);
+    }
+}

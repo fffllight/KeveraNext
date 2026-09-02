@@ -290,14 +290,12 @@ fn replay_assistant(
             CanonicalMessagePart::ToolResult {
                 call_id,
                 name,
-                result: ToolResult::Success { output },
-            } => Some((call_id.clone(), (name.clone(), output.clone()))),
-            CanonicalMessagePart::Text(_)
-            | CanonicalMessagePart::ToolCall(_)
-            | CanonicalMessagePart::ToolResult {
-                result: ToolResult::Failure { .. },
-                ..
-            } => None,
+                result,
+            } => Some((
+                call_id.clone(),
+                (name.clone(), canonical_tool_result_value(result)),
+            )),
+            CanonicalMessagePart::Text(_) | CanonicalMessagePart::ToolCall(_) => None,
         })
         .collect::<HashMap<_, _>>();
     if !provider_steps.is_empty() {
@@ -333,16 +331,23 @@ fn replay_assistant(
             CanonicalMessagePart::ToolResult {
                 call_id,
                 name,
-                result: ToolResult::Success { output },
-            } => replayed.push(function_result(call_id, name, output)?),
-            CanonicalMessagePart::Text(_)
-            | CanonicalMessagePart::ToolResult {
-                result: ToolResult::Failure { .. },
-                ..
-            } => {}
+                result,
+            } => replayed.push(function_result(
+                call_id,
+                name,
+                &canonical_tool_result_value(result),
+            )?),
+            CanonicalMessagePart::Text(_) => {}
         }
     }
     Ok(replayed)
+}
+
+fn canonical_tool_result_value(result: &ToolResult) -> serde_json::Value {
+    match result {
+        ToolResult::Success { output } => output.clone(),
+        ToolResult::Failure { error } => serde_json::json!({"error": error}),
+    }
 }
 
 fn function_result(

@@ -12,6 +12,7 @@ use crate::{
     api::{GenerationEvent, ToolStateView},
     domain::{GenerationStatus, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
+    mcp::{McpClient, McpConfig, McpStatus},
     provider::{
         CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole,
         GeminiInteractionsConfig, GeminiInteractionsProvider, MockProvider,
@@ -19,7 +20,7 @@ use crate::{
         ProviderContinuation, ProviderEvent, TokenUsage,
     },
     storage::Storage,
-    tool::{ToolExecution, ToolResult, ToolRunStatus, ToolRuntime},
+    tool::{ToolError, ToolExecution, ToolResult, ToolRunStatus, ToolRuntime},
 };
 
 const MAX_TOOL_ITERATIONS: usize = 8;
@@ -46,6 +47,7 @@ pub struct CoreInner {
     pub storage: Arc<Storage>,
     executor: GenerationExecutor,
     tool_runtime: Arc<ToolRuntime>,
+    mcp_client: McpClient,
     provider: Mutex<ActiveProvider>,
     sessions: Mutex<HashMap<String, SessionControl>>,
 }
@@ -79,6 +81,7 @@ impl CoreInner {
         storage: Storage,
         enable_debug_tools: bool,
     ) -> Result<Self, CoreError> {
+        let mcp_config = storage.load_mcp_config()?;
         Ok(Self {
             storage: Arc::new(storage),
             executor: GenerationExecutor::new()?,
@@ -87,6 +90,7 @@ impl CoreInner {
             } else {
                 ToolRuntime::empty()
             }),
+            mcp_client: McpClient::new(mcp_config),
             provider: Mutex::new(ActiveProvider {
                 instance: Arc::new(MockProvider::default()),
                 summary: ProviderSummary {
@@ -293,6 +297,62 @@ impl CoreInner {
         }
         Ok(cancelled)
     }
+
+    pub async fn mcp_status(&self) -> McpStatus {
+        self.mcp_client.status().await
+    }
+
+    pub async fn configure_mcp(
+        &self,
+        enabled: bool,
+        server_url: String,
+    ) -> Result<McpStatus, CoreError> {
+        self.ensure_no_active_generation()?;
+        let config = McpConfig {
+            enabled,
+            server_url: server_url.trim().to_owned(),
+        };
+        if enabled || !config.server_url.is_empty() {
+            crate::mcp::validate_config(&config).map_err(core_tool_error)?;
+        }
+        self.storage.save_mcp_config(&config)?;
+        Ok(self.mcp_client.configure(config, &self.tool_runtime).await)
+    }
+
+    pub async fn connect_mcp(&self) -> Result<McpStatus, CoreError> {
+        self.ensure_no_active_generation()?;
+        self.mcp_client
+            .connect(&self.tool_runtime)
+            .await
+            .map_err(core_tool_error)
+    }
+
+    pub async fn disconnect_mcp(&self) -> Result<McpStatus, CoreError> {
+        self.ensure_no_active_generation()?;
+        self.mcp_client
+            .disconnect(&self.tool_runtime)
+            .await
+            .map_err(core_tool_error)
+    }
+
+    fn ensure_no_active_generation(&self) -> Result<(), CoreError> {
+        if self
+            .sessions
+            .lock()
+            .map_err(|_| CoreError::internal("generation controls lock was poisoned"))?
+            .is_empty()
+        {
+            Ok(())
+        } else {
+            Err(CoreError::invalid_input(
+                "MCP settings cannot change during generation.",
+            ))
+        }
+    }
+}
+
+fn core_tool_error(error: ToolError) -> CoreError {
+    CoreError::tool(error.message, error.debug_context)
 }
 
 enum GenerationExecutor {
@@ -518,7 +578,7 @@ async fn run_session(
                         });
 
                         match tool_runtime.execute(&call, cancellation.clone()).await {
-                            ToolExecution::Cancelled => {
+                            Ok(ToolExecution::Cancelled) => {
                                 if let Err(error) = storage.finish_tool_run(
                                     &tool_run.id,
                                     ToolRunStatus::Cancelled,
@@ -536,7 +596,7 @@ async fn run_session(
                                 );
                                 return;
                             }
-                            ToolExecution::Result(result @ ToolResult::Success { .. }) => {
+                            Ok(ToolExecution::Result(result @ ToolResult::Success { .. })) => {
                                 if let Err(error) = storage.finish_tool_run(
                                     &tool_run.id,
                                     ToolRunStatus::Completed,
@@ -564,11 +624,7 @@ async fn run_session(
                                     status: ToolStateView::Completed,
                                 });
                             }
-                            ToolExecution::Result(result @ ToolResult::Failure { .. }) => {
-                                let tool_error = match &result {
-                                    ToolResult::Failure { error } => error.clone(),
-                                    ToolResult::Success { .. } => unreachable!(),
-                                };
+                            Ok(ToolExecution::Result(result @ ToolResult::Failure { .. })) => {
                                 if let Err(storage_error) = storage.finish_tool_run(
                                     &tool_run.id,
                                     ToolRunStatus::Failed,
@@ -588,12 +644,28 @@ async fn run_session(
                                     tool_name: call.name,
                                     status: ToolStateView::Failed,
                                 });
+                            }
+                            Err(tool_error) => {
+                                if let Err(storage_error) = storage.finish_tool_run(
+                                    &tool_run.id,
+                                    ToolRunStatus::Failed,
+                                    None,
+                                ) {
+                                    sink.add_error(storage_error);
+                                    return;
+                                }
+                                sink.add(GenerationEvent::ToolStateUpdated {
+                                    generation_id: generation_id.clone(),
+                                    tool_run_id: tool_run.id,
+                                    tool_name: call.name,
+                                    status: ToolStateView::Failed,
+                                });
                                 finish_failed(
                                     &storage,
                                     &generation_id,
                                     &assistant_message_id,
                                     &mut parts,
-                                    CoreError::tool(&tool_error.message, &tool_error.debug_context),
+                                    core_tool_error(tool_error),
                                     &sink,
                                 );
                                 return;
@@ -1726,6 +1798,274 @@ mod tests {
                         ..
                     }
             ));
+        }
+    }
+
+    #[tokio::test]
+    async fn openai_and_gemini_share_one_connected_mcp_tool_registration() {
+        let mcp_server = crate::mcp::tests::spawn_server(false).await;
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let openai_conversation = storage.create_conversation("OpenAI MCP").unwrap().id;
+        let gemini_conversation = storage.create_conversation("Gemini MCP").unwrap().id;
+        let core = Arc::new(CoreInner::new_with_debug_tools(storage, false).unwrap());
+        core.configure_mcp(true, mcp_server.url.clone())
+            .await
+            .unwrap();
+        core.connect_mcp().await.unwrap();
+        assert_eq!(
+            core.tool_runtime
+                .definitions()
+                .iter()
+                .filter(|definition| definition.name == "echo")
+                .count(),
+            1
+        );
+
+        let mut openai = sequence_test_server(vec![
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(
+                    Duration::ZERO,
+                    openai_tool_turn(&[(
+                        "call-phase6b-openai",
+                        "echo",
+                        serde_json::json!({"text": "shared"}),
+                    )]),
+                )],
+            },
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(Duration::ZERO, openai_success("phase6b-openai-ok"))],
+            },
+        ])
+        .await;
+        configure_network(&core, openai.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_generation(
+            openai_conversation,
+            "use remote echo".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::Completed { .. } => break,
+                GenerationEvent::Failed { error, .. } => {
+                    panic!("unexpected OpenAI MCP failure: {error:?}")
+                }
+                _ => {}
+            }
+        }
+        let _ = openai.requests.recv().await.unwrap();
+        let openai_continuation = request_json(&openai.requests.recv().await.unwrap());
+        assert!(openai_continuation.to_string().contains("shared"));
+
+        let mut gemini = sequence_test_server(vec![
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(
+                    Duration::ZERO,
+                    gemini_tool_turn(
+                        "call-phase6b-gemini",
+                        "echo",
+                        &serde_json::json!({"text": "shared"}),
+                        "sig-phase6b",
+                    ),
+                )],
+            },
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(Duration::ZERO, gemini_success("phase6b-gemini-ok", None))],
+            },
+        ])
+        .await;
+        configure_gemini_test(&core, gemini.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_generation(
+            gemini_conversation,
+            "use remote echo".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::Completed { .. } => break,
+                GenerationEvent::Failed { error, .. } => {
+                    panic!("unexpected Gemini MCP failure: {error:?}")
+                }
+                _ => {}
+            }
+        }
+        let _ = gemini.requests.recv().await.unwrap();
+        let gemini_continuation = request_json(&gemini.requests.recv().await.unwrap());
+        assert!(gemini_continuation.to_string().contains("shared"));
+        assert_eq!(core.mcp_status().await.tool_count, 5);
+    }
+
+    #[tokio::test]
+    async fn mcp_tool_error_continues_but_protocol_error_is_fatal() {
+        let mcp_server = crate::mcp::tests::spawn_server(false).await;
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let tool_error_conversation = storage.create_conversation("Tool error").unwrap().id;
+        let protocol_error_conversation = storage.create_conversation("Protocol error").unwrap().id;
+        let core = Arc::new(CoreInner::new_with_debug_tools(storage, false).unwrap());
+        core.configure_mcp(true, mcp_server.url.clone())
+            .await
+            .unwrap();
+        core.connect_mcp().await.unwrap();
+
+        let mut tool_error_provider = sequence_test_server(vec![
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(
+                    Duration::ZERO,
+                    openai_tool_turn(&[("call-tool-error", "tool_error", serde_json::json!({}))]),
+                )],
+            },
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(Duration::ZERO, openai_success("recovered-from-tool-error"))],
+            },
+        ])
+        .await;
+        configure_network(&core, tool_error_provider.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                tool_error_conversation,
+                "call a failing tool".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::Completed { .. } => break,
+                GenerationEvent::Failed { error, .. } => {
+                    panic!("tool-level MCP failure ended generation: {error:?}")
+                }
+                _ => {}
+            }
+        }
+        let _ = tool_error_provider.requests.recv().await.unwrap();
+        let continuation = request_json(&tool_error_provider.requests.recv().await.unwrap());
+        assert!(continuation.to_string().contains("invalid query"));
+        let runs = core.storage.load_tool_runs(&generation_id).unwrap();
+        assert_eq!(runs[0].status, ToolRunStatus::Failed);
+        assert!(matches!(runs[0].result, Some(ToolResult::Failure { .. })));
+
+        let protocol_error_provider = sequence_test_server(vec![TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![(
+                Duration::ZERO,
+                openai_tool_turn(&[(
+                    "call-protocol-error",
+                    "protocol_error",
+                    serde_json::json!({}),
+                )]),
+            )],
+        }])
+        .await;
+        configure_network(&core, protocol_error_provider.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                protocol_error_conversation,
+                "call a broken tool".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        let error = loop {
+            if let GenerationEvent::Failed { error, .. } = next_event(&mut receiver).await {
+                break error;
+            }
+        };
+        assert_eq!(error.kind, crate::error::CoreErrorKind::Tool);
+        let runs = core.storage.load_tool_runs(&generation_id).unwrap();
+        assert_eq!(runs[0].status, ToolRunStatus::Failed);
+        assert!(runs[0].result.is_none());
+    }
+
+    #[tokio::test]
+    async fn cancelling_an_mcp_call_never_sends_a_late_provider_continuation() {
+        let mcp_server = crate::mcp::tests::spawn_server(false).await;
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let conversation_id = storage.create_conversation("Cancel MCP").unwrap().id;
+        let core = Arc::new(CoreInner::new_with_debug_tools(storage, false).unwrap());
+        core.configure_mcp(true, mcp_server.url.clone())
+            .await
+            .unwrap();
+        core.connect_mcp().await.unwrap();
+        let mut provider = sequence_test_server(vec![TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![(
+                Duration::ZERO,
+                openai_tool_turn(&[("call-delay", "delay", serde_json::json!({}))]),
+            )],
+        }])
+        .await;
+        configure_network(&core, provider.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                conversation_id.clone(),
+                "wait remotely".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        loop {
+            if matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::ToolStateUpdated {
+                    status: ToolStateView::Running,
+                    ..
+                }
+            ) {
+                break;
+            }
+        }
+        mcp_server.delay_started.notified().await;
+        assert!(core.cancel_generation(&generation_id).unwrap());
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::Cancelled { .. } => break,
+                GenerationEvent::Completed { .. } => {
+                    panic!("cancelled MCP generation completed")
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(
+            core.storage.load_tool_runs(&generation_id).unwrap()[0].status,
+            ToolRunStatus::Cancelled
+        );
+        assert_eq!(
+            core.storage.load_messages(&conversation_id).unwrap()[1].status,
+            MessageStatus::Cancelled
+        );
+        let _ = provider.requests.recv().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(provider.requests.try_recv().is_err());
+        while let Ok(event) = receiver.try_recv() {
+            assert!(!matches!(event, GenerationEvent::Completed { .. }));
         }
     }
 

@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::{
     domain::{Conversation, GenerationStatus, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
+    mcp::McpConfig,
     provider::ProviderContinuation,
     tool::{ToolCall, ToolResult, ToolRun, ToolRunStatus},
 };
@@ -83,7 +84,14 @@ impl Storage {
                result_json TEXT,
                created_at_ms INTEGER NOT NULL,
                completed_at_ms INTEGER
-             );",
+             );
+             CREATE TABLE IF NOT EXISTS mcp_config (
+               id INTEGER PRIMARY KEY CHECK(id = 1),
+               enabled INTEGER NOT NULL,
+               server_url TEXT NOT NULL
+             );
+             INSERT OR IGNORE INTO mcp_config(id, enabled, server_url)
+             VALUES (1, 0, '');",
         )?;
 
         let storage = Self {
@@ -174,6 +182,29 @@ impl Storage {
             });
         }
         Ok(messages)
+    }
+
+    pub(crate) fn load_mcp_config(&self) -> Result<McpConfig, CoreError> {
+        self.lock()?
+            .query_row(
+                "SELECT enabled, server_url FROM mcp_config WHERE id = 1",
+                [],
+                |row| {
+                    Ok(McpConfig {
+                        enabled: row.get::<_, i64>(0)? != 0,
+                        server_url: row.get(1)?,
+                    })
+                },
+            )
+            .map_err(Into::into)
+    }
+
+    pub(crate) fn save_mcp_config(&self, config: &McpConfig) -> Result<(), CoreError> {
+        self.lock()?.execute(
+            "UPDATE mcp_config SET enabled = ?1, server_url = ?2 WHERE id = 1",
+            params![i64::from(config.enabled), config.server_url],
+        )?;
+        Ok(())
     }
 
     pub fn load_provider_continuations(
@@ -821,5 +852,28 @@ mod tests {
             run.status == ToolRunStatus::Interrupted && run.completed_at_ms.is_some()
         }));
         assert!(runs.iter().all(|run| run.result.is_none()));
+    }
+
+    #[test]
+    fn mcp_config_survives_reopen_without_transport_state() {
+        let directory = tempfile::tempdir().unwrap();
+        {
+            let storage = Storage::open(directory.path()).unwrap();
+            assert_eq!(storage.load_mcp_config().unwrap(), McpConfig::default());
+            storage
+                .save_mcp_config(&McpConfig {
+                    enabled: true,
+                    server_url: "http://10.0.2.2:8000/mcp".to_owned(),
+                })
+                .unwrap();
+        }
+        let reopened = Storage::open(directory.path()).unwrap();
+        assert_eq!(
+            reopened.load_mcp_config().unwrap(),
+            McpConfig {
+                enabled: true,
+                server_url: "http://10.0.2.2:8000/mcp".to_owned(),
+            }
+        );
     }
 }

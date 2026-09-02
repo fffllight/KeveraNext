@@ -1,4 +1,10 @@
-use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    future::Future,
+    pin::Pin,
+    sync::{Arc, RwLock},
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -45,7 +51,10 @@ pub enum ToolErrorKind {
 }
 
 impl ToolError {
-    fn invalid_arguments(message: impl Into<String>, context: impl Into<String>) -> Self {
+    pub(crate) fn invalid_arguments(
+        message: impl Into<String>,
+        context: impl Into<String>,
+    ) -> Self {
         Self {
             kind: ToolErrorKind::InvalidArguments,
             message: message.into(),
@@ -53,7 +62,7 @@ impl ToolError {
         }
     }
 
-    fn execution(message: impl Into<String>, context: impl Into<String>) -> Self {
+    pub(crate) fn execution(message: impl Into<String>, context: impl Into<String>) -> Self {
         Self {
             kind: ToolErrorKind::Execution,
             message: message.into(),
@@ -128,7 +137,7 @@ pub struct ToolRun {
 }
 
 pub(crate) type ToolFuture =
-    Pin<Box<dyn Future<Output = Result<Value, ToolError>> + Send + 'static>>;
+    Pin<Box<dyn Future<Output = Result<ToolExecution, ToolError>> + Send + 'static>>;
 
 pub(crate) trait Tool: Send + Sync {
     fn definition(&self) -> ToolDefinition;
@@ -142,8 +151,14 @@ pub(crate) enum ToolExecution {
 }
 
 #[derive(Default)]
+struct ToolRegistry {
+    fixed: HashMap<String, Arc<dyn Tool>>,
+    dynamic: HashMap<String, Arc<dyn Tool>>,
+}
+
+#[derive(Default)]
 pub(crate) struct ToolRuntime {
-    tools: HashMap<String, Arc<dyn Tool>>,
+    registry: RwLock<ToolRegistry>,
 }
 
 impl ToolRuntime {
@@ -152,18 +167,66 @@ impl ToolRuntime {
     }
 
     pub(crate) fn with_echo() -> Self {
-        let mut runtime = Self::empty();
-        runtime.register(Arc::new(EchoTool::new()));
+        let runtime = Self::empty();
+        runtime.register_fixed(Arc::new(EchoTool::new())).unwrap();
         runtime
     }
 
-    pub(crate) fn register(&mut self, tool: Arc<dyn Tool>) {
+    pub(crate) fn register_fixed(&self, tool: Arc<dyn Tool>) -> Result<(), ToolError> {
         let definition = tool.definition();
-        self.tools.insert(definition.name, tool);
+        let mut registry = self.registry.write().map_err(|_| {
+            ToolError::execution(
+                "Tool registry is unavailable.",
+                "tool registry write lock was poisoned",
+            )
+        })?;
+        if registry.fixed.contains_key(&definition.name)
+            || registry.dynamic.contains_key(&definition.name)
+        {
+            return Err(duplicate_tool_error(&definition.name));
+        }
+        registry.fixed.insert(definition.name, tool);
+        Ok(())
+    }
+
+    pub(crate) fn replace_dynamic(&self, tools: Vec<Arc<dyn Tool>>) -> Result<(), ToolError> {
+        let mut replacement = HashMap::with_capacity(tools.len());
+        for tool in tools {
+            let name = tool.definition().name;
+            if replacement.insert(name.clone(), tool).is_some() {
+                return Err(duplicate_tool_error(&name));
+            }
+        }
+        let mut registry = self.registry.write().map_err(|_| {
+            ToolError::execution(
+                "Tool registry is unavailable.",
+                "tool registry write lock was poisoned",
+            )
+        })?;
+        if let Some(name) = replacement
+            .keys()
+            .find(|name| registry.fixed.contains_key(*name))
+        {
+            return Err(duplicate_tool_error(name));
+        }
+        registry.dynamic = replacement;
+        Ok(())
+    }
+
+    pub(crate) fn clear_dynamic(&self) -> Result<(), ToolError> {
+        self.replace_dynamic(Vec::new())
     }
 
     pub(crate) fn definitions(&self) -> Vec<ToolDefinition> {
-        let mut definitions: Vec<_> = self.tools.values().map(|tool| tool.definition()).collect();
+        let Ok(registry) = self.registry.read() else {
+            return Vec::new();
+        };
+        let mut definitions: Vec<_> = registry
+            .fixed
+            .values()
+            .chain(registry.dynamic.values())
+            .map(|tool| tool.definition())
+            .collect();
         definitions.sort_by(|left, right| left.name.cmp(&right.name));
         definitions
     }
@@ -172,23 +235,32 @@ impl ToolRuntime {
         &self,
         call: &ToolCall,
         cancellation: CancellationToken,
-    ) -> ToolExecution {
-        let Some(tool) = self.tools.get(&call.name).cloned() else {
-            return ToolExecution::Result(ToolResult::Failure {
-                error: ToolError::not_found(&call.name),
-            });
+    ) -> Result<ToolExecution, ToolError> {
+        let tool = {
+            let registry = self.registry.read().map_err(|_| {
+                ToolError::execution(
+                    "Tool registry is unavailable.",
+                    "tool registry read lock was poisoned",
+                )
+            })?;
+            registry
+                .fixed
+                .get(&call.name)
+                .or_else(|| registry.dynamic.get(&call.name))
+                .cloned()
         };
-
-        let future = tool.execute(call.arguments.clone(), cancellation.clone());
-        tokio::select! {
-            biased;
-            () = cancellation.cancelled() => ToolExecution::Cancelled,
-            result = future => ToolExecution::Result(match result {
-                Ok(output) => ToolResult::Success { output },
-                Err(error) => ToolResult::Failure { error },
-            }),
-        }
+        let Some(tool) = tool else {
+            return Err(ToolError::not_found(&call.name));
+        };
+        tool.execute(call.arguments.clone(), cancellation).await
     }
+}
+
+fn duplicate_tool_error(name: &str) -> ToolError {
+    ToolError::execution(
+        format!("Duplicate tool name '{name}'."),
+        format!("tool registry already contains {name}"),
+    )
 }
 
 #[derive(Clone, Debug, Default)]
@@ -217,6 +289,7 @@ impl Tool for EchoTool {
                 "properties": {
                     "text": { "type": "string" },
                     "fail": { "type": "boolean" },
+                    "return_failure": { "type": "boolean" },
                     "delay_ms": { "type": "integer", "minimum": 0 }
                 },
                 "required": ["text"],
@@ -249,6 +322,15 @@ impl Tool for EchoTool {
                     )
                 })?,
             };
+            let return_failure = match object.get("return_failure") {
+                None => false,
+                Some(value) => value.as_bool().ok_or_else(|| {
+                    ToolError::invalid_arguments(
+                        "Echo input field 'return_failure' must be a boolean.",
+                        "echo return_failure control had the wrong type",
+                    )
+                })?,
+            };
             let input_delay_ms = match object.get("delay_ms") {
                 None => 0,
                 Some(value) => value.as_u64().ok_or_else(|| {
@@ -264,19 +346,13 @@ impl Tool for EchoTool {
                 tokio::select! {
                     biased;
                     () = cancellation.cancelled() => {
-                        return Err(ToolError::execution(
-                            "Echo execution was cancelled.",
-                            "echo delay observed cancellation",
-                        ));
+                        return Ok(ToolExecution::Cancelled);
                     }
                     () = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
                 }
             }
             if cancellation.is_cancelled() {
-                return Err(ToolError::execution(
-                    "Echo execution was cancelled.",
-                    "echo observed cancellation before returning",
-                ));
+                return Ok(ToolExecution::Cancelled);
             }
             if fail {
                 return Err(ToolError::execution(
@@ -284,7 +360,17 @@ impl Tool for EchoTool {
                     "echo fail control was true",
                 ));
             }
-            Ok(json!({ "text": text }))
+            if return_failure {
+                return Ok(ToolExecution::Result(ToolResult::Failure {
+                    error: ToolError::execution(
+                        "Echo returned a tool-level failure.",
+                        "echo return_failure control was true",
+                    ),
+                }));
+            }
+            Ok(ToolExecution::Result(ToolResult::Success {
+                output: json!({ "text": text }),
+            }))
         })
     }
 }
@@ -309,9 +395,9 @@ mod tests {
             runtime
                 .execute(&call(json!({"text": "hello"})), CancellationToken::new())
                 .await,
-            ToolExecution::Result(ToolResult::Success {
+            Ok(ToolExecution::Result(ToolResult::Success {
                 output: json!({"text": "hello"})
-            })
+            }))
         );
     }
 
@@ -323,11 +409,9 @@ mod tests {
             .await;
         assert!(matches!(
             result,
-            ToolExecution::Result(ToolResult::Failure {
-                error: ToolError {
-                    kind: ToolErrorKind::InvalidArguments,
-                    ..
-                }
+            Err(ToolError {
+                kind: ToolErrorKind::InvalidArguments,
+                ..
             })
         ));
     }
@@ -343,19 +427,34 @@ mod tests {
             .await;
         assert!(matches!(
             result,
-            ToolExecution::Result(ToolResult::Failure {
-                error: ToolError {
-                    kind: ToolErrorKind::Execution,
-                    ..
-                }
+            Err(ToolError {
+                kind: ToolErrorKind::Execution,
+                ..
             })
         ));
     }
 
     #[tokio::test]
+    async fn echo_can_return_a_nonfatal_tool_failure() {
+        let runtime = ToolRuntime::with_echo();
+        let result = runtime
+            .execute(
+                &call(json!({"text": "hello", "return_failure": true})),
+                CancellationToken::new(),
+            )
+            .await;
+        assert!(matches!(
+            result,
+            Ok(ToolExecution::Result(ToolResult::Failure { .. }))
+        ));
+    }
+
+    #[tokio::test]
     async fn cancellation_is_distinct_from_failure() {
-        let mut runtime = ToolRuntime::empty();
-        runtime.register(Arc::new(EchoTool::with_delay_ms(100)));
+        let runtime = ToolRuntime::empty();
+        runtime
+            .register_fixed(Arc::new(EchoTool::with_delay_ms(100)))
+            .unwrap();
         let cancellation = CancellationToken::new();
         let task_cancellation = cancellation.clone();
         let task = tokio::spawn(async move {
@@ -365,7 +464,7 @@ mod tests {
         });
         tokio::time::sleep(Duration::from_millis(5)).await;
         cancellation.cancel();
-        assert_eq!(task.await.unwrap(), ToolExecution::Cancelled);
+        assert_eq!(task.await.unwrap(), Ok(ToolExecution::Cancelled));
     }
 
     #[tokio::test]
@@ -383,11 +482,9 @@ mod tests {
             .await;
         assert!(matches!(
             result,
-            ToolExecution::Result(ToolResult::Failure {
-                error: ToolError {
-                    kind: ToolErrorKind::NotFound,
-                    ..
-                }
+            Err(ToolError {
+                kind: ToolErrorKind::NotFound,
+                ..
             })
         ));
     }

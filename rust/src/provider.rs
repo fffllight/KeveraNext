@@ -145,13 +145,17 @@ impl Provider for MockProvider {
         if user_text == "/eof" {
             return Box::pin(async { Ok(Box::pin(stream::empty()) as ProviderStream) });
         }
-        if let Some(ToolResult::Success { output }) = tool_result {
-            events.push(ProviderEvent::TextDelta(format!(
-                "Mock tool response: {}",
-                output
+        if let Some(result) = tool_result {
+            let text = match result {
+                ToolResult::Success { output } => output
                     .get("text")
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or("completed")
+                    .to_owned(),
+                ToolResult::Failure { error } => error.message,
+            };
+            events.push(ProviderEvent::TextDelta(format!(
+                "Mock tool response: {text}"
             )));
             events.push(ProviderEvent::Completed {
                 finish_reason: ProviderFinishReason::Stop,

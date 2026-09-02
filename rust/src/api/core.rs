@@ -5,6 +5,7 @@ use crate::{
     error::CoreError,
     frb_generated::StreamSink,
     generation::{CoreInner, EventSink, ProviderKind, ProviderSummary},
+    mcp::{McpConnectionState, McpStatus},
     storage::Storage,
 };
 
@@ -195,6 +196,29 @@ impl KeveraCore {
         self.inner.configure_gemini(api_key, model).map(Into::into)
     }
 
+    pub async fn mcp_status(&self) -> McpStatusView {
+        self.inner.mcp_status().await.into()
+    }
+
+    pub async fn configure_mcp(
+        &self,
+        enabled: bool,
+        server_url: String,
+    ) -> Result<McpStatusView, CoreError> {
+        self.inner
+            .configure_mcp(enabled, server_url)
+            .await
+            .map(Into::into)
+    }
+
+    pub async fn connect_mcp(&self) -> Result<McpStatusView, CoreError> {
+        self.inner.connect_mcp().await.map(Into::into)
+    }
+
+    pub async fn disconnect_mcp(&self) -> Result<McpStatusView, CoreError> {
+        self.inner.disconnect_mcp().await.map(Into::into)
+    }
+
     pub fn send_message(
         &self,
         conversation_id: String,
@@ -230,6 +254,44 @@ pub struct ProviderSummaryView {
     pub kind: ProviderKindView,
     pub base_url: Option<String>,
     pub model: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum McpConnectionStateView {
+    Disabled,
+    Disconnected,
+    Connecting,
+    Connected,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpStatusView {
+    pub enabled: bool,
+    pub server_url: String,
+    pub state: McpConnectionStateView,
+    pub tool_count: u32,
+    pub protocol_version: Option<String>,
+    pub error: Option<String>,
+}
+
+impl From<McpStatus> for McpStatusView {
+    fn from(value: McpStatus) -> Self {
+        Self {
+            enabled: value.config.enabled,
+            server_url: value.config.server_url,
+            state: match value.state {
+                McpConnectionState::Disabled => McpConnectionStateView::Disabled,
+                McpConnectionState::Disconnected => McpConnectionStateView::Disconnected,
+                McpConnectionState::Connecting => McpConnectionStateView::Connecting,
+                McpConnectionState::Connected => McpConnectionStateView::Connected,
+                McpConnectionState::Error => McpConnectionStateView::Error,
+            },
+            tool_count: value.tool_count.try_into().unwrap_or(u32::MAX),
+            protocol_version: value.protocol_version,
+            error: value.error,
+        }
+    }
 }
 
 impl From<ProviderSummary> for ProviderSummaryView {
