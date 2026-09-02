@@ -49,6 +49,20 @@ Phase 0-11 establishes:
 23. Flutter RP Library (`RpLibraryPage` with Characters, Personas, Presets tabs), Prompt Preset Editor
     (`PromptPresetEditorPage` with Character/Persona removed), and Conversation Profile Dialog
     (`ConversationProfileDialog` with profile bindings and prompt preview).
+24. Single active generation invariant per conversation strictly enforced in Rust Core via
+    atomic pre-mutation `ConversationReservation`, rejecting concurrent generations with
+    `ConversationBusy` before any Stage A SQLite mutations or file imports.
+25. Conversation deletion busy guard (`ensure_conversation_not_busy`) rejecting deletion
+    during active generation.
+26. Parent PromptPreset `updated_at_ms` touch on custom prompt module mutations.
+27. Default PromptPreset uniqueness enforced via SQLite partial unique index (`WHERE is_default = 1`),
+    with migration normalizing multiple defaults to the oldest.
+28. Robust migration handling missing prompt config rows and dropping legacy tables cleanly.
+29. Stale profile preview disabled with helper guidance when unsaved profile changes exist;
+    removed invalid conversation/preset fallbacks in `PromptSettingsPage`.
+30. Physical modularization of `Storage` into `rust/src/storage/{mod, schema, conversation,
+    message, mutation, generation, prompt_library, asset, tool, tests}.rs` maintaining a single
+    `Storage` struct without unnecessary repository abstractions.
 
 ## Acceptance
 
@@ -75,20 +89,21 @@ The milestone is accepted when:
 - retrying failed/interrupted/cancelled messages starts a fresh generation session without stale partial text;
 - editing user message preserves retained assets, imports new image files atomically, and purges orphan files after commit;
 - concurrent mutations during active generation are blocked by the busy guard;
+- at most one active generation per conversation is enforced by Rust Core prior to Stage A DB writes;
 - RP entities are cleanly separated into Character, Persona, and PromptPreset without a monolithic schema;
 - deleting Character/Persona nulls conversation bindings without deleting conversations; deleting a Preset rebinds to Default;
-- Default Prompt Preset cannot be deleted;
+- Default Prompt Preset cannot be deleted and is protected by a partial unique index;
 - duplicating a preset deep-copies its modules with new identities;
-- active generations are isolated against entity edits, and active conversations reject profile switching with `ConversationBusy`;
+- active generations are isolated against entity edits, and active conversations reject profile switching or deletion with `ConversationBusy`;
 - no legacy Kevera backend code, branching trees, candidate swiping, DAGs, or secondary Flutter domain models exist.
 
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
-Current Phase 11 validation passes:
-- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (119 unit tests passed);
-- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (23 widget/unit tests passed);
+Current Phase 11.1 validation passes:
+- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (128 unit tests passed);
+- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (25 widget/unit tests passed);
 - Android unit tests: `./gradlew :app:testDebugUnitTest` (155 actionable tasks executed successfully);
 - SDK 37 debug APK build: `flutter build apk --debug`.
 

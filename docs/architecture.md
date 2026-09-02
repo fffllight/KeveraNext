@@ -54,6 +54,30 @@ persists the assistant parts, any required provider continuation, and terminal
 status before the terminal event is shown to Flutter. On restart, nonterminal
 generations are marked interrupted; they are never treated as still running.
 
+### Active Generation Concurrency & Conversation Reservation
+
+Rust Core strictly guarantees that at most one `GenerationSession` can be active
+for a given conversation at any time:
+
+1. **Pre-mutation reservation**: Before Stage A SQLite mutations (e.g., persisting
+   the user message, truncating history, or importing assets), Core acquires an atomic
+   reservation on the conversation ID in `GenerationState.active_conversations`.
+2. **Immediate rejection**: If the conversation is already generating, concurrent
+   requests (`start_generation`, `edit_user_message_and_regenerate`, `regenerate_assistant`,
+   `retry_generation`) fail synchronously with `CoreErrorKind::ConversationBusy` before
+   any SQLite writes or file system changes take place.
+3. **RAII cleanup**: The reservation is governed by an RAII `ConversationReservation`
+   guard. If input validation, prompt configuration resolution, or network dispatch fails,
+   or if the generation task aborts or completes normally, the reservation is released
+   automatically.
+4. **Conversation deletion busy guard**: Deleting a conversation verifies that no active
+   generation is associated with the conversation (`ensure_conversation_not_busy`),
+   returning `CoreErrorKind::ConversationBusy` if busy.
+5. **Physical storage modularization**: The `Storage` struct implementation is physically
+   partitioned into focused submodules (`rust/src/storage/{mod, schema, conversation,
+   message, mutation, generation, prompt_library, asset, tool, tests}.rs`) without introducing
+   unnecessary repository or service abstractions.
+
 ### Canonical prompt engine
 
 Prompt configuration, conversation history, and provider protocol are separate
