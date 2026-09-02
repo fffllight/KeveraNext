@@ -10,9 +10,11 @@ use tracing::Instrument;
 
 use crate::{
     api::{GenerationEvent, ToolStateView},
-    domain::{GenerationStatus, Message, MessagePart, MessageRole, MessageStatus},
+    context_projection::ContextProjection,
+    domain::{GenerationStatus, MessagePart},
     error::CoreError,
     mcp::{McpClient, McpConfig, McpStatus},
+    prompt::{PromptAssembler, PromptAssembly, PromptInspectionEntry},
     provider::{
         CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole,
         GeminiInteractionsConfig, GeminiInteractionsProvider, MockProvider,
@@ -197,18 +199,47 @@ impl CoreInner {
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
         };
-        let prior_messages = self.storage.load_messages(&conversation_id)?;
-        let continuations = self
-            .storage
-            .load_provider_continuations(&conversation_id, provider_name)?;
-        let messages = canonical_messages(prior_messages, &user_text)?;
         let started = self
             .storage
             .start_generation(&conversation_id, &user_text, provider_name)?;
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
+        let prepared = (|| {
+            let continuations = self
+                .storage
+                .load_provider_continuations(&conversation_id, provider_name)?;
+            let prompt =
+                self.assemble_prompt(&conversation_id, &user_text, Some(&started.user_message_id))?;
+            Ok::<_, CoreError>((continuations, prompt))
+        })();
+        let (continuations, prompt) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                let parts = [MessagePart::Error {
+                    kind: format!("{:?}", error.kind).to_lowercase(),
+                    message: error.user_message.clone(),
+                }];
+                self.storage.finish_generation(
+                    &generation_id,
+                    &assistant_message_id,
+                    GenerationStatus::Failed,
+                    &parts,
+                    Some(&error),
+                )?;
+                sink.add(GenerationEvent::Started {
+                    generation_id: generation_id.clone(),
+                    assistant_message_id: assistant_message_id.clone(),
+                });
+                sink.add(GenerationEvent::Failed {
+                    generation_id: generation_id.clone(),
+                    assistant_message_id,
+                    error,
+                });
+                return Ok(generation_id);
+            }
+        };
         let request = CanonicalGenerationRequest {
-            messages,
+            messages: prompt.messages,
             continuations,
             tool_definitions: self.tool_runtime.definitions(),
             response_message_id: assistant_message_id.clone(),
@@ -269,6 +300,31 @@ impl CoreInner {
             );
         let _ = start_sender.send(());
         Ok(generation_id)
+    }
+
+    pub fn inspect_prompt(
+        &self,
+        conversation_id: &str,
+        current_user_input: &str,
+    ) -> Result<Vec<PromptInspectionEntry>, CoreError> {
+        self.assemble_prompt(conversation_id, current_user_input.trim(), None)
+            .map(|assembly| assembly.inspection)
+    }
+
+    fn assemble_prompt(
+        &self,
+        conversation_id: &str,
+        current_user_input: &str,
+        current_user_message_id: Option<&str>,
+    ) -> Result<PromptAssembly, CoreError> {
+        let configuration = self.storage.load_prompt_configuration()?;
+        let messages = self.storage.load_messages(conversation_id)?;
+        let projected = ContextProjection::project(messages, current_user_message_id)?;
+        Ok(PromptAssembler::assemble(
+            &configuration,
+            projected,
+            current_user_input,
+        ))
     }
 
     pub fn cancel_generation(&self, generation_id: &str) -> Result<bool, CoreError> {
@@ -727,68 +783,6 @@ async fn run_session(
             }
         }
     }
-}
-
-fn canonical_messages(
-    messages: Vec<Message>,
-    user_text: &str,
-) -> Result<Vec<CanonicalMessage>, CoreError> {
-    let mut projected = Vec::new();
-    for message in messages {
-        if message.status != MessageStatus::Complete {
-            continue;
-        }
-        let role = match message.role {
-            MessageRole::System => CanonicalMessageRole::System,
-            MessageRole::User => CanonicalMessageRole::User,
-            MessageRole::Assistant => CanonicalMessageRole::Assistant,
-            MessageRole::Tool => {
-                return Err(CoreError::invalid_input(
-                    "Tool messages are not supported by the current provider runtime.",
-                ));
-            }
-        };
-        let mut parts = Vec::new();
-        for part in message.parts {
-            match part {
-                MessagePart::Text { text } => parts.push(CanonicalMessagePart::Text(text)),
-                MessagePart::NativeReasoning { .. } | MessagePart::TaggedDraft { .. } => {}
-                MessagePart::Error { .. } => {}
-                MessagePart::ToolCall { call } => {
-                    parts.push(CanonicalMessagePart::ToolCall(call));
-                }
-                MessagePart::ToolResult {
-                    call_id,
-                    name,
-                    result,
-                } => parts.push(CanonicalMessagePart::ToolResult {
-                    call_id,
-                    name,
-                    result,
-                }),
-                MessagePart::Image { .. }
-                | MessagePart::File { .. }
-                | MessagePart::Reference { .. } => {
-                    return Err(CoreError::invalid_input(
-                        "The conversation contains content unsupported by this provider phase.",
-                    ));
-                }
-            }
-        }
-        if !parts.is_empty() {
-            projected.push(CanonicalMessage {
-                source_message_id: Some(message.id),
-                role,
-                parts,
-            });
-        }
-    }
-    projected.push(CanonicalMessage {
-        source_message_id: None,
-        role: CanonicalMessageRole::User,
-        parts: vec![CanonicalMessagePart::Text(user_text.to_owned())],
-    });
-    Ok(projected)
 }
 
 fn sync_current_response_message(request: &mut CanonicalGenerationRequest, parts: &[MessagePart]) {
@@ -1308,6 +1302,110 @@ mod tests {
     }
 
     #[test]
+    fn real_prompt_preparation_excludes_private_parts_and_keeps_current_user_once() {
+        let (_directory, core, conversation_id) = test_core();
+        let started = core
+            .storage
+            .start_generation(&conversation_id, "earlier user", "mock")
+            .unwrap();
+        core.storage
+            .finish_generation(
+                &started.generation_id,
+                &started.assistant_message_id,
+                GenerationStatus::Completed,
+                &[
+                    MessagePart::NativeReasoning {
+                        text: "SECRET_CHAIN".to_owned(),
+                    },
+                    MessagePart::TaggedDraft {
+                        text: "PRIVATE_DRAFT".to_owned(),
+                    },
+                    MessagePart::ToolCall {
+                        call: crate::tool::ToolCall {
+                            id: "call-1".to_owned(),
+                            name: "echo".to_owned(),
+                            arguments: serde_json::json!({"schema_marker": "TOOL_INPUT"}),
+                        },
+                    },
+                    MessagePart::ToolResult {
+                        call_id: "call-1".to_owned(),
+                        name: "echo".to_owned(),
+                        result: ToolResult::Success {
+                            output: serde_json::json!({"schema_marker": "TOOL_OUTPUT"}),
+                        },
+                    },
+                    MessagePart::Text {
+                        text: "FINAL".to_owned(),
+                    },
+                ],
+                None,
+            )
+            .unwrap();
+
+        let assembly = core
+            .assemble_prompt(&conversation_id, "current user", None)
+            .unwrap();
+        let rendered = assembly
+            .inspection
+            .iter()
+            .map(|entry| entry.content.as_str())
+            .collect::<Vec<_>>();
+        assert!(rendered.contains(&"earlier user"));
+        assert!(rendered.contains(&"FINAL"));
+        assert_eq!(
+            rendered
+                .iter()
+                .filter(|content| **content == "current user")
+                .count(),
+            1
+        );
+        assert!(rendered.iter().all(|content| {
+            !content.contains("SECRET_CHAIN")
+                && !content.contains("PRIVATE_DRAFT")
+                && !content.contains("TOOL_INPUT")
+                && !content.contains("TOOL_OUTPUT")
+        }));
+    }
+
+    #[test]
+    fn provider_switch_does_not_change_prompt_assembly() {
+        let (_directory, core, conversation_id) = test_core();
+        let mock = core
+            .assemble_prompt(&conversation_id, "same input", None)
+            .unwrap()
+            .messages;
+        core.configure_open_ai_compatible(
+            "https://example.com/v1".to_owned(),
+            "test-secret".to_owned(),
+            "openai-model".to_owned(),
+        )
+        .unwrap();
+        let openai = core
+            .assemble_prompt(&conversation_id, "same input", None)
+            .unwrap()
+            .messages;
+        core.configure_gemini("test-secret".to_owned(), "gemini-model".to_owned())
+            .unwrap();
+        let gemini = core
+            .assemble_prompt(&conversation_id, "same input", None)
+            .unwrap()
+            .messages;
+
+        assert_eq!(mock, openai);
+        assert_eq!(openai, gemini);
+    }
+
+    #[test]
+    fn prompt_inspection_matches_generation_input_normalization() {
+        let (_directory, core, conversation_id) = test_core();
+        let inspection = core
+            .inspect_prompt(&conversation_id, "  current user  ")
+            .unwrap();
+
+        assert_eq!(inspection.last().unwrap().content, "current user");
+    }
+
+    #[test]
     fn production_core_has_no_debug_tools() {
         let directory = tempfile::tempdir().unwrap();
         let core = CoreInner::new_with_debug_tools(Storage::open(directory.path()).unwrap(), false)
@@ -1557,8 +1655,13 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(body).unwrap();
         assert_eq!(json["model"], "test-model");
         assert_eq!(json["stream"], true);
-        assert_eq!(json["messages"][0]["role"], "user");
-        assert_eq!(json["messages"][0]["content"], "hello");
+        assert_eq!(json["messages"][0]["role"], "system");
+        assert_eq!(
+            json["messages"][0]["content"],
+            "[System]\nYou are a helpful assistant."
+        );
+        assert_eq!(json["messages"][1]["role"], "user");
+        assert_eq!(json["messages"][1]["content"], "hello");
         assert!(!client_closed.await.unwrap());
 
         let messages = core.storage.load_messages(&conversation_id).unwrap();
@@ -1634,14 +1737,20 @@ mod tests {
         ));
         let first = request_json(&server.requests.recv().await.unwrap());
         assert_eq!(first["tools"][0]["function"]["name"], "echo");
+        assert!(first["messages"].as_array().unwrap().iter().all(|message| {
+            !message["content"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("Echo text for deterministic tool-runtime tests")
+        }));
         let second = request_json(&server.requests.recv().await.unwrap());
-        assert_eq!(second["messages"][1]["role"], "assistant");
+        assert_eq!(second["messages"][2]["role"], "assistant");
         assert_eq!(
-            second["messages"][1]["tool_calls"][0]["id"],
+            second["messages"][2]["tool_calls"][0]["id"],
             "call-openai-1"
         );
-        assert_eq!(second["messages"][2]["role"], "tool");
-        assert_eq!(second["messages"][2]["tool_call_id"], "call-openai-1");
+        assert_eq!(second["messages"][3]["role"], "tool");
+        assert_eq!(second["messages"][3]["tool_call_id"], "call-openai-1");
 
         let runs = core.storage.load_tool_runs(&generation_id).unwrap();
         assert_eq!(runs.len(), 1);
@@ -2215,9 +2324,10 @@ mod tests {
         );
         let _first = server.requests.recv().await.unwrap();
         let second = request_json(&server.requests.recv().await.unwrap());
-        assert_eq!(second["messages"][0]["role"], "user");
+        assert_eq!(second["messages"][0]["role"], "system");
+        assert_eq!(second["messages"][1]["role"], "user");
         assert_eq!(
-            second["messages"][1]["tool_calls"]
+            second["messages"][2]["tool_calls"]
                 .as_array()
                 .unwrap()
                 .len(),
@@ -2658,7 +2768,12 @@ mod tests {
         assert!(!request.contains("private-sig"));
         let (_, body) = request.split_once("\r\n\r\n").unwrap();
         let json: serde_json::Value = serde_json::from_str(body).unwrap();
-        assert_eq!(json["messages"].as_array().unwrap().len(), 3);
+        let messages = json["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 4);
+        assert_eq!(messages[0]["role"], "system");
+        assert_eq!(messages[1]["role"], "user");
+        assert_eq!(messages[2]["role"], "assistant");
+        assert_eq!(messages[3]["role"], "user");
     }
 
     #[tokio::test]

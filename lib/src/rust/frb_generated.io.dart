@@ -62,6 +62,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CoreError dco_decode_box_autoadd_core_error(dynamic raw);
 
   @protected
+  PromptConfigurationInput dco_decode_box_autoadd_prompt_configuration_input(
+    dynamic raw,
+  );
+
+  @protected
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
 
   @protected
@@ -74,6 +79,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CoreErrorKind dco_decode_core_error_kind(dynamic raw);
 
   @protected
+  CustomPromptModuleView dco_decode_custom_prompt_module_view(dynamic raw);
+
+  @protected
+  ExampleDialogueRoleView dco_decode_example_dialogue_role_view(dynamic raw);
+
+  @protected
+  ExampleDialogueTurnInput dco_decode_example_dialogue_turn_input(dynamic raw);
+
+  @protected
+  ExampleDialogueTurnView dco_decode_example_dialogue_turn_view(dynamic raw);
+
+  @protected
   GenerationEvent dco_decode_generation_event(dynamic raw);
 
   @protected
@@ -83,7 +100,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
   List<ConversationView> dco_decode_list_conversation_view(dynamic raw);
+
+  @protected
+  List<CustomPromptModuleView> dco_decode_list_custom_prompt_module_view(
+    dynamic raw,
+  );
+
+  @protected
+  List<ExampleDialogueTurnInput> dco_decode_list_example_dialogue_turn_input(
+    dynamic raw,
+  );
+
+  @protected
+  List<ExampleDialogueTurnView> dco_decode_list_example_dialogue_turn_view(
+    dynamic raw,
+  );
 
   @protected
   List<MessagePartView> dco_decode_list_message_part_view(dynamic raw);
@@ -93,6 +128,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<PromptInspectionEntryView> dco_decode_list_prompt_inspection_entry_view(
+    dynamic raw,
+  );
 
   @protected
   McpConnectionStateView dco_decode_mcp_connection_state_view(dynamic raw);
@@ -120,6 +160,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  PromptConfigurationInput dco_decode_prompt_configuration_input(dynamic raw);
+
+  @protected
+  PromptConfigurationView dco_decode_prompt_configuration_view(dynamic raw);
+
+  @protected
+  PromptInspectionEntryView dco_decode_prompt_inspection_entry_view(
+    dynamic raw,
+  );
+
+  @protected
+  PromptInspectionView dco_decode_prompt_inspection_view(dynamic raw);
+
+  @protected
+  PromptMessageRoleView dco_decode_prompt_message_role_view(dynamic raw);
 
   @protected
   ProviderKindView dco_decode_provider_kind_view(dynamic raw);
@@ -181,6 +238,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CoreError sse_decode_box_autoadd_core_error(SseDeserializer deserializer);
 
   @protected
+  PromptConfigurationInput sse_decode_box_autoadd_prompt_configuration_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
@@ -193,6 +255,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CoreErrorKind sse_decode_core_error_kind(SseDeserializer deserializer);
 
   @protected
+  CustomPromptModuleView sse_decode_custom_prompt_module_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ExampleDialogueRoleView sse_decode_example_dialogue_role_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ExampleDialogueTurnInput sse_decode_example_dialogue_turn_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ExampleDialogueTurnView sse_decode_example_dialogue_turn_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   GenerationEvent sse_decode_generation_event(SseDeserializer deserializer);
 
   @protected
@@ -202,7 +284,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
   List<ConversationView> sse_decode_list_conversation_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CustomPromptModuleView> sse_decode_list_custom_prompt_module_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ExampleDialogueTurnInput> sse_decode_list_example_dialogue_turn_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ExampleDialogueTurnView> sse_decode_list_example_dialogue_turn_view(
     SseDeserializer deserializer,
   );
 
@@ -216,6 +316,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<PromptInspectionEntryView> sse_decode_list_prompt_inspection_entry_view(
+    SseDeserializer deserializer,
+  );
 
   @protected
   McpConnectionStateView sse_decode_mcp_connection_state_view(
@@ -249,6 +354,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  PromptConfigurationInput sse_decode_prompt_configuration_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PromptConfigurationView sse_decode_prompt_configuration_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PromptInspectionEntryView sse_decode_prompt_inspection_entry_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PromptInspectionView sse_decode_prompt_inspection_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PromptMessageRoleView sse_decode_prompt_message_role_view(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ProviderKindView sse_decode_provider_kind_view(SseDeserializer deserializer);
@@ -322,6 +452,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_prompt_configuration_input(
+    PromptConfigurationInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
 
   @protected
@@ -337,6 +473,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_core_error_kind(CoreErrorKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_custom_prompt_module_view(
+    CustomPromptModuleView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_example_dialogue_role_view(
+    ExampleDialogueRoleView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_example_dialogue_turn_input(
+    ExampleDialogueTurnInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_example_dialogue_turn_view(
+    ExampleDialogueTurnView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_generation_event(
     GenerationEvent self,
     SseSerializer serializer,
@@ -349,8 +509,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_conversation_view(
     List<ConversationView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_custom_prompt_module_view(
+    List<CustomPromptModuleView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_example_dialogue_turn_input(
+    List<ExampleDialogueTurnInput> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_example_dialogue_turn_view(
+    List<ExampleDialogueTurnView> self,
     SseSerializer serializer,
   );
 
@@ -369,6 +550,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prompt_inspection_entry_view(
+    List<PromptInspectionEntryView> self,
     SseSerializer serializer,
   );
 
@@ -413,6 +600,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_prompt_configuration_input(
+    PromptConfigurationInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_prompt_configuration_view(
+    PromptConfigurationView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_prompt_inspection_entry_view(
+    PromptInspectionEntryView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_prompt_inspection_view(
+    PromptInspectionView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_prompt_message_role_view(
+    PromptMessageRoleView self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_provider_kind_view(

@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     fs,
     path::Path,
     sync::{Mutex, MutexGuard},
@@ -12,12 +13,17 @@ use crate::{
     domain::{Conversation, GenerationStatus, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
     mcp::McpConfig,
+    prompt::{
+        CharacterPrompt, CustomPromptModule, ExampleDialogueTurn, PersonaPrompt,
+        PromptConfiguration,
+    },
     provider::ProviderContinuation,
     tool::{ToolCall, ToolResult, ToolRun, ToolRunStatus},
 };
 
 pub struct StartedGeneration {
     pub generation_id: String,
+    pub user_message_id: String,
     pub assistant_message_id: String,
 }
 
@@ -90,8 +96,31 @@ impl Storage {
                enabled INTEGER NOT NULL,
                server_url TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS prompt_configuration (
+               id INTEGER PRIMARY KEY CHECK(id = 1),
+               system_prompt TEXT NOT NULL,
+               character_name TEXT NOT NULL,
+               character_definition TEXT NOT NULL,
+               persona_name TEXT NOT NULL,
+               persona_content TEXT NOT NULL,
+               scenario TEXT NOT NULL,
+               example_dialogue_json TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS prompt_modules (
+               id TEXT PRIMARY KEY,
+               name TEXT NOT NULL,
+               content TEXT NOT NULL,
+               enabled INTEGER NOT NULL,
+               position INTEGER NOT NULL UNIQUE
+             );
              INSERT OR IGNORE INTO mcp_config(id, enabled, server_url)
-             VALUES (1, 0, '');",
+             VALUES (1, 0, '');
+             INSERT OR IGNORE INTO prompt_configuration(
+               id, system_prompt, character_name, character_definition,
+               persona_name, persona_content, scenario, example_dialogue_json
+             ) VALUES (
+               1, 'You are a helpful assistant.', '', '', '', '', '', '[]'
+             );",
         )?;
 
         let storage = Self {
@@ -182,6 +211,232 @@ impl Storage {
             });
         }
         Ok(messages)
+    }
+
+    pub fn load_prompt_configuration(&self) -> Result<PromptConfiguration, CoreError> {
+        let connection = self.lock()?;
+        let (
+            system_prompt,
+            character_name,
+            character_definition,
+            persona_name,
+            persona_content,
+            scenario,
+            example_dialogue_json,
+        ) = connection.query_row(
+            "SELECT system_prompt, character_name, character_definition,
+                    persona_name, persona_content, scenario, example_dialogue_json
+             FROM prompt_configuration WHERE id = 1",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, String>(6)?,
+                ))
+            },
+        )?;
+        let example_dialogue = serde_json::from_str::<Vec<ExampleDialogueTurn>>(
+            &example_dialogue_json,
+        )
+        .map_err(|error| CoreError::storage(format!("invalid example dialogue: {error}")))?;
+        let mut statement = connection.prepare(
+            "SELECT id, name, content, enabled, position
+             FROM prompt_modules ORDER BY position ASC, id ASC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            let order = row.get::<_, i64>(4)?;
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)? != 0,
+                order,
+            ))
+        })?;
+        let custom_modules = rows
+            .map(|row| {
+                let (id, name, content, enabled, order) = row?;
+                let order = u32::try_from(order).map_err(|error| {
+                    CoreError::storage(format!("invalid prompt module position: {error}"))
+                })?;
+                Ok(CustomPromptModule {
+                    id,
+                    name,
+                    content,
+                    enabled,
+                    order,
+                })
+            })
+            .collect::<Result<Vec<_>, CoreError>>()?;
+        let character = (!character_name.is_empty() || !character_definition.is_empty()).then_some(
+            CharacterPrompt {
+                name: character_name,
+                definition: character_definition,
+            },
+        );
+        let persona =
+            (!persona_name.is_empty() || !persona_content.is_empty()).then_some(PersonaPrompt {
+                name: persona_name,
+                content: persona_content,
+            });
+        Ok(PromptConfiguration {
+            system_prompt,
+            character,
+            persona,
+            scenario,
+            example_dialogue,
+            custom_modules,
+        })
+    }
+
+    pub fn save_prompt_fields(&self, configuration: &PromptConfiguration) -> Result<(), CoreError> {
+        let examples = serde_json::to_string(&configuration.example_dialogue)
+            .map_err(|error| CoreError::storage(error.to_string()))?;
+        self.lock()?.execute(
+            "UPDATE prompt_configuration
+             SET system_prompt = ?1,
+                 character_name = ?2,
+                 character_definition = ?3,
+                 persona_name = ?4,
+                 persona_content = ?5,
+                 scenario = ?6,
+                 example_dialogue_json = ?7
+             WHERE id = 1",
+            params![
+                configuration.system_prompt,
+                configuration
+                    .character
+                    .as_ref()
+                    .map(|value| value.name.as_str())
+                    .unwrap_or_default(),
+                configuration
+                    .character
+                    .as_ref()
+                    .map(|value| value.definition.as_str())
+                    .unwrap_or_default(),
+                configuration
+                    .persona
+                    .as_ref()
+                    .map(|value| value.name.as_str())
+                    .unwrap_or_default(),
+                configuration
+                    .persona
+                    .as_ref()
+                    .map(|value| value.content.as_str())
+                    .unwrap_or_default(),
+                configuration.scenario,
+                examples,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_custom_prompt(
+        &self,
+        name: &str,
+        content: &str,
+    ) -> Result<CustomPromptModule, CoreError> {
+        let name = validate_prompt_module_name(name)?;
+        let id = Uuid::new_v4().to_string();
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+        let position = transaction.query_row(
+            "SELECT COALESCE(MAX(position), -1) + 1 FROM prompt_modules",
+            [],
+            |row| row.get::<_, i64>(0),
+        )?;
+        transaction.execute(
+            "INSERT INTO prompt_modules(id, name, content, enabled, position)
+             VALUES (?1, ?2, ?3, 1, ?4)",
+            params![id, name, content, position],
+        )?;
+        transaction.commit()?;
+        Ok(CustomPromptModule {
+            id,
+            name: name.to_owned(),
+            content: content.to_owned(),
+            enabled: true,
+            order: u32::try_from(position).map_err(|error| {
+                CoreError::storage(format!("invalid prompt module position: {error}"))
+            })?,
+        })
+    }
+
+    pub fn update_custom_prompt(
+        &self,
+        id: &str,
+        name: &str,
+        content: &str,
+        enabled: bool,
+    ) -> Result<(), CoreError> {
+        let name = validate_prompt_module_name(name)?;
+        let changed = self.lock()?.execute(
+            "UPDATE prompt_modules
+             SET name = ?2, content = ?3, enabled = ?4
+             WHERE id = ?1",
+            params![id, name, content, i64::from(enabled)],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::invalid_input("Prompt module does not exist."));
+        }
+        Ok(())
+    }
+
+    pub fn delete_custom_prompt(&self, id: &str) -> Result<(), CoreError> {
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+        if transaction.execute("DELETE FROM prompt_modules WHERE id = ?1", [id])? == 0 {
+            return Err(CoreError::invalid_input("Prompt module does not exist."));
+        }
+        renumber_prompt_modules(&transaction)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn reorder_custom_prompts(&self, ordered_ids: &[String]) -> Result<(), CoreError> {
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+        let current_ids = {
+            let mut statement = transaction
+                .prepare("SELECT id FROM prompt_modules ORDER BY position ASC, id ASC")?;
+            statement
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        let requested = ordered_ids.iter().collect::<HashSet<_>>();
+        let current = current_ids.iter().collect::<HashSet<_>>();
+        if ordered_ids.len() != current_ids.len()
+            || requested.len() != ordered_ids.len()
+            || requested != current
+        {
+            return Err(CoreError::invalid_input(
+                "Prompt reorder must contain every module exactly once.",
+            ));
+        }
+        for (position, id) in ordered_ids.iter().enumerate() {
+            transaction.execute(
+                "UPDATE prompt_modules SET position = ?2 WHERE id = ?1",
+                params![id, -(i64::try_from(position).unwrap_or(i64::MAX)) - 1],
+            )?;
+        }
+        for (position, id) in ordered_ids.iter().enumerate() {
+            transaction.execute(
+                "UPDATE prompt_modules SET position = ?2 WHERE id = ?1",
+                params![
+                    id,
+                    i64::try_from(position).map_err(|error| {
+                        CoreError::invalid_input(format!("too many prompt modules: {error}"))
+                    })?
+                ],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(())
     }
 
     pub(crate) fn load_mcp_config(&self) -> Result<McpConfig, CoreError> {
@@ -321,6 +576,7 @@ impl Storage {
         transaction.commit()?;
         Ok(StartedGeneration {
             generation_id,
+            user_message_id,
             assistant_message_id,
         })
     }
@@ -665,6 +921,44 @@ fn insert_parts(
     Ok(())
 }
 
+fn validate_prompt_module_name(name: &str) -> Result<&str, CoreError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(CoreError::invalid_input(
+            "Prompt module name cannot be empty.",
+        ));
+    }
+    Ok(name)
+}
+
+fn renumber_prompt_modules(transaction: &Transaction<'_>) -> Result<(), CoreError> {
+    let ids = {
+        let mut statement =
+            transaction.prepare("SELECT id FROM prompt_modules ORDER BY position ASC, id ASC")?;
+        statement
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    for (position, id) in ids.iter().enumerate() {
+        transaction.execute(
+            "UPDATE prompt_modules SET position = ?2 WHERE id = ?1",
+            params![id, -(i64::try_from(position).unwrap_or(i64::MAX)) - 1],
+        )?;
+    }
+    for (position, id) in ids.iter().enumerate() {
+        transaction.execute(
+            "UPDATE prompt_modules SET position = ?2 WHERE id = ?1",
+            params![
+                id,
+                i64::try_from(position).map_err(|error| {
+                    CoreError::storage(format!("invalid prompt module position: {error}"))
+                })?
+            ],
+        )?;
+    }
+    Ok(())
+}
+
 fn now_ms() -> Result<i64, CoreError> {
     let duration = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -874,6 +1168,133 @@ mod tests {
                 enabled: true,
                 server_url: "http://10.0.2.2:8000/mcp".to_owned(),
             }
+        );
+    }
+
+    #[test]
+    fn prompt_configuration_and_module_order_survive_restart() {
+        let directory = tempfile::tempdir().unwrap();
+        let (a_id, b_id, c_id);
+        {
+            let storage = Storage::open(directory.path()).unwrap();
+            let mut configuration = storage.load_prompt_configuration().unwrap();
+            assert_eq!(configuration.system_prompt, "You are a helpful assistant.");
+            configuration.system_prompt = "系统 👋".to_owned();
+            configuration.character = Some(CharacterPrompt {
+                name: "角色".to_owned(),
+                definition: "第一行\n第二行".to_owned(),
+            });
+            configuration.persona = Some(PersonaPrompt {
+                name: "ユーザー".to_owned(),
+                content: "persona content".to_owned(),
+            });
+            configuration.scenario = "场景".to_owned();
+            configuration.example_dialogue = vec![
+                ExampleDialogueTurn {
+                    role: crate::prompt::ExampleDialogueRole::User,
+                    content: "例子 A".to_owned(),
+                },
+                ExampleDialogueTurn {
+                    role: crate::prompt::ExampleDialogueRole::Assistant,
+                    content: "Example B".to_owned(),
+                },
+            ];
+            storage.save_prompt_fields(&configuration).unwrap();
+
+            let a = storage.add_custom_prompt("A", "alpha").unwrap();
+            let b = storage.add_custom_prompt("B", "beta").unwrap();
+            let c = storage.add_custom_prompt("C", "gamma").unwrap();
+            (a_id, b_id, c_id) = (a.id, b.id, c.id);
+            storage
+                .reorder_custom_prompts(&[c_id.clone(), a_id.clone(), b_id.clone()])
+                .unwrap();
+            storage
+                .update_custom_prompt(&b_id, "B", "beta", false)
+                .unwrap();
+        }
+
+        let reopened = Storage::open(directory.path()).unwrap();
+        let configuration = reopened.load_prompt_configuration().unwrap();
+        assert_eq!(configuration.system_prompt, "系统 👋");
+        assert_eq!(
+            configuration.character.unwrap().definition,
+            "第一行\n第二行"
+        );
+        assert_eq!(configuration.persona.unwrap().name, "ユーザー");
+        assert_eq!(configuration.example_dialogue.len(), 2);
+        assert_eq!(
+            configuration
+                .custom_modules
+                .iter()
+                .map(|module| (module.id.as_str(), module.order, module.enabled))
+                .collect::<Vec<_>>(),
+            vec![
+                (c_id.as_str(), 0, true),
+                (a_id.as_str(), 1, true),
+                (b_id.as_str(), 2, false),
+            ]
+        );
+
+        reopened.delete_custom_prompt(&a_id).unwrap();
+        let after_delete = reopened.load_prompt_configuration().unwrap();
+        assert_eq!(
+            after_delete
+                .custom_modules
+                .iter()
+                .map(|module| (module.id.as_str(), module.order))
+                .collect::<Vec<_>>(),
+            vec![(c_id.as_str(), 0), (b_id.as_str(), 1)]
+        );
+    }
+
+    #[test]
+    fn example_dialogue_does_not_create_conversation_messages() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let conversation = storage.create_conversation("Conversation").unwrap();
+        let mut configuration = storage.load_prompt_configuration().unwrap();
+        configuration.example_dialogue = vec![
+            ExampleDialogueTurn {
+                role: crate::prompt::ExampleDialogueRole::User,
+                content: "Example user".to_owned(),
+            },
+            ExampleDialogueTurn {
+                role: crate::prompt::ExampleDialogueRole::Assistant,
+                content: "Example assistant".to_owned(),
+            },
+        ];
+
+        storage.save_prompt_fields(&configuration).unwrap();
+
+        assert!(storage.load_messages(&conversation.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn prompt_reorder_rejects_partial_or_duplicate_identity_lists() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let a = storage.add_custom_prompt("A", "alpha").unwrap();
+        let b = storage.add_custom_prompt("B", "beta").unwrap();
+
+        assert!(
+            storage
+                .reorder_custom_prompts(std::slice::from_ref(&a.id))
+                .is_err()
+        );
+        assert!(
+            storage
+                .reorder_custom_prompts(&[a.id.clone(), a.id.clone()])
+                .is_err()
+        );
+        assert_eq!(
+            storage
+                .load_prompt_configuration()
+                .unwrap()
+                .custom_modules
+                .iter()
+                .map(|module| module.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![a.id.as_str(), b.id.as_str()]
         );
     }
 }

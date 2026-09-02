@@ -6,6 +6,11 @@ use crate::{
     frb_generated::StreamSink,
     generation::{CoreInner, EventSink, ProviderKind, ProviderSummary},
     mcp::{McpConnectionState, McpStatus},
+    prompt::{
+        CharacterPrompt, CustomPromptModule, ExampleDialogueRole, ExampleDialogueTurn,
+        PersonaPrompt, PromptConfiguration, PromptInspectionEntry, PromptSource,
+    },
+    provider::CanonicalMessageRole,
     storage::Storage,
 };
 
@@ -64,6 +69,76 @@ pub struct MessageView {
     pub status: MessageStatusView,
     pub parts: Vec<MessagePartView>,
     pub created_at_ms: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExampleDialogueRoleView {
+    User,
+    Assistant,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExampleDialogueTurnInput {
+    pub role: ExampleDialogueRoleView,
+    pub content: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptConfigurationInput {
+    pub system_prompt: String,
+    pub character_name: String,
+    pub character_definition: String,
+    pub persona_name: String,
+    pub persona_content: String,
+    pub scenario: String,
+    pub example_dialogue: Vec<ExampleDialogueTurnInput>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExampleDialogueTurnView {
+    pub role: ExampleDialogueRoleView,
+    pub content: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CustomPromptModuleView {
+    pub id: String,
+    pub name: String,
+    pub content: String,
+    pub enabled: bool,
+    pub order: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptConfigurationView {
+    pub system_prompt: String,
+    pub character_name: String,
+    pub character_definition: String,
+    pub persona_name: String,
+    pub persona_content: String,
+    pub scenario: String,
+    pub example_dialogue: Vec<ExampleDialogueTurnView>,
+    pub custom_modules: Vec<CustomPromptModuleView>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptMessageRoleView {
+    System,
+    User,
+    Assistant,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptInspectionEntryView {
+    pub role: PromptMessageRoleView,
+    pub source: String,
+    pub source_name: Option<String>,
+    pub content: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptInspectionView {
+    pub entries: Vec<PromptInspectionEntryView>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,6 +294,106 @@ impl KeveraCore {
         self.inner.disconnect_mcp().await.map(Into::into)
     }
 
+    pub fn load_prompt_configuration(&self) -> Result<PromptConfigurationView, CoreError> {
+        self.inner
+            .storage
+            .load_prompt_configuration()
+            .map(Into::into)
+    }
+
+    pub fn save_prompt_configuration(
+        &self,
+        input: PromptConfigurationInput,
+    ) -> Result<PromptConfigurationView, CoreError> {
+        let mut configuration = self.inner.storage.load_prompt_configuration()?;
+        configuration.system_prompt = input.system_prompt;
+        configuration.character = (!input.character_name.is_empty()
+            || !input.character_definition.is_empty())
+        .then_some(CharacterPrompt {
+            name: input.character_name,
+            definition: input.character_definition,
+        });
+        configuration.persona = (!input.persona_name.is_empty()
+            || !input.persona_content.is_empty())
+        .then_some(PersonaPrompt {
+            name: input.persona_name,
+            content: input.persona_content,
+        });
+        configuration.scenario = input.scenario;
+        configuration.example_dialogue = input
+            .example_dialogue
+            .into_iter()
+            .map(|turn| ExampleDialogueTurn {
+                role: turn.role.into(),
+                content: turn.content,
+            })
+            .collect();
+        self.inner.storage.save_prompt_fields(&configuration)?;
+        self.inner
+            .storage
+            .load_prompt_configuration()
+            .map(Into::into)
+    }
+
+    pub fn add_custom_prompt(
+        &self,
+        name: String,
+        content: String,
+    ) -> Result<PromptConfigurationView, CoreError> {
+        self.inner.storage.add_custom_prompt(&name, &content)?;
+        self.inner
+            .storage
+            .load_prompt_configuration()
+            .map(Into::into)
+    }
+
+    pub fn update_custom_prompt(
+        &self,
+        id: String,
+        name: String,
+        content: String,
+        enabled: bool,
+    ) -> Result<PromptConfigurationView, CoreError> {
+        self.inner
+            .storage
+            .update_custom_prompt(&id, &name, &content, enabled)?;
+        self.inner
+            .storage
+            .load_prompt_configuration()
+            .map(Into::into)
+    }
+
+    pub fn delete_custom_prompt(&self, id: String) -> Result<PromptConfigurationView, CoreError> {
+        self.inner.storage.delete_custom_prompt(&id)?;
+        self.inner
+            .storage
+            .load_prompt_configuration()
+            .map(Into::into)
+    }
+
+    pub fn reorder_custom_prompts(
+        &self,
+        ordered_ids: Vec<String>,
+    ) -> Result<PromptConfigurationView, CoreError> {
+        self.inner.storage.reorder_custom_prompts(&ordered_ids)?;
+        self.inner
+            .storage
+            .load_prompt_configuration()
+            .map(Into::into)
+    }
+
+    pub fn preview_prompt(
+        &self,
+        conversation_id: String,
+        current_user_input: String,
+    ) -> Result<PromptInspectionView, CoreError> {
+        self.inner
+            .inspect_prompt(&conversation_id, &current_user_input)
+            .map(|entries| PromptInspectionView {
+                entries: entries.into_iter().map(Into::into).collect(),
+            })
+    }
+
     pub fn send_message(
         &self,
         conversation_id: String,
@@ -304,6 +479,91 @@ impl From<ProviderSummary> for ProviderSummaryView {
             },
             base_url: value.base_url,
             model: value.model,
+        }
+    }
+}
+
+impl From<ExampleDialogueRoleView> for ExampleDialogueRole {
+    fn from(value: ExampleDialogueRoleView) -> Self {
+        match value {
+            ExampleDialogueRoleView::User => Self::User,
+            ExampleDialogueRoleView::Assistant => Self::Assistant,
+        }
+    }
+}
+
+impl From<ExampleDialogueRole> for ExampleDialogueRoleView {
+    fn from(value: ExampleDialogueRole) -> Self {
+        match value {
+            ExampleDialogueRole::User => Self::User,
+            ExampleDialogueRole::Assistant => Self::Assistant,
+        }
+    }
+}
+
+impl From<PromptConfiguration> for PromptConfigurationView {
+    fn from(value: PromptConfiguration) -> Self {
+        let (character_name, character_definition) = value
+            .character
+            .map(|character| (character.name, character.definition))
+            .unwrap_or_default();
+        let (persona_name, persona_content) = value
+            .persona
+            .map(|persona| (persona.name, persona.content))
+            .unwrap_or_default();
+        Self {
+            system_prompt: value.system_prompt,
+            character_name,
+            character_definition,
+            persona_name,
+            persona_content,
+            scenario: value.scenario,
+            example_dialogue: value
+                .example_dialogue
+                .into_iter()
+                .map(|turn| ExampleDialogueTurnView {
+                    role: turn.role.into(),
+                    content: turn.content,
+                })
+                .collect(),
+            custom_modules: value.custom_modules.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<CustomPromptModule> for CustomPromptModuleView {
+    fn from(value: CustomPromptModule) -> Self {
+        Self {
+            id: value.id,
+            name: value.name,
+            content: value.content,
+            enabled: value.enabled,
+            order: value.order,
+        }
+    }
+}
+
+impl From<PromptInspectionEntry> for PromptInspectionEntryView {
+    fn from(value: PromptInspectionEntry) -> Self {
+        let (source, source_name) = match value.source {
+            PromptSource::System => ("system", None),
+            PromptSource::Character => ("character", None),
+            PromptSource::Persona => ("persona", None),
+            PromptSource::Scenario => ("scenario", None),
+            PromptSource::Custom { name } => ("custom", Some(name)),
+            PromptSource::ExampleDialogue => ("example_dialogue", None),
+            PromptSource::Conversation { message_id } => ("conversation", Some(message_id)),
+            PromptSource::CurrentUser => ("current_user", None),
+        };
+        Self {
+            role: match value.role {
+                CanonicalMessageRole::System => PromptMessageRoleView::System,
+                CanonicalMessageRole::User => PromptMessageRoleView::User,
+                CanonicalMessageRole::Assistant => PromptMessageRoleView::Assistant,
+            },
+            source: source.to_owned(),
+            source_name,
+            content: value.content,
         }
     }
 }

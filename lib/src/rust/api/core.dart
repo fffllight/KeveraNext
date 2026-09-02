@@ -12,11 +12,16 @@ part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
 abstract class KeveraCore implements RustOpaqueInterface {
+  Future<PromptConfigurationView> addCustomPrompt({
+    required String name,
+    required String content,
+  });
+
   Future<bool> cancelConversationGeneration({required String conversationId});
 
   Future<bool> cancelGeneration({required String generationId});
@@ -41,11 +46,15 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<ConversationView> createConversation({required String title});
 
+  Future<PromptConfigurationView> deleteCustomPrompt({required String id});
+
   Future<McpStatusView> disconnectMcp();
 
   Future<List<ConversationView>> listConversations();
 
   Future<List<MessageView>> loadMessages({required String conversationId});
+
+  Future<PromptConfigurationView> loadPromptConfiguration();
 
   Future<McpStatusView> mcpStatus();
 
@@ -57,11 +66,31 @@ abstract class KeveraCore implements RustOpaqueInterface {
     enableDebugTools: enableDebugTools,
   );
 
+  Future<PromptInspectionView> previewPrompt({
+    required String conversationId,
+    required String currentUserInput,
+  });
+
   Future<ProviderSummaryView> providerSummary();
+
+  Future<PromptConfigurationView> reorderCustomPrompts({
+    required List<String> orderedIds,
+  });
+
+  Future<PromptConfigurationView> savePromptConfiguration({
+    required PromptConfigurationInput input,
+  });
 
   Stream<GenerationEvent> sendMessage({
     required String conversationId,
     required String text,
+  });
+
+  Future<PromptConfigurationView> updateCustomPrompt({
+    required String id,
+    required String name,
+    required String content,
+    required bool enabled,
   });
 
   Future<ProviderSummaryView> useMockProvider();
@@ -96,6 +125,79 @@ class ConversationView {
           title == other.title &&
           createdAtMs == other.createdAtMs &&
           updatedAtMs == other.updatedAtMs;
+}
+
+class CustomPromptModuleView {
+  final String id;
+  final String name;
+  final String content;
+  final bool enabled;
+  final int order;
+
+  const CustomPromptModuleView({
+    required this.id,
+    required this.name,
+    required this.content,
+    required this.enabled,
+    required this.order,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      content.hashCode ^
+      enabled.hashCode ^
+      order.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CustomPromptModuleView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          content == other.content &&
+          enabled == other.enabled &&
+          order == other.order;
+}
+
+enum ExampleDialogueRoleView { user, assistant }
+
+class ExampleDialogueTurnInput {
+  final ExampleDialogueRoleView role;
+  final String content;
+
+  const ExampleDialogueTurnInput({required this.role, required this.content});
+
+  @override
+  int get hashCode => role.hashCode ^ content.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ExampleDialogueTurnInput &&
+          runtimeType == other.runtimeType &&
+          role == other.role &&
+          content == other.content;
+}
+
+class ExampleDialogueTurnView {
+  final ExampleDialogueRoleView role;
+  final String content;
+
+  const ExampleDialogueTurnView({required this.role, required this.content});
+
+  @override
+  int get hashCode => role.hashCode ^ content.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ExampleDialogueTurnView &&
+          runtimeType == other.runtimeType &&
+          role == other.role &&
+          content == other.content;
 }
 
 @freezed
@@ -276,6 +378,142 @@ class MessageView {
           parts == other.parts &&
           createdAtMs == other.createdAtMs;
 }
+
+class PromptConfigurationInput {
+  final String systemPrompt;
+  final String characterName;
+  final String characterDefinition;
+  final String personaName;
+  final String personaContent;
+  final String scenario;
+  final List<ExampleDialogueTurnInput> exampleDialogue;
+
+  const PromptConfigurationInput({
+    required this.systemPrompt,
+    required this.characterName,
+    required this.characterDefinition,
+    required this.personaName,
+    required this.personaContent,
+    required this.scenario,
+    required this.exampleDialogue,
+  });
+
+  @override
+  int get hashCode =>
+      systemPrompt.hashCode ^
+      characterName.hashCode ^
+      characterDefinition.hashCode ^
+      personaName.hashCode ^
+      personaContent.hashCode ^
+      scenario.hashCode ^
+      exampleDialogue.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PromptConfigurationInput &&
+          runtimeType == other.runtimeType &&
+          systemPrompt == other.systemPrompt &&
+          characterName == other.characterName &&
+          characterDefinition == other.characterDefinition &&
+          personaName == other.personaName &&
+          personaContent == other.personaContent &&
+          scenario == other.scenario &&
+          exampleDialogue == other.exampleDialogue;
+}
+
+class PromptConfigurationView {
+  final String systemPrompt;
+  final String characterName;
+  final String characterDefinition;
+  final String personaName;
+  final String personaContent;
+  final String scenario;
+  final List<ExampleDialogueTurnView> exampleDialogue;
+  final List<CustomPromptModuleView> customModules;
+
+  const PromptConfigurationView({
+    required this.systemPrompt,
+    required this.characterName,
+    required this.characterDefinition,
+    required this.personaName,
+    required this.personaContent,
+    required this.scenario,
+    required this.exampleDialogue,
+    required this.customModules,
+  });
+
+  @override
+  int get hashCode =>
+      systemPrompt.hashCode ^
+      characterName.hashCode ^
+      characterDefinition.hashCode ^
+      personaName.hashCode ^
+      personaContent.hashCode ^
+      scenario.hashCode ^
+      exampleDialogue.hashCode ^
+      customModules.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PromptConfigurationView &&
+          runtimeType == other.runtimeType &&
+          systemPrompt == other.systemPrompt &&
+          characterName == other.characterName &&
+          characterDefinition == other.characterDefinition &&
+          personaName == other.personaName &&
+          personaContent == other.personaContent &&
+          scenario == other.scenario &&
+          exampleDialogue == other.exampleDialogue &&
+          customModules == other.customModules;
+}
+
+class PromptInspectionEntryView {
+  final PromptMessageRoleView role;
+  final String source;
+  final String? sourceName;
+  final String content;
+
+  const PromptInspectionEntryView({
+    required this.role,
+    required this.source,
+    this.sourceName,
+    required this.content,
+  });
+
+  @override
+  int get hashCode =>
+      role.hashCode ^ source.hashCode ^ sourceName.hashCode ^ content.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PromptInspectionEntryView &&
+          runtimeType == other.runtimeType &&
+          role == other.role &&
+          source == other.source &&
+          sourceName == other.sourceName &&
+          content == other.content;
+}
+
+class PromptInspectionView {
+  final List<PromptInspectionEntryView> entries;
+
+  const PromptInspectionView({required this.entries});
+
+  @override
+  int get hashCode => entries.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PromptInspectionView &&
+          runtimeType == other.runtimeType &&
+          entries == other.entries;
+}
+
+enum PromptMessageRoleView { system, user, assistant }
 
 enum ProviderKindView { mock, openAiCompatible, gemini }
 
