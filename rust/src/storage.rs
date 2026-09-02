@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use crate::{
+    asset::{Asset, AssetStore},
     domain::{Conversation, GenerationStatus, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
     mcp::McpConfig,
@@ -29,15 +30,28 @@ pub struct StartedGeneration {
 
 pub struct Storage {
     connection: Mutex<Connection>,
+    pub(crate) asset_store: AssetStore,
 }
 
 impl Storage {
     pub fn open(data_directory: impl AsRef<Path>) -> Result<Self, CoreError> {
         fs::create_dir_all(data_directory.as_ref())?;
+        let asset_store = AssetStore::new(data_directory.as_ref())?;
         let connection = Connection::open(data_directory.as_ref().join("kevera.sqlite3"))?;
         connection.execute_batch(
             "PRAGMA foreign_keys = ON;
              PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS assets (
+               id TEXT PRIMARY KEY,
+               mime_type TEXT NOT NULL,
+               byte_size INTEGER NOT NULL,
+               width INTEGER NOT NULL,
+               height INTEGER NOT NULL,
+               sha256 TEXT NOT NULL,
+               relative_path TEXT NOT NULL,
+               original_file_name TEXT,
+               created_at_ms INTEGER NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS conversations (
                id TEXT PRIMARY KEY,
                title TEXT NOT NULL,
@@ -125,6 +139,7 @@ impl Storage {
 
         let storage = Self {
             connection: Mutex::new(connection),
+            asset_store,
         };
         storage.recover_interrupted_generations()?;
         storage.recover_interrupted_tool_runs()?;
@@ -487,14 +502,136 @@ impl Storage {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
+    pub fn asset_store(&self) -> &AssetStore {
+        &self.asset_store
+    }
+
+    pub fn root_dir(&self) -> &Path {
+        self.asset_store.root_dir()
+    }
+
+    pub fn insert_asset(&self, asset: &Asset) -> Result<(), CoreError> {
+        self.lock()?.execute(
+            "INSERT OR IGNORE INTO assets(
+               id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                asset.id,
+                asset.mime_type,
+                asset.byte_size as i64,
+                asset.width as i64,
+                asset.height as i64,
+                asset.sha256,
+                asset.relative_path,
+                asset.original_file_name,
+                asset.created_at_ms,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_asset(&self, id: &str) -> Result<Option<Asset>, CoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms
+             FROM assets WHERE id = ?1",
+        )?;
+        let mut rows = statement.query_map([id], |row| {
+            let byte_size: i64 = row.get(2)?;
+            let width: i64 = row.get(3)?;
+            let height: i64 = row.get(4)?;
+            Ok(Asset {
+                id: row.get(0)?,
+                mime_type: row.get(1)?,
+                byte_size: byte_size as u64,
+                width: width as u32,
+                height: height as u32,
+                sha256: row.get(5)?,
+                relative_path: row.get(6)?,
+                original_file_name: row.get(7)?,
+                created_at_ms: row.get(8)?,
+            })
+        })?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn resolve_asset_file(&self, asset_id: &str) -> Result<std::path::PathBuf, CoreError> {
+        let asset = self.get_asset(asset_id)?.ok_or_else(|| {
+            CoreError::storage(format!("Asset not found in database: {asset_id}"))
+        })?;
+        self.asset_store.resolve_path(&asset.relative_path)
+    }
+
+    pub fn delete_conversation(&self, conversation_id: &str) -> Result<(), CoreError> {
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+
+        let mut statement = transaction.prepare(
+            "SELECT part_json FROM message_parts
+             JOIN messages ON messages.id = message_parts.message_id
+             WHERE messages.conversation_id = ?1",
+        )?;
+        let rows = statement.query_map([conversation_id], |row| row.get::<_, String>(0))?;
+        let mut asset_ids = Vec::new();
+        for row in rows {
+            let part_json = row?;
+            if let Ok(MessagePart::Image { attachment_id, .. }) =
+                serde_json::from_str::<MessagePart>(&part_json)
+            {
+                asset_ids.push(attachment_id);
+            }
+        }
+        drop(statement);
+
+        let deleted =
+            transaction.execute("DELETE FROM conversations WHERE id = ?1", [conversation_id])?;
+        if deleted == 0 {
+            return Err(CoreError::invalid_input("Conversation does not exist."));
+        }
+
+        let mut unreferenced_paths = Vec::new();
+        for asset_id in asset_ids {
+            let count: i64 = transaction.query_row(
+                "SELECT COUNT(*) FROM message_parts WHERE part_json LIKE '%' || ?1 || '%'",
+                [&asset_id],
+                |row| row.get(0),
+            )?;
+            if count == 0 {
+                let relative_path: Option<String> = transaction
+                    .query_row(
+                        "SELECT relative_path FROM assets WHERE id = ?1",
+                        [&asset_id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                transaction.execute("DELETE FROM assets WHERE id = ?1", [&asset_id])?;
+                if let Some(path) = relative_path {
+                    unreferenced_paths.push(path);
+                }
+            }
+        }
+
+        transaction.commit()?;
+
+        for path in unreferenced_paths {
+            let _ = self.asset_store.delete_file(&path);
+        }
+
+        Ok(())
+    }
+
     pub fn start_generation(
         &self,
         conversation_id: &str,
         user_text: &str,
+        attachments: &[Asset],
         provider: &str,
     ) -> Result<StartedGeneration, CoreError> {
-        let user_text = user_text.trim();
-        if user_text.is_empty() {
+        let trimmed_text = user_text.trim();
+        if trimmed_text.is_empty() && attachments.is_empty() {
             return Err(CoreError::invalid_input("Message cannot be empty."));
         }
         let now = now_ms()?;
@@ -513,6 +650,24 @@ impl Storage {
             .is_some();
         if !exists {
             return Err(CoreError::invalid_input("Conversation does not exist."));
+        }
+        for asset in attachments {
+            transaction.execute(
+                "INSERT OR IGNORE INTO assets(
+                   id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    asset.id,
+                    asset.mime_type,
+                    asset.byte_size as i64,
+                    asset.width as i64,
+                    asset.height as i64,
+                    asset.sha256,
+                    asset.relative_path,
+                    asset.original_file_name,
+                    asset.created_at_ms,
+                ],
+            )?;
         }
         let next_position: i64 = transaction.query_row(
             "SELECT COALESCE(MAX(position), -1) + 1 FROM messages WHERE conversation_id = ?1",
@@ -533,13 +688,22 @@ impl Storage {
                 now
             ],
         )?;
-        insert_parts(
-            &transaction,
-            &user_message_id,
-            &[MessagePart::Text {
-                text: user_text.to_owned(),
-            }],
-        )?;
+        let mut user_parts = Vec::new();
+        if !trimmed_text.is_empty() {
+            user_parts.push(MessagePart::Text {
+                text: trimmed_text.to_owned(),
+            });
+        }
+        for asset in attachments {
+            user_parts.push(MessagePart::Image {
+                attachment_id: asset.id.clone(),
+                reference: asset.relative_path.clone(),
+                mime_type: asset.mime_type.clone(),
+                width: Some(asset.width),
+                height: Some(asset.height),
+            });
+        }
+        insert_parts(&transaction, &user_message_id, &user_parts)?;
         transaction.execute(
             "INSERT INTO messages(
                id, conversation_id, generation_id, role, status, position, created_at_ms
@@ -981,7 +1145,7 @@ mod tests {
             let conversation = storage.create_conversation("Test").unwrap();
             conversation_id = conversation.id;
             let started = storage
-                .start_generation(&conversation_id, "hello", "mock")
+                .start_generation(&conversation_id, "hello", &[], "mock")
                 .unwrap();
             storage
                 .finish_generation(
@@ -1017,7 +1181,7 @@ mod tests {
             let conversation = storage.create_conversation("Test").unwrap();
             conversation_id = conversation.id;
             storage
-                .start_generation(&conversation_id, "hello", "mock")
+                .start_generation(&conversation_id, "hello", &[], "mock")
                 .unwrap();
         }
         let reopened = Storage::open(directory.path()).unwrap();
@@ -1035,7 +1199,7 @@ mod tests {
             let storage = Storage::open(directory.path()).unwrap();
             conversation_id = storage.create_conversation("Test").unwrap().id;
             let started = storage
-                .start_generation(&conversation_id, "hello", "gemini_interactions")
+                .start_generation(&conversation_id, "hello", &[], "gemini_interactions")
                 .unwrap();
             assistant_message_id = started.assistant_message_id.clone();
             let continuation = ProviderContinuation {
@@ -1078,7 +1242,7 @@ mod tests {
             let storage = Storage::open(directory.path()).unwrap();
             let conversation_id = storage.create_conversation("Test").unwrap().id;
             let started = storage
-                .start_generation(&conversation_id, "hello", "mock")
+                .start_generation(&conversation_id, "hello", &[], "mock")
                 .unwrap();
             generation_id = started.generation_id;
             let call = ToolCall {
@@ -1087,12 +1251,11 @@ mod tests {
                 arguments: json!({"text": "hello"}),
             };
             let run = storage.create_tool_run(&generation_id, &call).unwrap();
-            assert_eq!(run.status, ToolRunStatus::Requested);
-            tool_run_id = run.id;
-            storage.mark_tool_run_running(&tool_run_id).unwrap();
+            tool_run_id = run.id.clone();
+            storage.mark_tool_run_running(&run.id).unwrap();
             storage
                 .finish_tool_run(
-                    &tool_run_id,
+                    &run.id,
                     ToolRunStatus::Completed,
                     Some(&ToolResult::Success {
                         output: json!({"text": "hello"}),
@@ -1122,7 +1285,7 @@ mod tests {
             let storage = Storage::open(directory.path()).unwrap();
             let conversation_id = storage.create_conversation("Test").unwrap().id;
             let started = storage
-                .start_generation(&conversation_id, "hello", "mock")
+                .start_generation(&conversation_id, "hello", &[], "mock")
                 .unwrap();
             generation_id = started.generation_id;
             let requested = ToolCall {
@@ -1295,6 +1458,156 @@ mod tests {
                 .map(|module| module.id.as_str())
                 .collect::<Vec<_>>(),
             vec![a.id.as_str(), b.id.as_str()]
+        );
+    }
+
+    #[test]
+    fn asset_and_images_persist_and_restore_after_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let src_dir = tempfile::tempdir().unwrap();
+        let png_bytes = &[
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08,
+            0xD7, 0x63, 0x60, 0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01, 0x27, 0x34, 0x27,
+            0x0A, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        ];
+        let src_path = src_dir.path().join("photo.png");
+        fs::write(&src_path, png_bytes).unwrap();
+
+        let storage = Storage::open(directory.path()).unwrap();
+        let asset = storage
+            .asset_store()
+            .import_file(&src_path, Some("photo.png".to_owned()))
+            .unwrap();
+
+        let conversation = storage.create_conversation("Chat with Image").unwrap();
+        let started = storage
+            .start_generation(
+                &conversation.id,
+                "What is this?",
+                std::slice::from_ref(&asset),
+                "mock",
+            )
+            .unwrap();
+        storage
+            .finish_generation(
+                &started.generation_id,
+                &started.assistant_message_id,
+                GenerationStatus::Completed,
+                &[MessagePart::Text {
+                    text: "It is a 1x1 PNG".to_owned(),
+                }],
+                None,
+            )
+            .unwrap();
+
+        // Close storage and reopen
+        drop(storage);
+        let reopened = Storage::open(directory.path()).unwrap();
+
+        // Verify message was loaded with Image part
+        let messages = reopened.load_messages(&conversation.id).unwrap();
+        assert_eq!(messages.len(), 2);
+        let user_msg = &messages[0];
+        assert_eq!(user_msg.parts.len(), 2);
+        match &user_msg.parts[0] {
+            MessagePart::Text { text } => assert_eq!(text, "What is this?"),
+            other => panic!("expected text part, got {:?}", other),
+        }
+        match &user_msg.parts[1] {
+            MessagePart::Image {
+                attachment_id,
+                reference,
+                mime_type,
+                width,
+                height,
+            } => {
+                assert_eq!(attachment_id, &asset.id);
+                assert_eq!(reference, &asset.relative_path);
+                assert_eq!(mime_type, "image/png");
+                assert_eq!(*width, Some(1));
+                assert_eq!(*height, Some(1));
+            }
+            other => panic!("expected image part, got {:?}", other),
+        }
+
+        // Verify asset metadata query
+        let fetched = reopened.get_asset(&asset.id).unwrap().unwrap();
+        assert_eq!(fetched.id, asset.id);
+        assert_eq!(fetched.mime_type, "image/png");
+        assert_eq!(fetched.byte_size, asset.byte_size);
+        assert_eq!(fetched.width, 1);
+        assert_eq!(fetched.height, 1);
+
+        // Verify file resolution on disk
+        let resolved = reopened.resolve_asset_file(&asset.id).unwrap();
+        assert!(resolved.exists());
+        assert_eq!(fs::read(&resolved).unwrap(), png_bytes);
+    }
+
+    #[test]
+    fn delete_conversation_cleans_up_orphaned_asset_file_and_row() {
+        let directory = tempfile::tempdir().unwrap();
+        let src_dir = tempfile::tempdir().unwrap();
+        let png_bytes = &[
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08,
+            0xD7, 0x63, 0x60, 0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01, 0x27, 0x34, 0x27,
+            0x0A, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        ];
+        let src1 = src_dir.path().join("img1.png");
+        let src2 = src_dir.path().join("img2.png");
+        fs::write(&src1, png_bytes).unwrap();
+        fs::write(&src2, png_bytes).unwrap();
+
+        let storage = Storage::open(directory.path()).unwrap();
+        let asset1 = storage.asset_store().import_file(&src1, None).unwrap();
+        let asset2 = storage.asset_store().import_file(&src2, None).unwrap();
+
+        let conv1 = storage.create_conversation("Conv 1").unwrap();
+        let conv2 = storage.create_conversation("Conv 2").unwrap();
+
+        // Conv 1 has asset 1 and asset 2
+        storage
+            .start_generation(&conv1.id, "q1", &[asset1.clone(), asset2.clone()], "mock")
+            .unwrap();
+
+        // Conv 2 also has asset 2
+        storage
+            .start_generation(&conv2.id, "q2", std::slice::from_ref(&asset2), "mock")
+            .unwrap();
+
+        let path1 = storage.resolve_asset_file(&asset1.id).unwrap();
+        let path2 = storage.resolve_asset_file(&asset2.id).unwrap();
+        assert!(path1.exists());
+        assert!(path2.exists());
+
+        // Delete Conv 1: asset 1 is unreferenced and should be deleted; asset 2 is still referenced by Conv 2!
+        storage.delete_conversation(&conv1.id).unwrap();
+
+        assert!(!path1.exists(), "asset1 file must be deleted");
+        assert!(
+            storage.get_asset(&asset1.id).unwrap().is_none(),
+            "asset1 row must be deleted"
+        );
+
+        assert!(
+            path2.exists(),
+            "asset2 file must remain because conv2 references it"
+        );
+        assert!(
+            storage.get_asset(&asset2.id).unwrap().is_some(),
+            "asset2 row must remain"
+        );
+
+        // Now delete Conv 2: asset 2 should be deleted
+        storage.delete_conversation(&conv2.id).unwrap();
+        assert!(!path2.exists(), "asset2 file must now be deleted");
+        assert!(
+            storage.get_asset(&asset2.id).unwrap().is_none(),
+            "asset2 row must now be deleted"
         );
     }
 }

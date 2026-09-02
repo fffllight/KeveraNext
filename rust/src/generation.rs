@@ -184,9 +184,30 @@ impl CoreInner {
         self: &Arc<Self>,
         conversation_id: String,
         user_text: String,
+        image_paths: Vec<String>,
         sink: Arc<dyn EventSink>,
     ) -> Result<String, CoreError> {
         let user_text = user_text.trim().to_owned();
+        if user_text.is_empty() && image_paths.is_empty() {
+            return Err(CoreError::invalid_input("Message cannot be empty."));
+        }
+
+        let mut imported_assets = Vec::new();
+        for path in &image_paths {
+            match self.storage.asset_store().import_file(path, None) {
+                Ok(asset) => imported_assets.push(asset),
+                Err(error) => {
+                    for imported in imported_assets {
+                        let _ = self
+                            .storage
+                            .asset_store()
+                            .delete_file(&imported.relative_path);
+                    }
+                    return Err(error);
+                }
+            }
+        }
+
         let (provider, provider_summary) = {
             let active = self
                 .provider
@@ -199,9 +220,23 @@ impl CoreInner {
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
         };
-        let started = self
-            .storage
-            .start_generation(&conversation_id, &user_text, provider_name)?;
+        let started = match self.storage.start_generation(
+            &conversation_id,
+            &user_text,
+            &imported_assets,
+            provider_name,
+        ) {
+            Ok(started) => started,
+            Err(error) => {
+                for imported in imported_assets {
+                    let _ = self
+                        .storage
+                        .asset_store()
+                        .delete_file(&imported.relative_path);
+                }
+                return Err(error);
+            }
+        };
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
         let prepared = (|| {
@@ -309,6 +344,16 @@ impl CoreInner {
     ) -> Result<Vec<PromptInspectionEntry>, CoreError> {
         self.assemble_prompt(conversation_id, current_user_input.trim(), None)
             .map(|assembly| assembly.inspection)
+    }
+
+    #[cfg(test)]
+    pub fn start_text_generation(
+        self: &Arc<Self>,
+        conversation_id: String,
+        user_text: String,
+        sink: Arc<dyn EventSink>,
+    ) -> Result<String, CoreError> {
+        self.start_generation(conversation_id, user_text, Vec::new(), sink)
     }
 
     fn assemble_prompt(
@@ -1276,7 +1321,7 @@ mod tests {
     async fn success_is_persisted_before_completed_event() {
         let (_directory, core, conversation_id) = test_core();
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        core.start_generation(
+        core.start_text_generation(
             conversation_id.clone(),
             "hello".to_owned(),
             Arc::new(ChannelSink(sender)),
@@ -1306,7 +1351,7 @@ mod tests {
         let (_directory, core, conversation_id) = test_core();
         let started = core
             .storage
-            .start_generation(&conversation_id, "earlier user", "mock")
+            .start_generation(&conversation_id, "earlier user", &[], "mock")
             .unwrap();
         core.storage
             .finish_generation(
@@ -1418,7 +1463,7 @@ mod tests {
         let (_directory, core, conversation_id) = test_core();
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 conversation_id.clone(),
                 "a response with several chunks".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -1451,7 +1496,7 @@ mod tests {
     async fn provider_failure_is_structured_and_persisted() {
         let (_directory, core, conversation_id) = test_core();
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        core.start_generation(
+        core.start_text_generation(
             conversation_id.clone(),
             "/fail".to_owned(),
             Arc::new(ChannelSink(sender)),
@@ -1473,7 +1518,7 @@ mod tests {
     async fn provider_eof_is_protocol_failure_not_cancellation() {
         let (_directory, core, conversation_id) = test_core();
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        core.start_generation(
+        core.start_text_generation(
             conversation_id.clone(),
             "/eof".to_owned(),
             Arc::new(ChannelSink(sender)),
@@ -1494,7 +1539,7 @@ mod tests {
     async fn conversation_cancel_works_before_started_is_consumed() {
         let (_directory, core, conversation_id) = test_core();
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        core.start_generation(
+        core.start_text_generation(
             conversation_id.clone(),
             "one two three".to_owned(),
             Arc::new(ChannelSink(sender)),
@@ -1521,7 +1566,7 @@ mod tests {
     async fn native_reasoning_stays_separate_from_final_text() {
         let (_directory, core, conversation_id) = test_core();
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        core.start_generation(
+        core.start_text_generation(
             conversation_id.clone(),
             "/reason demo".to_owned(),
             Arc::new(ChannelSink(sender)),
@@ -1550,7 +1595,7 @@ mod tests {
     async fn dropping_core_releases_ownership_and_recovery_marks_interrupted() {
         let (directory, core, conversation_id) = test_core();
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        core.start_generation(
+        core.start_text_generation(
             conversation_id.clone(),
             "one two three four five six seven eight nine ten".to_owned(),
             Arc::new(ChannelSink(sender)),
@@ -1606,7 +1651,7 @@ mod tests {
         let (_directory, core, conversation_id) = test_core();
         configure_network(&core, base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        core.start_generation(
+        core.start_text_generation(
             conversation_id.clone(),
             "hello".to_owned(),
             Arc::new(ChannelSink(sender)),
@@ -1707,7 +1752,7 @@ mod tests {
         configure_network(&core, server.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 conversation_id.clone(),
                 "use echo".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -1795,7 +1840,7 @@ mod tests {
         configure_gemini_test(&core, server.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 conversation_id.clone(),
                 "use echo".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -1861,7 +1906,7 @@ mod tests {
         let (_directory, core, conversation_id) = test_core();
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 conversation_id.clone(),
                 "/tool delay".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -1955,7 +2000,7 @@ mod tests {
         .await;
         configure_network(&core, openai.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        core.start_generation(
+        core.start_text_generation(
             openai_conversation,
             "use remote echo".to_owned(),
             Arc::new(ChannelSink(sender)),
@@ -1999,7 +2044,7 @@ mod tests {
         .await;
         configure_gemini_test(&core, gemini.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        core.start_generation(
+        core.start_text_generation(
             gemini_conversation,
             "use remote echo".to_owned(),
             Arc::new(ChannelSink(sender)),
@@ -2054,7 +2099,7 @@ mod tests {
         configure_network(&core, tool_error_provider.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 tool_error_conversation,
                 "call a failing tool".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -2093,7 +2138,7 @@ mod tests {
         configure_network(&core, protocol_error_provider.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 protocol_error_conversation,
                 "call a broken tool".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -2134,7 +2179,7 @@ mod tests {
         configure_network(&core, provider.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 conversation_id.clone(),
                 "wait remotely".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -2183,7 +2228,7 @@ mod tests {
         let (_directory, core, conversation_id) = test_core();
         for expected in ["first", "second"] {
             let (sender, mut receiver) = mpsc::unbounded_channel();
-            core.start_generation(
+            core.start_text_generation(
                 conversation_id.clone(),
                 format!("/tool echo {expected}"),
                 Arc::new(ChannelSink(sender)),
@@ -2241,7 +2286,7 @@ mod tests {
             }
             let (sender, mut receiver) = mpsc::unbounded_channel();
             let generation_id = core
-                .start_generation(
+                .start_text_generation(
                     conversation_id.clone(),
                     "use tool".to_owned(),
                     Arc::new(ChannelSink(sender)),
@@ -2292,7 +2337,7 @@ mod tests {
         configure_network(&core, server.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 conversation_id,
                 "use two tools".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -2348,7 +2393,7 @@ mod tests {
         };
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 conversation_id,
                 "loop".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -2400,7 +2445,7 @@ mod tests {
         configure_network(&core, server.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 conversation_id,
                 "use echo".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -2445,7 +2490,7 @@ mod tests {
             let (_directory, core, conversation_id) = test_core();
             configure_network(&core, server.base_url);
             let (sender, mut receiver) = mpsc::unbounded_channel();
-            core.start_generation(
+            core.start_text_generation(
                 conversation_id.clone(),
                 "hello".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -2495,7 +2540,7 @@ mod tests {
             let (_directory, core, conversation_id) = test_core();
             configure_network(&core, server.base_url);
             let (sender, mut receiver) = mpsc::unbounded_channel();
-            core.start_generation(
+            core.start_text_generation(
                 conversation_id.clone(),
                 "hello".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -2532,7 +2577,7 @@ mod tests {
         configure_network(&core, base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 conversation_id.clone(),
                 "hello".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -2585,7 +2630,7 @@ mod tests {
         configure_network(&core, base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 conversation_id.clone(),
                 "hello".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -2641,7 +2686,7 @@ mod tests {
         let core = Arc::new(CoreInner::new(storage).unwrap());
         configure_gemini_test(&core, first_server.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        core.start_generation(
+        core.start_text_generation(
             conversation_id.clone(),
             "first question".to_owned(),
             Arc::new(ChannelSink(sender)),
@@ -2687,7 +2732,7 @@ mod tests {
         configure_gemini_test(&reopened, second_server.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
         reopened
-            .start_generation(
+            .start_text_generation(
                 conversation_id.clone(),
                 "second question".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -2726,7 +2771,7 @@ mod tests {
         let (_directory, core, conversation_id) = test_core();
         configure_gemini_test(&core, gemini_server.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        core.start_generation(
+        core.start_text_generation(
             conversation_id.clone(),
             "first".to_owned(),
             Arc::new(ChannelSink(sender)),
@@ -2750,7 +2795,7 @@ mod tests {
         .await;
         configure_network(&core, openai_server.base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
-        core.start_generation(
+        core.start_text_generation(
             conversation_id,
             "second".to_owned(),
             Arc::new(ChannelSink(sender)),
@@ -2804,7 +2849,7 @@ mod tests {
         configure_gemini_test(&core, base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 conversation_id.clone(),
                 "question".to_owned(),
                 Arc::new(ChannelSink(sender)),
@@ -2867,7 +2912,7 @@ mod tests {
         configure_gemini_test(&core, base_url);
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let generation_id = core
-            .start_generation(
+            .start_text_generation(
                 conversation_id.clone(),
                 "question".to_owned(),
                 Arc::new(ChannelSink(sender)),

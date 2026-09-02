@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:kevera_next/frame_event_coalescer.dart';
 import 'package:kevera_next/prompt_settings_page.dart';
 import 'package:kevera_next/provider_credentials.dart';
@@ -129,6 +131,7 @@ class _ChatPageState extends State<ChatPage> {
   String? _liveToolName;
   ToolStateView? _liveToolState;
   String? _liveError;
+  final List<String> _pendingImagePaths = [];
   bool _loading = true;
   bool _generating = false;
   int _projectionEpoch = 0;
@@ -224,6 +227,7 @@ class _ChatPageState extends State<ChatPage> {
         _conversation = conversation;
         _messages = const [];
         _loading = false;
+        _pendingImagePaths.clear();
         _clearLiveProjection();
       });
     } on Object {
@@ -247,6 +251,7 @@ class _ChatPageState extends State<ChatPage> {
       setState(() {
         _conversation = conversation;
         _messages = messages;
+        _pendingImagePaths.clear();
         _clearLiveProjection();
       });
       _scrollAfterLayout();
@@ -257,13 +262,89 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _deleteCurrentConversation() async {
+    final conversation = _conversation;
+    if (conversation == null || _generating) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete conversation?'),
+        content: const Text(
+          'This will delete the conversation and all of its associated attachments.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(
+              'Delete',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    try {
+      await widget.core.deleteConversation(conversationId: conversation.id);
+      final list = await widget.core.listConversations();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _conversations = list;
+        _pendingImagePaths.clear();
+      });
+      if (list.isNotEmpty) {
+        await _selectConversation(list.first.id);
+      } else {
+        await _createConversation();
+      }
+    } on Object catch (e) {
+      _showError('Could not delete conversation: $e');
+    }
+  }
+
+  Future<void> _pickImages() async {
+    if (_generating || _loading) {
+      return;
+    }
+    try {
+      final picker = ImagePicker();
+      final images = await picker.pickMultiImage(limit: 8);
+      if (images.isNotEmpty && mounted) {
+        setState(() {
+          for (final img in images) {
+            if (!_pendingImagePaths.contains(img.path) &&
+                _pendingImagePaths.length < 8) {
+              _pendingImagePaths.add(img.path);
+            }
+          }
+        });
+      }
+    } on Object catch (e) {
+      _showError('Could not select images: $e');
+    }
+  }
+
   void _sendMessage() {
     final conversation = _conversation;
     final text = _composer.text.trim();
-    if (conversation == null || text.isEmpty || _generating) {
+    final imagePaths = List<String>.from(_pendingImagePaths);
+    if (conversation == null ||
+        (text.isEmpty && imagePaths.isEmpty) ||
+        _generating) {
       return;
     }
     _composer.clear();
+    _pendingImagePaths.clear();
     _composerFocus.requestFocus();
     final projectionEpoch = ++_projectionEpoch;
     setState(() {
@@ -273,6 +354,7 @@ class _ChatPageState extends State<ChatPage> {
     final events = widget.core.sendMessage(
       conversationId: conversation.id,
       text: text,
+      imagePaths: imagePaths,
     );
     _generationSubscription = events.listen(
       _eventCoalescer.add,
@@ -621,15 +703,41 @@ class _ChatPageState extends State<ChatPage> {
             onSelected: (value) {
               if (value == '__new__') {
                 unawaited(_createConversation());
+              } else if (value == '__delete__') {
+                unawaited(_deleteCurrentConversation());
               } else {
                 unawaited(_selectConversation(value));
               }
             },
             itemBuilder: (context) => [
               for (final item in _conversations)
-                PopupMenuItem(value: item.id, child: Text(item.title)),
+                PopupMenuItem(
+                  value: item.id,
+                  child: Row(
+                    children: [
+                      if (item.id == _conversation?.id)
+                        const Icon(Icons.check, size: 16)
+                      else
+                        const SizedBox(width: 16),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(item.title)),
+                    ],
+                  ),
+                ),
               const PopupMenuDivider(),
               const PopupMenuItem(value: '__new__', child: Text('New chat')),
+              if (_conversation != null) ...[
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: '__delete__',
+                  child: Text(
+                    'Delete chat',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              ],
             ],
             icon: const Icon(Icons.chat_bubble_outline),
           ),
@@ -679,33 +787,108 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _buildComposer() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _composer,
-              focusNode: _composerFocus,
-              enabled: !_loading,
-              minLines: 1,
-              maxLines: 5,
-              textInputAction: TextInputAction.newline,
-              decoration: const InputDecoration(
-                hintText: 'Message',
-                border: OutlineInputBorder(),
-              ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_pendingImagePaths.isNotEmpty)
+          Container(
+            height: 76,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _pendingImagePaths.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final path = _pendingImagePaths[index];
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.file(
+                        File(path),
+                        width: 64,
+                        height: 64,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(
+                          width: 64,
+                          height: 64,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest,
+                          child: const Icon(Icons.broken_image, size: 24),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: -6,
+                      right: -6,
+                      child: GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _pendingImagePaths.removeAt(index);
+                          });
+                        },
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.surface,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .outlineVariant,
+                            ),
+                          ),
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.close,
+                            size: 14,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
-          const SizedBox(width: 8),
-          IconButton.filled(
-            tooltip: _generating ? 'Stop' : 'Send',
-            onPressed: _generating ? _cancelGeneration : _sendMessage,
-            icon: Icon(_generating ? Icons.stop : Icons.arrow_upward),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              IconButton(
+                tooltip: 'Attach images',
+                onPressed: _generating || _loading ? null : _pickImages,
+                icon: const Icon(Icons.add_photo_alternate_outlined),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: TextField(
+                  controller: _composer,
+                  focusNode: _composerFocus,
+                  enabled: !_loading,
+                  minLines: 1,
+                  maxLines: 5,
+                  textInputAction: TextInputAction.newline,
+                  decoration: const InputDecoration(
+                    hintText: 'Message',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                tooltip: _generating ? 'Stop' : 'Send',
+                onPressed: _generating ? _cancelGeneration : _sendMessage,
+                icon: Icon(_generating ? Icons.stop : Icons.arrow_upward),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -1049,6 +1232,26 @@ class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
   }
 }
 
+@visibleForTesting
+class MessageBubbleForTesting extends StatelessWidget {
+  const MessageBubbleForTesting({required this.message, super.key});
+
+  final MessageView message;
+
+  @override
+  Widget build(BuildContext context) {
+    return _MessageBubble(
+      message: message,
+      liveAssistantId: null,
+      liveReasoning: '',
+      liveText: '',
+      liveToolName: null,
+      liveToolState: null,
+      liveError: null,
+    );
+  }
+}
+
 class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
     required this.message,
@@ -1123,9 +1326,8 @@ class _MessageBubble extends StatelessWidget {
       MessagePartKindView.nativeReasoning ||
       MessagePartKindView.taggedDraft => _ReasoningPart(text: part.text ?? ''),
       MessagePartKindView.error => _ErrorPart(text: part.text ?? 'Error'),
-      MessagePartKindView.image ||
-      MessagePartKindView.file ||
-      MessagePartKindView.reference => Text(
+      MessagePartKindView.image => _buildImagePart(context, part),
+      MessagePartKindView.file || MessagePartKindView.reference => Text(
         part.name ?? part.reference ?? 'Attachment',
         style: Theme.of(context).textTheme.bodySmall,
       ),
@@ -1134,6 +1336,60 @@ class _MessageBubble extends StatelessWidget {
         style: Theme.of(context).textTheme.bodySmall,
       ),
     };
+  }
+
+  Widget _buildImagePart(BuildContext context, MessagePartView part) {
+    final ref = part.reference;
+    if (ref != null && File(ref).existsSync()) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320, maxHeight: 320),
+            child: Image.file(
+              File(ref),
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const _ImageUnavailablePart(),
+            ),
+          ),
+        ),
+      );
+    }
+    return const _ImageUnavailablePart();
+  }
+}
+
+class _ImageUnavailablePart extends StatelessWidget {
+  const _ImageUnavailablePart();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.errorContainer
+            .withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.broken_image_outlined,
+            size: 18,
+            color: Theme.of(context).colorScheme.error,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            'Image unavailable',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: Theme.of(context).colorScheme.error),
+          ),
+        ],
+      ),
+    );
   }
 }
 

@@ -249,7 +249,7 @@ return failed(_that.generationId,_that.assistantMessageId,_that.error);case _:
 
 class GenerationEvent_Started extends GenerationEvent {
   const GenerationEvent_Started({required this.generationId, required this.assistantMessageId}): super._();
-
+  
 
 @override final  String generationId;
  final  String assistantMessageId;
@@ -319,7 +319,7 @@ as String,
 
 class GenerationEvent_TextDelta extends GenerationEvent {
   const GenerationEvent_TextDelta({required this.generationId, required this.assistantMessageId, required this.delta}): super._();
-
+  
 
 @override final  String generationId;
  final  String assistantMessageId;
@@ -391,7 +391,7 @@ as String,
 
 class GenerationEvent_ReasoningDelta extends GenerationEvent {
   const GenerationEvent_ReasoningDelta({required this.generationId, required this.assistantMessageId, required this.delta}): super._();
-
+  
 
 @override final  String generationId;
  final  String assistantMessageId;
@@ -463,7 +463,7 @@ as String,
 
 class GenerationEvent_UsageUpdated extends GenerationEvent {
   const GenerationEvent_UsageUpdated({required this.generationId, this.inputTokens, this.outputTokens, this.totalTokens}): super._();
-
+  
 
 @override final  String generationId;
  final  BigInt? inputTokens;
@@ -537,7 +537,7 @@ as BigInt?,
 
 class GenerationEvent_ToolStateUpdated extends GenerationEvent {
   const GenerationEvent_ToolStateUpdated({required this.generationId, required this.toolRunId, required this.toolName, required this.status}): super._();
-
+  
 
 @override final  String generationId;
  final  String toolRunId;
@@ -611,7 +611,7 @@ as ToolStateView,
 
 class GenerationEvent_Completed extends GenerationEvent {
   const GenerationEvent_Completed({required this.generationId, required this.assistantMessageId}): super._();
-
+  
 
 @override final  String generationId;
  final  String assistantMessageId;
@@ -681,7 +681,7 @@ as String,
 
 class GenerationEvent_Cancelled extends GenerationEvent {
   const GenerationEvent_Cancelled({required this.generationId, required this.assistantMessageId}): super._();
-
+  
 
 @override final  String generationId;
  final  String assistantMessageId;
@@ -751,7 +751,7 @@ as String,
 
 class GenerationEvent_Failed extends GenerationEvent {
   const GenerationEvent_Failed({required this.generationId, required this.assistantMessageId, required this.error}): super._();
-
+  
 
 @override final  String generationId;
  final  String assistantMessageId;

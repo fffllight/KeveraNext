@@ -53,6 +53,16 @@ pub struct ConversationView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssetView {
+    pub id: String,
+    pub mime_type: String,
+    pub byte_size: u64,
+    pub width: u32,
+    pub height: u32,
+    pub display_path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessagePartView {
     pub kind: MessagePartKindView,
     pub text: Option<String>,
@@ -230,6 +240,10 @@ impl KeveraCore {
             .map(Into::into)
     }
 
+    pub fn delete_conversation(&self, conversation_id: String) -> Result<(), CoreError> {
+        self.inner.storage.delete_conversation(&conversation_id)
+    }
+
     pub fn list_conversations(&self) -> Result<Vec<ConversationView>, CoreError> {
         self.inner
             .storage
@@ -238,10 +252,47 @@ impl KeveraCore {
     }
 
     pub fn load_messages(&self, conversation_id: String) -> Result<Vec<MessageView>, CoreError> {
+        let root_dir = self.inner.storage.root_dir();
         self.inner
             .storage
             .load_messages(&conversation_id)
-            .map(|items| items.into_iter().map(Into::into).collect())
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|msg| message_to_view(msg, root_dir))
+                    .collect()
+            })
+    }
+
+    pub fn import_asset(&self, path: String) -> Result<AssetView, CoreError> {
+        let asset = self.inner.storage.asset_store().import_file(&path, None)?;
+        self.inner.storage.insert_asset(&asset)?;
+        let display_path = self.inner.storage.resolve_asset_file(&asset.id)?;
+        Ok(AssetView {
+            id: asset.id,
+            mime_type: asset.mime_type,
+            byte_size: asset.byte_size,
+            width: asset.width,
+            height: asset.height,
+            display_path: display_path.to_string_lossy().into_owned(),
+        })
+    }
+
+    pub fn get_asset(&self, id: String) -> Result<Option<AssetView>, CoreError> {
+        match self.inner.storage.get_asset(&id)? {
+            Some(asset) => {
+                let display_path = self.inner.storage.resolve_asset_file(&asset.id)?;
+                Ok(Some(AssetView {
+                    id: asset.id,
+                    mime_type: asset.mime_type,
+                    byte_size: asset.byte_size,
+                    width: asset.width,
+                    height: asset.height,
+                    display_path: display_path.to_string_lossy().into_owned(),
+                }))
+            }
+            None => Ok(None),
+        }
     }
 
     pub fn provider_summary(&self) -> Result<ProviderSummaryView, CoreError> {
@@ -398,10 +449,15 @@ impl KeveraCore {
         &self,
         conversation_id: String,
         text: String,
+        image_paths: Vec<String>,
         sink: StreamSink<GenerationEvent>,
     ) -> Result<(), CoreError> {
-        self.inner
-            .start_generation(conversation_id, text, Arc::new(FrbEventSink(sink)))?;
+        self.inner.start_generation(
+            conversation_id,
+            text,
+            image_paths,
+            Arc::new(FrbEventSink(sink)),
+        )?;
         Ok(())
     }
 
@@ -595,6 +651,36 @@ impl From<Message> for MessageView {
             parts: value.parts.into_iter().map(Into::into).collect(),
             created_at_ms: value.created_at_ms,
         }
+    }
+}
+
+fn message_to_view(message: Message, root_dir: &std::path::Path) -> MessageView {
+    MessageView {
+        id: message.id,
+        conversation_id: message.conversation_id,
+        generation_id: message.generation_id,
+        role: message.role.into(),
+        status: message.status.into(),
+        parts: message
+            .parts
+            .into_iter()
+            .map(|part| match part {
+                MessagePart::Image {
+                    reference,
+                    mime_type: _,
+                    width: _,
+                    height: _,
+                    attachment_id: _,
+                } => MessagePartView {
+                    kind: MessagePartKindView::Image,
+                    text: None,
+                    reference: Some(root_dir.join(reference).to_string_lossy().into_owned()),
+                    name: None,
+                },
+                other => other.into(),
+            })
+            .collect(),
+        created_at_ms: message.created_at_ms,
     }
 }
 

@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 646485239;
+  int get rustContentHash => 1324046715;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -126,6 +126,11 @@ abstract class RustLibApi extends BaseApi {
     required String title,
   });
 
+  Future<void> crateApiCoreKeveraCoreDeleteConversation({
+    required KeveraCore that,
+    required String conversationId,
+  });
+
   Future<PromptConfigurationView> crateApiCoreKeveraCoreDeleteCustomPrompt({
     required KeveraCore that,
     required String id,
@@ -133,6 +138,11 @@ abstract class RustLibApi extends BaseApi {
 
   Future<McpStatusView> crateApiCoreKeveraCoreDisconnectMcp({
     required KeveraCore that,
+  });
+
+  Future<AssetView> crateApiCoreKeveraCoreImportAsset({
+    required KeveraCore that,
+    required String path,
   });
 
   Future<List<ConversationView>> crateApiCoreKeveraCoreListConversations({
@@ -181,6 +191,7 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore that,
     required String conversationId,
     required String text,
+    required List<String> imagePaths,
   });
 
   Future<PromptConfigurationView> crateApiCoreKeveraCoreUpdateCustomPrompt({
@@ -528,6 +539,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiCoreKeveraCoreDeleteConversation({
+    required KeveraCore that,
+    required String conversationId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 9,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreDeleteConversationConstMeta,
+        argValues: [that, conversationId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreDeleteConversationConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_delete_conversation",
+        argNames: ["that", "conversationId"],
+      );
+
+  @override
   Future<PromptConfigurationView> crateApiCoreKeveraCoreDeleteCustomPrompt({
     required KeveraCore that,
     required String id,
@@ -544,7 +593,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 10,
             port: port_,
           );
         },
@@ -580,7 +629,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 11,
             port: port_,
           );
         },
@@ -602,6 +651,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<AssetView> crateApiCoreKeveraCoreImportAsset({
+    required KeveraCore that,
+    required String path,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(path, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_asset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreImportAssetConstMeta,
+        argValues: [that, path],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreImportAssetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_import_asset",
+        argNames: ["that", "path"],
+      );
+
+  @override
   Future<List<ConversationView>> crateApiCoreKeveraCoreListConversations({
     required KeveraCore that,
   }) {
@@ -616,7 +703,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 13,
             port: port_,
           );
         },
@@ -654,7 +741,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 14,
             port: port_,
           );
         },
@@ -689,7 +776,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 15,
             port: port_,
           );
         },
@@ -725,7 +812,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 16,
             port: port_,
           );
         },
@@ -760,7 +847,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 17,
             port: port_,
           );
         },
@@ -800,7 +887,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 18,
             port: port_,
           );
         },
@@ -836,7 +923,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 19,
             port: port_,
           );
         },
@@ -874,7 +961,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 20,
             port: port_,
           );
         },
@@ -913,7 +1000,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 21,
             port: port_,
           );
         },
@@ -939,6 +1026,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required KeveraCore that,
     required String conversationId,
     required String text,
+    required List<String> imagePaths,
   }) {
     final sink = RustStreamSink<GenerationEvent>();
     unawaited(
@@ -952,11 +1040,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             );
             sse_encode_String(conversationId, serializer);
             sse_encode_String(text, serializer);
+            sse_encode_list_String(imagePaths, serializer);
             sse_encode_StreamSink_generation_event_Sse(sink, serializer);
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 20,
+              funcId: 22,
               port: port_,
             );
           },
@@ -965,7 +1054,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             decodeErrorData: sse_decode_core_error,
           ),
           constMeta: kCrateApiCoreKeveraCoreSendMessageConstMeta,
-          argValues: [that, conversationId, text, sink],
+          argValues: [that, conversationId, text, imagePaths, sink],
           apiImpl: this,
         ),
       ),
@@ -976,7 +1065,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreSendMessageConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_send_message",
-        argNames: ["that", "conversationId", "text", "sink"],
+        argNames: ["that", "conversationId", "text", "imagePaths", "sink"],
       );
 
   @override
@@ -1002,7 +1091,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 23,
             port: port_,
           );
         },
@@ -1038,7 +1127,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 24,
             port: port_,
           );
         },
@@ -1068,7 +1157,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1139,6 +1228,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String dco_decode_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as String;
+  }
+
+  @protected
+  AssetView dco_decode_asset_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return AssetView(
+      id: dco_decode_String(arr[0]),
+      mimeType: dco_decode_String(arr[1]),
+      byteSize: dco_decode_u_64(arr[2]),
+      width: dco_decode_u_32(arr[3]),
+      height: dco_decode_u_32(arr[4]),
+      displayPath: dco_decode_String(arr[5]),
+    );
   }
 
   @protected
@@ -1645,6 +1750,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_list_prim_u_8_strict(deserializer);
     return utf8.decoder.convert(inner);
+  }
+
+  @protected
+  AssetView sse_decode_asset_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_mimeType = sse_decode_String(deserializer);
+    var var_byteSize = sse_decode_u_64(deserializer);
+    var var_width = sse_decode_u_32(deserializer);
+    var var_height = sse_decode_u_32(deserializer);
+    var var_displayPath = sse_decode_String(deserializer);
+    return AssetView(
+      id: var_id,
+      mimeType: var_mimeType,
+      byteSize: var_byteSize,
+      width: var_width,
+      height: var_height,
+      displayPath: var_displayPath,
+    );
   }
 
   @protected
@@ -2296,6 +2420,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_asset_view(AssetView self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.mimeType, serializer);
+    sse_encode_u_64(self.byteSize, serializer);
+    sse_encode_u_32(self.width, serializer);
+    sse_encode_u_32(self.height, serializer);
+    sse_encode_String(self.displayPath, serializer);
+  }
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint8(self ? 1 : 0);
@@ -2889,6 +3024,12 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
         title: title,
       );
 
+  Future<void> deleteConversation({required String conversationId}) =>
+      RustLib.instance.api.crateApiCoreKeveraCoreDeleteConversation(
+        that: this,
+        conversationId: conversationId,
+      );
+
   Future<PromptConfigurationView> deleteCustomPrompt({required String id}) =>
       RustLib.instance.api.crateApiCoreKeveraCoreDeleteCustomPrompt(
         that: this,
@@ -2897,6 +3038,9 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
 
   Future<McpStatusView> disconnectMcp() =>
       RustLib.instance.api.crateApiCoreKeveraCoreDisconnectMcp(that: this);
+
+  Future<AssetView> importAsset({required String path}) => RustLib.instance.api
+      .crateApiCoreKeveraCoreImportAsset(that: this, path: path);
 
   Future<List<ConversationView>> listConversations() =>
       RustLib.instance.api.crateApiCoreKeveraCoreListConversations(that: this);
@@ -2944,10 +3088,12 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
   Stream<GenerationEvent> sendMessage({
     required String conversationId,
     required String text,
+    required List<String> imagePaths,
   }) => RustLib.instance.api.crateApiCoreKeveraCoreSendMessage(
     that: this,
     conversationId: conversationId,
     text: text,
+    imagePaths: imagePaths,
   );
 
   Future<PromptConfigurationView> updateCustomPrompt({
