@@ -1,0 +1,662 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// coverage:ignore-file
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
+// ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
+
+part of 'core.dart';
+
+// **************************************************************************
+// FreezedGenerator
+// **************************************************************************
+
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// dart format off
+T _$identity<T>(T value) => value;
+/// @nodoc
+mixin _$GenerationEvent {
+
+ String get generationId; String get assistantMessageId;
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GenerationEventCopyWith<GenerationEvent> get copyWith => _$GenerationEventCopyWithImpl<GenerationEvent>(this as GenerationEvent, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as GenerationEvent;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is GenerationEvent&&(identical(other.generationId, _this.generationId) || other.generationId == _this.generationId)&&(identical(other.assistantMessageId, _this.assistantMessageId) || other.assistantMessageId == _this.assistantMessageId));
+}
+
+
+@override
+int get hashCode {
+  final _this = this as GenerationEvent;
+  return Object.hash(runtimeType,_this.generationId,_this.assistantMessageId);
+}
+
+@override
+String toString() {
+  final _this = this as GenerationEvent;
+  return 'GenerationEvent(generationId: ${_this.generationId}, assistantMessageId: ${_this.assistantMessageId})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GenerationEventCopyWith<$Res>  {
+  factory $GenerationEventCopyWith(GenerationEvent value, $Res Function(GenerationEvent) _then) = _$GenerationEventCopyWithImpl;
+@useResult
+$Res call({
+ String generationId, String assistantMessageId
+});
+
+
+
+
+}
+/// @nodoc
+class _$GenerationEventCopyWithImpl<$Res>
+    implements $GenerationEventCopyWith<$Res> {
+  _$GenerationEventCopyWithImpl(this._self, this._then);
+
+  final GenerationEvent _self;
+  final $Res Function(GenerationEvent) _then;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? generationId = null,Object? assistantMessageId = null,}) {
+  return _then(_self.copyWith(
+generationId: null == generationId ? _self.generationId : generationId // ignore: cast_nullable_to_non_nullable
+as String,assistantMessageId: null == assistantMessageId ? _self.assistantMessageId : assistantMessageId // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [GenerationEvent].
+extension GenerationEventPatterns on GenerationEvent {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( GenerationEvent_Started value)?  started,TResult Function( GenerationEvent_TextDelta value)?  textDelta,TResult Function( GenerationEvent_ReasoningDelta value)?  reasoningDelta,TResult Function( GenerationEvent_Completed value)?  completed,TResult Function( GenerationEvent_Cancelled value)?  cancelled,TResult Function( GenerationEvent_Failed value)?  failed,required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case GenerationEvent_Started() when started != null:
+return started(_that);case GenerationEvent_TextDelta() when textDelta != null:
+return textDelta(_that);case GenerationEvent_ReasoningDelta() when reasoningDelta != null:
+return reasoningDelta(_that);case GenerationEvent_Completed() when completed != null:
+return completed(_that);case GenerationEvent_Cancelled() when cancelled != null:
+return cancelled(_that);case GenerationEvent_Failed() when failed != null:
+return failed(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( GenerationEvent_Started value)  started,required TResult Function( GenerationEvent_TextDelta value)  textDelta,required TResult Function( GenerationEvent_ReasoningDelta value)  reasoningDelta,required TResult Function( GenerationEvent_Completed value)  completed,required TResult Function( GenerationEvent_Cancelled value)  cancelled,required TResult Function( GenerationEvent_Failed value)  failed,}){
+final _that = this;
+switch (_that) {
+case GenerationEvent_Started():
+return started(_that);case GenerationEvent_TextDelta():
+return textDelta(_that);case GenerationEvent_ReasoningDelta():
+return reasoningDelta(_that);case GenerationEvent_Completed():
+return completed(_that);case GenerationEvent_Cancelled():
+return cancelled(_that);case GenerationEvent_Failed():
+return failed(_that);}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( GenerationEvent_Started value)?  started,TResult? Function( GenerationEvent_TextDelta value)?  textDelta,TResult? Function( GenerationEvent_ReasoningDelta value)?  reasoningDelta,TResult? Function( GenerationEvent_Completed value)?  completed,TResult? Function( GenerationEvent_Cancelled value)?  cancelled,TResult? Function( GenerationEvent_Failed value)?  failed,}){
+final _that = this;
+switch (_that) {
+case GenerationEvent_Started() when started != null:
+return started(_that);case GenerationEvent_TextDelta() when textDelta != null:
+return textDelta(_that);case GenerationEvent_ReasoningDelta() when reasoningDelta != null:
+return reasoningDelta(_that);case GenerationEvent_Completed() when completed != null:
+return completed(_that);case GenerationEvent_Cancelled() when cancelled != null:
+return cancelled(_that);case GenerationEvent_Failed() when failed != null:
+return failed(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String generationId,  String assistantMessageId)?  started,TResult Function( String generationId,  String assistantMessageId,  String delta)?  textDelta,TResult Function( String generationId,  String assistantMessageId,  String delta)?  reasoningDelta,TResult Function( String generationId,  String assistantMessageId)?  completed,TResult Function( String generationId,  String assistantMessageId)?  cancelled,TResult Function( String generationId,  String assistantMessageId,  CoreError error)?  failed,required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case GenerationEvent_Started() when started != null:
+return started(_that.generationId,_that.assistantMessageId);case GenerationEvent_TextDelta() when textDelta != null:
+return textDelta(_that.generationId,_that.assistantMessageId,_that.delta);case GenerationEvent_ReasoningDelta() when reasoningDelta != null:
+return reasoningDelta(_that.generationId,_that.assistantMessageId,_that.delta);case GenerationEvent_Completed() when completed != null:
+return completed(_that.generationId,_that.assistantMessageId);case GenerationEvent_Cancelled() when cancelled != null:
+return cancelled(_that.generationId,_that.assistantMessageId);case GenerationEvent_Failed() when failed != null:
+return failed(_that.generationId,_that.assistantMessageId,_that.error);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String generationId,  String assistantMessageId)  started,required TResult Function( String generationId,  String assistantMessageId,  String delta)  textDelta,required TResult Function( String generationId,  String assistantMessageId,  String delta)  reasoningDelta,required TResult Function( String generationId,  String assistantMessageId)  completed,required TResult Function( String generationId,  String assistantMessageId)  cancelled,required TResult Function( String generationId,  String assistantMessageId,  CoreError error)  failed,}) {final _that = this;
+switch (_that) {
+case GenerationEvent_Started():
+return started(_that.generationId,_that.assistantMessageId);case GenerationEvent_TextDelta():
+return textDelta(_that.generationId,_that.assistantMessageId,_that.delta);case GenerationEvent_ReasoningDelta():
+return reasoningDelta(_that.generationId,_that.assistantMessageId,_that.delta);case GenerationEvent_Completed():
+return completed(_that.generationId,_that.assistantMessageId);case GenerationEvent_Cancelled():
+return cancelled(_that.generationId,_that.assistantMessageId);case GenerationEvent_Failed():
+return failed(_that.generationId,_that.assistantMessageId,_that.error);}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String generationId,  String assistantMessageId)?  started,TResult? Function( String generationId,  String assistantMessageId,  String delta)?  textDelta,TResult? Function( String generationId,  String assistantMessageId,  String delta)?  reasoningDelta,TResult? Function( String generationId,  String assistantMessageId)?  completed,TResult? Function( String generationId,  String assistantMessageId)?  cancelled,TResult? Function( String generationId,  String assistantMessageId,  CoreError error)?  failed,}) {final _that = this;
+switch (_that) {
+case GenerationEvent_Started() when started != null:
+return started(_that.generationId,_that.assistantMessageId);case GenerationEvent_TextDelta() when textDelta != null:
+return textDelta(_that.generationId,_that.assistantMessageId,_that.delta);case GenerationEvent_ReasoningDelta() when reasoningDelta != null:
+return reasoningDelta(_that.generationId,_that.assistantMessageId,_that.delta);case GenerationEvent_Completed() when completed != null:
+return completed(_that.generationId,_that.assistantMessageId);case GenerationEvent_Cancelled() when cancelled != null:
+return cancelled(_that.generationId,_that.assistantMessageId);case GenerationEvent_Failed() when failed != null:
+return failed(_that.generationId,_that.assistantMessageId,_that.error);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class GenerationEvent_Started extends GenerationEvent {
+  const GenerationEvent_Started({required this.generationId, required this.assistantMessageId}): super._();
+
+
+@override final  String generationId;
+@override final  String assistantMessageId;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GenerationEvent_StartedCopyWith<GenerationEvent_Started> get copyWith => _$GenerationEvent_StartedCopyWithImpl<GenerationEvent_Started>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GenerationEvent_Started&&(identical(other.generationId, generationId) || other.generationId == generationId)&&(identical(other.assistantMessageId, assistantMessageId) || other.assistantMessageId == assistantMessageId));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,generationId,assistantMessageId);
+}
+
+@override
+String toString() {
+    return 'GenerationEvent.started(generationId: $generationId, assistantMessageId: $assistantMessageId)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GenerationEvent_StartedCopyWith<$Res> implements $GenerationEventCopyWith<$Res> {
+  factory $GenerationEvent_StartedCopyWith(GenerationEvent_Started value, $Res Function(GenerationEvent_Started) _then) = _$GenerationEvent_StartedCopyWithImpl;
+@override @useResult
+$Res call({
+ String generationId, String assistantMessageId
+});
+
+
+
+
+}
+/// @nodoc
+class _$GenerationEvent_StartedCopyWithImpl<$Res>
+    implements $GenerationEvent_StartedCopyWith<$Res> {
+  _$GenerationEvent_StartedCopyWithImpl(this._self, this._then);
+
+  final GenerationEvent_Started _self;
+  final $Res Function(GenerationEvent_Started) _then;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? generationId = null,Object? assistantMessageId = null,}) {
+  return _then(GenerationEvent_Started(
+generationId: null == generationId ? _self.generationId : generationId // ignore: cast_nullable_to_non_nullable
+as String,assistantMessageId: null == assistantMessageId ? _self.assistantMessageId : assistantMessageId // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class GenerationEvent_TextDelta extends GenerationEvent {
+  const GenerationEvent_TextDelta({required this.generationId, required this.assistantMessageId, required this.delta}): super._();
+
+
+@override final  String generationId;
+@override final  String assistantMessageId;
+ final  String delta;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GenerationEvent_TextDeltaCopyWith<GenerationEvent_TextDelta> get copyWith => _$GenerationEvent_TextDeltaCopyWithImpl<GenerationEvent_TextDelta>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GenerationEvent_TextDelta&&(identical(other.generationId, generationId) || other.generationId == generationId)&&(identical(other.assistantMessageId, assistantMessageId) || other.assistantMessageId == assistantMessageId)&&(identical(other.delta, delta) || other.delta == delta));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,generationId,assistantMessageId,delta);
+}
+
+@override
+String toString() {
+    return 'GenerationEvent.textDelta(generationId: $generationId, assistantMessageId: $assistantMessageId, delta: $delta)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GenerationEvent_TextDeltaCopyWith<$Res> implements $GenerationEventCopyWith<$Res> {
+  factory $GenerationEvent_TextDeltaCopyWith(GenerationEvent_TextDelta value, $Res Function(GenerationEvent_TextDelta) _then) = _$GenerationEvent_TextDeltaCopyWithImpl;
+@override @useResult
+$Res call({
+ String generationId, String assistantMessageId, String delta
+});
+
+
+
+
+}
+/// @nodoc
+class _$GenerationEvent_TextDeltaCopyWithImpl<$Res>
+    implements $GenerationEvent_TextDeltaCopyWith<$Res> {
+  _$GenerationEvent_TextDeltaCopyWithImpl(this._self, this._then);
+
+  final GenerationEvent_TextDelta _self;
+  final $Res Function(GenerationEvent_TextDelta) _then;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? generationId = null,Object? assistantMessageId = null,Object? delta = null,}) {
+  return _then(GenerationEvent_TextDelta(
+generationId: null == generationId ? _self.generationId : generationId // ignore: cast_nullable_to_non_nullable
+as String,assistantMessageId: null == assistantMessageId ? _self.assistantMessageId : assistantMessageId // ignore: cast_nullable_to_non_nullable
+as String,delta: null == delta ? _self.delta : delta // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class GenerationEvent_ReasoningDelta extends GenerationEvent {
+  const GenerationEvent_ReasoningDelta({required this.generationId, required this.assistantMessageId, required this.delta}): super._();
+
+
+@override final  String generationId;
+@override final  String assistantMessageId;
+ final  String delta;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GenerationEvent_ReasoningDeltaCopyWith<GenerationEvent_ReasoningDelta> get copyWith => _$GenerationEvent_ReasoningDeltaCopyWithImpl<GenerationEvent_ReasoningDelta>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GenerationEvent_ReasoningDelta&&(identical(other.generationId, generationId) || other.generationId == generationId)&&(identical(other.assistantMessageId, assistantMessageId) || other.assistantMessageId == assistantMessageId)&&(identical(other.delta, delta) || other.delta == delta));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,generationId,assistantMessageId,delta);
+}
+
+@override
+String toString() {
+    return 'GenerationEvent.reasoningDelta(generationId: $generationId, assistantMessageId: $assistantMessageId, delta: $delta)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GenerationEvent_ReasoningDeltaCopyWith<$Res> implements $GenerationEventCopyWith<$Res> {
+  factory $GenerationEvent_ReasoningDeltaCopyWith(GenerationEvent_ReasoningDelta value, $Res Function(GenerationEvent_ReasoningDelta) _then) = _$GenerationEvent_ReasoningDeltaCopyWithImpl;
+@override @useResult
+$Res call({
+ String generationId, String assistantMessageId, String delta
+});
+
+
+
+
+}
+/// @nodoc
+class _$GenerationEvent_ReasoningDeltaCopyWithImpl<$Res>
+    implements $GenerationEvent_ReasoningDeltaCopyWith<$Res> {
+  _$GenerationEvent_ReasoningDeltaCopyWithImpl(this._self, this._then);
+
+  final GenerationEvent_ReasoningDelta _self;
+  final $Res Function(GenerationEvent_ReasoningDelta) _then;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? generationId = null,Object? assistantMessageId = null,Object? delta = null,}) {
+  return _then(GenerationEvent_ReasoningDelta(
+generationId: null == generationId ? _self.generationId : generationId // ignore: cast_nullable_to_non_nullable
+as String,assistantMessageId: null == assistantMessageId ? _self.assistantMessageId : assistantMessageId // ignore: cast_nullable_to_non_nullable
+as String,delta: null == delta ? _self.delta : delta // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class GenerationEvent_Completed extends GenerationEvent {
+  const GenerationEvent_Completed({required this.generationId, required this.assistantMessageId}): super._();
+
+
+@override final  String generationId;
+@override final  String assistantMessageId;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GenerationEvent_CompletedCopyWith<GenerationEvent_Completed> get copyWith => _$GenerationEvent_CompletedCopyWithImpl<GenerationEvent_Completed>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GenerationEvent_Completed&&(identical(other.generationId, generationId) || other.generationId == generationId)&&(identical(other.assistantMessageId, assistantMessageId) || other.assistantMessageId == assistantMessageId));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,generationId,assistantMessageId);
+}
+
+@override
+String toString() {
+    return 'GenerationEvent.completed(generationId: $generationId, assistantMessageId: $assistantMessageId)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GenerationEvent_CompletedCopyWith<$Res> implements $GenerationEventCopyWith<$Res> {
+  factory $GenerationEvent_CompletedCopyWith(GenerationEvent_Completed value, $Res Function(GenerationEvent_Completed) _then) = _$GenerationEvent_CompletedCopyWithImpl;
+@override @useResult
+$Res call({
+ String generationId, String assistantMessageId
+});
+
+
+
+
+}
+/// @nodoc
+class _$GenerationEvent_CompletedCopyWithImpl<$Res>
+    implements $GenerationEvent_CompletedCopyWith<$Res> {
+  _$GenerationEvent_CompletedCopyWithImpl(this._self, this._then);
+
+  final GenerationEvent_Completed _self;
+  final $Res Function(GenerationEvent_Completed) _then;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? generationId = null,Object? assistantMessageId = null,}) {
+  return _then(GenerationEvent_Completed(
+generationId: null == generationId ? _self.generationId : generationId // ignore: cast_nullable_to_non_nullable
+as String,assistantMessageId: null == assistantMessageId ? _self.assistantMessageId : assistantMessageId // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class GenerationEvent_Cancelled extends GenerationEvent {
+  const GenerationEvent_Cancelled({required this.generationId, required this.assistantMessageId}): super._();
+
+
+@override final  String generationId;
+@override final  String assistantMessageId;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GenerationEvent_CancelledCopyWith<GenerationEvent_Cancelled> get copyWith => _$GenerationEvent_CancelledCopyWithImpl<GenerationEvent_Cancelled>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GenerationEvent_Cancelled&&(identical(other.generationId, generationId) || other.generationId == generationId)&&(identical(other.assistantMessageId, assistantMessageId) || other.assistantMessageId == assistantMessageId));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,generationId,assistantMessageId);
+}
+
+@override
+String toString() {
+    return 'GenerationEvent.cancelled(generationId: $generationId, assistantMessageId: $assistantMessageId)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GenerationEvent_CancelledCopyWith<$Res> implements $GenerationEventCopyWith<$Res> {
+  factory $GenerationEvent_CancelledCopyWith(GenerationEvent_Cancelled value, $Res Function(GenerationEvent_Cancelled) _then) = _$GenerationEvent_CancelledCopyWithImpl;
+@override @useResult
+$Res call({
+ String generationId, String assistantMessageId
+});
+
+
+
+
+}
+/// @nodoc
+class _$GenerationEvent_CancelledCopyWithImpl<$Res>
+    implements $GenerationEvent_CancelledCopyWith<$Res> {
+  _$GenerationEvent_CancelledCopyWithImpl(this._self, this._then);
+
+  final GenerationEvent_Cancelled _self;
+  final $Res Function(GenerationEvent_Cancelled) _then;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? generationId = null,Object? assistantMessageId = null,}) {
+  return _then(GenerationEvent_Cancelled(
+generationId: null == generationId ? _self.generationId : generationId // ignore: cast_nullable_to_non_nullable
+as String,assistantMessageId: null == assistantMessageId ? _self.assistantMessageId : assistantMessageId // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class GenerationEvent_Failed extends GenerationEvent {
+  const GenerationEvent_Failed({required this.generationId, required this.assistantMessageId, required this.error}): super._();
+
+
+@override final  String generationId;
+@override final  String assistantMessageId;
+ final  CoreError error;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GenerationEvent_FailedCopyWith<GenerationEvent_Failed> get copyWith => _$GenerationEvent_FailedCopyWithImpl<GenerationEvent_Failed>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GenerationEvent_Failed&&(identical(other.generationId, generationId) || other.generationId == generationId)&&(identical(other.assistantMessageId, assistantMessageId) || other.assistantMessageId == assistantMessageId)&&(identical(other.error, error) || other.error == error));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,generationId,assistantMessageId,error);
+}
+
+@override
+String toString() {
+    return 'GenerationEvent.failed(generationId: $generationId, assistantMessageId: $assistantMessageId, error: $error)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GenerationEvent_FailedCopyWith<$Res> implements $GenerationEventCopyWith<$Res> {
+  factory $GenerationEvent_FailedCopyWith(GenerationEvent_Failed value, $Res Function(GenerationEvent_Failed) _then) = _$GenerationEvent_FailedCopyWithImpl;
+@override @useResult
+$Res call({
+ String generationId, String assistantMessageId, CoreError error
+});
+
+
+
+
+}
+/// @nodoc
+class _$GenerationEvent_FailedCopyWithImpl<$Res>
+    implements $GenerationEvent_FailedCopyWith<$Res> {
+  _$GenerationEvent_FailedCopyWithImpl(this._self, this._then);
+
+  final GenerationEvent_Failed _self;
+  final $Res Function(GenerationEvent_Failed) _then;
+
+/// Create a copy of GenerationEvent
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? generationId = null,Object? assistantMessageId = null,Object? error = null,}) {
+  return _then(GenerationEvent_Failed(
+generationId: null == generationId ? _self.generationId : generationId // ignore: cast_nullable_to_non_nullable
+as String,assistantMessageId: null == assistantMessageId ? _self.assistantMessageId : assistantMessageId // ignore: cast_nullable_to_non_nullable
+as String,error: null == error ? _self.error : error // ignore: cast_nullable_to_non_nullable
+as CoreError,
+  ));
+}
+
+
+}
+
+// dart format on
