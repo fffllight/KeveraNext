@@ -4,7 +4,7 @@ Kevera Next is a from-scratch Android LLM chat/RP app for HyperOS 4 and
 Android 17. It intentionally does not migrate or translate the legacy Kevera
 backend.
 
-The current Phase 8 slice is deliberately narrow:
+The current Phase 9A slice is deliberately narrow:
 
 ```text
 Flutter chat UI + Photo Picker
@@ -17,8 +17,14 @@ Flutter chat UI + Photo Picker
 ```
 
 Flutter owns rendering and frame scheduling. Rust owns domain state,
-generation lifecycle, cancellation, and persistence. Kotlin remains the entry
-point for future Android and HyperOS platform work.
+generation lifecycle, cancellation, and persistence.
+
+The Android Kotlin platform layer owns window and display integration:
+`DisplayFrameRateController` hooks into `FlutterSurfaceView`, inspects Android 17 /
+HyperOS 4 Adaptive Refresh Rate (ARR) capabilities, and applies frame-rate hints to
+the underlying `Surface` (`Surface.setFrameRate`) without view-tree hacks or hard-coded
+frequencies. The system retains full ARR power and thermal control. Rust Core is completely
+isolated from display and platform lifecycles.
 
 ## Development
 

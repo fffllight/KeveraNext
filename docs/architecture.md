@@ -286,11 +286,42 @@ images are re-projected from the persistent conversation store.
 - **Prompt Preview**: Displays formatted metadata only (`[Image]\nasset_id: ...\nmime: ...\ndimensions: ...`),
   never leaking Base64 or data URLs into the inspection UI.
 
+## Android platform and display integration
+
+```text
+Flutter UI
+    ↓ rendered by
+FlutterSurfaceView
+    ↓
+Android DisplayFrameRateController
+    ↓
+Surface.setFrameRate(high hint)
+    ↓
+Android / HyperOS display policy
+```
+
+The Android platform layer owns native window, Surface, and display integration:
+
+- **Strict isolation**: Display, refresh rate, and Surface lifecycle are pure presentation
+  concerns owned entirely by the Kotlin layer (`MainActivity`, `DisplayFrameRateController`,
+  `DisplayFrameRatePolicy`). Neither Rust Core nor Flutter owns or tracks display policy.
+- **FlutterSurfaceView hook**: The controller hooks into the true rendering surface via
+  `FlutterActivity.onFlutterSurfaceViewCreated(FlutterSurfaceView)`, observing
+  `SurfaceHolder.Callback` without view-tree traversal or reflection.
+- **Adaptive Refresh Rate (ARR)**: The controller queries Android 16+/17
+  `Display.hasArrSupport()` and prefers `Display.getSuggestedFrameRate(Display.FRAME_RATE_CATEGORY_HIGH)`.
+  If ARR is unavailable or invalid, it falls back to inspecting `Display.supportedModes`
+  matching the current physical resolution.
+- **Surface frame-rate hint**: Applies
+  `Surface.setFrameRate(targetRate, FRAME_RATE_COMPATIBILITY_DEFAULT, CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)`
+  only while the Surface is valid and the Activity is resumed. On `onPause`, it resets
+  the hint to `0f` to return full control to system power and display policies.
+  The system retains full authority to scale down panel refresh rate for thermals, battery, or idle state.
+- **Idempotent and event-driven**: The controller re-applies hints only on lifecycle events
+  (`surfaceCreated`, `surfaceChanged`, `onResume`). It never polls or executes periodic timers.
+
 ## Current boundary
 
-Phase 8 completes the persistent attachment domain baseline (Phase 8A) and
-canonical vision context projection with OpenAI-compatible and Gemini Interactions
-wire mapping (Phase 8B). MockProvider deterministically reports the count of
-received images. Supported vision formats are JPEG, PNG, and WebP (with GIF
-retained for local attachments and UI only). World Book, long-term memory, RAG,
-token budgeting, and prompt template variables remain future work.
+Phase 9A completes the Android 17 / HyperOS 4 display foundation and Flutter Surface high
+refresh rate hint integration. Rust Core remains completely untouched. Super Island,
+notifications, Foreground Services, CVW, and freeform windowing remain future work.

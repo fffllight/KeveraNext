@@ -4,59 +4,55 @@ Repository: <https://github.com/fffllight/KeveraNext>
 
 ## Current milestone
 
-Phase 0-7 establishes the smallest persistent chat, canonical function-tool loop,
-and provider-neutral RP prompt path:
+Phase 0-9A establishes:
 
-1. Android-only Flutter app targeting SDK 37.
-2. Rust canonical conversation/message domain and SQLite storage.
-3. Owned, cancellable generation sessions using a deterministic mock provider.
-4. Thin `flutter_rust_bridge` API and a minimal chat page.
-5. Frame-coalesced stream rendering and restart restoration.
-6. A provider-neutral ToolRuntime shared by OpenAI-compatible and Gemini
-   Interactions, with durable ToolRun lifecycle and bounded cancellation-aware
-   continuation.
-7. One official-rmcp Streamable HTTP backend whose discovered tools enter that
-   same ToolRuntime through an atomic remote snapshot.
-8. One Rust-owned active Prompt Configuration with System, Character, Persona,
-   Scenario, structured example dialogue, and ordered custom prompt modules.
-9. ContextProjection and PromptAssembler prepare the same canonical sequence for
-   Mock, OpenAI-compatible, Gemini Interactions, and Prompt Preview.
+1. Android-only Flutter app targeting SDK 37 on HyperOS 4.
+2. Rust canonical conversation/message domain, attachment domain, and SQLite storage.
+3. Owned, cancellable generation sessions using deterministic mock, OpenAI-compatible,
+   and Gemini Interactions adapters.
+4. Multimodal context projection and provider-specific wire serialization for images
+   (JPEG, PNG, WebP) with single-source base64 generation at HTTP dispatch.
+5. Thin `flutter_rust_bridge` API and minimal chat page.
+6. Frame-coalesced stream rendering and restart restoration.
+7. Provider-neutral ToolRuntime with durable ToolRun lifecycle and bounded cancellation.
+8. Official-rmcp Streamable HTTP backend with atomic tool snapshots.
+9. Rust-owned active Prompt Configuration with ContextProjection and PromptAssembler.
+10. Android 17 / HyperOS 4 display capability discovery and Adaptive Refresh Rate (ARR)
+    Surface hint integration on `FlutterSurfaceView` (`Surface.setFrameRate`).
 
 ## Acceptance
 
 The milestone is accepted when:
 
-- the Android 17 app builds;
+- the Android 17 app builds with `compileSdk = 37`;
 - Flutter initializes the Rust library and opens the core;
 - conversations and completed messages survive reopening the core;
 - mock text/reasoning deltas render through canonical generation events;
+- multimodal vision requests serialize cleanly without storing base64 in SQLite or leaking into logs;
 - cancellation and provider failure reach stable terminal states;
-- Rust storage/session tests, Flutter analysis/tests, and an Android debug build
-  pass;
-- custom prompt add/update/enable/delete/reorder persists across Core reopen;
-- reasoning, tagged drafts, UI errors, and past tool transcript do not re-enter
-  ordinary future context, while assistant final text does;
-- the current user input appears exactly once, examples never enter the messages
-  table, and tool definitions remain structured request data;
-- Prompt Preview uses the real ContextProjection and PromptAssembler without
-  provider wire JSON or continuation metadata;
-- no legacy Kevera backend code, provider protocol DTO, fixed-period streaming
-  timer, or local backend server exists.
+- Rust storage/session tests, Flutter analysis/tests, Android Kotlin unit tests, and an Android debug build pass;
+- `DisplayFrameRateController` attaches to `FlutterSurfaceView` via `onFlutterSurfaceViewCreated` without view-tree traversal or reflection;
+- ARR capability and suggested high frame rate are queried dynamically without hardcoding 120 Hz;
+- fallback mode selection strictly preserves physical resolution;
+- `Surface.setFrameRate` applies `CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS` and resets to `0f` on pause;
+- no legacy Kevera backend code, provider protocol DTO, fixed-period streaming timer, local backend server, or display plugin exists.
 
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
-Phase 7 deliberately does not include World Book, long-term memory, embedding,
-RAG, automatic summarization/compression, token-budget optimization, a template
-DSL, multiple prompt presets, a prompt marketplace, or character/persona
-libraries.
+Phase 9A deliberately does not include Super Island, focus/promoted notifications,
+Foreground Services, background generation, CVW/freeform integration, AppWidgets,
+MediaSession, root/SystemUI hooks, or proprietary MiBridge accelerator integration.
 
-Current Phase 7 validation passes the Rust format/test/clippy gates, Flutter
-format/analyze/tests, and the SDK 37 debug APK build. The API 37 emulator was
-used to verify Character/Persona editing, custom add/drag-reorder/disable,
-canonical preview, Mock generation, and restoration after restart. HyperOS 4
-real-device validation has not been performed for this milestone.
+Current Phase 9A validation passes:
+- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (99 passed);
+- Flutter regression gates: `dart format`, `flutter analyze`, `flutter test` (all passed);
+- Android unit tests: `./gradlew :app:testDebugUnitTest` (5 unit tests covering ARR, fallback, 60-only, invalid suggestions passed);
+- SDK 37 debug APK build: `flutter build apk --debug`;
+- Android 17 (API 37) emulator (`ke_api37`): verified launch, `onFlutterSurfaceViewCreated` hook, surface creation, display mode fallback detection, idempotent surface changed handling, onPause reset to 0f, and background/foreground resumption without crashes.
+
+HyperOS 4 real-device frame-rate validation remains pending until a physical HyperOS 4 device is connected via ADB.
 
 ## 外部项目参考策略
 
