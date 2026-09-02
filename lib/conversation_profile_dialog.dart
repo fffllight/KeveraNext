@@ -1,0 +1,342 @@
+import 'package:flutter/material.dart';
+import 'package:kevera_next/prompt_settings_page.dart';
+import 'package:kevera_next/rp_library_page.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/error.dart';
+
+class ConversationProfileDialog extends StatefulWidget {
+  const ConversationProfileDialog({
+    required this.core,
+    required this.conversation,
+    required this.currentUserInput,
+    required this.onProfileUpdated,
+    super.key,
+  });
+
+  final KeveraCore core;
+  final ConversationView conversation;
+  final String currentUserInput;
+  final ValueChanged<ConversationView> onProfileUpdated;
+
+  @override
+  State<ConversationProfileDialog> createState() =>
+      _ConversationProfileDialogState();
+}
+
+class _ConversationProfileDialogState extends State<ConversationProfileDialog> {
+  List<CharacterView> _characters = [];
+  List<PersonaView> _personas = [];
+  List<PromptPresetSummaryView> _presets = [];
+
+  String? _selectedCharacterId;
+  String? _selectedPersonaId;
+  late String _selectedPresetId;
+
+  bool _loading = true;
+  bool _saving = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedCharacterId = widget.conversation.characterId;
+    _selectedPersonaId = widget.conversation.personaId;
+    _selectedPresetId = widget.conversation.promptPresetId;
+    _loadEntities();
+  }
+
+  Future<void> _loadEntities() async {
+    try {
+      final characters = await widget.core.listCharacters();
+      final personas = await widget.core.listPersonas();
+      final presets = await widget.core.listPromptPresets();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _characters = characters;
+        _personas = personas;
+        _presets = presets;
+        // Verify that selected IDs still exist
+        if (_selectedCharacterId != null &&
+            !_characters.any((c) => c.id == _selectedCharacterId)) {
+          _selectedCharacterId = null;
+        }
+        if (_selectedPersonaId != null &&
+            !_personas.any((p) => p.id == _selectedPersonaId)) {
+          _selectedPersonaId = null;
+        }
+        if (!_presets.any((p) => p.id == _selectedPresetId) &&
+            _presets.isNotEmpty) {
+          _selectedPresetId = _presets.first.id;
+        }
+        _loading = false;
+      });
+    } on Object catch (error) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _errorMessage = error is CoreError
+              ? error.userMessage
+              : 'Failed to load RP entities.';
+        });
+      }
+    }
+  }
+
+  Future<void> _save() async {
+    if (_saving) {
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _errorMessage = null;
+    });
+    try {
+      await widget.core.updateConversationProfile(
+        conversationId: widget.conversation.id,
+        characterId: _selectedCharacterId,
+        personaId: _selectedPersonaId,
+        promptPresetId: _selectedPresetId,
+      );
+      if (!mounted) {
+        return;
+      }
+      final updated = ConversationView(
+        id: widget.conversation.id,
+        title: widget.conversation.title,
+        createdAtMs: widget.conversation.createdAtMs,
+        updatedAtMs: widget.conversation.updatedAtMs,
+        characterId: _selectedCharacterId,
+        personaId: _selectedPersonaId,
+        promptPresetId: _selectedPresetId,
+      );
+      widget.onProfileUpdated(updated);
+      Navigator.pop(context, true);
+    } on Object catch (error) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _errorMessage = error is CoreError
+              ? error.userMessage
+              : 'Could not update conversation profile.';
+        });
+      }
+    }
+  }
+
+  void _openPreview() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => PromptPreviewPage(
+          core: widget.core,
+          conversationId: widget.conversation.id,
+          currentUserInput: widget.currentUserInput,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openRpLibrary() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (context) => RpLibraryPage(core: widget.core)),
+    );
+    if (mounted) {
+      _loadEntities();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Conversation Profile'),
+      content: _loading
+          ? const SizedBox(
+              height: 120,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          : SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_errorMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        _errorMessage!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ConversationProfileForm(
+                    characters: _characters,
+                    personas: _personas,
+                    presets: _presets,
+                    selectedCharacterId: _selectedCharacterId,
+                    selectedPersonaId: _selectedPersonaId,
+                    selectedPresetId: _selectedPresetId,
+                    onCharacterChanged: (val) =>
+                        setState(() => _selectedCharacterId = val),
+                    onPersonaChanged: (val) =>
+                        setState(() => _selectedPersonaId = val),
+                    onPresetChanged: (val) {
+                      if (val != null) {
+                        setState(() => _selectedPresetId = val);
+                      }
+                    },
+                    onPreview: _openPreview,
+                    onOpenRpLibrary: _openRpLibrary,
+                  ),
+                ],
+              ),
+            ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _loading || _saving ? null : _save,
+          child: const Text('Save Profile'),
+        ),
+      ],
+    );
+  }
+}
+
+class ConversationProfileForm extends StatelessWidget {
+  const ConversationProfileForm({
+    required this.characters,
+    required this.personas,
+    required this.presets,
+    required this.selectedCharacterId,
+    required this.selectedPersonaId,
+    required this.selectedPresetId,
+    required this.onCharacterChanged,
+    required this.onPersonaChanged,
+    required this.onPresetChanged,
+    required this.onPreview,
+    required this.onOpenRpLibrary,
+    super.key,
+  });
+
+  final List<CharacterView> characters;
+  final List<PersonaView> personas;
+  final List<PromptPresetSummaryView> presets;
+  final String? selectedCharacterId;
+  final String? selectedPersonaId;
+  final String selectedPresetId;
+  final ValueChanged<String?> onCharacterChanged;
+  final ValueChanged<String?> onPersonaChanged;
+  final ValueChanged<String?> onPresetChanged;
+  final VoidCallback onPreview;
+  final VoidCallback onOpenRpLibrary;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Character selector
+        InputDecorator(
+          decoration: const InputDecoration(
+            labelText: 'Character (AI Persona)',
+            border: OutlineInputBorder(),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String?>(
+              isExpanded: true,
+              value: selectedCharacterId,
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('None (Default Assistant)'),
+                ),
+                for (final character in characters)
+                  DropdownMenuItem<String?>(
+                    value: character.id,
+                    child: Text(character.name),
+                  ),
+              ],
+              onChanged: onCharacterChanged,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        // Persona selector
+        InputDecorator(
+          decoration: const InputDecoration(
+            labelText: 'Persona (User Persona)',
+            border: OutlineInputBorder(),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String?>(
+              isExpanded: true,
+              value: selectedPersonaId,
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('None (Default User)'),
+                ),
+                for (final persona in personas)
+                  DropdownMenuItem<String?>(
+                    value: persona.id,
+                    child: Text(persona.name),
+                  ),
+              ],
+              onChanged: onPersonaChanged,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        // Prompt Preset selector
+        InputDecorator(
+          decoration: const InputDecoration(
+            labelText: 'Prompt Preset',
+            border: OutlineInputBorder(),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: selectedPresetId,
+              items: [
+                for (final preset in presets)
+                  DropdownMenuItem<String>(
+                    value: preset.id,
+                    child: Text(
+                      preset.isDefault
+                          ? '${preset.name} (Default)'
+                          : preset.name,
+                    ),
+                  ),
+              ],
+              onChanged: onPresetChanged,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: onPreview,
+                icon: const Icon(Icons.preview_outlined, size: 18),
+                label: const Text('Preview'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: onOpenRpLibrary,
+                icon: const Icon(Icons.auto_stories_outlined, size: 18),
+                label: const Text('RP Library'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}

@@ -5,11 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:kevera_next/conversation_profile_dialog.dart';
 import 'package:kevera_next/frame_event_coalescer.dart';
 import 'package:kevera_next/generation_platform_bridge.dart';
 import 'package:kevera_next/generation_presentation.dart';
-import 'package:kevera_next/prompt_settings_page.dart';
 import 'package:kevera_next/provider_credentials.dart';
+import 'package:kevera_next/rp_library_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/src/rust/frb_generated.dart';
@@ -825,21 +826,56 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _showPromptSettings() async {
+  Future<void> _showConversationProfile() async {
     final conversation = _conversation;
-    if (_generating || conversation == null) {
+    if (conversation == null) {
+      return;
+    }
+    if (_generating) {
+      _showError('Conversation is currently generating. Please stop it first.');
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (context) => PromptSettingsPage(
-          core: widget.core,
-          conversationId: conversation.id,
-          currentUserInput: _composer.text,
-        ),
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => ConversationProfileDialog(
+        core: widget.core,
+        conversation: conversation,
+        currentUserInput: _composer.text,
+        onProfileUpdated: (updated) {
+          setState(() {
+            _conversation = updated;
+            final index = _conversations.indexWhere((c) => c.id == updated.id);
+            if (index != -1) {
+              _conversations[index] = updated;
+            }
+          });
+        },
       ),
     );
+  }
+
+  Future<void> _showRpLibrary() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (context) => RpLibraryPage(core: widget.core)),
+    );
+    if (!mounted) {
+      return;
+    }
+    final conversations = await widget.core.listConversations();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _conversations = conversations;
+      if (_conversation != null) {
+        _conversation = conversations.firstWhere(
+          (c) => c.id == _conversation!.id,
+          orElse: () => _conversation!,
+        );
+      }
+    });
   }
 
   void _handlePresentationEvent(GenerationEvent event) {
@@ -1004,9 +1040,14 @@ class _ChatPageState extends State<ChatPage> {
         title: Text(conversation?.title ?? 'Kevera Next'),
         actions: [
           IconButton(
-            tooltip: 'Prompt / RP settings',
-            onPressed: _generating ? null : _showPromptSettings,
-            icon: const Icon(Icons.tune_outlined),
+            tooltip: 'Conversation profile',
+            onPressed: _generating ? null : _showConversationProfile,
+            icon: const Icon(Icons.badge_outlined),
+          ),
+          IconButton(
+            tooltip: 'RP Library',
+            onPressed: _showRpLibrary,
+            icon: const Icon(Icons.auto_stories_outlined),
           ),
           IconButton(
             tooltip: _mcpTooltip,

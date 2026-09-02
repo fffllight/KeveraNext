@@ -19,15 +19,79 @@ class PromptSettingsPage extends StatefulWidget {
 }
 
 class _PromptSettingsPageState extends State<PromptSettingsPage> {
+  String? _presetId;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPresetId();
+  }
+
+  Future<void> _loadPresetId() async {
+    try {
+      final conversations = await widget.core.listConversations();
+      final current = conversations.firstWhere(
+        (conv) => conv.id == widget.conversationId,
+        orElse: () => conversations.first,
+      );
+      if (mounted) {
+        setState(() {
+          _presetId = current.promptPresetId;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      final presets = await widget.core.listPromptPresets();
+      if (mounted) {
+        setState(() {
+          _presetId = presets.first.id;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading || _presetId == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    return PromptPresetEditorPage(
+      core: widget.core,
+      presetId: _presetId!,
+      conversationId: widget.conversationId,
+      currentUserInput: widget.currentUserInput,
+    );
+  }
+}
+
+class PromptPresetEditorPage extends StatefulWidget {
+  const PromptPresetEditorPage({
+    required this.core,
+    required this.presetId,
+    this.conversationId,
+    this.currentUserInput,
+    super.key,
+  });
+
+  final KeveraCore core;
+  final String presetId;
+  final String? conversationId;
+  final String? currentUserInput;
+
+  @override
+  State<PromptPresetEditorPage> createState() => _PromptPresetEditorPageState();
+}
+
+class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
+  final _name = TextEditingController();
   final _systemPrompt = TextEditingController();
-  final _characterName = TextEditingController();
-  final _characterDefinition = TextEditingController();
-  final _personaName = TextEditingController();
-  final _personaContent = TextEditingController();
   final _scenario = TextEditingController();
 
   List<_ExampleDialogueDraft> _examples = [];
   List<CustomPromptModuleView> _customModules = const [];
+  bool _isDefault = false;
   bool _loading = true;
   bool _saving = false;
 
@@ -39,11 +103,8 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
 
   @override
   void dispose() {
+    _name.dispose();
     _systemPrompt.dispose();
-    _characterName.dispose();
-    _characterDefinition.dispose();
-    _personaName.dispose();
-    _personaContent.dispose();
     _scenario.dispose();
     for (final example in _examples) {
       example.dispose();
@@ -53,37 +114,40 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
 
   Future<void> _load() async {
     try {
-      final configuration = await widget.core.loadPromptConfiguration();
+      final preset = await widget.core.getPromptPreset(id: widget.presetId);
       if (!mounted) {
         return;
       }
-      _replaceConfiguration(configuration);
+      if (preset == null) {
+        setState(() => _loading = false);
+        _showError('Preset not found.', 'Could not load preset.');
+        return;
+      }
+      _replacePreset(preset);
     } on Object catch (error) {
       if (mounted) {
         setState(() => _loading = false);
-        _showError(error, 'Could not load prompt configuration.');
+        _showError(error, 'Could not load prompt preset.');
       }
     }
   }
 
-  void _replaceConfiguration(PromptConfigurationView configuration) {
+  void _replacePreset(PromptPresetView preset) {
     for (final example in _examples) {
       example.dispose();
     }
     setState(() {
-      _systemPrompt.text = configuration.systemPrompt;
-      _characterName.text = configuration.characterName;
-      _characterDefinition.text = configuration.characterDefinition;
-      _personaName.text = configuration.personaName;
-      _personaContent.text = configuration.personaContent;
-      _scenario.text = configuration.scenario;
-      _examples = configuration.exampleDialogue
+      _name.text = preset.name;
+      _systemPrompt.text = preset.systemPrompt;
+      _scenario.text = preset.scenario;
+      _examples = preset.exampleDialogue
           .map(
             (turn) =>
                 _ExampleDialogueDraft(role: turn.role, content: turn.content),
           )
           .toList();
-      _customModules = configuration.customModules;
+      _customModules = preset.customModules;
+      _isDefault = preset.isDefault;
       _loading = false;
     });
   }
@@ -94,13 +158,11 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
     }
     setState(() => _saving = true);
     try {
-      final configuration = await widget.core.savePromptConfiguration(
-        input: PromptConfigurationInput(
+      final preset = await widget.core.updatePromptPreset(
+        id: widget.presetId,
+        input: PromptPresetInput(
+          name: _name.text,
           systemPrompt: _systemPrompt.text,
-          characterName: _characterName.text,
-          characterDefinition: _characterDefinition.text,
-          personaName: _personaName.text,
-          personaContent: _personaContent.text,
           scenario: _scenario.text,
           exampleDialogue: [
             for (final example in _examples)
@@ -115,24 +177,29 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
         return true;
       }
       setState(() {
-        _customModules = configuration.customModules;
+        _customModules = preset.customModules;
         _saving = false;
       });
       if (notify) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Prompt saved.')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Prompt preset saved.')));
       }
       return true;
     } on Object catch (error) {
       if (mounted) {
         setState(() => _saving = false);
-        _showError(error, 'Could not save prompt configuration.');
+        _showError(error, 'Could not save prompt preset.');
       }
       return false;
     }
   }
 
   Future<void> _openPreview() async {
+    final convId = widget.conversationId;
+    if (convId == null) {
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     if (!await _saveFields(notify: false) || !mounted) {
       return;
@@ -141,8 +208,8 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
       MaterialPageRoute(
         builder: (context) => PromptPreviewPage(
           core: widget.core,
-          conversationId: widget.conversationId,
-          currentUserInput: widget.currentUserInput,
+          conversationId: convId,
+          currentUserInput: widget.currentUserInput ?? '',
         ),
       ),
     );
@@ -172,12 +239,13 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
       return;
     }
     try {
-      final configuration = await widget.core.addCustomPrompt(
+      final preset = await widget.core.addCustomPromptToPreset(
+        presetId: widget.presetId,
         name: edit.name,
         content: edit.content,
       );
       if (mounted) {
-        setState(() => _customModules = configuration.customModules);
+        setState(() => _customModules = preset.customModules);
       }
     } on Object catch (error) {
       _showError(error, 'Could not add the custom prompt.');
@@ -207,14 +275,15 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
     required bool enabled,
   }) async {
     try {
-      final configuration = await widget.core.updateCustomPrompt(
-        id: module.id,
+      final preset = await widget.core.updateCustomPromptInPreset(
+        presetId: widget.presetId,
+        moduleId: module.id,
         name: name,
         content: content,
         enabled: enabled,
       );
       if (mounted) {
-        setState(() => _customModules = configuration.customModules);
+        setState(() => _customModules = preset.customModules);
       }
     } on Object catch (error) {
       _showError(error, 'Could not update the custom prompt.');
@@ -243,9 +312,12 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
       return;
     }
     try {
-      final configuration = await widget.core.deleteCustomPrompt(id: module.id);
+      final preset = await widget.core.deleteCustomPromptFromPreset(
+        presetId: widget.presetId,
+        moduleId: module.id,
+      );
       if (mounted) {
-        setState(() => _customModules = configuration.customModules);
+        setState(() => _customModules = preset.customModules);
       }
     } on Object catch (error) {
       _showError(error, 'Could not delete the custom prompt.');
@@ -259,11 +331,12 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
     reordered.insert(newIndex, moved);
     setState(() => _customModules = reordered);
     try {
-      final configuration = await widget.core.reorderCustomPrompts(
+      final preset = await widget.core.reorderCustomPromptsInPreset(
+        presetId: widget.presetId,
         orderedIds: reordered.map((module) => module.id).toList(),
       );
       if (mounted) {
-        setState(() => _customModules = configuration.customModules);
+        setState(() => _customModules = preset.customModules);
       }
     } on Object catch (error) {
       if (mounted) {
@@ -288,13 +361,18 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Prompt / RP settings'),
+        title: Text(
+          _isDefault
+              ? 'Edit Preset: ${_name.text} (Default)'
+              : 'Edit Preset: ${_name.text}',
+        ),
         actions: [
-          IconButton(
-            tooltip: 'Prompt preview',
-            onPressed: _loading || _saving ? null : _openPreview,
-            icon: const Icon(Icons.preview_outlined),
-          ),
+          if (widget.conversationId != null)
+            IconButton(
+              tooltip: 'Prompt preview',
+              onPressed: _loading || _saving ? null : _openPreview,
+              icon: const Icon(Icons.preview_outlined),
+            ),
           IconButton(
             tooltip: 'Save',
             onPressed: _loading || _saving ? null : _saveFields,
@@ -308,44 +386,18 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
               padding: const EdgeInsets.all(16),
               children: [
                 _PromptSection(
+                  title: 'Preset info',
+                  child: _PromptTextField(
+                    controller: _name,
+                    label: 'Preset name',
+                    maxLines: 1,
+                  ),
+                ),
+                _PromptSection(
                   title: 'System',
                   child: _PromptTextField(
                     controller: _systemPrompt,
                     label: 'System prompt',
-                  ),
-                ),
-                _PromptSection(
-                  title: 'Character',
-                  child: Column(
-                    children: [
-                      _PromptTextField(
-                        controller: _characterName,
-                        label: 'Name (optional)',
-                        maxLines: 1,
-                      ),
-                      const SizedBox(height: 12),
-                      _PromptTextField(
-                        controller: _characterDefinition,
-                        label: 'Definition',
-                      ),
-                    ],
-                  ),
-                ),
-                _PromptSection(
-                  title: 'Persona',
-                  child: Column(
-                    children: [
-                      _PromptTextField(
-                        controller: _personaName,
-                        label: 'Name (optional)',
-                        maxLines: 1,
-                      ),
-                      const SizedBox(height: 12),
-                      _PromptTextField(
-                        controller: _personaContent,
-                        label: 'Content',
-                      ),
-                    ],
                   ),
                 ),
                 _PromptSection(
@@ -485,12 +537,14 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
                           },
                         ),
                 ),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: _saving ? null : _openPreview,
-                  icon: const Icon(Icons.preview_outlined),
-                  label: const Text('Save and preview canonical prompt'),
-                ),
+                if (widget.conversationId != null) ...[
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: _saving ? null : _openPreview,
+                    icon: const Icon(Icons.preview_outlined),
+                    label: const Text('Save and preview canonical prompt'),
+                  ),
+                ],
               ],
             ),
     );
@@ -526,39 +580,50 @@ class PromptPreviewPage extends StatelessWidget {
             return const Center(child: Text('Could not build prompt preview.'));
           }
           final entries = snapshot.data!.entries;
-          if (entries.isEmpty) {
-            return const Center(child: Text('The canonical prompt is empty.'));
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: entries.length,
-            separatorBuilder: (context, index) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final entry = entries[index];
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          Chip(label: Text(_roleLabel(entry.role))),
-                          Chip(label: Text(_sourceLabel(entry))),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      SelectableText(entry.content),
-                    ],
-                  ),
-                ),
-              );
-            },
-          );
+          return PromptPreviewEntriesView(entries: entries);
         },
       ),
+    );
+  }
+}
+
+class PromptPreviewEntriesView extends StatelessWidget {
+  const PromptPreviewEntriesView({required this.entries, super.key});
+
+  final List<PromptInspectionEntryView> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    if (entries.isEmpty) {
+      return const Center(child: Text('The canonical prompt is empty.'));
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: entries.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final entry = entries[index];
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    Chip(label: Text(_roleLabel(entry.role))),
+                    Chip(label: Text(_sourceLabel(entry))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SelectableText(entry.content),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
