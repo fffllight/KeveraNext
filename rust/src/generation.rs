@@ -21,7 +21,7 @@ use crate::{
         NewProviderContinuation, OpenAiCompatibleConfig, OpenAiCompatibleProvider, Provider,
         ProviderContinuation, ProviderEvent, TokenUsage,
     },
-    storage::Storage,
+    storage::{EditUserMessageParams, Storage},
     tool::{ToolError, ToolExecution, ToolResult, ToolRunStatus, ToolRuntime},
 };
 
@@ -237,6 +237,233 @@ impl CoreInner {
                 return Err(error);
             }
         };
+        self.launch_generation_session(
+            conversation_id,
+            started,
+            provider,
+            provider_name,
+            provider_summary.model,
+            sink,
+        )
+    }
+
+    pub fn edit_user_message(
+        &self,
+        conversation_id: String,
+        user_message_id: String,
+        new_text: String,
+        retained_asset_ids: Vec<String>,
+        new_image_paths: Vec<String>,
+    ) -> Result<(), CoreError> {
+        self.ensure_conversation_not_busy(&conversation_id)?;
+        let mut imported_assets = Vec::new();
+        for path in &new_image_paths {
+            match self.storage.asset_store().import_file(path, None) {
+                Ok(asset) => imported_assets.push(asset),
+                Err(error) => {
+                    for imported in imported_assets {
+                        let _ = self
+                            .storage
+                            .asset_store()
+                            .delete_file(&imported.relative_path);
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        let result = self
+            .storage
+            .edit_user_message_stage_a(EditUserMessageParams {
+                conversation_id: &conversation_id,
+                user_message_id: &user_message_id,
+                new_text: &new_text,
+                retained_asset_ids: &retained_asset_ids,
+                new_assets: &imported_assets,
+                regenerate: false,
+                provider: "",
+            });
+        if result.is_err() {
+            for imported in imported_assets {
+                let _ = self
+                    .storage
+                    .asset_store()
+                    .delete_file(&imported.relative_path);
+            }
+        }
+        result.map(|_| ())
+    }
+
+    pub fn edit_user_message_and_regenerate(
+        self: &Arc<Self>,
+        conversation_id: String,
+        user_message_id: String,
+        new_text: String,
+        retained_asset_ids: Vec<String>,
+        new_image_paths: Vec<String>,
+        sink: Arc<dyn EventSink>,
+    ) -> Result<String, CoreError> {
+        self.ensure_conversation_not_busy(&conversation_id)?;
+        let mut imported_assets = Vec::new();
+        for path in &new_image_paths {
+            match self.storage.asset_store().import_file(path, None) {
+                Ok(asset) => imported_assets.push(asset),
+                Err(error) => {
+                    for imported in imported_assets {
+                        let _ = self
+                            .storage
+                            .asset_store()
+                            .delete_file(&imported.relative_path);
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        let (provider, provider_summary) = {
+            let active = self
+                .provider
+                .lock()
+                .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
+            (Arc::clone(&active.instance), active.summary.clone())
+        };
+        let provider_name = match provider_summary.kind {
+            ProviderKind::Mock => "mock",
+            ProviderKind::OpenAiCompatible => "openai_compatible",
+            ProviderKind::Gemini => "gemini_interactions",
+        };
+        let started = match self
+            .storage
+            .edit_user_message_stage_a(EditUserMessageParams {
+                conversation_id: &conversation_id,
+                user_message_id: &user_message_id,
+                new_text: &new_text,
+                retained_asset_ids: &retained_asset_ids,
+                new_assets: &imported_assets,
+                regenerate: true,
+                provider: provider_name,
+            }) {
+            Ok(Some(started)) => started,
+            Ok(None) => {
+                return Err(CoreError::internal(
+                    "edit_user_message_stage_a did not start generation",
+                ));
+            }
+            Err(error) => {
+                for imported in imported_assets {
+                    let _ = self
+                        .storage
+                        .asset_store()
+                        .delete_file(&imported.relative_path);
+                }
+                return Err(error);
+            }
+        };
+        self.launch_generation_session(
+            conversation_id,
+            started,
+            provider,
+            provider_name,
+            provider_summary.model,
+            sink,
+        )
+    }
+
+    pub fn regenerate_assistant(
+        self: &Arc<Self>,
+        conversation_id: String,
+        assistant_message_id: String,
+        sink: Arc<dyn EventSink>,
+    ) -> Result<String, CoreError> {
+        self.ensure_conversation_not_busy(&conversation_id)?;
+        let (provider, provider_summary) = {
+            let active = self
+                .provider
+                .lock()
+                .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
+            (Arc::clone(&active.instance), active.summary.clone())
+        };
+        let provider_name = match provider_summary.kind {
+            ProviderKind::Mock => "mock",
+            ProviderKind::OpenAiCompatible => "openai_compatible",
+            ProviderKind::Gemini => "gemini_interactions",
+        };
+        let started = self.storage.prepare_regenerate_assistant_stage_a(
+            &conversation_id,
+            &assistant_message_id,
+            provider_name,
+        )?;
+        self.launch_generation_session(
+            conversation_id,
+            started,
+            provider,
+            provider_name,
+            provider_summary.model,
+            sink,
+        )
+    }
+
+    pub fn retry_generation(
+        self: &Arc<Self>,
+        conversation_id: String,
+        assistant_message_id: String,
+        sink: Arc<dyn EventSink>,
+    ) -> Result<String, CoreError> {
+        self.ensure_conversation_not_busy(&conversation_id)?;
+        let (provider, provider_summary) = {
+            let active = self
+                .provider
+                .lock()
+                .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
+            (Arc::clone(&active.instance), active.summary.clone())
+        };
+        let provider_name = match provider_summary.kind {
+            ProviderKind::Mock => "mock",
+            ProviderKind::OpenAiCompatible => "openai_compatible",
+            ProviderKind::Gemini => "gemini_interactions",
+        };
+        let started = self.storage.prepare_retry_generation_stage_a(
+            &conversation_id,
+            &assistant_message_id,
+            provider_name,
+        )?;
+        self.launch_generation_session(
+            conversation_id,
+            started,
+            provider,
+            provider_name,
+            provider_summary.model,
+            sink,
+        )
+    }
+
+    pub fn delete_message_and_subsequent(
+        &self,
+        conversation_id: &str,
+        message_id: &str,
+    ) -> Result<(), CoreError> {
+        self.ensure_conversation_not_busy(conversation_id)?;
+        self.storage
+            .delete_message_and_subsequent(conversation_id, message_id)
+    }
+
+    pub fn truncate_conversation_after(
+        &self,
+        conversation_id: &str,
+        message_id: &str,
+    ) -> Result<(), CoreError> {
+        self.ensure_conversation_not_busy(conversation_id)?;
+        self.storage
+            .truncate_conversation_after(conversation_id, message_id)
+    }
+
+    fn launch_generation_session(
+        self: &Arc<Self>,
+        conversation_id: String,
+        started: crate::storage::StartedGeneration,
+        provider: Arc<dyn Provider>,
+        provider_name: &'static str,
+        provider_model: String,
+        sink: Arc<dyn EventSink>,
+    ) -> Result<String, CoreError> {
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
         let prepared = (|| {
@@ -282,7 +509,6 @@ impl CoreInner {
             asset_resolver: Some(Arc::clone(&self.storage) as Arc<dyn AssetResolver>),
             cancellation: Some(task_cancellation.clone()),
         };
-        let provider_model = provider_summary.model.clone();
         let task_provider_model = provider_model.clone();
         let (start_sender, start_receiver) = tokio::sync::oneshot::channel();
         let storage = Arc::clone(&self.storage);
@@ -435,6 +661,19 @@ impl CoreInner {
             .disconnect(&self.tool_runtime)
             .await
             .map_err(core_tool_error)
+    }
+
+    pub fn ensure_conversation_not_busy(&self, conversation_id: &str) -> Result<(), CoreError> {
+        let sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| CoreError::internal("generation controls lock was poisoned"))?;
+        for control in sessions.values() {
+            if control.conversation_id == conversation_id {
+                return Err(CoreError::conversation_busy());
+            }
+        }
+        Ok(())
     }
 
     fn ensure_no_active_generation(&self) -> Result<(), CoreError> {
@@ -976,8 +1215,9 @@ mod tests {
 
     use super::*;
     use crate::{
-        domain::MessageStatus,
+        domain::{MessageRole, MessageStatus},
         error::CoreErrorKind,
+        prompt::CharacterPrompt,
         provider::{ProviderFuture, ProviderStream},
     };
     use tokio::{
@@ -3269,5 +3509,591 @@ mod tests {
                 break;
             }
         }
+    }
+
+    #[tokio::test]
+    async fn edit_user_middle_and_regenerate_truncates_downstream_causal_chain() {
+        let (_dir, core, conv_id) = test_core();
+
+        // Turn 1: U1, A1
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "U1".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+
+        // Turn 2: U2, A2
+        let (s2, mut r2) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "U2".into(),
+            vec![],
+            Arc::new(ChannelSink(s2)),
+        )
+        .unwrap();
+        while !matches!(next_event(&mut r2).await, GenerationEvent::Completed { .. }) {}
+
+        // Turn 3: U3, A3
+        let (s3, mut r3) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "U3".into(),
+            vec![],
+            Arc::new(ChannelSink(s3)),
+        )
+        .unwrap();
+        while !matches!(next_event(&mut r3).await, GenerationEvent::Completed { .. }) {}
+
+        let messages = core.storage.load_messages(&conv_id).unwrap();
+        assert_eq!(messages.len(), 6);
+        let u2_id = messages[2].id.clone();
+        let old_a2_id = messages[3].id.clone();
+
+        // Edit U2 and regenerate
+        let (s_edit, mut r_edit) = mpsc::unbounded_channel();
+        core.edit_user_message_and_regenerate(
+            conv_id.clone(),
+            u2_id.clone(),
+            "U2_edited".into(),
+            vec![],
+            vec![],
+            Arc::new(ChannelSink(s_edit)),
+        )
+        .unwrap();
+        while !matches!(
+            next_event(&mut r_edit).await,
+            GenerationEvent::Completed { .. }
+        ) {}
+
+        let new_messages = core.storage.load_messages(&conv_id).unwrap();
+        // Should have U1 (0), A1 (1), U2_edited (2), A2_new (3)
+        assert_eq!(new_messages.len(), 4);
+        assert_eq!(new_messages[0].role, MessageRole::User);
+        assert_eq!(new_messages[1].role, MessageRole::Assistant);
+        assert_eq!(new_messages[2].role, MessageRole::User);
+        assert_eq!(new_messages[2].id, u2_id);
+        match &new_messages[2].parts[0] {
+            MessagePart::Text { text } => assert_eq!(text, "U2_edited"),
+            other => panic!("expected text part, got {:?}", other),
+        }
+        assert_eq!(new_messages[3].role, MessageRole::Assistant);
+        assert_ne!(
+            new_messages[3].id, old_a2_id,
+            "must have a new assistant message id"
+        );
+        assert_eq!(new_messages[3].status, MessageStatus::Complete);
+    }
+
+    #[tokio::test]
+    async fn edit_user_without_regenerate_truncates_and_updates_content() {
+        let (_dir, core, conv_id) = test_core();
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "U1".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+
+        let messages = core.storage.load_messages(&conv_id).unwrap();
+        let u1_id = messages[0].id.clone();
+
+        core.edit_user_message(
+            conv_id.clone(),
+            u1_id.clone(),
+            "U1_updated".into(),
+            vec![],
+            vec![],
+        )
+        .unwrap();
+
+        let remaining = core.storage.load_messages(&conv_id).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, u1_id);
+        match &remaining[0].parts[0] {
+            MessagePart::Text { text } => assert_eq!(text, "U1_updated"),
+            other => panic!("expected text part, got {:?}", other),
+        }
+    }
+
+    #[tokio::test]
+    async fn regenerate_assistant_replaces_response_and_uses_latest_prompt_config() {
+        let (_dir, core, conv_id) = test_core();
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "Hello".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+
+        let messages = core.storage.load_messages(&conv_id).unwrap();
+        let old_a_id = messages[1].id.clone();
+
+        // Update prompt configuration (Character = Pirate)
+        let mut config = core.storage.load_prompt_configuration().unwrap();
+        config.character = Some(CharacterPrompt {
+            name: "Captain".into(),
+            definition: "You are a pirate captain.".into(),
+        });
+        core.storage.save_prompt_fields(&config).unwrap();
+
+        // Regenerate assistant
+        let (s2, mut r2) = mpsc::unbounded_channel();
+        core.regenerate_assistant(conv_id.clone(), old_a_id.clone(), Arc::new(ChannelSink(s2)))
+            .unwrap();
+        while !matches!(next_event(&mut r2).await, GenerationEvent::Completed { .. }) {}
+
+        let new_messages = core.storage.load_messages(&conv_id).unwrap();
+        assert_eq!(new_messages.len(), 2);
+        assert_eq!(new_messages[0].role, MessageRole::User);
+        assert_eq!(new_messages[1].role, MessageRole::Assistant);
+        assert_ne!(new_messages[1].id, old_a_id);
+
+        // Verify that Prompt Inspection uses the latest Character Captain
+        let inspection = core.inspect_prompt(&conv_id, "").unwrap();
+        assert!(
+            inspection
+                .iter()
+                .any(|entry| entry.content.contains("Captain"))
+        );
+    }
+
+    #[tokio::test]
+    async fn retry_failed_and_interrupted_generation() {
+        let (_dir, core, conv_id) = test_core();
+
+        // Start generation and simulate failure
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        let gen_id = core
+            .start_generation(
+                conv_id.clone(),
+                "Fail turn".into(),
+                vec![],
+                Arc::new(ChannelSink(s1)),
+            )
+            .unwrap();
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+
+        let messages = core.storage.load_messages(&conv_id).unwrap();
+        let a_id = messages[1].id.clone();
+
+        // Mark as failed in storage
+        let error = CoreError::provider("Simulated failure");
+        core.storage
+            .finish_generation(
+                &gen_id,
+                &a_id,
+                GenerationStatus::Failed,
+                &[MessagePart::Error {
+                    kind: "provider".into(),
+                    message: "Simulated failure".into(),
+                }],
+                Some(&error),
+            )
+            .unwrap();
+
+        // Retry failed generation
+        let (s2, mut r2) = mpsc::unbounded_channel();
+        core.retry_generation(conv_id.clone(), a_id.clone(), Arc::new(ChannelSink(s2)))
+            .unwrap();
+        while !matches!(next_event(&mut r2).await, GenerationEvent::Completed { .. }) {}
+
+        let retried_messages = core.storage.load_messages(&conv_id).unwrap();
+        assert_eq!(retried_messages.len(), 2);
+        assert_eq!(retried_messages[1].status, MessageStatus::Complete);
+        assert_ne!(retried_messages[1].id, a_id);
+
+        // Now test retry on an interrupted generation (e.g. after restart)
+        let interrupted_a_id = retried_messages[1].id.clone();
+        core.storage
+            .finish_generation(
+                "interrupted-gen",
+                &interrupted_a_id,
+                GenerationStatus::Interrupted,
+                &[MessagePart::Error {
+                    kind: "interrupted".into(),
+                    message: "interrupted".into(),
+                }],
+                None,
+            )
+            .unwrap();
+
+        // Retry interrupted generation
+        let (s3, mut r3) = mpsc::unbounded_channel();
+        core.retry_generation(
+            conv_id.clone(),
+            interrupted_a_id.clone(),
+            Arc::new(ChannelSink(s3)),
+        )
+        .unwrap();
+        while !matches!(next_event(&mut r3).await, GenerationEvent::Completed { .. }) {}
+
+        let post_retry_messages = core.storage.load_messages(&conv_id).unwrap();
+        assert_eq!(post_retry_messages.len(), 2);
+        assert_eq!(post_retry_messages[1].status, MessageStatus::Complete);
+    }
+
+    #[tokio::test]
+    async fn active_generation_busy_guard_blocks_all_mutations() {
+        let server = sequence_test_server(vec![TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![(
+                Duration::from_millis(500),
+                b"data: {\"choices\":[{\"delta\":{\"content\":\"slow\"}}]}\n\n".to_vec(),
+            )],
+        }])
+        .await;
+
+        let (_dir, core, conv_id) = test_core();
+        configure_network(&core, server.base_url);
+
+        let (s1, _r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "Active prompt".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+
+        let messages = core.storage.load_messages(&conv_id).unwrap();
+        let u_id = messages[0].id.clone();
+        let a_id = messages[1].id.clone();
+
+        // All mutations on this active conversation MUST return ConversationBusy!
+        let err_edit = core.edit_user_message(
+            conv_id.clone(),
+            u_id.clone(),
+            "new text".into(),
+            vec![],
+            vec![],
+        );
+        assert_eq!(err_edit.unwrap_err().kind, CoreErrorKind::ConversationBusy);
+
+        let (s_err, _) = mpsc::unbounded_channel();
+        let err_regen =
+            core.regenerate_assistant(conv_id.clone(), a_id.clone(), Arc::new(ChannelSink(s_err)));
+        assert_eq!(err_regen.unwrap_err().kind, CoreErrorKind::ConversationBusy);
+
+        let (s_err2, _) = mpsc::unbounded_channel();
+        let err_retry =
+            core.retry_generation(conv_id.clone(), a_id.clone(), Arc::new(ChannelSink(s_err2)));
+        assert_eq!(err_retry.unwrap_err().kind, CoreErrorKind::ConversationBusy);
+
+        let err_del = core.delete_message_and_subsequent(&conv_id, &u_id);
+        assert_eq!(err_del.unwrap_err().kind, CoreErrorKind::ConversationBusy);
+
+        // Cancel the generation so clean up happens
+        core.cancel_conversation_generation(&conv_id).unwrap();
+    }
+
+    #[tokio::test]
+    async fn gemini_continuation_invalidation_on_regenerate_and_edit() {
+        let (_dir, core, conv_id) = test_core();
+
+        // Turn 1
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "U1".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+        let msgs1 = core.storage.load_messages(&conv_id).unwrap();
+        let a1_id = msgs1[1].id.clone();
+
+        // Commit fake Gemini continuation for A1
+        let cont1 = ProviderContinuation {
+            owner_message_id: a1_id.clone(),
+            provider: "gemini_interactions".into(),
+            model: "gemini-2.5-flash".into(),
+            schema_version: 1,
+            payload: "sig1".into(),
+        };
+        core.storage
+            .finish_generation_with_continuation(
+                "gen-1",
+                &a1_id,
+                GenerationStatus::Completed,
+                &[MessagePart::Text { text: "A1".into() }],
+                None,
+                Some(&cont1),
+            )
+            .unwrap();
+
+        // Turn 2
+        let (s2, mut r2) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "U2".into(),
+            vec![],
+            Arc::new(ChannelSink(s2)),
+        )
+        .unwrap();
+        while !matches!(next_event(&mut r2).await, GenerationEvent::Completed { .. }) {}
+        let msgs2 = core.storage.load_messages(&conv_id).unwrap();
+        let a2_id = msgs2[3].id.clone();
+
+        // Commit fake Gemini continuation for A2
+        let cont2 = ProviderContinuation {
+            owner_message_id: a2_id.clone(),
+            provider: "gemini_interactions".into(),
+            model: "gemini-2.5-flash".into(),
+            schema_version: 1,
+            payload: "sig2".into(),
+        };
+        core.storage
+            .finish_generation_with_continuation(
+                "gen-2",
+                &a2_id,
+                GenerationStatus::Completed,
+                &[MessagePart::Text { text: "A2".into() }],
+                None,
+                Some(&cont2),
+            )
+            .unwrap();
+
+        // Verify both continuations exist
+        let continuations = core
+            .storage
+            .load_provider_continuations(&conv_id, "gemini_interactions")
+            .unwrap();
+        assert_eq!(continuations.len(), 2);
+        assert_eq!(continuations[0].payload, "sig1");
+        assert_eq!(continuations[1].payload, "sig2");
+
+        // Regenerate A2:
+        // sig1 must remain, sig2 must be deleted!
+        let (s_regen, mut r_regen) = mpsc::unbounded_channel();
+        core.regenerate_assistant(
+            conv_id.clone(),
+            a2_id.clone(),
+            Arc::new(ChannelSink(s_regen)),
+        )
+        .unwrap();
+        while !matches!(
+            next_event(&mut r_regen).await,
+            GenerationEvent::Completed { .. }
+        ) {}
+
+        let continuations_after_regen = core
+            .storage
+            .load_provider_continuations(&conv_id, "gemini_interactions")
+            .unwrap();
+        assert_eq!(continuations_after_regen.len(), 1);
+        assert_eq!(continuations_after_regen[0].payload, "sig1");
+
+        // Now edit U1:
+        // All continuations must be deleted!
+        let u1_id = msgs1[0].id.clone();
+        let (s_edit, mut r_edit) = mpsc::unbounded_channel();
+        core.edit_user_message_and_regenerate(
+            conv_id.clone(),
+            u1_id,
+            "U1_new".into(),
+            vec![],
+            vec![],
+            Arc::new(ChannelSink(s_edit)),
+        )
+        .unwrap();
+        while !matches!(
+            next_event(&mut r_edit).await,
+            GenerationEvent::Completed { .. }
+        ) {}
+
+        let continuations_after_edit = core
+            .storage
+            .load_provider_continuations(&conv_id, "gemini_interactions")
+            .unwrap();
+        assert!(
+            continuations_after_edit.is_empty(),
+            "all signatures must be gone after editing early turn"
+        );
+    }
+
+    #[tokio::test]
+    async fn provider_switch_after_mutation() {
+        let (_dir, core, conv_id) = test_core();
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "U1".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+        let msgs = core.storage.load_messages(&conv_id).unwrap();
+        let a1_id = msgs[1].id.clone();
+
+        // Add Gemini continuation
+        let cont = ProviderContinuation {
+            owner_message_id: a1_id.clone(),
+            provider: "gemini_interactions".into(),
+            model: "gemini-2.5-flash".into(),
+            schema_version: 1,
+            payload: "sig1".into(),
+        };
+        core.storage
+            .finish_generation_with_continuation(
+                "gen-1",
+                &a1_id,
+                GenerationStatus::Completed,
+                &[MessagePart::Text { text: "A1".into() }],
+                None,
+                Some(&cont),
+            )
+            .unwrap();
+
+        // Switch to Mock provider and regenerate
+        core.use_mock_provider().unwrap();
+        let (s2, mut r2) = mpsc::unbounded_channel();
+        core.regenerate_assistant(conv_id.clone(), a1_id, Arc::new(ChannelSink(s2)))
+            .unwrap();
+        while !matches!(next_event(&mut r2).await, GenerationEvent::Completed { .. }) {}
+
+        // Active provider Mock uses empty continuations
+        let mock_conts = core
+            .storage
+            .load_provider_continuations(&conv_id, "mock")
+            .unwrap();
+        assert!(mock_conts.is_empty());
+    }
+
+    #[tokio::test]
+    async fn vision_mutation_retains_and_updates_images() {
+        let (_dir, core, conv_id) = test_core();
+        let src_dir = tempfile::tempdir().unwrap();
+        let png = crate::asset::tests::MIN_PNG;
+        let img1 = src_dir.path().join("img1.png");
+        let img2 = src_dir.path().join("img2.png");
+        std::fs::write(&img1, png).unwrap();
+        std::fs::write(&img2, png).unwrap();
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "Look at this image".into(),
+            vec![img1.to_str().unwrap().to_owned()],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+
+        let msgs = core.storage.load_messages(&conv_id).unwrap();
+        let u_id = msgs[0].id.clone();
+        let old_asset_id = match &msgs[0].parts[1] {
+            MessagePart::Image { attachment_id, .. } => attachment_id.clone(),
+            other => panic!("expected image part, got {:?}", other),
+        };
+
+        // Edit user message: drop old image, add img2
+        let (s2, mut r2) = mpsc::unbounded_channel();
+        core.edit_user_message_and_regenerate(
+            conv_id.clone(),
+            u_id.clone(),
+            "Look at new image".into(),
+            vec![],
+            vec![img2.to_str().unwrap().to_owned()],
+            Arc::new(ChannelSink(s2)),
+        )
+        .unwrap();
+        while !matches!(next_event(&mut r2).await, GenerationEvent::Completed { .. }) {}
+
+        let msgs_after = core.storage.load_messages(&conv_id).unwrap();
+        assert_eq!(msgs_after.len(), 2);
+        let new_asset_id = match &msgs_after[0].parts[1] {
+            MessagePart::Image { attachment_id, .. } => attachment_id.clone(),
+            other => panic!("expected image part, got {:?}", other),
+        };
+        assert_ne!(new_asset_id, old_asset_id);
+
+        // Old asset was dropped and had no other references -> cleaned up!
+        assert!(core.storage.get_asset(&old_asset_id).unwrap().is_none());
+        assert!(core.storage.get_asset(&new_asset_id).unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn conversation_updated_timestamp_updates_on_mutation() {
+        let (_dir, core, conv1_id) = test_core();
+        let _conv2 = core.storage.create_conversation("Second").unwrap();
+
+        // Mutate conv1
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv1_id.clone(),
+            "Hello".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+
+        // conv1 should be at the top of list_conversations
+        let list = core.storage.list_conversations().unwrap();
+        assert_eq!(list[0].id, conv1_id);
+    }
+
+    #[tokio::test]
+    async fn restart_after_mutation_persists_new_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let conv_id;
+        {
+            let storage = Storage::open(directory.path()).unwrap();
+            let core = Arc::new(CoreInner::new(storage).unwrap());
+            let conv = core.storage.create_conversation("Restart").unwrap();
+            conv_id = conv.id;
+
+            let (s1, mut r1) = mpsc::unbounded_channel();
+            core.start_generation(
+                conv_id.clone(),
+                "U1".into(),
+                vec![],
+                Arc::new(ChannelSink(s1)),
+            )
+            .unwrap();
+            while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+
+            let msgs = core.storage.load_messages(&conv_id).unwrap();
+            let u1_id = msgs[0].id.clone();
+
+            let (s2, mut r2) = mpsc::unbounded_channel();
+            core.edit_user_message_and_regenerate(
+                conv_id.clone(),
+                u1_id,
+                "U1_mutated".into(),
+                vec![],
+                vec![],
+                Arc::new(ChannelSink(s2)),
+            )
+            .unwrap();
+            while !matches!(next_event(&mut r2).await, GenerationEvent::Completed { .. }) {}
+        }
+
+        // Reopen core
+        let reopened_storage = Storage::open(directory.path()).unwrap();
+        let msgs = reopened_storage.load_messages(&conv_id).unwrap();
+        assert_eq!(msgs.len(), 2);
+        match &msgs[0].parts[0] {
+            MessagePart::Text { text } => assert_eq!(text, "U1_mutated"),
+            other => panic!("expected text part, got {:?}", other),
+        }
+        assert_eq!(msgs[1].status, MessageStatus::Complete);
     }
 }

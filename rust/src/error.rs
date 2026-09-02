@@ -12,6 +12,7 @@ pub enum CoreErrorKind {
     Cancelled,
     InvalidInput,
     Internal,
+    ConversationBusy,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,6 +100,14 @@ impl CoreError {
             kind: CoreErrorKind::Cancelled,
             user_message: "Generation was cancelled.".to_owned(),
             debug_context: "cancelled by user or system".to_owned(),
+        }
+    }
+
+    pub fn conversation_busy() -> Self {
+        Self {
+            kind: CoreErrorKind::ConversationBusy,
+            user_message: "Conversation is currently generating. Please stop it first.".to_owned(),
+            debug_context: "conversation has active generation".to_owned(),
         }
     }
 }
