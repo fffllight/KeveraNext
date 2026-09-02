@@ -50,7 +50,30 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<PromptConfigurationView> deleteCustomPrompt({required String id});
 
+  Future<void> deleteMessageAndSubsequent({
+    required String conversationId,
+    required String messageId,
+  });
+
   Future<McpStatusView> disconnectMcp();
+
+  Future<void> editUserMessage({
+    required String conversationId,
+    required String userMessageId,
+    required String text,
+    required List<String> retainedAssetIds,
+    required List<String> newImagePaths,
+  });
+
+  Stream<GenerationEvent> editUserMessageAndRegenerate({
+    required String conversationId,
+    required String userMessageId,
+    required String text,
+    required List<String> retainedAssetIds,
+    required List<String> newImagePaths,
+  });
+
+  Future<AssetView?> getAsset({required String id});
 
   Future<AssetView> importAsset({required String path});
 
@@ -77,8 +100,18 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<ProviderSummaryView> providerSummary();
 
+  Stream<GenerationEvent> regenerateAssistant({
+    required String conversationId,
+    required String assistantMessageId,
+  });
+
   Future<PromptConfigurationView> reorderCustomPrompts({
     required List<String> orderedIds,
+  });
+
+  Stream<GenerationEvent> retryGeneration({
+    required String conversationId,
+    required String assistantMessageId,
   });
 
   Future<PromptConfigurationView> savePromptConfiguration({
@@ -89,6 +122,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String conversationId,
     required String text,
     required List<String> imagePaths,
+  });
+
+  Future<void> truncateConversationAfter({
+    required String conversationId,
+    required String messageId,
   });
 
   Future<PromptConfigurationView> updateCustomPrompt({
@@ -353,17 +391,23 @@ class MessagePartView {
   final String? text;
   final String? reference;
   final String? name;
+  final String? assetId;
 
   const MessagePartView({
     required this.kind,
     this.text,
     this.reference,
     this.name,
+    this.assetId,
   });
 
   @override
   int get hashCode =>
-      kind.hashCode ^ text.hashCode ^ reference.hashCode ^ name.hashCode;
+      kind.hashCode ^
+      text.hashCode ^
+      reference.hashCode ^
+      name.hashCode ^
+      assetId.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -373,7 +417,8 @@ class MessagePartView {
           kind == other.kind &&
           text == other.text &&
           reference == other.reference &&
-          name == other.name;
+          name == other.name &&
+          assetId == other.assetId;
 }
 
 enum MessageRoleView { user, assistant, system, tool }

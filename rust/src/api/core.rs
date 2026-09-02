@@ -68,6 +68,7 @@ pub struct MessagePartView {
     pub text: Option<String>,
     pub reference: Option<String>,
     pub name: Option<String>,
+    pub asset_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -461,6 +462,89 @@ impl KeveraCore {
         Ok(())
     }
 
+    pub fn edit_user_message(
+        &self,
+        conversation_id: String,
+        user_message_id: String,
+        text: String,
+        retained_asset_ids: Vec<String>,
+        new_image_paths: Vec<String>,
+    ) -> Result<(), CoreError> {
+        self.inner.edit_user_message(
+            conversation_id,
+            user_message_id,
+            text,
+            retained_asset_ids,
+            new_image_paths,
+        )
+    }
+
+    pub fn edit_user_message_and_regenerate(
+        &self,
+        conversation_id: String,
+        user_message_id: String,
+        text: String,
+        retained_asset_ids: Vec<String>,
+        new_image_paths: Vec<String>,
+        sink: StreamSink<GenerationEvent>,
+    ) -> Result<(), CoreError> {
+        self.inner.edit_user_message_and_regenerate(
+            conversation_id,
+            user_message_id,
+            text,
+            retained_asset_ids,
+            new_image_paths,
+            Arc::new(FrbEventSink(sink)),
+        )?;
+        Ok(())
+    }
+
+    pub fn regenerate_assistant(
+        &self,
+        conversation_id: String,
+        assistant_message_id: String,
+        sink: StreamSink<GenerationEvent>,
+    ) -> Result<(), CoreError> {
+        self.inner.regenerate_assistant(
+            conversation_id,
+            assistant_message_id,
+            Arc::new(FrbEventSink(sink)),
+        )?;
+        Ok(())
+    }
+
+    pub fn retry_generation(
+        &self,
+        conversation_id: String,
+        assistant_message_id: String,
+        sink: StreamSink<GenerationEvent>,
+    ) -> Result<(), CoreError> {
+        self.inner.retry_generation(
+            conversation_id,
+            assistant_message_id,
+            Arc::new(FrbEventSink(sink)),
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_message_and_subsequent(
+        &self,
+        conversation_id: String,
+        message_id: String,
+    ) -> Result<(), CoreError> {
+        self.inner
+            .delete_message_and_subsequent(&conversation_id, &message_id)
+    }
+
+    pub fn truncate_conversation_after(
+        &self,
+        conversation_id: String,
+        message_id: String,
+    ) -> Result<(), CoreError> {
+        self.inner
+            .truncate_conversation_after(&conversation_id, &message_id)
+    }
+
     pub fn cancel_generation(&self, generation_id: String) -> Result<bool, CoreError> {
         self.inner.cancel_generation(&generation_id)
     }
@@ -670,12 +754,13 @@ fn message_to_view(message: Message, root_dir: &std::path::Path) -> MessageView 
                     mime_type: _,
                     width: _,
                     height: _,
-                    attachment_id: _,
+                    attachment_id,
                 } => MessagePartView {
                     kind: MessagePartKindView::Image,
                     text: None,
                     reference: Some(root_dir.join(reference).to_string_lossy().into_owned()),
                     name: None,
+                    asset_id: Some(attachment_id),
                 },
                 other => other.into(),
             })
@@ -715,11 +800,16 @@ impl From<MessagePart> for MessagePartView {
                 Self::text(MessagePartKindView::NativeReasoning, text)
             }
             MessagePart::TaggedDraft { text } => Self::text(MessagePartKindView::TaggedDraft, text),
-            MessagePart::Image { reference, .. } => Self {
+            MessagePart::Image {
+                reference,
+                attachment_id,
+                ..
+            } => Self {
                 kind: MessagePartKindView::Image,
                 text: None,
                 reference: Some(reference),
                 name: None,
+                asset_id: Some(attachment_id),
             },
             MessagePart::File {
                 reference, name, ..
@@ -728,24 +818,28 @@ impl From<MessagePart> for MessagePartView {
                 text: None,
                 reference: Some(reference),
                 name: Some(name),
+                asset_id: None,
             },
             MessagePart::ToolCall { call } => Self {
                 kind: MessagePartKindView::ToolCall,
                 text: None,
                 reference: None,
                 name: Some(call.name),
+                asset_id: None,
             },
             MessagePart::ToolResult { name, .. } => Self {
                 kind: MessagePartKindView::ToolResult,
                 text: None,
                 reference: None,
                 name: Some(name),
+                asset_id: None,
             },
             MessagePart::Reference { label, uri } => Self {
                 kind: MessagePartKindView::Reference,
                 text: Some(label),
                 reference: Some(uri),
                 name: None,
+                asset_id: None,
             },
             MessagePart::Error { message, .. } => Self::text(MessagePartKindView::Error, message),
         }
@@ -759,6 +853,7 @@ impl MessagePartView {
             text: Some(text),
             reference: None,
             name: None,
+            asset_id: None,
         }
     }
 }

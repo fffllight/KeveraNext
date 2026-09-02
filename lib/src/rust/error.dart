@@ -43,4 +43,5 @@ enum CoreErrorKind {
   cancelled,
   invalidInput,
   internal,
+  conversationBusy,
 }
