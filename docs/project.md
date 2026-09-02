@@ -63,6 +63,16 @@ Phase 0-11 establishes:
 30. Physical modularization of `Storage` into `rust/src/storage/{mod, schema, conversation,
     message, mutation, generation, prompt_library, asset, tool, tests}.rs` maintaining a single
     `Storage` struct without unnecessary repository abstractions.
+31. Android `minSdk = 37` locked in `build.gradle.kts`, removing redundant legacy API conditionals
+    in native platform controllers while maintaining robust runtime platform exception handling.
+32. Global single active generation invariant strictly enforced across Rust Core, Flutter, and
+    Android FGS: atomic pre-mutation reservation prevents multiple concurrent generations anywhere in the app.
+33. Causal message truncation atomically clears `generation_id = NULL` on surviving messages linked to
+    doomed generations before deleting those generations, preventing dangling generation foreign keys.
+34. Android FGS stale payload protection (`shouldAcceptPayload`) rejecting mismatched updates or late
+    terminal triggers, and explicit FGS teardown during `cleanUpFlutterEngine`.
+35. Flutter presentation delivery success latch and retry, and session-scoped notification permission prompt guard.
+36. Flutter composer draft preservation on edit failure and external tool side-effect warning on delete confirmation.
 
 ## Acceptance
 

@@ -54,26 +54,42 @@ persists the assistant parts, any required provider continuation, and terminal
 status before the terminal event is shown to Flutter. On restart, nonterminal
 generations are marked interrupted; they are never treated as still running.
 
-### Active Generation Concurrency & Conversation Reservation
+### Active Generation Concurrency & Global Cardinality Alignment
 
 Rust Core strictly guarantees that at most one `GenerationSession` can be active
-for a given conversation at any time:
+globally across the entire application at any time:
 
-1. **Pre-mutation reservation**: Before Stage A SQLite mutations (e.g., persisting
+1. **Global single active generation invariant**: `CoreInner.generation_state` maintains
+   `active_conversation_id: Option<String>`. At most one generation session can run
+   globally. This ensures strict 1:1:1 cardinality alignment across the entire architecture:
+   - **Rust Core**: max 1 active `GenerationSession` globally.
+   - **Flutter UI**: max 1 active generation projection and ephemeral stream.
+   - **Android Native**: max 1 active `GenerationForegroundService` instance and stable notification.
+2. **Pre-mutation reservation**: Before Stage A SQLite mutations (e.g., persisting
    the user message, truncating history, or importing assets), Core acquires an atomic
-   reservation on the conversation ID in `GenerationState.active_conversations`.
-2. **Immediate rejection**: If the conversation is already generating, concurrent
-   requests (`start_generation`, `edit_user_message_and_regenerate`, `regenerate_assistant`,
-   `retry_generation`) fail synchronously with `CoreErrorKind::ConversationBusy` before
-   any SQLite writes or file system changes take place.
-3. **RAII cleanup**: The reservation is governed by an RAII `ConversationReservation`
+   reservation in `reserve_conversation`.
+3. **Immediate rejection**: If any generation is already running (whether in the same
+   or a different conversation), concurrent requests (`start_generation`,
+   `edit_user_message_and_regenerate`, `regenerate_assistant`, `retry_assistant_generation`)
+   fail synchronously with `CoreErrorKind::ConversationBusy` ("A generation is already running. Please stop it first.")
+   before any SQLite writes or file system changes take place.
+4. **RAII cleanup**: The reservation is governed by an RAII `ConversationReservation`
    guard. If input validation, prompt configuration resolution, or network dispatch fails,
    or if the generation task aborts or completes normally, the reservation is released
    automatically.
-4. **Conversation deletion busy guard**: Deleting a conversation verifies that no active
+5. **Conversation deletion busy guard**: Deleting a conversation verifies that no active
    generation is associated with the conversation (`ensure_conversation_not_busy`),
    returning `CoreErrorKind::ConversationBusy` if busy.
-5. **Physical storage modularization**: The `Storage` struct implementation is physically
+6. **Truncation surviving message invariant**: When message history is causally truncated,
+   any surviving messages (e.g., user message when truncating downstream assistant message)
+   whose linked generation is doomed have their `generation_id` atomically set to `NULL`
+   prior to deleting the doomed generations. This completely eliminates dangling foreign keys.
+7. **FGS stale payload protection & teardown**: `GenerationForegroundService` checks
+   incoming payloads against its active generation ID, ignoring stale or out-of-order
+   payloads and preventing late terminal payloads from starting new services. When
+   FlutterEngine is destroyed, `cleanUpFlutterEngine` dispatches an explicit `ACTION_STOP`
+   before channel teardown.
+8. **Physical storage modularization**: The `Storage` struct implementation is physically
    partitioned into focused submodules (`rust/src/storage/{mod, schema, conversation,
    message, mutation, generation, prompt_library, asset, tool, tests}.rs`) without introducing
    unnecessary repository or service abstractions.
