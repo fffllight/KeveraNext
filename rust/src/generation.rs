@@ -13,8 +13,9 @@ use crate::{
     domain::{GenerationStatus, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
     provider::{
-        CanonicalGenerationRequest, CanonicalMessage, CanonicalMessageRole, MockProvider,
-        OpenAiCompatibleConfig, OpenAiCompatibleProvider, Provider, ProviderEvent,
+        CanonicalGenerationRequest, CanonicalMessage, CanonicalMessageRole,
+        GeminiInteractionsConfig, GeminiInteractionsProvider, MockProvider, OpenAiCompatibleConfig,
+        OpenAiCompatibleProvider, Provider, ProviderContinuation, ProviderEvent,
     },
     storage::Storage,
 };
@@ -28,6 +29,13 @@ struct SessionControl {
     conversation_id: String,
     cancellation: CancellationToken,
     abort: AbortHandle,
+}
+
+struct SessionContext {
+    generation_id: String,
+    assistant_message_id: String,
+    provider_name: String,
+    provider_model: String,
 }
 
 pub struct CoreInner {
@@ -48,6 +56,7 @@ pub struct ProviderSummary {
 pub enum ProviderKind {
     Mock,
     OpenAiCompatible,
+    Gemini,
 }
 
 struct ActiveProvider {
@@ -124,6 +133,29 @@ impl CoreInner {
         Ok(summary)
     }
 
+    pub fn configure_gemini(
+        &self,
+        api_key: String,
+        model: String,
+    ) -> Result<ProviderSummary, CoreError> {
+        let config = GeminiInteractionsConfig { api_key, model };
+        let instance = GeminiInteractionsProvider::new(config.clone())?;
+        let summary = ProviderSummary {
+            kind: ProviderKind::Gemini,
+            base_url: None,
+            model: config.model.trim().to_owned(),
+        };
+        *self
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? =
+            ActiveProvider {
+                instance: Arc::new(instance),
+                summary: summary.clone(),
+            };
+        Ok(summary)
+    }
+
     pub fn start_generation(
         self: &Arc<Self>,
         conversation_id: String,
@@ -131,8 +163,6 @@ impl CoreInner {
         sink: Arc<dyn EventSink>,
     ) -> Result<String, CoreError> {
         let user_text = user_text.trim().to_owned();
-        let prior_messages = self.storage.load_messages(&conversation_id)?;
-        let request = canonical_request(prior_messages, &user_text)?;
         let (provider, provider_summary) = {
             let active = self
                 .provider
@@ -143,7 +173,13 @@ impl CoreInner {
         let provider_name = match provider_summary.kind {
             ProviderKind::Mock => "mock",
             ProviderKind::OpenAiCompatible => "openai_compatible",
+            ProviderKind::Gemini => "gemini_interactions",
         };
+        let prior_messages = self.storage.load_messages(&conversation_id)?;
+        let continuations = self
+            .storage
+            .load_provider_continuations(&conversation_id, provider_name)?;
+        let request = canonical_request(prior_messages, &user_text, continuations)?;
         let started = self
             .storage
             .start_generation(&conversation_id, &user_text, provider_name)?;
@@ -151,6 +187,8 @@ impl CoreInner {
         let assistant_message_id = started.assistant_message_id.clone();
         let cancellation = CancellationToken::new();
         let task_cancellation = cancellation.clone();
+        let provider_model = provider_summary.model.clone();
+        let task_provider_model = provider_model.clone();
         let (start_sender, start_receiver) = tokio::sync::oneshot::channel();
         let storage = Arc::clone(&self.storage);
         let weak_inner = Arc::downgrade(self);
@@ -164,8 +202,12 @@ impl CoreInner {
                     storage,
                     request,
                     provider,
-                    task_generation_id.clone(),
-                    assistant_message_id,
+                    SessionContext {
+                        generation_id: task_generation_id.clone(),
+                        assistant_message_id,
+                        provider_name: provider_name.to_owned(),
+                        provider_model: task_provider_model,
+                    },
                     task_cancellation,
                     sink,
                 )
@@ -181,7 +223,7 @@ impl CoreInner {
                 generation_id = %generation_id,
                 conversation_id = %conversation_id,
                 provider = provider_name,
-                model = %provider_summary.model
+                model = %provider_model
             )),
         );
         self.sessions
@@ -267,11 +309,16 @@ async fn run_session(
     storage: Arc<Storage>,
     request: CanonicalGenerationRequest,
     provider: Arc<dyn Provider>,
-    generation_id: String,
-    assistant_message_id: String,
+    context: SessionContext,
     cancellation: CancellationToken,
     sink: Arc<dyn EventSink>,
 ) {
+    let SessionContext {
+        generation_id,
+        assistant_message_id,
+        provider_name,
+        provider_model,
+    } = context;
     sink.add(GenerationEvent::Started {
         generation_id: generation_id.clone(),
         assistant_message_id: assistant_message_id.clone(),
@@ -355,14 +402,25 @@ async fn run_session(
                     total_tokens: usage.total_tokens,
                 });
             }
-            ProviderEvent::Completed(finish_reason) => {
+            ProviderEvent::Completed {
+                finish_reason,
+                continuation,
+            } => {
                 tracing::debug!(?finish_reason, "provider stream completed");
-                match storage.finish_generation(
+                let continuation = continuation.map(|continuation| ProviderContinuation {
+                    owner_message_id: assistant_message_id.clone(),
+                    provider: provider_name,
+                    model: provider_model,
+                    schema_version: continuation.schema_version,
+                    payload: continuation.payload,
+                });
+                match storage.finish_generation_with_continuation(
                     &generation_id,
                     &assistant_message_id,
                     GenerationStatus::Completed,
                     &parts,
                     None,
+                    continuation.as_ref(),
                 ) {
                     Ok(()) => sink.add(GenerationEvent::Completed {
                         generation_id,
@@ -390,6 +448,7 @@ async fn run_session(
 fn canonical_request(
     messages: Vec<Message>,
     user_text: &str,
+    continuations: Vec<ProviderContinuation>,
 ) -> Result<CanonicalGenerationRequest, CoreError> {
     let mut projected = Vec::new();
     for message in messages {
@@ -424,15 +483,21 @@ fn canonical_request(
             }
         }
         if !content.is_empty() {
-            projected.push(CanonicalMessage { role, content });
+            projected.push(CanonicalMessage {
+                source_message_id: Some(message.id),
+                role,
+                content,
+            });
         }
     }
     projected.push(CanonicalMessage {
+        source_message_id: None,
         role: CanonicalMessageRole::User,
         content: user_text.to_owned(),
     });
     Ok(CanonicalGenerationRequest {
         messages: projected,
+        continuations,
     })
 }
 
@@ -643,6 +708,62 @@ mod tests {
             "test-model".to_owned(),
         )
         .unwrap();
+    }
+
+    fn configure_gemini_test(core: &CoreInner, base_url: String) {
+        let base_url = base_url.strip_suffix("/v1").unwrap_or(&base_url);
+        let instance = GeminiInteractionsProvider::new_with_base_url(
+            GeminiInteractionsConfig {
+                api_key: "test-gemini-secret".to_owned(),
+                model: "test-gemini".to_owned(),
+            },
+            base_url,
+        )
+        .unwrap();
+        *core.provider.lock().unwrap() = ActiveProvider {
+            instance: Arc::new(instance),
+            summary: ProviderSummary {
+                kind: ProviderKind::Gemini,
+                base_url: None,
+                model: "test-gemini".to_owned(),
+            },
+        };
+    }
+
+    fn gemini_success(answer: &str, signature: Option<&str>) -> Vec<u8> {
+        let thought = signature.map_or_else(String::new, |signature| {
+            format!(
+                concat!(
+                    "event: step.start\n",
+                    "data: {{\"index\":0,\"step\":{{\"type\":\"thought\"}},\"event_type\":\"step.start\"}}\n\n",
+                    "event: step.delta\n",
+                    "data: {{\"index\":0,\"delta\":{{\"signature\":\"{signature}\",\"type\":\"thought_signature\"}},\"event_type\":\"step.delta\"}}\n\n",
+                    "event: step.stop\n",
+                    "data: {{\"index\":0,\"event_type\":\"step.stop\"}}\n\n"
+                ),
+                signature = signature,
+            )
+        });
+        let output_index = usize::from(signature.is_some());
+        format!(
+            concat!(
+                "event: interaction.created\n",
+                "data: {{\"interaction\":{{\"status\":\"in_progress\"}},\"event_type\":\"interaction.created\"}}\n\n",
+                "{thought}",
+                "event: step.start\n",
+                "data: {{\"index\":{output_index},\"step\":{{\"type\":\"model_output\"}},\"event_type\":\"step.start\"}}\n\n",
+                "event: step.delta\n",
+                "data: {{\"index\":{output_index},\"delta\":{{\"text\":{answer_json},\"type\":\"text\"}},\"event_type\":\"step.delta\"}}\n\n",
+                "event: step.stop\n",
+                "data: {{\"index\":{output_index},\"event_type\":\"step.stop\"}}\n\n",
+                "event: interaction.completed\n",
+                "data: {{\"interaction\":{{\"status\":\"completed\",\"usage\":{{\"total_input_tokens\":2,\"total_output_tokens\":3,\"total_tokens\":5}}}},\"event_type\":\"interaction.completed\"}}\n\n"
+            ),
+            thought = thought,
+            output_index = output_index,
+            answer_json = serde_json::to_string(answer).unwrap(),
+        )
+        .into_bytes()
     }
 
     fn success_tail() -> Vec<u8> {
@@ -1149,6 +1270,280 @@ mod tests {
             [MessagePart::Text {
                 text: "hello".to_owned()
             }]
+        );
+    }
+
+    #[tokio::test]
+    async fn gemini_request_continuation_survives_restart_and_is_resubmitted() {
+        let first_server = test_server(TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![(
+                Duration::ZERO,
+                gemini_success("first answer", Some("sig-1")),
+            )],
+        })
+        .await;
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let conversation_id = storage.create_conversation("Test").unwrap().id;
+        let core = Arc::new(CoreInner::new(storage).unwrap());
+        configure_gemini_test(&core, first_server.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_generation(
+            conversation_id.clone(),
+            "first question".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+        loop {
+            if matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::Completed { .. }
+            ) {
+                break;
+            }
+        }
+        let first_request = first_server.request.await.unwrap();
+        assert!(first_request.starts_with("POST /v1beta/interactions HTTP/1.1\r\n"));
+        assert!(
+            first_request
+                .to_ascii_lowercase()
+                .contains("x-goog-api-key: test-gemini-secret\r\n")
+        );
+        let (_, first_body) = first_request.split_once("\r\n\r\n").unwrap();
+        let first_json: serde_json::Value = serde_json::from_str(first_body).unwrap();
+        assert_eq!(first_json["stream"], true);
+        assert_eq!(first_json["store"], false);
+        assert_eq!(first_json["input"][0]["type"], "user_input");
+        assert_eq!(
+            core.storage
+                .load_provider_continuations(&conversation_id, "gemini_interactions")
+                .unwrap()
+                .len(),
+            1
+        );
+        drop(core);
+
+        let second_server = test_server(TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![(Duration::ZERO, gemini_success("second answer", None))],
+        })
+        .await;
+        let reopened = Arc::new(CoreInner::new(Storage::open(directory.path()).unwrap()).unwrap());
+        configure_gemini_test(&reopened, second_server.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        reopened
+            .start_generation(
+                conversation_id.clone(),
+                "second question".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        loop {
+            if matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::Completed { .. }
+            ) {
+                break;
+            }
+        }
+        let second_request = second_server.request.await.unwrap();
+        let (_, second_body) = second_request.split_once("\r\n\r\n").unwrap();
+        let second_json: serde_json::Value = serde_json::from_str(second_body).unwrap();
+        assert_eq!(second_json["input"][0]["type"], "user_input");
+        assert_eq!(second_json["input"][1]["type"], "thought");
+        assert_eq!(second_json["input"][1]["signature"], "sig-1");
+        assert_eq!(second_json["input"][2]["type"], "model_output");
+        assert_eq!(second_json["input"][3]["type"], "user_input");
+    }
+
+    #[tokio::test]
+    async fn gemini_continuation_never_reaches_openai_request() {
+        let gemini_server = test_server(TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![(
+                Duration::ZERO,
+                gemini_success("answer", Some("private-sig")),
+            )],
+        })
+        .await;
+        let (_directory, core, conversation_id) = test_core();
+        configure_gemini_test(&core, gemini_server.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_generation(
+            conversation_id.clone(),
+            "first".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+        loop {
+            if matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::Completed { .. }
+            ) {
+                break;
+            }
+        }
+
+        let openai_server = test_server(TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![(Duration::ZERO, success_tail())],
+        })
+        .await;
+        configure_network(&core, openai_server.base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_generation(
+            conversation_id,
+            "second".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+        loop {
+            if matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::Completed { .. }
+            ) {
+                break;
+            }
+        }
+        let request = openai_server.request.await.unwrap();
+        assert!(!request.contains("private-sig"));
+        let (_, body) = request.split_once("\r\n\r\n").unwrap();
+        let json: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(json["messages"].as_array().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn gemini_mid_stream_cancel_drops_http_without_persisting_continuation() {
+        let partial = concat!(
+            "data: {\"interaction\":{\"status\":\"in_progress\"},\"event_type\":\"interaction.created\"}\n\n",
+            "data: {\"index\":0,\"step\":{\"type\":\"model_output\"},\"event_type\":\"step.start\"}\n\n",
+            "data: {\"index\":0,\"delta\":{\"text\":\"partial\",\"type\":\"text\"},\"event_type\":\"step.delta\"}\n\n"
+        )
+        .as_bytes()
+        .to_vec();
+        let server = test_server(TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![
+                (Duration::ZERO, partial),
+                (Duration::from_secs(5), gemini_success("late", None)),
+            ],
+        })
+        .await;
+        let TestServer {
+            base_url,
+            request: _,
+            client_closed,
+        } = server;
+        let (_directory, core, conversation_id) = test_core();
+        configure_gemini_test(&core, base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                conversation_id.clone(),
+                "question".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        loop {
+            if matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::TextDelta { .. }
+            ) {
+                break;
+            }
+        }
+        assert!(core.cancel_generation(&generation_id).unwrap());
+        loop {
+            if matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::Cancelled { .. }
+            ) {
+                break;
+            }
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), client_closed)
+                .await
+                .unwrap()
+                .unwrap()
+        );
+        assert!(
+            core.storage
+                .load_provider_continuations(&conversation_id, "gemini_interactions")
+                .unwrap()
+                .is_empty()
+        );
+        let messages = core.storage.load_messages(&conversation_id).unwrap();
+        assert_eq!(messages[1].status, MessageStatus::Cancelled);
+        assert_eq!(
+            messages[1].parts,
+            [MessagePart::Text {
+                text: "partial".to_owned()
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn gemini_cancel_before_first_event_drops_http_cleanly() {
+        let server = test_server(TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![(Duration::from_secs(5), gemini_success("late", None))],
+        })
+        .await;
+        let TestServer {
+            base_url,
+            request,
+            client_closed,
+        } = server;
+        let (_directory, core, conversation_id) = test_core();
+        configure_gemini_test(&core, base_url);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_generation(
+                conversation_id.clone(),
+                "question".to_owned(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        request.await.unwrap();
+        assert!(core.cancel_generation(&generation_id).unwrap());
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::Cancelled { .. } => break,
+                GenerationEvent::TextDelta { .. } | GenerationEvent::Completed { .. } => {
+                    panic!("cancelled Gemini request emitted content or completion")
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), client_closed)
+                .await
+                .unwrap()
+                .unwrap()
+        );
+        assert!(
+            core.storage
+                .load_provider_continuations(&conversation_id, "gemini_interactions")
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            core.storage.load_messages(&conversation_id).unwrap()[1].status,
+            MessageStatus::Cancelled
         );
     }
 }

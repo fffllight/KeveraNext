@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::{
     domain::{Conversation, GenerationStatus, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
+    provider::ProviderContinuation,
 };
 
 pub struct StartedGeneration {
@@ -63,6 +64,13 @@ impl Storage {
                error_debug_context TEXT,
                created_at_ms INTEGER NOT NULL,
                updated_at_ms INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS provider_continuations (
+               owner_message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+               provider TEXT NOT NULL,
+               model TEXT NOT NULL,
+               schema_version INTEGER NOT NULL,
+               payload TEXT NOT NULL
              );",
         )?;
 
@@ -153,6 +161,31 @@ impl Storage {
             });
         }
         Ok(messages)
+    }
+
+    pub fn load_provider_continuations(
+        &self,
+        conversation_id: &str,
+        provider: &str,
+    ) -> Result<Vec<ProviderContinuation>, CoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT pc.owner_message_id, pc.provider, pc.model, pc.schema_version, pc.payload
+             FROM provider_continuations pc
+             JOIN messages m ON m.id = pc.owner_message_id
+             WHERE m.conversation_id = ?1 AND pc.provider = ?2
+             ORDER BY m.position ASC",
+        )?;
+        let rows = statement.query_map(params![conversation_id, provider], |row| {
+            Ok(ProviderContinuation {
+                owner_message_id: row.get(0)?,
+                provider: row.get(1)?,
+                model: row.get(2)?,
+                schema_version: row.get(3)?,
+                payload: row.get(4)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
     pub fn start_generation(
@@ -256,6 +289,25 @@ impl Storage {
         parts: &[MessagePart],
         error: Option<&CoreError>,
     ) -> Result<(), CoreError> {
+        self.finish_generation_with_continuation(
+            generation_id,
+            assistant_message_id,
+            status,
+            parts,
+            error,
+            None,
+        )
+    }
+
+    pub fn finish_generation_with_continuation(
+        &self,
+        generation_id: &str,
+        assistant_message_id: &str,
+        status: GenerationStatus,
+        parts: &[MessagePart],
+        error: Option<&CoreError>,
+        continuation: Option<&ProviderContinuation>,
+    ) -> Result<(), CoreError> {
         let message_status = match status {
             GenerationStatus::Completed => MessageStatus::Complete,
             GenerationStatus::Cancelled => MessageStatus::Cancelled,
@@ -279,6 +331,29 @@ impl Storage {
             "UPDATE messages SET status = ?2 WHERE id = ?1",
             params![assistant_message_id, message_status.as_str()],
         )?;
+        transaction.execute(
+            "DELETE FROM provider_continuations WHERE owner_message_id = ?1",
+            [assistant_message_id],
+        )?;
+        if let Some(continuation) = continuation {
+            if continuation.owner_message_id != assistant_message_id {
+                return Err(CoreError::internal(
+                    "provider continuation owner did not match assistant message",
+                ));
+            }
+            transaction.execute(
+                "INSERT INTO provider_continuations(
+                   owner_message_id, provider, model, schema_version, payload
+                 ) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    continuation.owner_message_id,
+                    continuation.provider,
+                    continuation.model,
+                    continuation.schema_version,
+                    continuation.payload
+                ],
+            )?;
+        }
         transaction.execute(
             "UPDATE generations
              SET status = ?2,
@@ -442,5 +517,48 @@ mod tests {
         let messages = reopened.load_messages(&conversation_id).unwrap();
         assert_eq!(messages[1].status, MessageStatus::Interrupted);
         assert!(matches!(messages[1].parts[0], MessagePart::Error { .. }));
+    }
+
+    #[test]
+    fn provider_continuation_is_committed_with_completed_message() {
+        let directory = tempfile::tempdir().unwrap();
+        let conversation_id;
+        let assistant_message_id;
+        {
+            let storage = Storage::open(directory.path()).unwrap();
+            conversation_id = storage.create_conversation("Test").unwrap().id;
+            let started = storage
+                .start_generation(&conversation_id, "hello", "gemini_interactions")
+                .unwrap();
+            assistant_message_id = started.assistant_message_id.clone();
+            let continuation = ProviderContinuation {
+                owner_message_id: started.assistant_message_id.clone(),
+                provider: "gemini_interactions".to_owned(),
+                model: "gemini-test".to_owned(),
+                schema_version: 1,
+                payload: "{\"steps\":[]}".to_owned(),
+            };
+            storage
+                .finish_generation_with_continuation(
+                    &started.generation_id,
+                    &started.assistant_message_id,
+                    GenerationStatus::Completed,
+                    &[MessagePart::Text {
+                        text: "world".to_owned(),
+                    }],
+                    None,
+                    Some(&continuation),
+                )
+                .unwrap();
+        }
+        let reopened = Storage::open(directory.path()).unwrap();
+        let messages = reopened.load_messages(&conversation_id).unwrap();
+        assert_eq!(messages[1].status, MessageStatus::Complete);
+        let continuations = reopened
+            .load_provider_continuations(&conversation_id, "gemini_interactions")
+            .unwrap();
+        assert_eq!(continuations.len(), 1);
+        assert_eq!(continuations[0].owner_message_id, assistant_message_id);
+        assert_eq!(continuations[0].schema_version, 1);
     }
 }

@@ -171,6 +171,14 @@ impl KeveraCore {
             .map(Into::into)
     }
 
+    pub fn configure_gemini(
+        &self,
+        api_key: String,
+        model: String,
+    ) -> Result<ProviderSummaryView, CoreError> {
+        self.inner.configure_gemini(api_key, model).map(Into::into)
+    }
+
     pub fn send_message(
         &self,
         conversation_id: String,
@@ -198,6 +206,7 @@ impl KeveraCore {
 pub enum ProviderKindView {
     Mock,
     OpenAiCompatible,
+    Gemini,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -213,6 +222,7 @@ impl From<ProviderSummary> for ProviderSummaryView {
             kind: match value.kind {
                 ProviderKind::Mock => ProviderKindView::Mock,
                 ProviderKind::OpenAiCompatible => ProviderKindView::OpenAiCompatible,
+                ProviderKind::Gemini => ProviderKindView::Gemini,
             },
             base_url: value.base_url,
             model: value.model,

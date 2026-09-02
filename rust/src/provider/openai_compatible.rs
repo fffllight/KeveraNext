@@ -1,18 +1,17 @@
-use std::{collections::VecDeque, time::Duration};
+use std::collections::VecDeque;
 
 use futures_util::{StreamExt, stream};
-use reqwest::{Client, StatusCode, Url, header};
-use rustls::{ClientConfig, RootCertStore};
+use reqwest::{Client, Url, header};
 use serde::{Deserialize, Serialize};
 
-use crate::error::{CoreError, CoreErrorKind};
+use crate::error::CoreError;
 
 use super::{
     CanonicalGenerationRequest, Provider, ProviderEvent, ProviderFinishReason, ProviderFuture,
-    ProviderStream, TokenUsage, sse::SseDecoder,
+    ProviderStream, TokenUsage,
+    http::{build_http_client, decode_http_error},
+    sse::SseDecoder,
 };
-
-const MAX_ERROR_BODY_BYTES: usize = 8 * 1024;
 
 #[derive(Clone, Debug)]
 pub(crate) struct OpenAiCompatibleConfig {
@@ -61,19 +60,7 @@ impl OpenAiCompatibleProvider {
         let endpoint = Url::parse(&format!("{base_url}/chat/completions")).map_err(|error| {
             CoreError::invalid_input(format!("Could not build provider endpoint: {error}"))
         })?;
-        let root_store = RootCertStore {
-            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-        };
-        let tls = ClientConfig::builder()
-            .with_root_certificates(root_store)
-            .with_no_client_auth();
-        let client = Client::builder()
-            .tls_backend_preconfigured(tls)
-            .connect_timeout(Duration::from_secs(15))
-            .build()
-            .map_err(|error| {
-                CoreError::internal(format!("could not build HTTP client: {error}"))
-            })?;
+        let client = build_http_client()?;
         Ok(Self {
             client,
             endpoint,
@@ -245,9 +232,10 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
         let finish_reason = state.finish_reason.ok_or_else(|| {
             CoreError::protocol("OpenAI-compatible stream ended without a finish reason")
         })?;
-        state
-            .pending
-            .push_back(ProviderEvent::Completed(finish_reason));
+        state.pending.push_back(ProviderEvent::Completed {
+            finish_reason,
+            continuation: None,
+        });
         state.terminal = true;
         return Ok(());
     }
@@ -325,62 +313,4 @@ fn push_usage(usage: Option<UsageDto>, pending: &mut VecDeque<ProviderEvent>) {
             total_tokens: usage.total_tokens,
         }));
     }
-}
-
-async fn decode_http_error(response: reqwest::Response) -> CoreError {
-    let status = response.status();
-    let content_type = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("unknown")
-        .to_owned();
-    let mut body = Vec::new();
-    let mut stream = response.bytes_stream();
-    while body.len() < MAX_ERROR_BODY_BYTES {
-        match stream.next().await {
-            Some(Ok(bytes)) => {
-                let remaining = MAX_ERROR_BODY_BYTES - body.len();
-                body.extend_from_slice(&bytes[..bytes.len().min(remaining)]);
-            }
-            Some(Err(error)) => {
-                return CoreError::network(format!(
-                    "HTTP {status} error body failed while reading: {error}"
-                ));
-            }
-            None => break,
-        }
-    }
-    let safe_body = String::from_utf8_lossy(&body).replace(['\r', '\n'], " ");
-    let message = serde_json::from_slice::<ErrorEnvelope>(&body)
-        .ok()
-        .and_then(|value| value.error.message)
-        .filter(|value| !value.trim().is_empty());
-    let debug = format!("HTTP {status}; content-type={content_type}; body={safe_body}");
-    match status {
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => CoreError::authentication(
-            message.unwrap_or_else(|| "The provider rejected the API credentials.".to_owned()),
-            debug,
-        ),
-        StatusCode::TOO_MANY_REQUESTS => CoreError::rate_limit(
-            message.unwrap_or_else(|| "The provider rate limit was reached.".to_owned()),
-            debug,
-        ),
-        _ => CoreError {
-            kind: CoreErrorKind::Provider,
-            user_message: message
-                .unwrap_or_else(|| format!("The model provider returned HTTP {status}.")),
-            debug_context: debug,
-        },
-    }
-}
-
-#[derive(Deserialize)]
-struct ErrorEnvelope {
-    error: ErrorObject,
-}
-
-#[derive(Deserialize)]
-struct ErrorObject {
-    message: Option<String>,
 }
