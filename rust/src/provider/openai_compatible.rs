@@ -717,6 +717,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fragmented_arguments_survive_network_and_utf8_boundaries() {
+        let first = serde_json::json!({
+            "choices": [{
+                "delta": {"tool_calls": [{
+                    "index": 0,
+                    "id": "call-utf8",
+                    "type": "function",
+                    "function": {"name": "echo", "arguments": "{\"text\":\"你"}
+                }]}
+            }]
+        });
+        let second = serde_json::json!({
+            "choices": [{
+                "delta": {"tool_calls": [{
+                    "index": 0,
+                    "function": {"arguments": "好🙂\"}"}
+                }]},
+                "finish_reason": "tool_calls"
+            }]
+        });
+        let body = stream_data(&[
+            &serde_json::to_string(&first).unwrap(),
+            &serde_json::to_string(&second).unwrap(),
+            "[DONE]",
+        ]);
+        let split = body
+            .windows("🙂".len())
+            .position(|window| window == "🙂".as_bytes())
+            .unwrap()
+            + 1;
+        let input = stream::iter(
+            [body[..split].to_vec(), body[split..].to_vec()]
+                .into_iter()
+                .map(Ok::<_, reqwest::Error>),
+        );
+        let events = decode_stream(input).collect::<Vec<_>>().await;
+        assert!(
+            matches!(events.as_slice(), [ProviderEvent::ToolCallsRequested { calls, .. }] if calls[0].arguments == serde_json::json!({"text":"你好🙂"}))
+        );
+    }
+
+    #[tokio::test]
     async fn groups_multiple_interleaved_calls_in_index_order() {
         let events = collect_events(stream_data(&[
             r#"{"choices":[{"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"second","arguments":"{\"n\":2}"}},{"index":0,"id":"a","type":"function","function":{"name":"first","arguments":"{\"n\":"}}]}}]}"#,
