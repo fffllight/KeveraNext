@@ -7,8 +7,9 @@ use crate::{
     generation::{CoreInner, EventSink, ProviderKind, ProviderSummary},
     mcp::{McpConnectionState, McpStatus},
     prompt::{
-        CharacterPrompt, CustomPromptModule, ExampleDialogueRole, ExampleDialogueTurn,
-        PersonaPrompt, PromptConfiguration, PromptInspectionEntry, PromptSource,
+        Character, CharacterPrompt, CustomPromptModule, ExampleDialogueRole, ExampleDialogueTurn,
+        Persona, PersonaPrompt, PromptConfiguration, PromptInspectionEntry, PromptPreset,
+        PromptPresetSummary, PromptSource,
     },
     provider::CanonicalMessageRole,
     storage::Storage,
@@ -48,6 +49,56 @@ pub enum MessagePartKindView {
 pub struct ConversationView {
     pub id: String,
     pub title: String,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub character_id: Option<String>,
+    pub persona_id: Option<String>,
+    pub prompt_preset_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CharacterView {
+    pub id: String,
+    pub name: String,
+    pub definition: String,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonaView {
+    pub id: String,
+    pub name: String,
+    pub content: String,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptPresetSummaryView {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+    pub updated_at_ms: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptPresetInput {
+    pub name: String,
+    pub system_prompt: String,
+    pub scenario: String,
+    pub example_dialogue: Vec<ExampleDialogueTurnInput>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptPresetView {
+    pub id: String,
+    pub name: String,
+    pub system_prompt: String,
+    pub scenario: String,
+    pub example_dialogue: Vec<ExampleDialogueTurnView>,
+    pub custom_modules: Vec<CustomPromptModuleView>,
+    pub is_default: bool,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
 }
@@ -239,6 +290,265 @@ impl KeveraCore {
             .storage
             .create_conversation(&title)
             .map(Into::into)
+    }
+
+    pub fn create_conversation_with_profile(
+        &self,
+        title: String,
+        character_id: Option<String>,
+        persona_id: Option<String>,
+        prompt_preset_id: Option<String>,
+    ) -> Result<ConversationView, CoreError> {
+        self.inner
+            .storage
+            .create_conversation_with_profile(
+                &title,
+                character_id.as_deref(),
+                persona_id.as_deref(),
+                prompt_preset_id.as_deref(),
+            )
+            .map(Into::into)
+    }
+
+    pub fn update_conversation_profile(
+        &self,
+        conversation_id: String,
+        character_id: Option<String>,
+        persona_id: Option<String>,
+        prompt_preset_id: String,
+    ) -> Result<(), CoreError> {
+        self.inner.update_conversation_profile(
+            &conversation_id,
+            character_id.as_deref(),
+            persona_id.as_deref(),
+            &prompt_preset_id,
+        )
+    }
+
+    // --- Character CRUD ---
+    pub fn create_character(
+        &self,
+        name: String,
+        definition: String,
+    ) -> Result<CharacterView, CoreError> {
+        self.inner
+            .storage
+            .create_character(&name, &definition)
+            .map(Into::into)
+    }
+
+    pub fn list_characters(&self) -> Result<Vec<CharacterView>, CoreError> {
+        self.inner
+            .storage
+            .list_characters()
+            .map(|items| items.into_iter().map(Into::into).collect())
+    }
+
+    pub fn get_character(&self, id: String) -> Result<Option<CharacterView>, CoreError> {
+        self.inner
+            .storage
+            .get_character(&id)
+            .map(|opt| opt.map(Into::into))
+    }
+
+    pub fn update_character(
+        &self,
+        id: String,
+        name: String,
+        definition: String,
+    ) -> Result<CharacterView, CoreError> {
+        self.inner
+            .storage
+            .update_character(&id, &name, &definition)
+            .map(Into::into)
+    }
+
+    pub fn duplicate_character(&self, id: String) -> Result<CharacterView, CoreError> {
+        self.inner.storage.duplicate_character(&id).map(Into::into)
+    }
+
+    pub fn delete_character(&self, id: String) -> Result<(), CoreError> {
+        self.inner.storage.delete_character(&id)
+    }
+
+    // --- Persona CRUD ---
+    pub fn create_persona(&self, name: String, content: String) -> Result<PersonaView, CoreError> {
+        self.inner
+            .storage
+            .create_persona(&name, &content)
+            .map(Into::into)
+    }
+
+    pub fn list_personas(&self) -> Result<Vec<PersonaView>, CoreError> {
+        self.inner
+            .storage
+            .list_personas()
+            .map(|items| items.into_iter().map(Into::into).collect())
+    }
+
+    pub fn get_persona(&self, id: String) -> Result<Option<PersonaView>, CoreError> {
+        self.inner
+            .storage
+            .get_persona(&id)
+            .map(|opt| opt.map(Into::into))
+    }
+
+    pub fn update_persona(
+        &self,
+        id: String,
+        name: String,
+        content: String,
+    ) -> Result<PersonaView, CoreError> {
+        self.inner
+            .storage
+            .update_persona(&id, &name, &content)
+            .map(Into::into)
+    }
+
+    pub fn duplicate_persona(&self, id: String) -> Result<PersonaView, CoreError> {
+        self.inner.storage.duplicate_persona(&id).map(Into::into)
+    }
+
+    pub fn delete_persona(&self, id: String) -> Result<(), CoreError> {
+        self.inner.storage.delete_persona(&id)
+    }
+
+    // --- Prompt Preset CRUD ---
+    pub fn create_prompt_preset(
+        &self,
+        input: PromptPresetInput,
+    ) -> Result<PromptPresetView, CoreError> {
+        let example_dialogue: Vec<ExampleDialogueTurn> = input
+            .example_dialogue
+            .into_iter()
+            .map(|turn| ExampleDialogueTurn {
+                role: turn.role.into(),
+                content: turn.content,
+            })
+            .collect();
+        self.inner
+            .storage
+            .create_prompt_preset(
+                &input.name,
+                &input.system_prompt,
+                &input.scenario,
+                &example_dialogue,
+            )
+            .map(Into::into)
+    }
+
+    pub fn list_prompt_presets(&self) -> Result<Vec<PromptPresetSummaryView>, CoreError> {
+        self.inner
+            .storage
+            .list_prompt_presets()
+            .map(|items| items.into_iter().map(Into::into).collect())
+    }
+
+    pub fn get_prompt_preset(&self, id: String) -> Result<Option<PromptPresetView>, CoreError> {
+        self.inner
+            .storage
+            .get_prompt_preset(&id)
+            .map(|opt| opt.map(Into::into))
+    }
+
+    pub fn update_prompt_preset(
+        &self,
+        id: String,
+        input: PromptPresetInput,
+    ) -> Result<PromptPresetView, CoreError> {
+        let example_dialogue: Vec<ExampleDialogueTurn> = input
+            .example_dialogue
+            .into_iter()
+            .map(|turn| ExampleDialogueTurn {
+                role: turn.role.into(),
+                content: turn.content,
+            })
+            .collect();
+        self.inner
+            .storage
+            .update_prompt_preset_fields(
+                &id,
+                &input.name,
+                &input.system_prompt,
+                &input.scenario,
+                &example_dialogue,
+            )
+            .map(Into::into)
+    }
+
+    pub fn duplicate_prompt_preset(&self, id: String) -> Result<PromptPresetView, CoreError> {
+        self.inner
+            .storage
+            .duplicate_prompt_preset(&id)
+            .map(Into::into)
+    }
+
+    pub fn delete_prompt_preset(&self, id: String) -> Result<(), CoreError> {
+        self.inner.storage.delete_prompt_preset(&id)
+    }
+
+    pub fn add_custom_prompt_to_preset(
+        &self,
+        preset_id: String,
+        name: String,
+        content: String,
+    ) -> Result<PromptPresetView, CoreError> {
+        self.inner
+            .storage
+            .add_custom_prompt_to_preset(&preset_id, &name, &content)?;
+        self.inner
+            .storage
+            .get_prompt_preset(&preset_id)?
+            .map(Into::into)
+            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
+    }
+
+    pub fn update_custom_prompt_in_preset(
+        &self,
+        preset_id: String,
+        module_id: String,
+        name: String,
+        content: String,
+        enabled: bool,
+    ) -> Result<PromptPresetView, CoreError> {
+        self.inner
+            .storage
+            .update_custom_prompt_in_preset(&preset_id, &module_id, &name, &content, enabled)?;
+        self.inner
+            .storage
+            .get_prompt_preset(&preset_id)?
+            .map(Into::into)
+            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
+    }
+
+    pub fn delete_custom_prompt_from_preset(
+        &self,
+        preset_id: String,
+        module_id: String,
+    ) -> Result<PromptPresetView, CoreError> {
+        self.inner
+            .storage
+            .delete_custom_prompt_from_preset(&preset_id, &module_id)?;
+        self.inner
+            .storage
+            .get_prompt_preset(&preset_id)?
+            .map(Into::into)
+            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
+    }
+
+    pub fn reorder_custom_prompts_in_preset(
+        &self,
+        preset_id: String,
+        ordered_ids: Vec<String>,
+    ) -> Result<PromptPresetView, CoreError> {
+        self.inner
+            .storage
+            .reorder_custom_prompts_in_preset(&preset_id, &ordered_ids)?;
+        self.inner
+            .storage
+            .get_prompt_preset(&preset_id)?
+            .map(Into::into)
+            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
     }
 
     pub fn delete_conversation(&self, conversation_id: String) -> Result<(), CoreError> {
@@ -718,6 +1028,67 @@ impl From<Conversation> for ConversationView {
         Self {
             id: value.id,
             title: value.title,
+            created_at_ms: value.created_at_ms,
+            updated_at_ms: value.updated_at_ms,
+            character_id: value.character_id,
+            persona_id: value.persona_id,
+            prompt_preset_id: value.prompt_preset_id,
+        }
+    }
+}
+
+impl From<Character> for CharacterView {
+    fn from(value: Character) -> Self {
+        Self {
+            id: value.id,
+            name: value.name,
+            definition: value.definition,
+            created_at_ms: value.created_at_ms,
+            updated_at_ms: value.updated_at_ms,
+        }
+    }
+}
+
+impl From<Persona> for PersonaView {
+    fn from(value: Persona) -> Self {
+        Self {
+            id: value.id,
+            name: value.name,
+            content: value.content,
+            created_at_ms: value.created_at_ms,
+            updated_at_ms: value.updated_at_ms,
+        }
+    }
+}
+
+impl From<PromptPresetSummary> for PromptPresetSummaryView {
+    fn from(value: PromptPresetSummary) -> Self {
+        Self {
+            id: value.id,
+            name: value.name,
+            is_default: value.is_default,
+            updated_at_ms: value.updated_at_ms,
+        }
+    }
+}
+
+impl From<PromptPreset> for PromptPresetView {
+    fn from(value: PromptPreset) -> Self {
+        Self {
+            id: value.id,
+            name: value.name,
+            system_prompt: value.system_prompt,
+            scenario: value.scenario,
+            example_dialogue: value
+                .example_dialogue
+                .into_iter()
+                .map(|turn| ExampleDialogueTurnView {
+                    role: turn.role.into(),
+                    content: turn.content,
+                })
+                .collect(),
+            custom_modules: value.custom_modules.into_iter().map(Into::into).collect(),
+            is_default: value.is_default,
             created_at_ms: value.created_at_ms,
             updated_at_ms: value.updated_at_ms,
         }

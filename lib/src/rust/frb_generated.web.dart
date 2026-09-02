@@ -67,7 +67,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AssetView dco_decode_box_autoadd_asset_view(dynamic raw);
 
   @protected
+  CharacterView dco_decode_box_autoadd_character_view(dynamic raw);
+
+  @protected
   CoreError dco_decode_box_autoadd_core_error(dynamic raw);
+
+  @protected
+  PersonaView dco_decode_box_autoadd_persona_view(dynamic raw);
 
   @protected
   PromptConfigurationInput dco_decode_box_autoadd_prompt_configuration_input(
@@ -75,7 +81,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PromptPresetInput dco_decode_box_autoadd_prompt_preset_input(dynamic raw);
+
+  @protected
+  PromptPresetView dco_decode_box_autoadd_prompt_preset_view(dynamic raw);
+
+  @protected
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  CharacterView dco_decode_character_view(dynamic raw);
 
   @protected
   ConversationView dco_decode_conversation_view(dynamic raw);
@@ -111,6 +126,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<CharacterView> dco_decode_list_character_view(dynamic raw);
+
+  @protected
   List<ConversationView> dco_decode_list_conversation_view(dynamic raw);
 
   @protected
@@ -135,10 +153,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MessageView> dco_decode_list_message_view(dynamic raw);
 
   @protected
+  List<PersonaView> dco_decode_list_persona_view(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
   List<PromptInspectionEntryView> dco_decode_list_prompt_inspection_entry_view(
+    dynamic raw,
+  );
+
+  @protected
+  List<PromptPresetSummaryView> dco_decode_list_prompt_preset_summary_view(
     dynamic raw,
   );
 
@@ -170,7 +196,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AssetView? dco_decode_opt_box_autoadd_asset_view(dynamic raw);
 
   @protected
+  CharacterView? dco_decode_opt_box_autoadd_character_view(dynamic raw);
+
+  @protected
+  PersonaView? dco_decode_opt_box_autoadd_persona_view(dynamic raw);
+
+  @protected
+  PromptPresetView? dco_decode_opt_box_autoadd_prompt_preset_view(dynamic raw);
+
+  @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  PersonaView dco_decode_persona_view(dynamic raw);
 
   @protected
   PromptConfigurationInput dco_decode_prompt_configuration_input(dynamic raw);
@@ -188,6 +226,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PromptMessageRoleView dco_decode_prompt_message_role_view(dynamic raw);
+
+  @protected
+  PromptPresetInput dco_decode_prompt_preset_input(dynamic raw);
+
+  @protected
+  PromptPresetSummaryView dco_decode_prompt_preset_summary_view(dynamic raw);
+
+  @protected
+  PromptPresetView dco_decode_prompt_preset_view(dynamic raw);
 
   @protected
   ProviderKindView dco_decode_provider_kind_view(dynamic raw);
@@ -252,7 +299,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AssetView sse_decode_box_autoadd_asset_view(SseDeserializer deserializer);
 
   @protected
+  CharacterView sse_decode_box_autoadd_character_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CoreError sse_decode_box_autoadd_core_error(SseDeserializer deserializer);
+
+  @protected
+  PersonaView sse_decode_box_autoadd_persona_view(SseDeserializer deserializer);
 
   @protected
   PromptConfigurationInput sse_decode_box_autoadd_prompt_configuration_input(
@@ -260,7 +315,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PromptPresetInput sse_decode_box_autoadd_prompt_preset_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PromptPresetView sse_decode_box_autoadd_prompt_preset_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  CharacterView sse_decode_character_view(SseDeserializer deserializer);
 
   @protected
   ConversationView sse_decode_conversation_view(SseDeserializer deserializer);
@@ -304,6 +372,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<CharacterView> sse_decode_list_character_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ConversationView> sse_decode_list_conversation_view(
     SseDeserializer deserializer,
   );
@@ -332,10 +405,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MessageView> sse_decode_list_message_view(SseDeserializer deserializer);
 
   @protected
+  List<PersonaView> sse_decode_list_persona_view(SseDeserializer deserializer);
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   List<PromptInspectionEntryView> sse_decode_list_prompt_inspection_entry_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PromptPresetSummaryView> sse_decode_list_prompt_preset_summary_view(
     SseDeserializer deserializer,
   );
 
@@ -375,7 +456,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  CharacterView? sse_decode_opt_box_autoadd_character_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PersonaView? sse_decode_opt_box_autoadd_persona_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PromptPresetView? sse_decode_opt_box_autoadd_prompt_preset_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  PersonaView sse_decode_persona_view(SseDeserializer deserializer);
 
   @protected
   PromptConfigurationInput sse_decode_prompt_configuration_input(
@@ -401,6 +500,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PromptMessageRoleView sse_decode_prompt_message_role_view(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PromptPresetInput sse_decode_prompt_preset_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PromptPresetSummaryView sse_decode_prompt_preset_summary_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PromptPresetView sse_decode_prompt_preset_view(SseDeserializer deserializer);
 
   @protected
   ProviderKindView sse_decode_provider_kind_view(SseDeserializer deserializer);
@@ -477,8 +589,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_character_view(
+    CharacterView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_core_error(
     CoreError self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_persona_view(
+    PersonaView self,
     SseSerializer serializer,
   );
 
@@ -489,7 +613,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_prompt_preset_input(
+    PromptPresetInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_prompt_preset_view(
+    PromptPresetView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_character_view(CharacterView self, SseSerializer serializer);
 
   @protected
   void sse_encode_conversation_view(
@@ -543,6 +682,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_character_view(
+    List<CharacterView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_conversation_view(
     List<ConversationView> self,
     SseSerializer serializer,
@@ -579,6 +724,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_persona_view(
+    List<PersonaView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -587,6 +738,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_prompt_inspection_entry_view(
     List<PromptInspectionEntryView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prompt_preset_summary_view(
+    List<PromptPresetSummaryView> self,
     SseSerializer serializer,
   );
 
@@ -636,7 +793,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_character_view(
+    CharacterView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_persona_view(
+    PersonaView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_prompt_preset_view(
+    PromptPresetView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_persona_view(PersonaView self, SseSerializer serializer);
 
   @protected
   void sse_encode_prompt_configuration_input(
@@ -665,6 +843,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_prompt_message_role_view(
     PromptMessageRoleView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_prompt_preset_input(
+    PromptPresetInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_prompt_preset_summary_view(
+    PromptPresetSummaryView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_prompt_preset_view(
+    PromptPresetView self,
     SseSerializer serializer,
   );
 

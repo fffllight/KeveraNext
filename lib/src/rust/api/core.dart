@@ -12,12 +12,18 @@ part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `message_to_view`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
 abstract class KeveraCore implements RustOpaqueInterface {
   Future<PromptConfigurationView> addCustomPrompt({
+    required String name,
+    required String content,
+  });
+
+  Future<PromptPresetView> addCustomPromptToPreset({
+    required String presetId,
     required String name,
     required String content,
   });
@@ -44,18 +50,56 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<McpStatusView> connectMcp();
 
+  Future<CharacterView> createCharacter({
+    required String name,
+    required String definition,
+  });
+
   Future<ConversationView> createConversation({required String title});
+
+  Future<ConversationView> createConversationWithProfile({
+    required String title,
+    String? characterId,
+    String? personaId,
+    String? promptPresetId,
+  });
+
+  Future<PersonaView> createPersona({
+    required String name,
+    required String content,
+  });
+
+  Future<PromptPresetView> createPromptPreset({
+    required PromptPresetInput input,
+  });
+
+  Future<void> deleteCharacter({required String id});
 
   Future<void> deleteConversation({required String conversationId});
 
   Future<PromptConfigurationView> deleteCustomPrompt({required String id});
+
+  Future<PromptPresetView> deleteCustomPromptFromPreset({
+    required String presetId,
+    required String moduleId,
+  });
 
   Future<void> deleteMessageAndSubsequent({
     required String conversationId,
     required String messageId,
   });
 
+  Future<void> deletePersona({required String id});
+
+  Future<void> deletePromptPreset({required String id});
+
   Future<McpStatusView> disconnectMcp();
+
+  Future<CharacterView> duplicateCharacter({required String id});
+
+  Future<PersonaView> duplicatePersona({required String id});
+
+  Future<PromptPresetView> duplicatePromptPreset({required String id});
 
   Future<void> editUserMessage({
     required String conversationId,
@@ -75,9 +119,21 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<AssetView?> getAsset({required String id});
 
+  Future<CharacterView?> getCharacter({required String id});
+
+  Future<PersonaView?> getPersona({required String id});
+
+  Future<PromptPresetView?> getPromptPreset({required String id});
+
   Future<AssetView> importAsset({required String path});
 
+  Future<List<CharacterView>> listCharacters();
+
   Future<List<ConversationView>> listConversations();
+
+  Future<List<PersonaView>> listPersonas();
+
+  Future<List<PromptPresetSummaryView>> listPromptPresets();
 
   Future<List<MessageView>> loadMessages({required String conversationId});
 
@@ -109,6 +165,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<String> orderedIds,
   });
 
+  Future<PromptPresetView> reorderCustomPromptsInPreset({
+    required String presetId,
+    required List<String> orderedIds,
+  });
+
   Stream<GenerationEvent> retryGeneration({
     required String conversationId,
     required String assistantMessageId,
@@ -129,11 +190,43 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String messageId,
   });
 
+  Future<CharacterView> updateCharacter({
+    required String id,
+    required String name,
+    required String definition,
+  });
+
+  Future<void> updateConversationProfile({
+    required String conversationId,
+    String? characterId,
+    String? personaId,
+    required String promptPresetId,
+  });
+
   Future<PromptConfigurationView> updateCustomPrompt({
     required String id,
     required String name,
     required String content,
     required bool enabled,
+  });
+
+  Future<PromptPresetView> updateCustomPromptInPreset({
+    required String presetId,
+    required String moduleId,
+    required String name,
+    required String content,
+    required bool enabled,
+  });
+
+  Future<PersonaView> updatePersona({
+    required String id,
+    required String name,
+    required String content,
+  });
+
+  Future<PromptPresetView> updatePromptPreset({
+    required String id,
+    required PromptPresetInput input,
   });
 
   Future<ProviderSummaryView> useMockProvider();
@@ -178,15 +271,17 @@ class AssetView {
           displayPath == other.displayPath;
 }
 
-class ConversationView {
+class CharacterView {
   final String id;
-  final String title;
+  final String name;
+  final String definition;
   final PlatformInt64 createdAtMs;
   final PlatformInt64 updatedAtMs;
 
-  const ConversationView({
+  const CharacterView({
     required this.id,
-    required this.title,
+    required this.name,
+    required this.definition,
     required this.createdAtMs,
     required this.updatedAtMs,
   });
@@ -194,9 +289,51 @@ class ConversationView {
   @override
   int get hashCode =>
       id.hashCode ^
-      title.hashCode ^
+      name.hashCode ^
+      definition.hashCode ^
       createdAtMs.hashCode ^
       updatedAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CharacterView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          definition == other.definition &&
+          createdAtMs == other.createdAtMs &&
+          updatedAtMs == other.updatedAtMs;
+}
+
+class ConversationView {
+  final String id;
+  final String title;
+  final PlatformInt64 createdAtMs;
+  final PlatformInt64 updatedAtMs;
+  final String? characterId;
+  final String? personaId;
+  final String promptPresetId;
+
+  const ConversationView({
+    required this.id,
+    required this.title,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+    this.characterId,
+    this.personaId,
+    required this.promptPresetId,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      title.hashCode ^
+      createdAtMs.hashCode ^
+      updatedAtMs.hashCode ^
+      characterId.hashCode ^
+      personaId.hashCode ^
+      promptPresetId.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -206,7 +343,10 @@ class ConversationView {
           id == other.id &&
           title == other.title &&
           createdAtMs == other.createdAtMs &&
-          updatedAtMs == other.updatedAtMs;
+          updatedAtMs == other.updatedAtMs &&
+          characterId == other.characterId &&
+          personaId == other.personaId &&
+          promptPresetId == other.promptPresetId;
 }
 
 class CustomPromptModuleView {
@@ -468,6 +608,41 @@ class MessageView {
           createdAtMs == other.createdAtMs;
 }
 
+class PersonaView {
+  final String id;
+  final String name;
+  final String content;
+  final PlatformInt64 createdAtMs;
+  final PlatformInt64 updatedAtMs;
+
+  const PersonaView({
+    required this.id,
+    required this.name,
+    required this.content,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      content.hashCode ^
+      createdAtMs.hashCode ^
+      updatedAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PersonaView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          content == other.content &&
+          createdAtMs == other.createdAtMs &&
+          updatedAtMs == other.updatedAtMs;
+}
+
 class PromptConfigurationInput {
   final String systemPrompt;
   final String characterName;
@@ -603,6 +778,116 @@ class PromptInspectionView {
 }
 
 enum PromptMessageRoleView { system, user, assistant }
+
+class PromptPresetInput {
+  final String name;
+  final String systemPrompt;
+  final String scenario;
+  final List<ExampleDialogueTurnInput> exampleDialogue;
+
+  const PromptPresetInput({
+    required this.name,
+    required this.systemPrompt,
+    required this.scenario,
+    required this.exampleDialogue,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      systemPrompt.hashCode ^
+      scenario.hashCode ^
+      exampleDialogue.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PromptPresetInput &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          systemPrompt == other.systemPrompt &&
+          scenario == other.scenario &&
+          exampleDialogue == other.exampleDialogue;
+}
+
+class PromptPresetSummaryView {
+  final String id;
+  final String name;
+  final bool isDefault;
+  final PlatformInt64 updatedAtMs;
+
+  const PromptPresetSummaryView({
+    required this.id,
+    required this.name,
+    required this.isDefault,
+    required this.updatedAtMs,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ name.hashCode ^ isDefault.hashCode ^ updatedAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PromptPresetSummaryView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          isDefault == other.isDefault &&
+          updatedAtMs == other.updatedAtMs;
+}
+
+class PromptPresetView {
+  final String id;
+  final String name;
+  final String systemPrompt;
+  final String scenario;
+  final List<ExampleDialogueTurnView> exampleDialogue;
+  final List<CustomPromptModuleView> customModules;
+  final bool isDefault;
+  final PlatformInt64 createdAtMs;
+  final PlatformInt64 updatedAtMs;
+
+  const PromptPresetView({
+    required this.id,
+    required this.name,
+    required this.systemPrompt,
+    required this.scenario,
+    required this.exampleDialogue,
+    required this.customModules,
+    required this.isDefault,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      systemPrompt.hashCode ^
+      scenario.hashCode ^
+      exampleDialogue.hashCode ^
+      customModules.hashCode ^
+      isDefault.hashCode ^
+      createdAtMs.hashCode ^
+      updatedAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PromptPresetView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          systemPrompt == other.systemPrompt &&
+          scenario == other.scenario &&
+          exampleDialogue == other.exampleDialogue &&
+          customModules == other.customModules &&
+          isDefault == other.isDefault &&
+          createdAtMs == other.createdAtMs &&
+          updatedAtMs == other.updatedAtMs;
+}
 
 enum ProviderKindView { mock, openAiCompatible, gemini }
 

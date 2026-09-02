@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -849234357;
+  int get rustContentHash => 1462419929;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -84,6 +84,13 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 abstract class RustLibApi extends BaseApi {
   Future<PromptConfigurationView> crateApiCoreKeveraCoreAddCustomPrompt({
     required KeveraCore that,
+    required String name,
+    required String content,
+  });
+
+  Future<PromptPresetView> crateApiCoreKeveraCoreAddCustomPromptToPreset({
+    required KeveraCore that,
+    required String presetId,
     required String name,
     required String content,
   });
@@ -121,9 +128,39 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore that,
   });
 
+  Future<CharacterView> crateApiCoreKeveraCoreCreateCharacter({
+    required KeveraCore that,
+    required String name,
+    required String definition,
+  });
+
   Future<ConversationView> crateApiCoreKeveraCoreCreateConversation({
     required KeveraCore that,
     required String title,
+  });
+
+  Future<ConversationView> crateApiCoreKeveraCoreCreateConversationWithProfile({
+    required KeveraCore that,
+    required String title,
+    String? characterId,
+    String? personaId,
+    String? promptPresetId,
+  });
+
+  Future<PersonaView> crateApiCoreKeveraCoreCreatePersona({
+    required KeveraCore that,
+    required String name,
+    required String content,
+  });
+
+  Future<PromptPresetView> crateApiCoreKeveraCoreCreatePromptPreset({
+    required KeveraCore that,
+    required PromptPresetInput input,
+  });
+
+  Future<void> crateApiCoreKeveraCoreDeleteCharacter({
+    required KeveraCore that,
+    required String id,
   });
 
   Future<void> crateApiCoreKeveraCoreDeleteConversation({
@@ -136,14 +173,45 @@ abstract class RustLibApi extends BaseApi {
     required String id,
   });
 
+  Future<PromptPresetView> crateApiCoreKeveraCoreDeleteCustomPromptFromPreset({
+    required KeveraCore that,
+    required String presetId,
+    required String moduleId,
+  });
+
   Future<void> crateApiCoreKeveraCoreDeleteMessageAndSubsequent({
     required KeveraCore that,
     required String conversationId,
     required String messageId,
   });
 
+  Future<void> crateApiCoreKeveraCoreDeletePersona({
+    required KeveraCore that,
+    required String id,
+  });
+
+  Future<void> crateApiCoreKeveraCoreDeletePromptPreset({
+    required KeveraCore that,
+    required String id,
+  });
+
   Future<McpStatusView> crateApiCoreKeveraCoreDisconnectMcp({
     required KeveraCore that,
+  });
+
+  Future<CharacterView> crateApiCoreKeveraCoreDuplicateCharacter({
+    required KeveraCore that,
+    required String id,
+  });
+
+  Future<PersonaView> crateApiCoreKeveraCoreDuplicatePersona({
+    required KeveraCore that,
+    required String id,
+  });
+
+  Future<PromptPresetView> crateApiCoreKeveraCoreDuplicatePromptPreset({
+    required KeveraCore that,
+    required String id,
   });
 
   Future<void> crateApiCoreKeveraCoreEditUserMessage({
@@ -169,14 +237,40 @@ abstract class RustLibApi extends BaseApi {
     required String id,
   });
 
+  Future<CharacterView?> crateApiCoreKeveraCoreGetCharacter({
+    required KeveraCore that,
+    required String id,
+  });
+
+  Future<PersonaView?> crateApiCoreKeveraCoreGetPersona({
+    required KeveraCore that,
+    required String id,
+  });
+
+  Future<PromptPresetView?> crateApiCoreKeveraCoreGetPromptPreset({
+    required KeveraCore that,
+    required String id,
+  });
+
   Future<AssetView> crateApiCoreKeveraCoreImportAsset({
     required KeveraCore that,
     required String path,
   });
 
+  Future<List<CharacterView>> crateApiCoreKeveraCoreListCharacters({
+    required KeveraCore that,
+  });
+
   Future<List<ConversationView>> crateApiCoreKeveraCoreListConversations({
     required KeveraCore that,
   });
+
+  Future<List<PersonaView>> crateApiCoreKeveraCoreListPersonas({
+    required KeveraCore that,
+  });
+
+  Future<List<PromptPresetSummaryView>>
+  crateApiCoreKeveraCoreListPromptPresets({required KeveraCore that});
 
   Future<List<MessageView>> crateApiCoreKeveraCoreLoadMessages({
     required KeveraCore that,
@@ -216,6 +310,12 @@ abstract class RustLibApi extends BaseApi {
     required List<String> orderedIds,
   });
 
+  Future<PromptPresetView> crateApiCoreKeveraCoreReorderCustomPromptsInPreset({
+    required KeveraCore that,
+    required String presetId,
+    required List<String> orderedIds,
+  });
+
   Stream<GenerationEvent> crateApiCoreKeveraCoreRetryGeneration({
     required KeveraCore that,
     required String conversationId,
@@ -241,12 +341,49 @@ abstract class RustLibApi extends BaseApi {
     required String messageId,
   });
 
+  Future<CharacterView> crateApiCoreKeveraCoreUpdateCharacter({
+    required KeveraCore that,
+    required String id,
+    required String name,
+    required String definition,
+  });
+
+  Future<void> crateApiCoreKeveraCoreUpdateConversationProfile({
+    required KeveraCore that,
+    required String conversationId,
+    String? characterId,
+    String? personaId,
+    required String promptPresetId,
+  });
+
   Future<PromptConfigurationView> crateApiCoreKeveraCoreUpdateCustomPrompt({
     required KeveraCore that,
     required String id,
     required String name,
     required String content,
     required bool enabled,
+  });
+
+  Future<PromptPresetView> crateApiCoreKeveraCoreUpdateCustomPromptInPreset({
+    required KeveraCore that,
+    required String presetId,
+    required String moduleId,
+    required String name,
+    required String content,
+    required bool enabled,
+  });
+
+  Future<PersonaView> crateApiCoreKeveraCoreUpdatePersona({
+    required KeveraCore that,
+    required String id,
+    required String name,
+    required String content,
+  });
+
+  Future<PromptPresetView> crateApiCoreKeveraCoreUpdatePromptPreset({
+    required KeveraCore that,
+    required String id,
+    required PromptPresetInput input,
   });
 
   Future<ProviderSummaryView> crateApiCoreKeveraCoreUseMockProvider({
@@ -313,6 +450,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreAddCustomPromptToPreset({
+    required KeveraCore that,
+    required String presetId,
+    required String name,
+    required String content,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(presetId, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_String(content, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 2,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreAddCustomPromptToPresetConstMeta,
+        argValues: [that, presetId, name, content],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreAddCustomPromptToPresetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_add_custom_prompt_to_preset",
+        argNames: ["that", "presetId", "name", "content"],
+      );
+
+  @override
   Future<bool> crateApiCoreKeveraCoreCancelConversationGeneration({
     required KeveraCore that,
     required String conversationId,
@@ -329,7 +508,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 2,
+            funcId: 3,
             port: port_,
           );
         },
@@ -368,7 +547,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 4,
             port: port_,
           );
         },
@@ -408,7 +587,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 5,
             port: port_,
           );
         },
@@ -448,7 +627,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 6,
             port: port_,
           );
         },
@@ -490,7 +669,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 7,
             port: port_,
           );
         },
@@ -526,7 +705,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 8,
             port: port_,
           );
         },
@@ -548,6 +727,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<CharacterView> crateApiCoreKeveraCoreCreateCharacter({
+    required KeveraCore that,
+    required String name,
+    required String definition,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(name, serializer);
+          sse_encode_String(definition, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 9,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_character_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreCreateCharacterConstMeta,
+        argValues: [that, name, definition],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreCreateCharacterConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_create_character",
+        argNames: ["that", "name", "definition"],
+      );
+
+  @override
   Future<ConversationView> crateApiCoreKeveraCoreCreateConversation({
     required KeveraCore that,
     required String title,
@@ -564,7 +783,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 10,
             port: port_,
           );
         },
@@ -586,6 +805,174 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<ConversationView> crateApiCoreKeveraCoreCreateConversationWithProfile({
+    required KeveraCore that,
+    required String title,
+    String? characterId,
+    String? personaId,
+    String? promptPresetId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(title, serializer);
+          sse_encode_opt_String(characterId, serializer);
+          sse_encode_opt_String(personaId, serializer);
+          sse_encode_opt_String(promptPresetId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_conversation_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta:
+            kCrateApiCoreKeveraCoreCreateConversationWithProfileConstMeta,
+        argValues: [that, title, characterId, personaId, promptPresetId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiCoreKeveraCoreCreateConversationWithProfileConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_create_conversation_with_profile",
+        argNames: [
+          "that",
+          "title",
+          "characterId",
+          "personaId",
+          "promptPresetId",
+        ],
+      );
+
+  @override
+  Future<PersonaView> crateApiCoreKeveraCoreCreatePersona({
+    required KeveraCore that,
+    required String name,
+    required String content,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(name, serializer);
+          sse_encode_String(content, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_persona_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreCreatePersonaConstMeta,
+        argValues: [that, name, content],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreCreatePersonaConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_create_persona",
+        argNames: ["that", "name", "content"],
+      );
+
+  @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreCreatePromptPreset({
+    required KeveraCore that,
+    required PromptPresetInput input,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_prompt_preset_input(input, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreCreatePromptPresetConstMeta,
+        argValues: [that, input],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreCreatePromptPresetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_create_prompt_preset",
+        argNames: ["that", "input"],
+      );
+
+  @override
+  Future<void> crateApiCoreKeveraCoreDeleteCharacter({
+    required KeveraCore that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreDeleteCharacterConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreDeleteCharacterConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_delete_character",
+        argNames: ["that", "id"],
+      );
+
+  @override
   Future<void> crateApiCoreKeveraCoreDeleteConversation({
     required KeveraCore that,
     required String conversationId,
@@ -602,7 +989,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 15,
             port: port_,
           );
         },
@@ -640,7 +1027,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 16,
             port: port_,
           );
         },
@@ -662,6 +1049,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreDeleteCustomPromptFromPreset({
+    required KeveraCore that,
+    required String presetId,
+    required String moduleId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(presetId, serializer);
+          sse_encode_String(moduleId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 17,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreDeleteCustomPromptFromPresetConstMeta,
+        argValues: [that, presetId, moduleId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiCoreKeveraCoreDeleteCustomPromptFromPresetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_delete_custom_prompt_from_preset",
+        argNames: ["that", "presetId", "moduleId"],
+      );
+
+  @override
   Future<void> crateApiCoreKeveraCoreDeleteMessageAndSubsequent({
     required KeveraCore that,
     required String conversationId,
@@ -680,7 +1108,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 18,
             port: port_,
           );
         },
@@ -703,6 +1131,82 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiCoreKeveraCoreDeletePersona({
+    required KeveraCore that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreDeletePersonaConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreDeletePersonaConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_delete_persona",
+        argNames: ["that", "id"],
+      );
+
+  @override
+  Future<void> crateApiCoreKeveraCoreDeletePromptPreset({
+    required KeveraCore that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreDeletePromptPresetConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreDeletePromptPresetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_delete_prompt_preset",
+        argNames: ["that", "id"],
+      );
+
+  @override
   Future<McpStatusView> crateApiCoreKeveraCoreDisconnectMcp({
     required KeveraCore that,
   }) {
@@ -717,7 +1221,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 21,
             port: port_,
           );
         },
@@ -736,6 +1240,120 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "KeveraCore_disconnect_mcp",
         argNames: ["that"],
+      );
+
+  @override
+  Future<CharacterView> crateApiCoreKeveraCoreDuplicateCharacter({
+    required KeveraCore that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_character_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreDuplicateCharacterConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreDuplicateCharacterConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_duplicate_character",
+        argNames: ["that", "id"],
+      );
+
+  @override
+  Future<PersonaView> crateApiCoreKeveraCoreDuplicatePersona({
+    required KeveraCore that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 23,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_persona_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreDuplicatePersonaConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreDuplicatePersonaConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_duplicate_persona",
+        argNames: ["that", "id"],
+      );
+
+  @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreDuplicatePromptPreset({
+    required KeveraCore that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 24,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreDuplicatePromptPresetConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreDuplicatePromptPresetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_duplicate_prompt_preset",
+        argNames: ["that", "id"],
       );
 
   @override
@@ -763,7 +1381,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 25,
             port: port_,
           );
         },
@@ -826,7 +1444,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 14,
+              funcId: 26,
               port: port_,
             );
           },
@@ -884,7 +1502,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 27,
             port: port_,
           );
         },
@@ -906,6 +1524,120 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<CharacterView?> crateApiCoreKeveraCoreGetCharacter({
+    required KeveraCore that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 28,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_character_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreGetCharacterConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreGetCharacterConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_get_character",
+        argNames: ["that", "id"],
+      );
+
+  @override
+  Future<PersonaView?> crateApiCoreKeveraCoreGetPersona({
+    required KeveraCore that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_persona_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreGetPersonaConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreGetPersonaConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_get_persona",
+        argNames: ["that", "id"],
+      );
+
+  @override
+  Future<PromptPresetView?> crateApiCoreKeveraCoreGetPromptPreset({
+    required KeveraCore that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 30,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreGetPromptPresetConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreGetPromptPresetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_get_prompt_preset",
+        argNames: ["that", "id"],
+      );
+
+  @override
   Future<AssetView> crateApiCoreKeveraCoreImportAsset({
     required KeveraCore that,
     required String path,
@@ -922,7 +1654,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 31,
             port: port_,
           );
         },
@@ -944,6 +1676,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<List<CharacterView>> crateApiCoreKeveraCoreListCharacters({
+    required KeveraCore that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 32,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_character_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreListCharactersConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreListCharactersConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_list_characters",
+        argNames: ["that"],
+      );
+
+  @override
   Future<List<ConversationView>> crateApiCoreKeveraCoreListConversations({
     required KeveraCore that,
   }) {
@@ -958,7 +1726,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 33,
             port: port_,
           );
         },
@@ -980,6 +1748,77 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<List<PersonaView>> crateApiCoreKeveraCoreListPersonas({
+    required KeveraCore that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 34,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_persona_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreListPersonasConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreListPersonasConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_list_personas",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<List<PromptPresetSummaryView>>
+  crateApiCoreKeveraCoreListPromptPresets({required KeveraCore that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 35,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prompt_preset_summary_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreListPromptPresetsConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreListPromptPresetsConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_list_prompt_presets",
+        argNames: ["that"],
+      );
+
+  @override
   Future<List<MessageView>> crateApiCoreKeveraCoreLoadMessages({
     required KeveraCore that,
     required String conversationId,
@@ -996,7 +1835,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1031,7 +1870,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1067,7 +1906,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1102,7 +1941,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1142,7 +1981,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1178,7 +2017,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1221,7 +2060,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 24,
+              funcId: 42,
               port: port_,
             );
           },
@@ -1261,7 +2100,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 43,
             port: port_,
           );
         },
@@ -1280,6 +2119,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "KeveraCore_reorder_custom_prompts",
         argNames: ["that", "orderedIds"],
+      );
+
+  @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreReorderCustomPromptsInPreset({
+    required KeveraCore that,
+    required String presetId,
+    required List<String> orderedIds,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(presetId, serializer);
+          sse_encode_list_String(orderedIds, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 44,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreReorderCustomPromptsInPresetConstMeta,
+        argValues: [that, presetId, orderedIds],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiCoreKeveraCoreReorderCustomPromptsInPresetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_reorder_custom_prompts_in_preset",
+        argNames: ["that", "presetId", "orderedIds"],
       );
 
   @override
@@ -1304,7 +2184,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 26,
+              funcId: 45,
               port: port_,
             );
           },
@@ -1345,7 +2225,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 46,
             port: port_,
           );
         },
@@ -1390,7 +2270,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 28,
+              funcId: 47,
               port: port_,
             );
           },
@@ -1432,7 +2312,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 48,
             port: port_,
           );
         },
@@ -1451,6 +2331,104 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "KeveraCore_truncate_conversation_after",
         argNames: ["that", "conversationId", "messageId"],
+      );
+
+  @override
+  Future<CharacterView> crateApiCoreKeveraCoreUpdateCharacter({
+    required KeveraCore that,
+    required String id,
+    required String name,
+    required String definition,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_String(definition, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 49,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_character_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreUpdateCharacterConstMeta,
+        argValues: [that, id, name, definition],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreUpdateCharacterConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_update_character",
+        argNames: ["that", "id", "name", "definition"],
+      );
+
+  @override
+  Future<void> crateApiCoreKeveraCoreUpdateConversationProfile({
+    required KeveraCore that,
+    required String conversationId,
+    String? characterId,
+    String? personaId,
+    required String promptPresetId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_opt_String(characterId, serializer);
+          sse_encode_opt_String(personaId, serializer);
+          sse_encode_String(promptPresetId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 50,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreUpdateConversationProfileConstMeta,
+        argValues: [
+          that,
+          conversationId,
+          characterId,
+          personaId,
+          promptPresetId,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreUpdateConversationProfileConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_update_conversation_profile",
+        argNames: [
+          "that",
+          "conversationId",
+          "characterId",
+          "personaId",
+          "promptPresetId",
+        ],
       );
 
   @override
@@ -1476,7 +2454,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 51,
             port: port_,
           );
         },
@@ -1498,6 +2476,142 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreUpdateCustomPromptInPreset({
+    required KeveraCore that,
+    required String presetId,
+    required String moduleId,
+    required String name,
+    required String content,
+    required bool enabled,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(presetId, serializer);
+          sse_encode_String(moduleId, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_String(content, serializer);
+          sse_encode_bool(enabled, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 52,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreUpdateCustomPromptInPresetConstMeta,
+        argValues: [that, presetId, moduleId, name, content, enabled],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiCoreKeveraCoreUpdateCustomPromptInPresetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_update_custom_prompt_in_preset",
+        argNames: [
+          "that",
+          "presetId",
+          "moduleId",
+          "name",
+          "content",
+          "enabled",
+        ],
+      );
+
+  @override
+  Future<PersonaView> crateApiCoreKeveraCoreUpdatePersona({
+    required KeveraCore that,
+    required String id,
+    required String name,
+    required String content,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_String(content, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 53,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_persona_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreUpdatePersonaConstMeta,
+        argValues: [that, id, name, content],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreUpdatePersonaConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_update_persona",
+        argNames: ["that", "id", "name", "content"],
+      );
+
+  @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreUpdatePromptPreset({
+    required KeveraCore that,
+    required String id,
+    required PromptPresetInput input,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_box_autoadd_prompt_preset_input(input, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 54,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreUpdatePromptPresetConstMeta,
+        argValues: [that, id, input],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreUpdatePromptPresetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_update_prompt_preset",
+        argNames: ["that", "id", "input"],
+      );
+
+  @override
   Future<ProviderSummaryView> crateApiCoreKeveraCoreUseMockProvider({
     required KeveraCore that,
   }) {
@@ -1512,7 +2626,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 55,
             port: port_,
           );
         },
@@ -1542,7 +2656,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 56,
             port: port_,
           );
         },
@@ -1644,9 +2758,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CharacterView dco_decode_box_autoadd_character_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_character_view(raw);
+  }
+
+  @protected
   CoreError dco_decode_box_autoadd_core_error(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_core_error(raw);
+  }
+
+  @protected
+  PersonaView dco_decode_box_autoadd_persona_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_persona_view(raw);
   }
 
   @protected
@@ -1658,22 +2784,52 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PromptPresetInput dco_decode_box_autoadd_prompt_preset_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_prompt_preset_input(raw);
+  }
+
+  @protected
+  PromptPresetView dco_decode_box_autoadd_prompt_preset_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_prompt_preset_view(raw);
+  }
+
+  @protected
   BigInt dco_decode_box_autoadd_u_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_u_64(raw);
   }
 
   @protected
+  CharacterView dco_decode_character_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return CharacterView(
+      id: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      definition: dco_decode_String(arr[2]),
+      createdAtMs: dco_decode_i_64(arr[3]),
+      updatedAtMs: dco_decode_i_64(arr[4]),
+    );
+  }
+
+  @protected
   ConversationView dco_decode_conversation_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return ConversationView(
       id: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
       createdAtMs: dco_decode_i_64(arr[2]),
       updatedAtMs: dco_decode_i_64(arr[3]),
+      characterId: dco_decode_opt_String(arr[4]),
+      personaId: dco_decode_opt_String(arr[5]),
+      promptPresetId: dco_decode_String(arr[6]),
     );
   }
 
@@ -1816,6 +2972,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<CharacterView> dco_decode_list_character_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_character_view).toList();
+  }
+
+  @protected
   List<ConversationView> dco_decode_list_conversation_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_conversation_view).toList();
@@ -1864,6 +3026,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PersonaView> dco_decode_list_persona_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_persona_view).toList();
+  }
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
@@ -1876,6 +3044,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>)
         .map(dco_decode_prompt_inspection_entry_view)
+        .toList();
+  }
+
+  @protected
+  List<PromptPresetSummaryView> dco_decode_list_prompt_preset_summary_view(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_prompt_preset_summary_view)
         .toList();
   }
 
@@ -1964,9 +3142,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CharacterView? dco_decode_opt_box_autoadd_character_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_character_view(raw);
+  }
+
+  @protected
+  PersonaView? dco_decode_opt_box_autoadd_persona_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_persona_view(raw);
+  }
+
+  @protected
+  PromptPresetView? dco_decode_opt_box_autoadd_prompt_preset_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_prompt_preset_view(raw);
+  }
+
+  @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_64(raw);
+  }
+
+  @protected
+  PersonaView dco_decode_persona_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return PersonaView(
+      id: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      content: dco_decode_String(arr[2]),
+      createdAtMs: dco_decode_i_64(arr[3]),
+      updatedAtMs: dco_decode_i_64(arr[4]),
+    );
   }
 
   @protected
@@ -2035,6 +3246,53 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PromptMessageRoleView dco_decode_prompt_message_role_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return PromptMessageRoleView.values[raw as int];
+  }
+
+  @protected
+  PromptPresetInput dco_decode_prompt_preset_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return PromptPresetInput(
+      name: dco_decode_String(arr[0]),
+      systemPrompt: dco_decode_String(arr[1]),
+      scenario: dco_decode_String(arr[2]),
+      exampleDialogue: dco_decode_list_example_dialogue_turn_input(arr[3]),
+    );
+  }
+
+  @protected
+  PromptPresetSummaryView dco_decode_prompt_preset_summary_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return PromptPresetSummaryView(
+      id: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      isDefault: dco_decode_bool(arr[2]),
+      updatedAtMs: dco_decode_i_64(arr[3]),
+    );
+  }
+
+  @protected
+  PromptPresetView dco_decode_prompt_preset_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return PromptPresetView(
+      id: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      systemPrompt: dco_decode_String(arr[2]),
+      scenario: dco_decode_String(arr[3]),
+      exampleDialogue: dco_decode_list_example_dialogue_turn_view(arr[4]),
+      customModules: dco_decode_list_custom_prompt_module_view(arr[5]),
+      isDefault: dco_decode_bool(arr[6]),
+      createdAtMs: dco_decode_i_64(arr[7]),
+      updatedAtMs: dco_decode_i_64(arr[8]),
+    );
   }
 
   @protected
@@ -2182,9 +3440,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CharacterView sse_decode_box_autoadd_character_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_character_view(deserializer));
+  }
+
+  @protected
   CoreError sse_decode_box_autoadd_core_error(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_core_error(deserializer));
+  }
+
+  @protected
+  PersonaView sse_decode_box_autoadd_persona_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_persona_view(deserializer));
   }
 
   @protected
@@ -2196,9 +3470,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PromptPresetInput sse_decode_box_autoadd_prompt_preset_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_prompt_preset_input(deserializer));
+  }
+
+  @protected
+  PromptPresetView sse_decode_box_autoadd_prompt_preset_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_prompt_preset_view(deserializer));
+  }
+
+  @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_64(deserializer));
+  }
+
+  @protected
+  CharacterView sse_decode_character_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_definition = sse_decode_String(deserializer);
+    var var_createdAtMs = sse_decode_i_64(deserializer);
+    var var_updatedAtMs = sse_decode_i_64(deserializer);
+    return CharacterView(
+      id: var_id,
+      name: var_name,
+      definition: var_definition,
+      createdAtMs: var_createdAtMs,
+      updatedAtMs: var_updatedAtMs,
+    );
   }
 
   @protected
@@ -2208,11 +3515,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_title = sse_decode_String(deserializer);
     var var_createdAtMs = sse_decode_i_64(deserializer);
     var var_updatedAtMs = sse_decode_i_64(deserializer);
+    var var_characterId = sse_decode_opt_String(deserializer);
+    var var_personaId = sse_decode_opt_String(deserializer);
+    var var_promptPresetId = sse_decode_String(deserializer);
     return ConversationView(
       id: var_id,
       title: var_title,
       createdAtMs: var_createdAtMs,
       updatedAtMs: var_updatedAtMs,
+      characterId: var_characterId,
+      personaId: var_personaId,
+      promptPresetId: var_promptPresetId,
     );
   }
 
@@ -2390,6 +3703,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<CharacterView> sse_decode_list_character_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <CharacterView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_character_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<ConversationView> sse_decode_list_conversation_view(
     SseDeserializer deserializer,
   ) {
@@ -2472,6 +3799,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PersonaView> sse_decode_list_persona_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PersonaView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_persona_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -2488,6 +3827,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <PromptInspectionEntryView>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_prompt_inspection_entry_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<PromptPresetSummaryView> sse_decode_list_prompt_preset_summary_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PromptPresetSummaryView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_prompt_preset_summary_view(deserializer));
     }
     return ans_;
   }
@@ -2608,6 +3961,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CharacterView? sse_decode_opt_box_autoadd_character_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_character_view(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PersonaView? sse_decode_opt_box_autoadd_persona_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_persona_view(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PromptPresetView? sse_decode_opt_box_autoadd_prompt_preset_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_prompt_preset_view(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -2616,6 +4008,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  PersonaView sse_decode_persona_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_content = sse_decode_String(deserializer);
+    var var_createdAtMs = sse_decode_i_64(deserializer);
+    var var_updatedAtMs = sse_decode_i_64(deserializer);
+    return PersonaView(
+      id: var_id,
+      name: var_name,
+      content: var_content,
+      createdAtMs: var_createdAtMs,
+      updatedAtMs: var_updatedAtMs,
+    );
   }
 
   @protected
@@ -2707,6 +4116,71 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return PromptMessageRoleView.values[inner];
+  }
+
+  @protected
+  PromptPresetInput sse_decode_prompt_preset_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_systemPrompt = sse_decode_String(deserializer);
+    var var_scenario = sse_decode_String(deserializer);
+    var var_exampleDialogue = sse_decode_list_example_dialogue_turn_input(
+      deserializer,
+    );
+    return PromptPresetInput(
+      name: var_name,
+      systemPrompt: var_systemPrompt,
+      scenario: var_scenario,
+      exampleDialogue: var_exampleDialogue,
+    );
+  }
+
+  @protected
+  PromptPresetSummaryView sse_decode_prompt_preset_summary_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_isDefault = sse_decode_bool(deserializer);
+    var var_updatedAtMs = sse_decode_i_64(deserializer);
+    return PromptPresetSummaryView(
+      id: var_id,
+      name: var_name,
+      isDefault: var_isDefault,
+      updatedAtMs: var_updatedAtMs,
+    );
+  }
+
+  @protected
+  PromptPresetView sse_decode_prompt_preset_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_systemPrompt = sse_decode_String(deserializer);
+    var var_scenario = sse_decode_String(deserializer);
+    var var_exampleDialogue = sse_decode_list_example_dialogue_turn_view(
+      deserializer,
+    );
+    var var_customModules = sse_decode_list_custom_prompt_module_view(
+      deserializer,
+    );
+    var var_isDefault = sse_decode_bool(deserializer);
+    var var_createdAtMs = sse_decode_i_64(deserializer);
+    var var_updatedAtMs = sse_decode_i_64(deserializer);
+    return PromptPresetView(
+      id: var_id,
+      name: var_name,
+      systemPrompt: var_systemPrompt,
+      scenario: var_scenario,
+      exampleDialogue: var_exampleDialogue,
+      customModules: var_customModules,
+      isDefault: var_isDefault,
+      createdAtMs: var_createdAtMs,
+      updatedAtMs: var_updatedAtMs,
+    );
   }
 
   @protected
@@ -2865,12 +4339,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_character_view(
+    CharacterView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_character_view(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_core_error(
     CoreError self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_core_error(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_persona_view(
+    PersonaView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_persona_view(self, serializer);
   }
 
   @protected
@@ -2883,9 +4375,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_prompt_preset_input(
+    PromptPresetInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_prompt_preset_input(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_prompt_preset_view(
+    PromptPresetView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_prompt_preset_view(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_64(self, serializer);
+  }
+
+  @protected
+  void sse_encode_character_view(CharacterView self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.definition, serializer);
+    sse_encode_i_64(self.createdAtMs, serializer);
+    sse_encode_i_64(self.updatedAtMs, serializer);
   }
 
   @protected
@@ -2898,6 +4418,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.title, serializer);
     sse_encode_i_64(self.createdAtMs, serializer);
     sse_encode_i_64(self.updatedAtMs, serializer);
+    sse_encode_opt_String(self.characterId, serializer);
+    sse_encode_opt_String(self.personaId, serializer);
+    sse_encode_String(self.promptPresetId, serializer);
   }
 
   @protected
@@ -3061,6 +4584,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_character_view(
+    List<CharacterView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_character_view(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_conversation_view(
     List<ConversationView> self,
     SseSerializer serializer,
@@ -3133,6 +4668,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_persona_view(
+    List<PersonaView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_persona_view(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -3151,6 +4698,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_prompt_inspection_entry_view(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_prompt_preset_summary_view(
+    List<PromptPresetSummaryView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_prompt_preset_summary_view(item, serializer);
     }
   }
 
@@ -3253,6 +4812,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_character_view(
+    CharacterView? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_character_view(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_persona_view(
+    PersonaView? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_persona_view(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_prompt_preset_view(
+    PromptPresetView? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_prompt_preset_view(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -3260,6 +4858,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (self != null) {
       sse_encode_box_autoadd_u_64(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_persona_view(PersonaView self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.content, serializer);
+    sse_encode_i_64(self.createdAtMs, serializer);
+    sse_encode_i_64(self.updatedAtMs, serializer);
   }
 
   @protected
@@ -3327,6 +4935,53 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_prompt_preset_input(
+    PromptPresetInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.systemPrompt, serializer);
+    sse_encode_String(self.scenario, serializer);
+    sse_encode_list_example_dialogue_turn_input(
+      self.exampleDialogue,
+      serializer,
+    );
+  }
+
+  @protected
+  void sse_encode_prompt_preset_summary_view(
+    PromptPresetSummaryView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_bool(self.isDefault, serializer);
+    sse_encode_i_64(self.updatedAtMs, serializer);
+  }
+
+  @protected
+  void sse_encode_prompt_preset_view(
+    PromptPresetView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.systemPrompt, serializer);
+    sse_encode_String(self.scenario, serializer);
+    sse_encode_list_example_dialogue_turn_view(
+      self.exampleDialogue,
+      serializer,
+    );
+    sse_encode_list_custom_prompt_module_view(self.customModules, serializer);
+    sse_encode_bool(self.isDefault, serializer);
+    sse_encode_i_64(self.createdAtMs, serializer);
+    sse_encode_i_64(self.updatedAtMs, serializer);
   }
 
   @protected
@@ -3416,6 +5071,17 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     content: content,
   );
 
+  Future<PromptPresetView> addCustomPromptToPreset({
+    required String presetId,
+    required String name,
+    required String content,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreAddCustomPromptToPreset(
+    that: this,
+    presetId: presetId,
+    name: name,
+    content: content,
+  );
+
   Future<bool> cancelConversationGeneration({required String conversationId}) =>
       RustLib.instance.api.crateApiCoreKeveraCoreCancelConversationGeneration(
         that: this,
@@ -3460,11 +5126,53 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
   Future<McpStatusView> connectMcp() =>
       RustLib.instance.api.crateApiCoreKeveraCoreConnectMcp(that: this);
 
+  Future<CharacterView> createCharacter({
+    required String name,
+    required String definition,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreCreateCharacter(
+    that: this,
+    name: name,
+    definition: definition,
+  );
+
   Future<ConversationView> createConversation({required String title}) =>
       RustLib.instance.api.crateApiCoreKeveraCoreCreateConversation(
         that: this,
         title: title,
       );
+
+  Future<ConversationView> createConversationWithProfile({
+    required String title,
+    String? characterId,
+    String? personaId,
+    String? promptPresetId,
+  }) =>
+      RustLib.instance.api.crateApiCoreKeveraCoreCreateConversationWithProfile(
+        that: this,
+        title: title,
+        characterId: characterId,
+        personaId: personaId,
+        promptPresetId: promptPresetId,
+      );
+
+  Future<PersonaView> createPersona({
+    required String name,
+    required String content,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreCreatePersona(
+    that: this,
+    name: name,
+    content: content,
+  );
+
+  Future<PromptPresetView> createPromptPreset({
+    required PromptPresetInput input,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreCreatePromptPreset(
+    that: this,
+    input: input,
+  );
+
+  Future<void> deleteCharacter({required String id}) => RustLib.instance.api
+      .crateApiCoreKeveraCoreDeleteCharacter(that: this, id: id);
 
   Future<void> deleteConversation({required String conversationId}) =>
       RustLib.instance.api.crateApiCoreKeveraCoreDeleteConversation(
@@ -3478,6 +5186,15 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
         id: id,
       );
 
+  Future<PromptPresetView> deleteCustomPromptFromPreset({
+    required String presetId,
+    required String moduleId,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreDeleteCustomPromptFromPreset(
+    that: this,
+    presetId: presetId,
+    moduleId: moduleId,
+  );
+
   Future<void> deleteMessageAndSubsequent({
     required String conversationId,
     required String messageId,
@@ -3487,8 +5204,30 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     messageId: messageId,
   );
 
+  Future<void> deletePersona({required String id}) => RustLib.instance.api
+      .crateApiCoreKeveraCoreDeletePersona(that: this, id: id);
+
+  Future<void> deletePromptPreset({required String id}) => RustLib.instance.api
+      .crateApiCoreKeveraCoreDeletePromptPreset(that: this, id: id);
+
   Future<McpStatusView> disconnectMcp() =>
       RustLib.instance.api.crateApiCoreKeveraCoreDisconnectMcp(that: this);
+
+  Future<CharacterView> duplicateCharacter({required String id}) => RustLib
+      .instance
+      .api
+      .crateApiCoreKeveraCoreDuplicateCharacter(that: this, id: id);
+
+  Future<PersonaView> duplicatePersona({required String id}) => RustLib
+      .instance
+      .api
+      .crateApiCoreKeveraCoreDuplicatePersona(that: this, id: id);
+
+  Future<PromptPresetView> duplicatePromptPreset({required String id}) =>
+      RustLib.instance.api.crateApiCoreKeveraCoreDuplicatePromptPreset(
+        that: this,
+        id: id,
+      );
 
   Future<void> editUserMessage({
     required String conversationId,
@@ -3523,11 +5262,33 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
   Future<AssetView?> getAsset({required String id}) =>
       RustLib.instance.api.crateApiCoreKeveraCoreGetAsset(that: this, id: id);
 
+  Future<CharacterView?> getCharacter({required String id}) => RustLib
+      .instance
+      .api
+      .crateApiCoreKeveraCoreGetCharacter(that: this, id: id);
+
+  Future<PersonaView?> getPersona({required String id}) =>
+      RustLib.instance.api.crateApiCoreKeveraCoreGetPersona(that: this, id: id);
+
+  Future<PromptPresetView?> getPromptPreset({required String id}) => RustLib
+      .instance
+      .api
+      .crateApiCoreKeveraCoreGetPromptPreset(that: this, id: id);
+
   Future<AssetView> importAsset({required String path}) => RustLib.instance.api
       .crateApiCoreKeveraCoreImportAsset(that: this, path: path);
 
+  Future<List<CharacterView>> listCharacters() =>
+      RustLib.instance.api.crateApiCoreKeveraCoreListCharacters(that: this);
+
   Future<List<ConversationView>> listConversations() =>
       RustLib.instance.api.crateApiCoreKeveraCoreListConversations(that: this);
+
+  Future<List<PersonaView>> listPersonas() =>
+      RustLib.instance.api.crateApiCoreKeveraCoreListPersonas(that: this);
+
+  Future<List<PromptPresetSummaryView>> listPromptPresets() =>
+      RustLib.instance.api.crateApiCoreKeveraCoreListPromptPresets(that: this);
 
   Future<List<MessageView>> loadMessages({required String conversationId}) =>
       RustLib.instance.api.crateApiCoreKeveraCoreLoadMessages(
@@ -3571,6 +5332,15 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     orderedIds: orderedIds,
   );
 
+  Future<PromptPresetView> reorderCustomPromptsInPreset({
+    required String presetId,
+    required List<String> orderedIds,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreReorderCustomPromptsInPreset(
+    that: this,
+    presetId: presetId,
+    orderedIds: orderedIds,
+  );
+
   Stream<GenerationEvent> retryGeneration({
     required String conversationId,
     required String assistantMessageId,
@@ -3607,6 +5377,30 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     messageId: messageId,
   );
 
+  Future<CharacterView> updateCharacter({
+    required String id,
+    required String name,
+    required String definition,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreUpdateCharacter(
+    that: this,
+    id: id,
+    name: name,
+    definition: definition,
+  );
+
+  Future<void> updateConversationProfile({
+    required String conversationId,
+    String? characterId,
+    String? personaId,
+    required String promptPresetId,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreUpdateConversationProfile(
+    that: this,
+    conversationId: conversationId,
+    characterId: characterId,
+    personaId: personaId,
+    promptPresetId: promptPresetId,
+  );
+
   Future<PromptConfigurationView> updateCustomPrompt({
     required String id,
     required String name,
@@ -3618,6 +5412,41 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     name: name,
     content: content,
     enabled: enabled,
+  );
+
+  Future<PromptPresetView> updateCustomPromptInPreset({
+    required String presetId,
+    required String moduleId,
+    required String name,
+    required String content,
+    required bool enabled,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreUpdateCustomPromptInPreset(
+    that: this,
+    presetId: presetId,
+    moduleId: moduleId,
+    name: name,
+    content: content,
+    enabled: enabled,
+  );
+
+  Future<PersonaView> updatePersona({
+    required String id,
+    required String name,
+    required String content,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreUpdatePersona(
+    that: this,
+    id: id,
+    name: name,
+    content: content,
+  );
+
+  Future<PromptPresetView> updatePromptPreset({
+    required String id,
+    required PromptPresetInput input,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreUpdatePromptPreset(
+    that: this,
+    id: id,
+    input: input,
   );
 
   Future<ProviderSummaryView> useMockProvider() =>
