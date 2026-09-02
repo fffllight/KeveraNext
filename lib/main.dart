@@ -101,6 +101,13 @@ class KeveraBootstrapFailure extends StatelessWidget {
   }
 }
 
+class _RetainedAsset {
+  const _RetainedAsset({required this.assetId, required this.displayPath});
+
+  final String assetId;
+  final String displayPath;
+}
+
 class ChatPage extends StatefulWidget {
   const ChatPage({
     required this.core,
@@ -135,6 +142,8 @@ class _ChatPageState extends State<ChatPage> {
   ToolStateView? _liveToolState;
   String? _liveError;
   final List<String> _pendingImagePaths = [];
+  String? _editingMessageId;
+  List<_RetainedAsset> _retainedAssets = [];
   bool _loading = true;
   bool _generating = false;
   final _presentationProjector = const GenerationPresentationProjector();
@@ -241,7 +250,10 @@ class _ChatPageState extends State<ChatPage> {
         _conversation = conversation;
         _messages = const [];
         _loading = false;
+        _editingMessageId = null;
+        _retainedAssets = [];
         _pendingImagePaths.clear();
+        _composer.clear();
         _clearLiveProjection();
       });
     } on Object {
@@ -265,7 +277,10 @@ class _ChatPageState extends State<ChatPage> {
       setState(() {
         _conversation = conversation;
         _messages = messages;
+        _editingMessageId = null;
+        _retainedAssets = [];
         _pendingImagePaths.clear();
+        _composer.clear();
         _clearLiveProjection();
       });
       _scrollAfterLayout();
@@ -314,7 +329,10 @@ class _ChatPageState extends State<ChatPage> {
       }
       setState(() {
         _conversations = list;
+        _editingMessageId = null;
+        _retainedAssets = [];
         _pendingImagePaths.clear();
+        _composer.clear();
       });
       if (list.isNotEmpty) {
         await _selectConversation(list.first.id);
@@ -348,7 +366,112 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _cancelEditing() {
+    setState(() {
+      _editingMessageId = null;
+      _retainedAssets = [];
+      _pendingImagePaths.clear();
+      _composer.clear();
+    });
+  }
+
+  void _startEditing(MessageView message) {
+    if (_generating) {
+      return;
+    }
+    final retained = <_RetainedAsset>[];
+    var text = '';
+    for (final part in message.parts) {
+      if (part.kind == MessagePartKindView.text && part.text != null) {
+        text = part.text!;
+      } else if (part.kind == MessagePartKindView.image &&
+          part.assetId != null &&
+          part.reference != null) {
+        retained.add(
+          _RetainedAsset(assetId: part.assetId!, displayPath: part.reference!),
+        );
+      }
+    }
+    setState(() {
+      _editingMessageId = message.id;
+      _retainedAssets = retained;
+      _pendingImagePaths.clear();
+      _composer.text = text;
+    });
+    _composerFocus.requestFocus();
+  }
+
+  bool _hasToolsFrom(String messageId) {
+    var found = false;
+    for (final msg in _messages) {
+      if (msg.id == messageId) {
+        found = true;
+      }
+      if (found) {
+        if (msg.parts.any(
+          (p) =>
+              p.kind == MessagePartKindView.toolCall ||
+              p.kind == MessagePartKindView.toolResult,
+        )) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  Future<bool> _confirmToolSideEffects() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('External Tools Warning'),
+        content: const Text(
+          'This operation replaces conversation history that executed external tools. Past tool actions and external side effects will not be rolled back. Do you wish to proceed?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Proceed'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  void _subscribeToGeneration(
+    Stream<GenerationEvent> events,
+    int projectionEpoch,
+  ) {
+    _generationSubscription?.cancel();
+    _generationSubscription = events.listen(
+      (event) {
+        _handlePresentationEvent(event);
+        _eventCoalescer.add(event);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!mounted || projectionEpoch != _projectionEpoch) {
+          return;
+        }
+        setState(() {
+          _generating = false;
+          _liveError = error is CoreError
+              ? error.userMessage
+              : 'Could not continue generation.';
+        });
+      },
+    );
+  }
+
   void _sendMessage() {
+    if (_editingMessageId != null) {
+      unawaited(_submitEdit(regenerate: true));
+      return;
+    }
     final conversation = _conversation;
     final text = _composer.text.trim();
     final imagePaths = List<String>.from(_pendingImagePaths);
@@ -373,23 +496,182 @@ class _ChatPageState extends State<ChatPage> {
       text: text,
       imagePaths: imagePaths,
     );
-    _generationSubscription = events.listen(
-      (event) {
-        _handlePresentationEvent(event);
-        _eventCoalescer.add(event);
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        if (!mounted || projectionEpoch != _projectionEpoch) {
-          return;
-        }
-        setState(() {
-          _generating = false;
-          _liveError = error is CoreError
-              ? error.userMessage
-              : 'Could not continue generation.';
-        });
-      },
+    _subscribeToGeneration(events, projectionEpoch);
+  }
+
+  Future<void> _submitEdit({required bool regenerate}) async {
+    final editingId = _editingMessageId;
+    final conversation = _conversation;
+    if (editingId == null || conversation == null || _generating) {
+      return;
+    }
+
+    final text = _composer.text.trim();
+    final retainedIds = _retainedAssets.map((a) => a.assetId).toList();
+    final newImagePaths = List<String>.from(_pendingImagePaths);
+    if (text.isEmpty && retainedIds.isEmpty && newImagePaths.isEmpty) {
+      _showError('Message cannot be empty.');
+      return;
+    }
+
+    if (_hasToolsFrom(editingId)) {
+      final confirmed = await _confirmToolSideEffects();
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    _cancelEditing();
+
+    if (regenerate) {
+      final projectionEpoch = ++_projectionEpoch;
+      unawaited(
+        GenerationPlatformBridge.instance.requestNotificationPermission(),
+      );
+      setState(() {
+        _generating = true;
+        _clearLiveProjection();
+      });
+      final events = widget.core.editUserMessageAndRegenerate(
+        conversationId: conversation.id,
+        userMessageId: editingId,
+        text: text,
+        retainedAssetIds: retainedIds,
+        newImagePaths: newImagePaths,
+      );
+      _subscribeToGeneration(events, projectionEpoch);
+    } else {
+      try {
+        await widget.core.editUserMessage(
+          conversationId: conversation.id,
+          userMessageId: editingId,
+          text: text,
+          retainedAssetIds: retainedIds,
+          newImagePaths: newImagePaths,
+        );
+        await _reloadMessages(
+          clearTerminalProjection: true,
+          projectionEpoch: _projectionEpoch,
+        );
+      } on Object catch (error) {
+        _showError(
+          error is CoreError ? error.userMessage : 'Could not save edit.',
+        );
+      }
+    }
+  }
+
+  Future<void> _regenerateAssistant(MessageView message) async {
+    if (_generating) {
+      return;
+    }
+    if (_hasToolsFrom(message.id)) {
+      final confirmed = await _confirmToolSideEffects();
+      if (!confirmed) {
+        return;
+      }
+    }
+    final conversation = _conversation;
+    if (conversation == null) {
+      return;
+    }
+    if (_editingMessageId != null) {
+      _cancelEditing();
+    }
+    final projectionEpoch = ++_projectionEpoch;
+    unawaited(
+      GenerationPlatformBridge.instance.requestNotificationPermission(),
     );
+    setState(() {
+      _generating = true;
+      _clearLiveProjection();
+    });
+    final events = widget.core.regenerateAssistant(
+      conversationId: conversation.id,
+      assistantMessageId: message.id,
+    );
+    _subscribeToGeneration(events, projectionEpoch);
+  }
+
+  Future<void> _retryGeneration(MessageView message) async {
+    if (_generating) {
+      return;
+    }
+    if (_hasToolsFrom(message.id)) {
+      final confirmed = await _confirmToolSideEffects();
+      if (!confirmed) {
+        return;
+      }
+    }
+    final conversation = _conversation;
+    if (conversation == null) {
+      return;
+    }
+    if (_editingMessageId != null) {
+      _cancelEditing();
+    }
+    final projectionEpoch = ++_projectionEpoch;
+    unawaited(
+      GenerationPlatformBridge.instance.requestNotificationPermission(),
+    );
+    setState(() {
+      _generating = true;
+      _clearLiveProjection();
+    });
+    final events = widget.core.retryGeneration(
+      conversationId: conversation.id,
+      assistantMessageId: message.id,
+    );
+    _subscribeToGeneration(events, projectionEpoch);
+  }
+
+  Future<void> _deleteMessageAndSubsequent(MessageView message) async {
+    if (_generating) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete from here?'),
+        content: const Text(
+          'Delete this message and all subsequent messages in the conversation?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    final conversation = _conversation;
+    if (conversation == null) {
+      return;
+    }
+    try {
+      await widget.core.deleteMessageAndSubsequent(
+        conversationId: conversation.id,
+        messageId: message.id,
+      );
+      if (_editingMessageId != null) {
+        _cancelEditing();
+      }
+      await _reloadMessages(
+        clearTerminalProjection: true,
+        projectionEpoch: _projectionEpoch,
+      );
+    } on Object catch (error) {
+      _showError(
+        error is CoreError ? error.userMessage : 'Could not delete messages.',
+      );
+    }
   }
 
   Future<void> _cancelGeneration() async {
@@ -811,88 +1093,99 @@ class _ChatPageState extends State<ChatPage> {
         ),
       );
     }
+    final actionsEnabled = !_generating && !_loading;
     return ListView.builder(
       controller: _scrollController,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       itemCount: _messages.length,
-      itemBuilder: (context, index) => _MessageBubble(
-        message: _messages[index],
-        liveAssistantId: _assistantMessageId,
-        liveReasoning: _liveReasoning,
-        liveText: _liveText,
-        liveToolName: _liveToolName,
-        liveToolState: _liveToolState,
-        liveError: _liveError,
-      ),
+      itemBuilder: (context, index) {
+        final message = _messages[index];
+        return _MessageBubble(
+          message: message,
+          liveAssistantId: _assistantMessageId,
+          liveReasoning: _liveReasoning,
+          liveText: _liveText,
+          liveToolName: _liveToolName,
+          liveToolState: _liveToolState,
+          liveError: _liveError,
+          actionsEnabled: actionsEnabled,
+          onEdit: message.role == MessageRoleView.user
+              ? () => _startEditing(message)
+              : null,
+          onRegenerate: message.role == MessageRoleView.assistant
+              ? () => _regenerateAssistant(message)
+              : null,
+          onRetry: message.role == MessageRoleView.assistant
+              ? () => _retryGeneration(message)
+              : null,
+          onDelete: () => _deleteMessageAndSubsequent(message),
+        );
+      },
     );
   }
 
   Widget _buildComposer() {
+    final isEditing = _editingMessageId != null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_pendingImagePaths.isNotEmpty)
+        if (isEditing)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            child: Row(
+              children: [
+                const Icon(Icons.edit_outlined, size: 16),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Editing message',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _generating ? null : _cancelEditing,
+                  child: const Text('Cancel'),
+                ),
+                if (!_generating)
+                  TextButton(
+                    onPressed: () => _submitEdit(regenerate: false),
+                    child: const Text('Save only'),
+                  ),
+              ],
+            ),
+          ),
+        if (_retainedAssets.isNotEmpty || _pendingImagePaths.isNotEmpty)
           Container(
             height: 76,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: ListView.separated(
+            child: ListView(
               scrollDirection: Axis.horizontal,
-              itemCount: _pendingImagePaths.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final path = _pendingImagePaths[index];
-                return Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.file(
-                        File(path),
-                        width: 64,
-                        height: 64,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Container(
-                          width: 64,
-                          height: 64,
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHighest,
-                          child: const Icon(Icons.broken_image, size: 24),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: -6,
-                      right: -6,
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _pendingImagePaths.removeAt(index);
-                          });
-                        },
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.surface,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .outlineVariant,
-                            ),
-                          ),
-                          padding: const EdgeInsets.all(2),
-                          child: Icon(
-                            Icons.close,
-                            size: 14,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              },
+              children: [
+                for (int i = 0; i < _retainedAssets.length; i++) ...[
+                  _buildThumbnail(
+                    file: File(_retainedAssets[i].displayPath),
+                    onRemove: () {
+                      setState(() {
+                        _retainedAssets.removeAt(i);
+                      });
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                for (int i = 0; i < _pendingImagePaths.length; i++) ...[
+                  _buildThumbnail(
+                    file: File(_pendingImagePaths[i]),
+                    onRemove: () {
+                      setState(() {
+                        _pendingImagePaths.removeAt(i);
+                      });
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
             ),
           ),
         Padding(
@@ -914,19 +1207,78 @@ class _ChatPageState extends State<ChatPage> {
                   minLines: 1,
                   maxLines: 5,
                   textInputAction: TextInputAction.newline,
-                  decoration: const InputDecoration(
-                    hintText: 'Message',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    hintText: isEditing ? 'Edit message…' : 'Message',
+                    border: const OutlineInputBorder(),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               IconButton.filled(
-                tooltip: _generating ? 'Stop' : 'Send',
-                onPressed: _generating ? _cancelGeneration : _sendMessage,
-                icon: Icon(_generating ? Icons.stop : Icons.arrow_upward),
+                tooltip: _generating
+                    ? 'Stop'
+                    : isEditing
+                    ? 'Save & Regenerate'
+                    : 'Send',
+                onPressed: _generating
+                    ? _cancelGeneration
+                    : isEditing
+                    ? () => _submitEdit(regenerate: true)
+                    : _sendMessage,
+                icon: Icon(
+                  _generating
+                      ? Icons.stop
+                      : isEditing
+                      ? Icons.check
+                      : Icons.arrow_upward,
+                ),
               ),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildThumbnail({required File file, required VoidCallback onRemove}) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.file(
+            file,
+            width: 64,
+            height: 64,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => Container(
+              width: 64,
+              height: 64,
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: const Icon(Icons.broken_image, size: 24),
+            ),
+          ),
+        ),
+        Positioned(
+          top: -6,
+          right: -6,
+          child: GestureDetector(
+            onTap: onRemove,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
+              padding: const EdgeInsets.all(2),
+              child: Icon(
+                Icons.close,
+                size: 14,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
+            ),
           ),
         ),
       ],
@@ -1275,9 +1627,22 @@ class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
 
 @visibleForTesting
 class MessageBubbleForTesting extends StatelessWidget {
-  const MessageBubbleForTesting({required this.message, super.key});
+  const MessageBubbleForTesting({
+    required this.message,
+    this.actionsEnabled = true,
+    this.onEdit,
+    this.onRegenerate,
+    this.onRetry,
+    this.onDelete,
+    super.key,
+  });
 
   final MessageView message;
+  final bool actionsEnabled;
+  final VoidCallback? onEdit;
+  final VoidCallback? onRegenerate;
+  final VoidCallback? onRetry;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1289,6 +1654,11 @@ class MessageBubbleForTesting extends StatelessWidget {
       liveToolName: null,
       liveToolState: null,
       liveError: null,
+      actionsEnabled: actionsEnabled,
+      onEdit: onEdit,
+      onRegenerate: onRegenerate,
+      onRetry: onRetry,
+      onDelete: onDelete,
     );
   }
 }
@@ -1302,6 +1672,11 @@ class _MessageBubble extends StatelessWidget {
     required this.liveToolName,
     required this.liveToolState,
     required this.liveError,
+    required this.actionsEnabled,
+    this.onEdit,
+    this.onRegenerate,
+    this.onRetry,
+    this.onDelete,
   });
 
   final MessageView message;
@@ -1311,11 +1686,17 @@ class _MessageBubble extends StatelessWidget {
   final String? liveToolName;
   final ToolStateView? liveToolState;
   final String? liveError;
+  final bool actionsEnabled;
+  final VoidCallback? onEdit;
+  final VoidCallback? onRegenerate;
+  final VoidCallback? onRetry;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
     final isUser = message.role == MessageRoleView.user;
     final isLive = message.id == liveAssistantId;
+    final showActions = !isLive;
     final parts = <Widget>[
       for (final part in message.parts) _buildPart(context, part),
       if (isLive && liveReasoning.isNotEmpty)
@@ -1339,6 +1720,74 @@ class _MessageBubble extends StatelessWidget {
           width: 18,
           height: 18,
           child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      if (showActions)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (isUser && onEdit != null)
+                IconButton(
+                  tooltip: 'Edit message',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 16,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  onPressed: actionsEnabled ? onEdit : null,
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+              if (!isUser &&
+                  message.status == MessageStatusView.complete &&
+                  onRegenerate != null)
+                IconButton(
+                  tooltip: 'Regenerate',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 16,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  onPressed: actionsEnabled ? onRegenerate : null,
+                  icon: const Icon(Icons.refresh),
+                ),
+              if (!isUser &&
+                  (message.status == MessageStatusView.failed ||
+                      message.status == MessageStatusView.interrupted ||
+                      message.status == MessageStatusView.cancelled) &&
+                  onRetry != null)
+                FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    textStyle: const TextStyle(fontSize: 11),
+                  ),
+                  onPressed: actionsEnabled ? onRetry : null,
+                  icon: const Icon(Icons.replay, size: 14),
+                  label: const Text('Retry'),
+                ),
+              if (onDelete != null)
+                IconButton(
+                  tooltip: 'Delete from here',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 16,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  onPressed: actionsEnabled ? onDelete : null,
+                  icon: const Icon(Icons.delete_outline),
+                ),
+            ],
+          ),
         ),
     ];
     return Align(
