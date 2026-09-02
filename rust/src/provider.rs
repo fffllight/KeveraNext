@@ -211,16 +211,28 @@ impl Provider for MockProvider {
                 "mock provider failure requested by test input",
             )));
         } else {
-            let response_input = user_text
-                .strip_prefix("/reason")
-                .map(str::trim)
-                .unwrap_or(user_text);
-            if user_text.starts_with("/reason") {
+            let is_delay = user_text.trim_start().starts_with("/delay");
+            let response_input = if is_delay {
+                user_text
+                    .trim_start()
+                    .strip_prefix("/delay")
+                    .map(str::trim)
+                    .unwrap_or(user_text)
+            } else {
+                user_text
+                    .strip_prefix("/reason")
+                    .map(str::trim)
+                    .unwrap_or(user_text)
+            };
+            if user_text.starts_with("/reason") || is_delay {
                 events.push(ProviderEvent::ReasoningDelta(
                     "Mock native reasoning. ".to_owned(),
                 ));
             }
-            let response = if image_count > 0 {
+            let response = if is_delay {
+                "Mock slow response for verifying foreground service background continuation and cancelation lifecycle across Android 17."
+                    .to_owned()
+            } else if image_count > 0 {
                 let noun = if image_count == 1 { "image" } else { "images" };
                 if response_input.is_empty() {
                     format!("Mock received {image_count} {noun}")
@@ -239,12 +251,18 @@ impl Provider for MockProvider {
             });
         }
 
+        let delay_ms = if user_text.trim_start().starts_with("/delay") {
+            600
+        } else {
+            18
+        };
+
         Box::pin(async move {
             Ok(Box::pin(stream::unfold(
                 events.into_iter(),
-                |mut events| async move {
+                move |mut events| async move {
                     let event = events.next()?;
-                    tokio::time::sleep(Duration::from_millis(18)).await;
+                    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
                     Some((event, events))
                 },
             )) as ProviderStream)

@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:kevera_next/frame_event_coalescer.dart';
+import 'package:kevera_next/generation_platform_bridge.dart';
+import 'package:kevera_next/generation_presentation.dart';
 import 'package:kevera_next/prompt_settings_page.dart';
 import 'package:kevera_next/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -19,7 +22,7 @@ Future<void> main() async {
     final dataDirectory = await getApplicationSupportDirectory();
     final core = await KeveraCore.open(
       dataDirectory: dataDirectory.path,
-      enableDebugTools: false,
+      enableDebugTools: kDebugMode,
     );
     final credentialStore = ProviderCredentialStore();
     try {
@@ -134,6 +137,8 @@ class _ChatPageState extends State<ChatPage> {
   final List<String> _pendingImagePaths = [];
   bool _loading = true;
   bool _generating = false;
+  final _presentationProjector = const GenerationPresentationProjector();
+  GenerationPresentation? _currentPresentation;
   int _projectionEpoch = 0;
   int _reloadRevision = 0;
 
@@ -143,14 +148,23 @@ class _ChatPageState extends State<ChatPage> {
     _eventCoalescer = FrameEventCoalescer<GenerationEvent>(
       onFlush: _applyGenerationEvents,
     );
+    GenerationPlatformBridge.instance.setCancelHandler((generationId) {
+      if (_generationId == generationId) {
+        unawaited(widget.core.cancelGeneration(generationId: generationId));
+      }
+    });
     unawaited(_loadInitialConversation());
   }
 
   @override
   void dispose() {
+    GenerationPlatformBridge.instance.setCancelHandler(null);
     final generationId = _generationId;
     if (generationId != null) {
       unawaited(widget.core.cancelGeneration(generationId: generationId));
+      unawaited(
+        GenerationPlatformBridge.instance.clearPresentation(generationId),
+      );
     } else if (_generating && _conversation != null) {
       unawaited(
         widget.core.cancelConversationGeneration(
@@ -347,6 +361,9 @@ class _ChatPageState extends State<ChatPage> {
     _pendingImagePaths.clear();
     _composerFocus.requestFocus();
     final projectionEpoch = ++_projectionEpoch;
+    unawaited(
+      GenerationPlatformBridge.instance.requestNotificationPermission(),
+    );
     setState(() {
       _generating = true;
       _clearLiveProjection();
@@ -357,7 +374,10 @@ class _ChatPageState extends State<ChatPage> {
       imagePaths: imagePaths,
     );
     _generationSubscription = events.listen(
-      _eventCoalescer.add,
+      (event) {
+        _handlePresentationEvent(event);
+        _eventCoalescer.add(event);
+      },
       onError: (Object error, StackTrace stackTrace) {
         if (!mounted || projectionEpoch != _projectionEpoch) {
           return;
@@ -540,6 +560,25 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  void _handlePresentationEvent(GenerationEvent event) {
+    event.whenOrNull(
+      started: (generationId, _) => _generationId = generationId,
+    );
+    final activeId = _generationId ?? event.whenOrNull(started: (id, _) => id);
+    final nextPresentation = _presentationProjector.project(
+      current: _currentPresentation,
+      event: event,
+      conversationTitle: _conversation?.title ?? 'Kevera Next',
+      activeGenerationId: activeId,
+    );
+    if (nextPresentation != null && nextPresentation != _currentPresentation) {
+      _currentPresentation = nextPresentation;
+      unawaited(
+        GenerationPlatformBridge.instance.updatePresentation(nextPresentation),
+      );
+    }
+  }
+
   void _applyGenerationEvents(List<GenerationEvent> events) {
     if (!mounted) {
       return;
@@ -634,6 +673,7 @@ class _ChatPageState extends State<ChatPage> {
           _liveToolName = null;
           _liveToolState = null;
           _liveError = null;
+          _currentPresentation = null;
         }
       });
       _scrollAfterLayout();
@@ -650,6 +690,7 @@ class _ChatPageState extends State<ChatPage> {
     _liveToolName = null;
     _liveToolState = null;
     _liveError = null;
+    _currentPresentation = null;
   }
 
   void _showError(String message) {
