@@ -97,6 +97,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  McpConnectionStateView dco_decode_mcp_connection_state_view(dynamic raw);
+
+  @protected
+  McpStatusView dco_decode_mcp_status_view(dynamic raw);
+
+  @protected
   MessagePartKindView dco_decode_message_part_kind_view(dynamic raw);
 
   @protected
@@ -125,6 +131,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ToolStateView dco_decode_tool_state_view(dynamic raw);
+
+  @protected
+  int dco_decode_u_32(dynamic raw);
 
   @protected
   BigInt dco_decode_u_64(dynamic raw);
@@ -211,6 +220,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  McpConnectionStateView sse_decode_mcp_connection_state_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  McpStatusView sse_decode_mcp_status_view(SseDeserializer deserializer);
+
+  @protected
   MessagePartKindView sse_decode_message_part_kind_view(
     SseDeserializer deserializer,
   );
@@ -245,6 +262,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ToolStateView sse_decode_tool_state_view(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
   BigInt sse_decode_u_64(SseDeserializer deserializer);
@@ -355,6 +375,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_mcp_connection_state_view(
+    McpConnectionStateView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mcp_status_view(McpStatusView self, SseSerializer serializer);
+
+  @protected
   void sse_encode_message_part_kind_view(
     MessagePartKindView self,
     SseSerializer serializer,
@@ -401,6 +430,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_tool_state_view(ToolStateView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_64(BigInt self, SseSerializer serializer);

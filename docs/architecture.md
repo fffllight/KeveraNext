@@ -153,14 +153,44 @@ the certificate chain and hostname. This avoids relying on the Android
 platform verifier's OCSP behavior for short-lived certificates; certificate
 verification is never disabled.
 
+### MCP tool backend
+
+```text
+MCP server
+  -> official rmcp Streamable HTTP client
+  -> McpRemoteTool
+  -> ToolRuntime dynamic snapshot
+  -> GenerationSession
+```
+
+MCP transport is not a Provider concern. The client prefers the stateless
+`2026-07-28` discover lifecycle and uses `ClientLifecycleMode::Auto` to fall
+back to legacy `2025-11-25` initialize. A successful connection requires the
+lifecycle plus a fully paginated `tools/list`; the converted snapshot is
+validated for duplicate names and installed atomically. The SDK owns HTTP,
+JSON-RPC, SSE framing, request metadata, and legacy transport state.
+
+`structuredContent` remains JSON. Text-only content is projected into an
+ordered canonical JSON list. Unsupported image, audio, resource, MRTR, task,
+and future result variants fail explicitly rather than being dropped. MCP
+`isError=true` is a canonical ToolResult failure that is persisted and returned
+to the model; rmcp transport/protocol failures are fatal Tool execution errors.
+Cancellation stops local waiting and uses rmcp's cancellable request handle,
+but remote side effects may continue when a server ignores cancellation.
+
+Only `enabled` and `server_url` persist. Peer objects, HTTP connections,
+request/session IDs, and SSE state are ephemeral. Startup reconnect is
+best-effort and never blocks access to local conversations.
+
 ## Current boundary
 
-Phase 6A includes deterministic Mock, OpenAI-compatible chat completions, native
-Gemini Interactions, and their shared canonical function-tool runtime. Provider selection is one small in-memory
+Phase 6B includes deterministic Mock, OpenAI-compatible chat completions, native
+Gemini Interactions, their shared canonical function-tool runtime, and one
+optional Streamable HTTP MCP tool backend. Provider selection is one small in-memory
 Core-owned switch; active generations retain the provider snapshot they started
 with. Flutter's platform adapter restores separate OpenAI-compatible and Gemini
 credentials from Android secure storage into Core at startup; Core remains the
 active configuration owner, and API keys are never stored in SQLite. A
-settings/account framework, MCP transport, image input, attachment bytes, and
-HyperOS presentation remain later work and do not have placeholder frameworks
-here.
+settings/account framework, MCP OAuth/resources/prompts, image input,
+attachment bytes, and HyperOS presentation remain later work and do not have
+placeholder frameworks here.

@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 98122104;
+  int get rustContentHash => -1695176244;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -98,6 +98,12 @@ abstract class RustLibApi extends BaseApi {
     required String model,
   });
 
+  Future<McpStatusView> crateApiCoreKeveraCoreConfigureMcp({
+    required KeveraCore that,
+    required bool enabled,
+    required String serverUrl,
+  });
+
   Future<ProviderSummaryView> crateApiCoreKeveraCoreConfigureOpenAiCompatible({
     required KeveraCore that,
     required String baseUrl,
@@ -105,9 +111,17 @@ abstract class RustLibApi extends BaseApi {
     required String model,
   });
 
+  Future<McpStatusView> crateApiCoreKeveraCoreConnectMcp({
+    required KeveraCore that,
+  });
+
   Future<ConversationView> crateApiCoreKeveraCoreCreateConversation({
     required KeveraCore that,
     required String title,
+  });
+
+  Future<McpStatusView> crateApiCoreKeveraCoreDisconnectMcp({
+    required KeveraCore that,
   });
 
   Future<List<ConversationView>> crateApiCoreKeveraCoreListConversations({
@@ -117,6 +131,10 @@ abstract class RustLibApi extends BaseApi {
   Future<List<MessageView>> crateApiCoreKeveraCoreLoadMessages({
     required KeveraCore that,
     required String conversationId,
+  });
+
+  Future<McpStatusView> crateApiCoreKeveraCoreMcpStatus({
+    required KeveraCore that,
   });
 
   Future<KeveraCore> crateApiCoreKeveraCoreOpen({
@@ -275,6 +293,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<McpStatusView> crateApiCoreKeveraCoreConfigureMcp({
+    required KeveraCore that,
+    required bool enabled,
+    required String serverUrl,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_bool(enabled, serializer);
+          sse_encode_String(serverUrl, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mcp_status_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreConfigureMcpConstMeta,
+        argValues: [that, enabled, serverUrl],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreConfigureMcpConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_configure_mcp",
+        argNames: ["that", "enabled", "serverUrl"],
+      );
+
+  @override
   Future<ProviderSummaryView> crateApiCoreKeveraCoreConfigureOpenAiCompatible({
     required KeveraCore that,
     required String baseUrl,
@@ -295,7 +353,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 5,
             port: port_,
           );
         },
@@ -317,6 +375,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<McpStatusView> crateApiCoreKeveraCoreConnectMcp({
+    required KeveraCore that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mcp_status_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreConnectMcpConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreConnectMcpConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_connect_mcp",
+        argNames: ["that"],
+      );
+
+  @override
   Future<ConversationView> crateApiCoreKeveraCoreCreateConversation({
     required KeveraCore that,
     required String title,
@@ -333,7 +427,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 7,
             port: port_,
           );
         },
@@ -355,6 +449,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<McpStatusView> crateApiCoreKeveraCoreDisconnectMcp({
+    required KeveraCore that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 8,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mcp_status_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreDisconnectMcpConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreDisconnectMcpConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_disconnect_mcp",
+        argNames: ["that"],
+      );
+
+  @override
   Future<List<ConversationView>> crateApiCoreKeveraCoreListConversations({
     required KeveraCore that,
   }) {
@@ -369,7 +499,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 9,
             port: port_,
           );
         },
@@ -407,7 +537,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 10,
             port: port_,
           );
         },
@@ -429,6 +559,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<McpStatusView> crateApiCoreKeveraCoreMcpStatus({
+    required KeveraCore that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_mcp_status_view,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreMcpStatusConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreMcpStatusConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_mcp_status",
+        argNames: ["that"],
+      );
+
+  @override
   Future<KeveraCore> crateApiCoreKeveraCoreOpen({
     required String dataDirectory,
     required bool enableDebugTools,
@@ -442,7 +608,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 12,
             port: port_,
           );
         },
@@ -478,7 +644,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 13,
             port: port_,
           );
         },
@@ -521,7 +687,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 10,
+              funcId: 14,
               port: port_,
             );
           },
@@ -559,7 +725,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 15,
             port: port_,
           );
         },
@@ -589,7 +755,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 16,
             port: port_,
           );
         },
@@ -806,6 +972,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  McpConnectionStateView dco_decode_mcp_connection_state_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return McpConnectionStateView.values[raw as int];
+  }
+
+  @protected
+  McpStatusView dco_decode_mcp_status_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return McpStatusView(
+      enabled: dco_decode_bool(arr[0]),
+      serverUrl: dco_decode_String(arr[1]),
+      state: dco_decode_mcp_connection_state_view(arr[2]),
+      toolCount: dco_decode_u_32(arr[3]),
+      protocolVersion: dco_decode_opt_String(arr[4]),
+      error: dco_decode_opt_String(arr[5]),
+    );
+  }
+
+  @protected
   MessagePartKindView dco_decode_message_part_kind_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return MessagePartKindView.values[raw as int];
@@ -889,6 +1077,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ToolStateView dco_decode_tool_state_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return ToolStateView.values[raw as int];
+  }
+
+  @protected
+  int dco_decode_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
   }
 
   @protected
@@ -1167,6 +1361,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  McpConnectionStateView sse_decode_mcp_connection_state_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return McpConnectionStateView.values[inner];
+  }
+
+  @protected
+  McpStatusView sse_decode_mcp_status_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_enabled = sse_decode_bool(deserializer);
+    var var_serverUrl = sse_decode_String(deserializer);
+    var var_state = sse_decode_mcp_connection_state_view(deserializer);
+    var var_toolCount = sse_decode_u_32(deserializer);
+    var var_protocolVersion = sse_decode_opt_String(deserializer);
+    var var_error = sse_decode_opt_String(deserializer);
+    return McpStatusView(
+      enabled: var_enabled,
+      serverUrl: var_serverUrl,
+      state: var_state,
+      toolCount: var_toolCount,
+      protocolVersion: var_protocolVersion,
+      error: var_error,
+    );
+  }
+
+  @protected
   MessagePartKindView sse_decode_message_part_kind_view(
     SseDeserializer deserializer,
   ) {
@@ -1276,6 +1498,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return ToolStateView.values[inner];
+  }
+
+  @protected
+  int sse_decode_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint32();
   }
 
   @protected
@@ -1561,6 +1789,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_mcp_connection_state_view(
+    McpConnectionStateView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_mcp_status_view(
+    McpStatusView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.enabled, serializer);
+    sse_encode_String(self.serverUrl, serializer);
+    sse_encode_mcp_connection_state_view(self.state, serializer);
+    sse_encode_u_32(self.toolCount, serializer);
+    sse_encode_opt_String(self.protocolVersion, serializer);
+    sse_encode_opt_String(self.error, serializer);
+  }
+
+  @protected
   void sse_encode_message_part_kind_view(
     MessagePartKindView self,
     SseSerializer serializer,
@@ -1661,6 +1912,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_u_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint32(self);
+  }
+
+  @protected
   void sse_encode_u_64(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putBigUint64(self);
@@ -1724,6 +1981,15 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     model: model,
   );
 
+  Future<McpStatusView> configureMcp({
+    required bool enabled,
+    required String serverUrl,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreConfigureMcp(
+    that: this,
+    enabled: enabled,
+    serverUrl: serverUrl,
+  );
+
   Future<ProviderSummaryView> configureOpenAiCompatible({
     required String baseUrl,
     required String apiKey,
@@ -1735,11 +2001,17 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     model: model,
   );
 
+  Future<McpStatusView> connectMcp() =>
+      RustLib.instance.api.crateApiCoreKeveraCoreConnectMcp(that: this);
+
   Future<ConversationView> createConversation({required String title}) =>
       RustLib.instance.api.crateApiCoreKeveraCoreCreateConversation(
         that: this,
         title: title,
       );
+
+  Future<McpStatusView> disconnectMcp() =>
+      RustLib.instance.api.crateApiCoreKeveraCoreDisconnectMcp(that: this);
 
   Future<List<ConversationView>> listConversations() =>
       RustLib.instance.api.crateApiCoreKeveraCoreListConversations(that: this);
@@ -1749,6 +2021,9 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
         that: this,
         conversationId: conversationId,
       );
+
+  Future<McpStatusView> mcpStatus() =>
+      RustLib.instance.api.crateApiCoreKeveraCoreMcpStatus(that: this);
 
   Future<ProviderSummaryView> providerSummary() =>
       RustLib.instance.api.crateApiCoreKeveraCoreProviderSummary(that: this);

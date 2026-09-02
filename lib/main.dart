@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:kevera_next/frame_event_coalescer.dart';
@@ -17,7 +16,7 @@ Future<void> main() async {
     final dataDirectory = await getApplicationSupportDirectory();
     final core = await KeveraCore.open(
       dataDirectory: dataDirectory.path,
-      enableDebugTools: kDebugMode,
+      enableDebugTools: false,
     );
     final credentialStore = ProviderCredentialStore();
     try {
@@ -121,6 +120,7 @@ class _ChatPageState extends State<ChatPage> {
   List<MessageView> _messages = const [];
   ConversationView? _conversation;
   ProviderSummaryView? _providerSummary;
+  McpStatusView? _mcpStatus;
   String? _generationId;
   String? _assistantMessageId;
   String _liveReasoning = '';
@@ -166,6 +166,7 @@ class _ChatPageState extends State<ChatPage> {
     final projectionEpoch = _projectionEpoch;
     try {
       final providerSummary = await widget.core.providerSummary();
+      final mcpStatus = await widget.core.mcpStatus();
       var conversations = await widget.core.listConversations();
       if (conversations.isEmpty) {
         await widget.core.createConversation(title: 'New chat');
@@ -185,9 +186,13 @@ class _ChatPageState extends State<ChatPage> {
         _conversations = conversations;
         _conversation = conversation;
         _providerSummary = providerSummary;
+        _mcpStatus = mcpStatus;
         _messages = messages;
         _loading = false;
       });
+      if (mcpStatus.enabled) {
+        unawaited(_restoreMcpConnection());
+      }
       _scrollAfterLayout();
     } on Object {
       if (!mounted || projectionEpoch != _projectionEpoch) {
@@ -377,6 +382,64 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _restoreMcpConnection() async {
+    try {
+      final status = await widget.core.connectMcp();
+      if (mounted) {
+        setState(() => _mcpStatus = status);
+      }
+    } on Object {
+      final status = await widget.core.mcpStatus();
+      if (mounted) {
+        setState(() => _mcpStatus = status);
+      }
+    }
+  }
+
+  Future<void> _showMcpSettings() async {
+    if (_generating) {
+      return;
+    }
+    try {
+      final current = await widget.core.mcpStatus();
+      if (!mounted) {
+        return;
+      }
+      final input = await showDialog<_McpSettingsInput>(
+        context: context,
+        builder: (context) => _McpSettingsDialog(current: current),
+      );
+      if (input == null) {
+        return;
+      }
+      McpStatusView status;
+      if (input.disconnect) {
+        status = await widget.core.disconnectMcp();
+      } else {
+        status = await widget.core.configureMcp(
+          enabled: input.enabled,
+          serverUrl: input.serverUrl,
+        );
+        if (input.enabled) {
+          status = await widget.core.connectMcp();
+        }
+      }
+      if (mounted) {
+        setState(() => _mcpStatus = status);
+      }
+    } on Object catch (error) {
+      final status = await widget.core.mcpStatus();
+      if (mounted) {
+        setState(() => _mcpStatus = status);
+      }
+      _showError(
+        error is CoreError
+            ? error.userMessage
+            : 'Could not update the MCP connection.',
+      );
+    }
+  }
+
   void _applyGenerationEvents(List<GenerationEvent> events) {
     if (!mounted) {
       return;
@@ -518,6 +581,11 @@ class _ChatPageState extends State<ChatPage> {
         title: Text(conversation?.title ?? 'Kevera Next'),
         actions: [
           IconButton(
+            tooltip: _mcpTooltip,
+            onPressed: _generating ? null : _showMcpSettings,
+            icon: const Icon(Icons.hub_outlined),
+          ),
+          IconButton(
             tooltip: _providerSummary?.kind == ProviderKindView.mock
                 ? 'Provider: Mock'
                 : 'Provider: ${_providerSummary!.model}',
@@ -615,6 +683,138 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ],
       ),
+    );
+  }
+
+  String get _mcpTooltip {
+    final status = _mcpStatus;
+    if (status == null || !status.enabled) {
+      return 'MCP: Disabled';
+    }
+    return switch (status.state) {
+      McpConnectionStateView.connected =>
+        'MCP: Connected — ${status.toolCount} tools',
+      McpConnectionStateView.connecting => 'MCP: Connecting',
+      McpConnectionStateView.error => 'MCP: Error',
+      McpConnectionStateView.disconnected => 'MCP: Disconnected',
+      McpConnectionStateView.disabled => 'MCP: Disabled',
+    };
+  }
+}
+
+class _McpSettingsInput {
+  const _McpSettingsInput({
+    required this.enabled,
+    required this.serverUrl,
+    required this.disconnect,
+  });
+
+  final bool enabled;
+  final String serverUrl;
+  final bool disconnect;
+}
+
+class _McpSettingsDialog extends StatefulWidget {
+  const _McpSettingsDialog({required this.current});
+
+  final McpStatusView current;
+
+  @override
+  State<_McpSettingsDialog> createState() => _McpSettingsDialogState();
+}
+
+class _McpSettingsDialogState extends State<_McpSettingsDialog> {
+  late bool _enabled;
+  late final TextEditingController _serverUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _enabled = widget.current.enabled;
+    _serverUrl = TextEditingController(text: widget.current.serverUrl);
+  }
+
+  @override
+  void dispose() {
+    _serverUrl.dispose();
+    super.dispose();
+  }
+
+  String get _statusText => switch (widget.current.state) {
+    McpConnectionStateView.disabled => 'Disabled',
+    McpConnectionStateView.disconnected => 'Disconnected',
+    McpConnectionStateView.connecting => 'Connecting…',
+    McpConnectionStateView.connected =>
+      'Connected — ${widget.current.toolCount} tools${widget.current.protocolVersion == null ? '' : ' — MCP ${widget.current.protocolVersion}'}',
+    McpConnectionStateView.error => widget.current.error ?? 'Connection failed',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final canSave = !_enabled || _serverUrl.text.trim().isNotEmpty;
+    return AlertDialog(
+      title: const Text('MCP'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Enabled'),
+              value: _enabled,
+              onChanged: (value) => setState(() => _enabled = value),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _serverUrl,
+              enabled: _enabled,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Streamable HTTP server URL',
+                hintText: 'http://10.0.2.2:8000/mcp',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(_statusText, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        if (widget.current.state == McpConnectionStateView.connected)
+          TextButton(
+            onPressed: () => Navigator.pop(
+              context,
+              _McpSettingsInput(
+                enabled: widget.current.enabled,
+                serverUrl: widget.current.serverUrl,
+                disconnect: true,
+              ),
+            ),
+            child: const Text('Disconnect'),
+          ),
+        FilledButton(
+          onPressed: canSave
+              ? () => Navigator.pop(
+                  context,
+                  _McpSettingsInput(
+                    enabled: _enabled,
+                    serverUrl: _serverUrl.text.trim(),
+                    disconnect: false,
+                  ),
+                )
+              : null,
+          child: Text(_enabled ? 'Save & connect' : 'Save'),
+        ),
+      ],
     );
   }
 }

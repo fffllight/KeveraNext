@@ -4,12 +4,13 @@ Kevera Next is a from-scratch Android LLM chat/RP app for HyperOS 4 and
 Android 17. It intentionally does not migrate or translate the legacy Kevera
 backend.
 
-The current Phase 5 slice is deliberately narrow:
+The current Phase 6B slice is deliberately narrow:
 
 ```text
 Flutter chat UI
   -> flutter_rust_bridge
   -> Rust conversation + generation core
+  -> canonical ToolRuntime + optional remote MCP tools
   -> MockProvider, OpenAI-compatible, or native Gemini Interactions provider
   -> Rust-owned SQLite
 ```
@@ -57,7 +58,7 @@ The provider dialog can select an OpenAI-compatible endpoint at runtime. Its
 posts to `{base_url}/chat/completions`. The minimal Phase 4 configuration
 (`base_url`, API key, and model) is restored from Android secure storage into
 Rust Core. The API key is never persisted to SQLite or logged. Automatic
-retries, tools, images, and provider discovery are not part of this phase.
+retries, images, and provider discovery are not part of this phase.
 
 The native Gemini option uses `POST /v1beta/interactions` against Google's
 fixed official API root. Every request is streamed with `store=false`; Rust
@@ -69,6 +70,26 @@ the Flutter bridge. Gemini credentials use the same Android secure-storage
 boundary as OpenAI-compatible credentials. The current default native model is
 `gemini-3.7-flash`. See Google's [Interactions API reference](https://ai.google.dev/api/interactions-api-v1)
 and [thinking guide](https://ai.google.dev/gemini-api/docs/thinking).
+
+## MCP
+
+The MCP settings dialog configures one user-selected `http://` or `https://`
+Streamable HTTP endpoint, such as `http://10.0.2.2:8000/mcp` from the Android
+emulator. Connect completes only after the official `rmcp` client establishes
+its lifecycle and retrieves every `tools/list` page. Disconnect removes only
+the remote tool snapshot; existing conversations and ToolRun history remain.
+
+Kevera prefers MCP `2026-07-28` discovery and uses the SDK's automatic fallback
+to the `2025-11-25` initialize lifecycle. MCP is a ToolRuntime backend, not a
+Provider feature: OpenAI-compatible and Gemini receive the same canonical tool
+definitions and neither adapter knows the tools came from MCP.
+
+This first slice has no OAuth, multiple servers, stdio, resources, prompts,
+sampling, elicitation/MRTR fulfillment, tasks, subscriptions, automatic
+reconnection, or raw image/audio/resource result projection. Cancellation
+stops Kevera waiting, sends the SDK request-cancellation signal, and suppresses
+late Provider continuation; a remote server may still complete side effects if
+it does not honor cancellation.
 
 ## OpenAI-compatible test configuration
 

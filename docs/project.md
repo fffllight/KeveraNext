@@ -4,7 +4,7 @@ Repository: <https://github.com/fffllight/KeveraNext>
 
 ## Current milestone
 
-Phase 0-6A establishes the smallest persistent chat and canonical function-tool loop:
+Phase 0-6B establishes the smallest persistent chat and canonical function-tool loop:
 
 1. Android-only Flutter app targeting SDK 37.
 2. Rust canonical conversation/message domain and SQLite storage.
@@ -14,6 +14,8 @@ Phase 0-6A establishes the smallest persistent chat and canonical function-tool 
 6. A provider-neutral ToolRuntime shared by OpenAI-compatible and Gemini
    Interactions, with durable ToolRun lifecycle and bounded cancellation-aware
    continuation.
+7. One official-rmcp Streamable HTTP backend whose discovered tools enter that
+   same ToolRuntime through an atomic remote snapshot.
 
 ## Acceptance
 

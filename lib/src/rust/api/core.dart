@@ -12,7 +12,7 @@ part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
@@ -26,17 +26,28 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String model,
   });
 
+  Future<McpStatusView> configureMcp({
+    required bool enabled,
+    required String serverUrl,
+  });
+
   Future<ProviderSummaryView> configureOpenAiCompatible({
     required String baseUrl,
     required String apiKey,
     required String model,
   });
 
+  Future<McpStatusView> connectMcp();
+
   Future<ConversationView> createConversation({required String title});
+
+  Future<McpStatusView> disconnectMcp();
 
   Future<List<ConversationView>> listConversations();
 
   Future<List<MessageView>> loadMessages({required String conversationId});
+
+  Future<McpStatusView> mcpStatus();
 
   static Future<KeveraCore> open({
     required String dataDirectory,
@@ -130,6 +141,53 @@ sealed class GenerationEvent with _$GenerationEvent {
     required String assistantMessageId,
     required CoreError error,
   }) = GenerationEvent_Failed;
+}
+
+enum McpConnectionStateView {
+  disabled,
+  disconnected,
+  connecting,
+  connected,
+  error,
+}
+
+class McpStatusView {
+  final bool enabled;
+  final String serverUrl;
+  final McpConnectionStateView state;
+  final int toolCount;
+  final String? protocolVersion;
+  final String? error;
+
+  const McpStatusView({
+    required this.enabled,
+    required this.serverUrl,
+    required this.state,
+    required this.toolCount,
+    this.protocolVersion,
+    this.error,
+  });
+
+  @override
+  int get hashCode =>
+      enabled.hashCode ^
+      serverUrl.hashCode ^
+      state.hashCode ^
+      toolCount.hashCode ^
+      protocolVersion.hashCode ^
+      error.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is McpStatusView &&
+          runtimeType == other.runtimeType &&
+          enabled == other.enabled &&
+          serverUrl == other.serverUrl &&
+          state == other.state &&
+          toolCount == other.toolCount &&
+          protocolVersion == other.protocolVersion &&
+          error == other.error;
 }
 
 enum MessagePartKindView {
