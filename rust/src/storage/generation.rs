@@ -1,4 +1,4 @@
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use super::{Storage, message::insert_parts, now_ms};
@@ -10,10 +10,18 @@ use crate::{
     tool::{ToolCall, ToolResult, ToolRun, ToolRunStatus},
 };
 
+#[derive(Debug)]
 pub struct StartedGeneration {
     pub generation_id: String,
     pub assistant_message_id: String,
     pub user_message_id: Option<String>,
+}
+
+/// Phase 17 headless generation handle: impersonate drafts own a generation
+/// row but no message rows.
+#[derive(Debug)]
+pub struct StartedImpersonate {
+    pub generation_id: String,
 }
 
 impl Storage {
@@ -171,6 +179,127 @@ impl Storage {
         })
     }
 
+    /// Phase 17 continue: attaches a `continue` generation to an existing
+    /// complete assistant message (the visible conversation tail). No message
+    /// rows are created or mutated — the continuation text is appended to the
+    /// target's parts when the generation completes, and failures roll back to
+    /// the untouched original.
+    pub fn prepare_continue_assistant_stage_a(
+        &self,
+        conversation_id: &str,
+        assistant_message_id: &str,
+        provider: &str,
+    ) -> Result<StartedGeneration, CoreError> {
+        let now = now_ms()?;
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+
+        let (role, status, position): (String, String, i64) = transaction
+            .query_row(
+                "SELECT role, status, position FROM messages
+                 WHERE id = ?1 AND conversation_id = ?2",
+                params![assistant_message_id, conversation_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::invalid_input("Assistant message does not exist."))?;
+
+        if role != MessageRole::Assistant.as_str() {
+            return Err(CoreError::invalid_input(
+                "Only assistant messages can be continued.",
+            ));
+        }
+        if status != MessageStatus::Complete.as_str() {
+            return Err(CoreError::invalid_input(
+                "Only complete messages can be continued.",
+            ));
+        }
+        let visible_tail: i64 = transaction.query_row(
+            "SELECT MAX(position) FROM messages
+             WHERE conversation_id = ?1
+               AND (variant_group_id IS NULL OR variant_active = 1)",
+            [conversation_id],
+            |row| row.get(0),
+        )?;
+        if position != visible_tail {
+            return Err(CoreError::invalid_input(
+                "Continue is only available for the last reply.",
+            ));
+        }
+
+        let generation_id = Uuid::new_v4().to_string();
+        transaction.execute(
+            "INSERT INTO generations(
+               id, conversation_id, user_message_id, assistant_message_id, kind,
+               provider, status, created_at_ms, updated_at_ms
+             ) VALUES (?1, ?2, NULL, ?3, 'continue', ?4, ?5, ?6, ?6)",
+            params![
+                generation_id,
+                conversation_id,
+                assistant_message_id,
+                provider,
+                GenerationStatus::Generating.as_str(),
+                now
+            ],
+        )?;
+        transaction.execute(
+            "UPDATE conversations SET updated_at_ms = ?2, last_activity_at_ms = ?2 WHERE id = ?1",
+            params![conversation_id, now],
+        )?;
+        transaction.commit()?;
+        Ok(StartedGeneration {
+            generation_id,
+            assistant_message_id: assistant_message_id.to_owned(),
+            user_message_id: None,
+        })
+    }
+
+    /// Phase 17 impersonate: creates a headless generation (no message rows).
+    /// The produced text is a composer draft on the Flutter side and is never
+    /// persisted as a message.
+    pub fn prepare_impersonate_stage_a(
+        &self,
+        conversation_id: &str,
+        provider: &str,
+    ) -> Result<StartedImpersonate, CoreError> {
+        let now = now_ms()?;
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+
+        let exists = transaction
+            .query_row(
+                "SELECT 1 FROM conversations WHERE id = ?1",
+                [conversation_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !exists {
+            return Err(CoreError::invalid_input("Conversation does not exist."));
+        }
+
+        let generation_id = Uuid::new_v4().to_string();
+        transaction.execute(
+            "INSERT INTO generations(
+               id, conversation_id, user_message_id, assistant_message_id, kind,
+               provider, status, created_at_ms, updated_at_ms
+             ) VALUES (?1, ?2, NULL, NULL, 'impersonate', ?3, ?4, ?5, ?5)",
+            params![
+                generation_id,
+                conversation_id,
+                provider,
+                GenerationStatus::Generating.as_str(),
+                now
+            ],
+        )?;
+        transaction.execute(
+            "UPDATE conversations SET updated_at_ms = ?2, last_activity_at_ms = ?2 WHERE id = ?1",
+            params![conversation_id, now],
+        )?;
+        transaction.commit()?;
+        Ok(StartedImpersonate { generation_id })
+    }
+
     pub fn finish_generation(
         &self,
         generation_id: &str,
@@ -198,84 +327,147 @@ impl Storage {
         error: Option<&CoreError>,
         continuation: Option<&ProviderContinuation>,
     ) -> Result<(), CoreError> {
-        let message_status = match status {
-            GenerationStatus::Completed => MessageStatus::Complete,
-            GenerationStatus::Cancelled => MessageStatus::Cancelled,
-            GenerationStatus::Failed => MessageStatus::Failed,
-            GenerationStatus::Interrupted => MessageStatus::Interrupted,
-            GenerationStatus::Created | GenerationStatus::Generating => {
-                return Err(CoreError::internal(
-                    "finish_generation received a nonterminal status",
-                ));
-            }
-        };
+        if status == GenerationStatus::Created || status == GenerationStatus::Generating {
+            return Err(CoreError::internal(
+                "finish_generation received a nonterminal status",
+            ));
+        }
         let now = now_ms()?;
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
-        let conversation_id: String = transaction.query_row(
-            "SELECT conversation_id FROM messages WHERE id = ?1",
-            [assistant_message_id],
-            |row| row.get(0),
-        )?;
-        transaction.execute(
-            "DELETE FROM message_parts WHERE message_id = ?1",
-            [assistant_message_id],
-        )?;
-        insert_parts(&transaction, assistant_message_id, parts)?;
-        transaction.execute(
-            "UPDATE messages SET status = ?2 WHERE id = ?1",
-            params![assistant_message_id, message_status.as_str()],
-        )?;
-        if status == GenerationStatus::Completed {
-            super::search::index_completed_assistant_message_parts(
-                &transaction,
-                &conversation_id,
-                assistant_message_id,
-                parts,
-            )?;
-        } else {
-            super::search::delete_message_search_doc(&transaction, assistant_message_id)?;
-        }
-        transaction.execute(
-            "DELETE FROM provider_continuations WHERE owner_message_id = ?1",
-            [assistant_message_id],
-        )?;
-        if let Some(continuation) = continuation {
-            if continuation.owner_message_id != assistant_message_id {
-                return Err(CoreError::internal(
-                    "provider continuation owner did not match assistant message",
-                ));
+        // Real flows always finish an existing generation row; the tolerant
+        // default keeps test-injection (and legacy) paths on the message
+        // semantics of normal generations.
+        let kind: String = transaction
+            .query_row(
+                "SELECT COALESCE(kind, 'normal') FROM generations WHERE id = ?1",
+                [generation_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| "normal".to_owned());
+
+        match kind.as_str() {
+            "impersonate" => {
+                // Draft-only generation: no message row exists, so terminal
+                // state is recorded on the generation row alone.
+                transaction.execute(
+                    "UPDATE generations
+                     SET status = ?2,
+                         error_kind = ?3,
+                         error_user_message = ?4,
+                         error_debug_context = ?5,
+                         updated_at_ms = ?6
+                     WHERE id = ?1",
+                    params![
+                        generation_id,
+                        status.as_str(),
+                        error.map(|value| format!("{:?}", value.kind)),
+                        error.map(|value| value.user_message.as_str()),
+                        error.map(|value| value.debug_context.as_str()),
+                        now
+                    ],
+                )?;
             }
-            transaction.execute(
-                "INSERT INTO provider_continuations(
-                   owner_message_id, provider, model, schema_version, payload
-                 ) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    continuation.owner_message_id,
-                    continuation.provider,
-                    continuation.model,
-                    continuation.schema_version,
-                    continuation.payload
-                ],
-            )?;
+            "continue" => {
+                // The target message is already complete; a failed or
+                // interrupted continuation must leave the original text
+                // untouched (rollback semantics), while a completed one
+                // appends the continuation text as new parts.
+                if status == GenerationStatus::Completed {
+                    let conversation_id: String = transaction.query_row(
+                        "SELECT conversation_id FROM messages WHERE id = ?1",
+                        [assistant_message_id],
+                        |row| row.get(0),
+                    )?;
+                    append_parts(&transaction, assistant_message_id, parts)?;
+                    transaction.execute(
+                        "UPDATE messages SET status = ?2 WHERE id = ?1",
+                        params![assistant_message_id, MessageStatus::Complete.as_str()],
+                    )?;
+                    let all_parts = super::message::load_parts(&transaction, assistant_message_id)?;
+                    super::search::index_completed_assistant_message_parts(
+                        &transaction,
+                        &conversation_id,
+                        assistant_message_id,
+                        &all_parts,
+                    )?;
+                    write_provider_continuation(&transaction, assistant_message_id, continuation)?;
+                }
+                transaction.execute(
+                    "UPDATE generations
+                     SET status = ?2,
+                         error_kind = ?3,
+                         error_user_message = ?4,
+                         error_debug_context = ?5,
+                         updated_at_ms = ?6
+                     WHERE id = ?1",
+                    params![
+                        generation_id,
+                        status.as_str(),
+                        error.map(|value| format!("{:?}", value.kind)),
+                        error.map(|value| value.user_message.as_str()),
+                        error.map(|value| value.debug_context.as_str()),
+                        now
+                    ],
+                )?;
+            }
+            _ => {
+                let message_status = match status {
+                    GenerationStatus::Completed => MessageStatus::Complete,
+                    GenerationStatus::Cancelled => MessageStatus::Cancelled,
+                    GenerationStatus::Failed => MessageStatus::Failed,
+                    GenerationStatus::Interrupted => MessageStatus::Interrupted,
+                    GenerationStatus::Created | GenerationStatus::Generating => {
+                        return Err(CoreError::internal(
+                            "finish_generation received a nonterminal status",
+                        ));
+                    }
+                };
+                let conversation_id: String = transaction.query_row(
+                    "SELECT conversation_id FROM messages WHERE id = ?1",
+                    [assistant_message_id],
+                    |row| row.get(0),
+                )?;
+                transaction.execute(
+                    "DELETE FROM message_parts WHERE message_id = ?1",
+                    [assistant_message_id],
+                )?;
+                insert_parts(&transaction, assistant_message_id, parts)?;
+                transaction.execute(
+                    "UPDATE messages SET status = ?2 WHERE id = ?1",
+                    params![assistant_message_id, message_status.as_str()],
+                )?;
+                if status == GenerationStatus::Completed {
+                    super::search::index_completed_assistant_message_parts(
+                        &transaction,
+                        &conversation_id,
+                        assistant_message_id,
+                        parts,
+                    )?;
+                } else {
+                    super::search::delete_message_search_doc(&transaction, assistant_message_id)?;
+                }
+                write_provider_continuation(&transaction, assistant_message_id, continuation)?;
+                transaction.execute(
+                    "UPDATE generations
+                     SET status = ?2,
+                         error_kind = ?3,
+                         error_user_message = ?4,
+                         error_debug_context = ?5,
+                         updated_at_ms = ?6
+                     WHERE id = ?1",
+                    params![
+                        generation_id,
+                        status.as_str(),
+                        error.map(|value| format!("{:?}", value.kind)),
+                        error.map(|value| value.user_message.as_str()),
+                        error.map(|value| value.debug_context.as_str()),
+                        now
+                    ],
+                )?;
+            }
         }
-        transaction.execute(
-            "UPDATE generations
-             SET status = ?2,
-                 error_kind = ?3,
-                 error_user_message = ?4,
-                 error_debug_context = ?5,
-                 updated_at_ms = ?6
-             WHERE id = ?1",
-            params![
-                generation_id,
-                status.as_str(),
-                error.map(|value| format!("{:?}", value.kind)),
-                error.map(|value| value.user_message.as_str()),
-                error.map(|value| value.debug_context.as_str()),
-                now
-            ],
-        )?;
 
         #[cfg(test)]
         if self
@@ -467,11 +659,71 @@ const STARTUP_PART_MESSAGE: &str = "Generation was interrupted when the app stop
 const STARTUP_USER_MESSAGE: &str = "Generation was interrupted.";
 const STARTUP_DEBUG_CONTEXT: &str = "nonterminal generation recovered on startup";
 
+/// Appends parts after any existing ones instead of replacing them (used by
+/// Phase 17 continue generations whose target message keeps its original
+/// text).
+fn append_parts(
+    transaction: &Transaction<'_>,
+    message_id: &str,
+    parts: &[MessagePart],
+) -> Result<(), CoreError> {
+    let base: i64 = transaction.query_row(
+        "SELECT COALESCE(MAX(part_index), -1) + 1 FROM message_parts WHERE message_id = ?1",
+        [message_id],
+        |row| row.get(0),
+    )?;
+    for (offset, part) in parts.iter().enumerate() {
+        let json =
+            serde_json::to_string(part).map_err(|error| CoreError::storage(error.to_string()))?;
+        transaction.execute(
+            "INSERT INTO message_parts(message_id, part_index, part_json) VALUES (?1, ?2, ?3)",
+            params![message_id, base + offset as i64, json],
+        )?;
+    }
+    Ok(())
+}
+
+fn write_provider_continuation(
+    transaction: &Transaction<'_>,
+    assistant_message_id: &str,
+    continuation: Option<&ProviderContinuation>,
+) -> Result<(), CoreError> {
+    transaction.execute(
+        "DELETE FROM provider_continuations WHERE owner_message_id = ?1",
+        [assistant_message_id],
+    )?;
+    if let Some(continuation) = continuation {
+        if continuation.owner_message_id != assistant_message_id {
+            return Err(CoreError::internal(
+                "provider continuation owner did not match assistant message",
+            ));
+        }
+        transaction.execute(
+            "INSERT INTO provider_continuations(
+               owner_message_id, provider, model, schema_version, payload
+             ) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                continuation.owner_message_id,
+                continuation.provider,
+                continuation.model,
+                continuation.schema_version,
+                continuation.payload
+            ],
+        )?;
+    }
+    Ok(())
+}
+
 /// Marks every nonterminal generation (and its assistant message) as
 /// interrupted so the database can never stay busy forever.
 ///
 /// Shared by `Storage::open` startup recovery and backup restore validation;
 /// the two paths must not drift apart again.
+///
+/// Phase 17 kind awareness: `continue` generations must not clobber the
+/// original text of their (already complete) target message, and `impersonate`
+/// generations own no message row at all — both are terminal-marked without
+/// message mutation.
 pub(crate) fn recover_nonterminal_generations_in(
     connection: &mut Connection,
     part_message: &str,
@@ -480,31 +732,42 @@ pub(crate) fn recover_nonterminal_generations_in(
 ) -> Result<(), CoreError> {
     let now = now_ms()?;
     let transaction = connection.transaction()?;
-    let interrupted: Vec<(String, String)> = {
+    let interrupted: Vec<(String, Option<String>, String)> = {
         let mut statement = transaction.prepare(
-            "SELECT id, assistant_message_id
+            "SELECT id, assistant_message_id, COALESCE(kind, 'normal')
              FROM generations
              WHERE status IN ('created', 'generating')",
         )?;
         let rows = statement.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+            ))
         })?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
-    for (generation_id, assistant_message_id) in interrupted {
-        let error = MessagePart::Error {
-            kind: "interrupted".to_owned(),
-            message: part_message.to_owned(),
-        };
-        transaction.execute(
-            "DELETE FROM message_parts WHERE message_id = ?1",
-            [&assistant_message_id],
-        )?;
-        insert_parts(&transaction, &assistant_message_id, &[error])?;
-        transaction.execute(
-            "UPDATE messages SET status = 'interrupted' WHERE id = ?1",
-            [&assistant_message_id],
-        )?;
+    for (generation_id, assistant_message_id, kind) in interrupted {
+        if kind == "normal" {
+            let assistant_message_id = assistant_message_id.ok_or_else(|| {
+                CoreError::storage(format!(
+                    "normal generation {generation_id} is missing its assistant message"
+                ))
+            })?;
+            let error = MessagePart::Error {
+                kind: "interrupted".to_owned(),
+                message: part_message.to_owned(),
+            };
+            transaction.execute(
+                "DELETE FROM message_parts WHERE message_id = ?1",
+                [&assistant_message_id],
+            )?;
+            insert_parts(&transaction, &assistant_message_id, &[error])?;
+            transaction.execute(
+                "UPDATE messages SET status = 'interrupted' WHERE id = ?1",
+                [&assistant_message_id],
+            )?;
+        }
         transaction.execute(
             "UPDATE generations
              SET status = 'interrupted',

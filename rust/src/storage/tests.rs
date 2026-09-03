@@ -2958,6 +2958,365 @@ fn phase17_variant_healing_after_active_variant_deletion() {
 }
 
 #[test]
+fn phase17_continue_appends_text_and_rolls_back_on_failure() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Continue Chat").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Begin the story", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "PART_ONE".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    // Continue attaches to the existing tail message without creating rows.
+    let cont = storage
+        .prepare_continue_assistant_stage_a(&conv.id, &started.assistant_message_id, "mock")
+        .unwrap();
+    assert_eq!(cont.assistant_message_id, started.assistant_message_id);
+    assert_eq!(cont.user_message_id, None);
+
+    let message_count_before: i64 = {
+        let connection = storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE conversation_id = ?1",
+                [&conv.id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(message_count_before, 2, "continue adds no message rows");
+
+    storage
+        .finish_generation(
+            &cont.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "PART_TWO".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let parts = super::message::load_parts(&storage.lock().unwrap(), &started.assistant_message_id)
+        .unwrap();
+    let texts: Vec<&str> = parts
+        .iter()
+        .filter_map(|p| match p {
+            MessagePart::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, vec!["PART_ONE", "PART_TWO"], "text is appended");
+    assert_eq!(storage.search("PART_ONE", None).unwrap().len(), 1);
+    assert_eq!(storage.search("PART_TWO", None).unwrap().len(), 1);
+
+    // A failed continuation rolls back: original text untouched.
+    let cont2 = storage
+        .prepare_continue_assistant_stage_a(&conv.id, &started.assistant_message_id, "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &cont2.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Failed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    let parts_after_failure =
+        super::message::load_parts(&storage.lock().unwrap(), &started.assistant_message_id)
+            .unwrap();
+    assert_eq!(
+        parts_after_failure, parts,
+        "failed continue leaves the original text intact"
+    );
+
+    let (message_status, generation_status): (String, String) = {
+        let connection = storage.lock().unwrap();
+        let status: String = connection
+            .query_row(
+                "SELECT status FROM messages WHERE id = ?1",
+                [&started.assistant_message_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let gen_status: String = connection
+            .query_row(
+                "SELECT status FROM generations WHERE id = ?1",
+                [&cont2.generation_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        (status, gen_status)
+    };
+    assert_eq!(message_status, "complete", "target stays complete");
+    assert_eq!(
+        generation_status, "failed",
+        "generation row carries the failure"
+    );
+}
+
+#[test]
+fn phase17_continue_requires_complete_visible_tail() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Guard Chat").unwrap();
+    let s1 = storage
+        .start_generation(&conv.id, "First", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "REPLY_ONE".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+    let s2 = storage
+        .start_generation(&conv.id, "Second", &[], "mock")
+        .unwrap();
+
+    // Non-tail assistant message is rejected.
+    let error = storage
+        .prepare_continue_assistant_stage_a(&conv.id, &s1.assistant_message_id, "mock")
+        .unwrap_err();
+    assert!(
+        error
+            .user_message
+            .contains("Continue is only available for the last reply")
+    );
+
+    // Non-complete tail message is rejected (s2 is still generating).
+    let error = storage
+        .prepare_continue_assistant_stage_a(&conv.id, &s2.assistant_message_id, "mock")
+        .unwrap_err();
+    assert!(
+        error
+            .user_message
+            .contains("Only complete messages can be continued")
+    );
+
+    // User messages are rejected outright.
+    let error = storage
+        .prepare_continue_assistant_stage_a(&conv.id, &s1.user_message_id.unwrap(), "mock")
+        .unwrap_err();
+    assert!(
+        error
+            .user_message
+            .contains("Only assistant messages can be continued")
+    );
+}
+
+#[test]
+fn phase17_continue_recovery_preserves_original_text() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Recovery Chat").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Hello", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "ORIGINAL_TEXT".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    // Leave a continue generation nonterminal, then reopen: recovery must
+    // mark the generation interrupted without clobbering the target.
+    let cont = storage
+        .prepare_continue_assistant_stage_a(&conv.id, &started.assistant_message_id, "mock")
+        .unwrap();
+    drop(cont);
+    drop(storage);
+
+    let storage = Storage::open(directory.path()).unwrap();
+    let parts = super::message::load_parts(&storage.lock().unwrap(), &started.assistant_message_id)
+        .unwrap();
+    let texts: Vec<&str> = parts
+        .iter()
+        .filter_map(|p| match p {
+            MessagePart::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        vec!["ORIGINAL_TEXT"],
+        "startup recovery must not clobber the continue target"
+    );
+
+    let (message_status, interrupting_generations): (String, i64) = {
+        let connection = storage.lock().unwrap();
+        let status: String = connection
+            .query_row(
+                "SELECT status FROM messages WHERE id = ?1",
+                [&started.assistant_message_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM generations
+                 WHERE status = 'interrupted' AND kind = 'continue'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        (status, count)
+    };
+    assert_eq!(message_status, "complete");
+    assert_eq!(interrupting_generations, 1);
+}
+
+#[test]
+fn phase17_impersonate_is_headless_and_recovers_cleanly() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Impersonate Chat").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Hi", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "GREETING".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let message_count_before: i64 = {
+        let connection = storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE conversation_id = ?1",
+                [&conv.id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+
+    let draft = storage
+        .prepare_impersonate_stage_a(&conv.id, "mock")
+        .unwrap();
+
+    let (kind, user_id, assistant_id): (String, Option<String>, Option<String>) = {
+        let connection = storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT kind, user_message_id, assistant_message_id FROM generations
+                 WHERE id = ?1",
+                [&draft.generation_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(kind, "impersonate");
+    assert_eq!(user_id, None);
+    assert_eq!(assistant_id, None);
+
+    let message_count_mid: i64 = {
+        let connection = storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE conversation_id = ?1",
+                [&conv.id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        message_count_mid, message_count_before,
+        "impersonate creates no message rows"
+    );
+
+    // Completing the draft persists nothing on the message side.
+    storage
+        .finish_generation(
+            &draft.generation_id,
+            "",
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "DRAFT_REPLY".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+    let message_count_after: i64 = {
+        let connection = storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE conversation_id = ?1",
+                [&conv.id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(message_count_after, message_count_before);
+    assert_eq!(storage.search("DRAFT_REPLY", None).unwrap().len(), 0);
+
+    // A nonterminal impersonate recovers without touching any message.
+    let pending = storage
+        .prepare_impersonate_stage_a(&conv.id, "mock")
+        .unwrap();
+    drop(pending);
+    drop(storage);
+
+    let storage = Storage::open(directory.path()).unwrap();
+    let interrupted_drafts: i64 = {
+        let connection = storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM generations
+                 WHERE status = 'interrupted' AND kind = 'impersonate'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(interrupted_drafts, 1);
+    let final_count: i64 = {
+        let connection = storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE conversation_id = ?1",
+                [&conv.id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(final_count, message_count_before);
+}
+
+#[test]
 fn phase12b_delete_conversation_consistency() {
     let directory = tempfile::tempdir().unwrap();
     let storage = Storage::open(directory.path()).unwrap();
