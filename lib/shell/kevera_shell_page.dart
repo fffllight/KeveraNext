@@ -37,7 +37,10 @@ class _KeveraShellPageState extends State<KeveraShellPage> {
             core: widget.core,
             credentialStore: widget.credentialStore,
           ),
-          RpLibraryPage(core: widget.core),
+          RpLibraryPage(
+            core: widget.core,
+            credentialStore: widget.credentialStore,
+          ),
           const DiscoverPage(),
           SettingsPage(
             core: widget.core,

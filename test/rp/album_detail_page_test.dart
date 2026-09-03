@@ -1,0 +1,121 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/rp/album/album_detail_page.dart';
+import 'package:kevera_next/rp/album/album_photo_viewer.dart';
+import 'package:kevera_next/rp/album/album_repository.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+
+class FakeAlbumRepository implements AlbumRepository {
+  List<AlbumPhotoView> photos = [];
+
+  @override
+  Future<List<AlbumBucketView>> loadBuckets() async => [];
+
+  @override
+  Future<List<AlbumPhotoView>> loadPhotos(String? characterId) async => photos;
+
+  @override
+  Future<Uint8List> loadPhotoBytes(String assetId) async => Uint8List(0);
+
+  @override
+  Future<AssetView?> getAsset(String assetId) async => null;
+
+  @override
+  Future<void> setHidden(String assetId, bool hidden) async {}
+
+  @override
+  Future<int> scanUnmaterializedImages() async => 0;
+}
+
+void main() {
+  group('AlbumDetailPage UI', () {
+    testWidgets(
+      'renders photo grid and displays AI badge for generated origin',
+      (tester) async {
+        final repo = FakeAlbumRepository()
+          ..photos = [
+            AlbumPhotoView(
+              assetId: 'asset-1',
+              conversationId: 'conv-1',
+              messageId: 'msg-1',
+              takenAtMs: 1700000000000,
+              origin: 'generated',
+              width: 1024,
+              height: 1024,
+              byteSize: BigInt.from(2048),
+            ),
+            AlbumPhotoView(
+              assetId: 'asset-2',
+              conversationId: 'conv-1',
+              messageId: 'msg-2',
+              takenAtMs: 1690000000000,
+              origin: 'upload',
+              width: 800,
+              height: 600,
+              byteSize: BigInt.from(1024),
+            ),
+          ];
+
+        final bucket = AlbumBucketView(
+          characterId: 'char-1',
+          characterName: 'Alice',
+          coverAssetId: 'asset-1',
+          photoCount: 2,
+          latestPhotoAtMs: 1700000000000,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: AlbumDetailPage(repository: repo, bucket: bucket),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Alice'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('photo_tile_asset-1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('photo_tile_asset-2')),
+          findsOneWidget,
+        );
+        expect(find.text('AI'), findsOneWidget);
+
+        // Tap on photo tile
+        await tester.tap(find.byKey(const ValueKey('photo_tile_asset-1')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlbumPhotoViewer), findsOneWidget);
+      },
+    );
+
+    testWidgets('shows empty state when character has no photos', (
+      tester,
+    ) async {
+      final repo = FakeAlbumRepository()..photos = [];
+
+      final bucket = AlbumBucketView(
+        characterId: 'char-empty',
+        characterName: 'Empty',
+        coverAssetId: '',
+        photoCount: 0,
+        latestPhotoAtMs: 0,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: AlbumDetailPage(repository: repo, bucket: bucket),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('No photos in this album.'), findsOneWidget);
+    });
+  });
+}

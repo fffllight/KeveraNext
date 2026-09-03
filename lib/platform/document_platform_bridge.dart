@@ -23,6 +23,19 @@ class DocumentPlatformBridge {
     return result ?? false;
   }
 
+  Future<bool> saveImageToGallery({
+    required String sourcePath,
+    required String filename,
+    required String mimeType,
+  }) async {
+    final result = await _channel.invokeMethod<bool>('saveImageToGallery', {
+      'sourcePath': sourcePath,
+      'filename': filename,
+      'mimeType': mimeType,
+    });
+    return result ?? false;
+  }
+
   Future<String?> openDocument({List<String>? mimeTypes}) async {
     final result = await _channel.invokeMethod<String>('openDocument', {
       'mimeTypes': ?mimeTypes,

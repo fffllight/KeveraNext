@@ -65,6 +65,56 @@ class DocumentPlatformChannel(
                     result.error("INTENT_LAUNCH_FAILED", e.message, null)
                 }
             }
+            "saveImageToGallery" -> {
+                val sourcePath = call.argument<String>("sourcePath")
+                val filename = call.argument<String>("filename") ?: "image_${System.currentTimeMillis()}.png"
+                val mimeType = call.argument<String>("mimeType") ?: "image/png"
+
+                if (sourcePath == null) {
+                    result.error("INVALID_ARGUMENT", "sourcePath cannot be null", null)
+                    return
+                }
+
+                val sourceFile = File(sourcePath)
+                if (!sourceFile.exists() || !sourceFile.isFile) {
+                    result.error("FILE_NOT_FOUND", "Source file does not exist: $sourcePath", null)
+                    return
+                }
+
+                try {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, filename)
+                        put(android.provider.MediaStore.Images.Media.MIME_TYPE, mimeType)
+                        put(
+                            android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                            android.os.Environment.DIRECTORY_PICTURES + "/Kevera"
+                        )
+                        put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val collection = android.provider.MediaStore.Images.Media.getContentUri(
+                        android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY
+                    )
+                    val uri = activity.contentResolver.insert(collection, values)
+                    if (uri == null) {
+                        result.error("INSERT_FAILED", "Failed to create MediaStore entry", null)
+                        return
+                    }
+
+                    activity.contentResolver.openOutputStream(uri)?.use { output ->
+                        FileInputStream(sourceFile).use { input ->
+                            input.copyTo(output)
+                        }
+                    }
+
+                    values.clear()
+                    values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                    activity.contentResolver.update(uri, values, null, null)
+
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("GALLERY_SAVE_FAILED", "Failed to save image to gallery: ${e.message}", null)
+                }
+            }
             "openDocument" -> {
                 val mimeTypes = call.argument<List<String>>("mimeTypes")
 

@@ -1,9 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/chat/chat_page.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
+import 'package:kevera_next/rp/album/album_repository.dart';
+import 'package:kevera_next/rp/album/album_shelf_page.dart';
 import 'package:kevera_next/rp/prompt_settings_page.dart';
+import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -12,11 +16,13 @@ import 'package:kevera_next/ui_kit/ui_kit.dart';
 class RpLibraryPage extends StatefulWidget {
   RpLibraryPage({
     required this.core,
+    this.credentialStore,
     DocumentPlatformBridge? documentBridge,
     super.key,
   }) : documentBridge = documentBridge ?? DocumentPlatformBridge.instance;
 
   final KeveraCore core;
+  final ProviderCredentialStore? credentialStore;
   final DocumentPlatformBridge documentBridge;
 
   @override
@@ -26,6 +32,7 @@ class RpLibraryPage extends StatefulWidget {
 class _RpLibraryPageState extends State<RpLibraryPage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  late final AlbumRepository _albumRepository;
 
   List<CharacterView> _characters = [];
   List<PersonaView> _personas = [];
@@ -36,7 +43,8 @@ class _RpLibraryPageState extends State<RpLibraryPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _albumRepository = CoreAlbumRepository(widget.core);
+    _tabController = TabController(length: 4, vsync: this);
     _tabController.addListener(() {
       setState(() {});
     });
@@ -570,6 +578,11 @@ class _RpLibraryPageState extends State<RpLibraryPage>
                         label: 'Presets',
                         icon: Icons.tune_outlined,
                       ),
+                      KeSegment(
+                        value: 3,
+                        label: 'Album',
+                        icon: Icons.photo_library_outlined,
+                      ),
                     ],
                     selected: _tabController.index,
                     onChanged: (index) {
@@ -585,28 +598,50 @@ class _RpLibraryPageState extends State<RpLibraryPage>
                       _buildCharactersList(tokens),
                       _buildPersonasList(tokens),
                       _buildPresetsList(tokens),
+                      AlbumShelfPage(
+                        repository: _albumRepository,
+                        onNavigateToMessage: _navigateToMessage,
+                        documentBridge: widget.documentBridge,
+                      ),
                     ],
                   ),
                 ),
               ],
             ),
-      floatingActionButton: Padding(
-        padding: EdgeInsets.only(bottom: tokens.sizes.tabHeight + 12),
-        child: FloatingActionButton(
-          onPressed: switch (_tabController.index) {
-            0 => _createCharacter,
-            1 => _createPersona,
-            _ => _createPreset,
-          },
-          tooltip: switch (_tabController.index) {
-            0 => 'Add Character',
-            1 => 'Add Persona',
-            _ => 'Add Preset',
-          },
-          child: const Icon(Icons.add),
-        ),
-      ),
+      floatingActionButton: _tabController.index == 3
+          ? null
+          : Padding(
+              padding: EdgeInsets.only(bottom: tokens.sizes.tabHeight + 12),
+              child: FloatingActionButton(
+                onPressed: switch (_tabController.index) {
+                  0 => _createCharacter,
+                  1 => _createPersona,
+                  _ => _createPreset,
+                },
+                tooltip: switch (_tabController.index) {
+                  0 => 'Add Character',
+                  1 => 'Add Persona',
+                  _ => 'Add Preset',
+                },
+                child: const Icon(Icons.add),
+              ),
+            ),
     );
+  }
+
+  void _navigateToMessage(String conversationId, String messageId) {
+    if (widget.credentialStore != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatPage(
+            core: widget.core,
+            credentialStore: widget.credentialStore!,
+            initialConversationId: conversationId,
+            initialMessageId: messageId,
+          ),
+        ),
+      );
+    }
   }
 
   Widget _buildCharactersList(KeTokens tokens) {
