@@ -59,10 +59,10 @@ void main() {
       expect(find.text('Discover'), findsOneWidget);
       expect(find.text('Moments (朋友圈)'), findsOneWidget);
       expect(find.text('Gallery (相册)'), findsOneWidget);
-      expect(find.text('Coming soon'), findsNWidgets(2));
+      expect(find.text('Coming soon'), findsOneWidget);
     });
 
-    testWidgets('tapping Moments shows coming soon snackbar', (tester) async {
+    testWidgets('tapping Moments without core shows coming soon snackbar', (tester) async {
       await tester.pumpWidget(
         MaterialApp(theme: KeveraTheme.light(), home: const DiscoverPage()),
       );

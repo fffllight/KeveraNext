@@ -1,0 +1,267 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/moments/moment_feed_page.dart';
+import 'package:kevera_next/moments/moment_jobs_page.dart';
+import 'package:kevera_next/moments/moment_repository.dart';
+import 'package:kevera_next/moments/moment_settings_page.dart';
+import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/moments/domain.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+
+class _FakeMomentsCore implements KeveraCore {
+  final List<MomentPostView> feed = [];
+  final List<MomentJobView> jobs = [];
+  final List<CharacterView> characters = [
+    const CharacterView(
+      id: 'c1',
+      name: 'Alice',
+      definition: 'Painter',
+      alternateGreetings: [],
+      createdAtMs: 1000,
+      updatedAtMs: 1000,
+    ),
+  ];
+
+  MomentSettingsView settings = const MomentSettingsView(
+    postPrompt: 'post prompt',
+    commentPrompt: 'comment prompt',
+    replyPrompt: 'reply prompt',
+    outreachPrompt: 'outreach prompt',
+    autoReply: true,
+    staggerEnabled: false,
+    pullToPost: false,
+    banterLevel: 'normal',
+    concurrency: 2,
+    userDisplayName: '我',
+  );
+
+  final StreamController<MomentWatchEvent> watchController =
+      StreamController<MomentWatchEvent>.broadcast();
+
+  @override
+  Future<List<MomentPostView>> momentFeed() async => feed;
+
+  @override
+  Stream<MomentWatchEvent> watchMoments() => watchController.stream;
+
+  @override
+  Future<List<CharacterView>> listCharacters() async => characters;
+
+  @override
+  Future<List<MomentJobView>> listMomentJobs() async => jobs;
+
+  @override
+  Future<MomentSettingsView> getMomentSettings() async => settings;
+
+  @override
+  Future<MomentSettingsView> updateMomentSettings({
+    required String patchJson,
+  }) async => settings;
+
+  @override
+  Future<bool> toggleUserMomentLike({required String momentId}) async {
+    return true;
+  }
+
+  @override
+  Future<MomentReactionView> addUserMomentComment({
+    required String momentId,
+    required String body,
+    String? replyToId,
+  }) async {
+    return MomentReactionView(
+      id: 'rx-new',
+      momentId: momentId,
+      author: const MomentAuthorView.user(name: '我'),
+      kind: 'comment',
+      body: body,
+      replyToId: replyToId,
+      createdAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  @override
+  Future<bool> cancelMomentJob({required String jobId}) async => true;
+
+  @override
+  Future<bool> retryMomentJob({required String jobId}) async => true;
+
+  @override
+  Future<String> startMomentBanter({required String momentId}) async => 'job-ban';
+
+  @override
+  Future<String> startMomentOutreach({
+    required String momentId,
+    required String characterId,
+  }) async => 'job-out';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  group('Moments UI and Repository Tests', () {
+    late _FakeMomentsCore fakeCore;
+    late MomentRepository repository;
+    late ProviderCredentialStore credentialStore;
+
+    setUp(() {
+      fakeCore = _FakeMomentsCore();
+      repository = MomentRepository(core: fakeCore);
+      credentialStore = ProviderCredentialStore();
+    });
+
+    tearDown(() {
+      repository.dispose();
+      fakeCore.watchController.close();
+    });
+
+    test('MomentRepository fetches feed and updates revision', () async {
+      repository.startWatching();
+
+      final events = <int>[];
+      final sub = repository.revisionStream.listen(events.add);
+
+      fakeCore.watchController.add(
+        MomentWatchEvent(revision: BigInt.from(42)),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(events, contains(42));
+      expect(repository.latestRevision, equals(42));
+
+      await sub.cancel();
+    });
+
+    testWidgets('MomentFeedPage renders empty state when no posts exist', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: MomentFeedPage(
+            core: fakeCore,
+            credentialStore: credentialStore,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('朋友圈'), findsOneWidget);
+      expect(find.text('还没有任何朋友圈动态'), findsOneWidget);
+      expect(find.text('发第一条动态'), findsOneWidget);
+    });
+
+    testWidgets('MomentFeedPage renders posts with likes and comments', (
+      tester,
+    ) async {
+      fakeCore.feed.add(
+        MomentPostView(
+          id: 'post-1',
+          author: const MomentAuthorView.character(
+            id: 'c1',
+            name: 'Alice',
+          ),
+          createdAtMs: DateTime.now().millisecondsSinceEpoch - 60000,
+          body: 'Hello from wonderland!',
+          promptVersion: 'moment-v1',
+          likes: const [MomentAuthorView.user(name: '我')],
+          userLiked: true,
+          comments: [
+            MomentReactionView(
+              id: 'rx-1',
+              momentId: 'post-1',
+              author: const MomentAuthorView.character(
+                id: 'c1',
+                name: 'Alice',
+              ),
+              kind: 'comment',
+              body: 'Hope everyone is doing well.',
+              createdAtMs: DateTime.now().millisecondsSinceEpoch - 30000,
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: MomentFeedPage(
+            core: fakeCore,
+            credentialStore: credentialStore,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alice'), findsWidgets);
+      expect(find.text('Hello from wonderland!'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is RichText &&
+              w.text.toPlainText().contains('Hope everyone is doing well.'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('我'), findsOneWidget); // like text
+    });
+
+    testWidgets('MomentJobsPage renders job list and step status', (
+      tester,
+    ) async {
+      fakeCore.jobs.add(
+        const MomentJobView(
+          id: 'job-1',
+          kind: 'post',
+          state: 'running',
+          payloadJson: '{}',
+          createdAtMs: 1000,
+          steps: [
+            MomentJobStepView(
+              jobId: 'job-1',
+              characterId: 'c1',
+              characterName: 'Alice',
+              action: 'post',
+              state: 'answered',
+              notBeforeMs: 1000,
+            ),
+          ],
+          progressLabel: '1/2 步骤完成',
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: MomentJobsPage(repository: repository),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('朋友圈任务队列'), findsOneWidget);
+      expect(find.text('动态发布'), findsOneWidget);
+      expect(find.text('1/2 步骤完成'), findsOneWidget);
+      expect(find.text('RUNNING'), findsOneWidget);
+    });
+
+    testWidgets('MomentSettingsPage displays user configuration', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: MomentSettingsPage(repository: repository),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('朋友圈设置'), findsOneWidget);
+      expect(find.text('我的朋友圈昵称'), findsOneWidget);
+      expect(find.text('角色互评活跃度 (Banter Level):'), findsOneWidget);
+      expect(find.text('自动回复互动'), findsOneWidget);
+    });
+  });
+}

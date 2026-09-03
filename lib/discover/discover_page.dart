@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/moments/moment_feed_page.dart';
+import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class DiscoverPage extends StatelessWidget {
-  const DiscoverPage({super.key});
+  const DiscoverPage({super.key, this.core, this.credentialStore});
+
+  final KeveraCore? core;
+  final ProviderCredentialStore? credentialStore;
 
   void _showComingSoon(BuildContext context, String feature) {
     ScaffoldMessenger.of(context).clearSnackBars();
@@ -43,13 +49,21 @@ class DiscoverPage extends StatelessWidget {
                 ),
                 title: 'Moments (朋友圈)',
                 subtitle: 'Character updates and shared stories',
-                trailing: Text(
-                  'Coming soon',
-                  style: tokens.typography.caption.copyWith(
-                    color: tokens.colors.textTertiary,
-                  ),
-                ),
-                onTap: () => _showComingSoon(context, 'Moments (朋友圈)'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  if (core != null && credentialStore != null) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => MomentFeedPage(
+                          core: core!,
+                          credentialStore: credentialStore!,
+                        ),
+                      ),
+                    );
+                  } else {
+                    _showComingSoon(context, 'Moments (朋友圈)');
+                  }
+                },
               ),
               KeListRow(
                 leading: Icon(

@@ -41,7 +41,10 @@ class _KeveraShellPageState extends State<KeveraShellPage> {
             core: widget.core,
             credentialStore: widget.credentialStore,
           ),
-          const DiscoverPage(),
+          DiscoverPage(
+            core: widget.core,
+            credentialStore: widget.credentialStore,
+          ),
           SettingsPage(
             core: widget.core,
             credentialStore: widget.credentialStore,
