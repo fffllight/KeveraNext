@@ -1,5 +1,15 @@
 import 'package:flutter/material.dart';
 
+/// Bundled type families: Latin renders in the Anthropic families,
+/// CJK falls back to Noto Sans CJK SC (the Anthropic fonts carry no
+/// CJK glyphs, so every CJK code point resolves to the fallback).
+const String kKeFontSans = 'AnthropicSans';
+const String kKeFontSerif = 'AnthropicSerif';
+const String kKeFontMono = 'AnthropicMono';
+const String kKeFontCjk = 'NotoSansCJKsc';
+
+const List<String> kKeFontFallback = <String>[kKeFontCjk];
+
 /// Clean typographic scale for Kevera Next with CJK & Western balance.
 @immutable
 class KeTypographyTokens {
@@ -45,7 +55,8 @@ class KeTypographyTokens {
       fontWeight: FontWeight.w400,
     ),
     this.code = const TextStyle(
-      fontFamily: 'monospace',
+      fontFamily: kKeFontMono,
+      fontFamilyFallback: kKeFontFallback,
       fontSize: 13,
       height: 18 / 13,
       fontWeight: FontWeight.w400,

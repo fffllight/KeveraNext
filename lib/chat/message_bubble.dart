@@ -9,7 +9,7 @@ import 'package:kevera_next/chat/widgets/reasoning_drawer.dart';
 import 'package:kevera_next/chat/widgets/tool_run_card.dart';
 import 'package:kevera_next/settings/display_settings_scope.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
-import 'package:kevera_next/theme/tokens/ke_tokens.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
 
 @visibleForTesting
 class MessageBubbleForTesting extends StatelessWidget {
@@ -524,11 +524,20 @@ class MessageBubble extends StatelessWidget {
     final isUser = message.role == MessageRoleView.user;
     final useMarkdown =
         isUser ? display.markdownUser : display.markdownAssistant;
-    if (useMarkdown) return KeMarkdown(data: text);
+    // Assistant prose renders in Anthropic Serif (Claude-style); user
+    // bubbles keep the app font. CJK falls back to Noto Sans CJK SC.
+    final proseFont = isUser ? null : kKeFontSerif;
+    if (useMarkdown) {
+      return KeMarkdown(data: text, fontFamily: proseFont);
+    }
     final tokens = context.keTokens;
     return SelectableText(
       text,
-      style: tokens.typography.body.copyWith(color: tokens.colors.textPrimary),
+      style: tokens.typography.body.copyWith(
+        color: tokens.colors.textPrimary,
+        fontFamily: proseFont,
+        fontFamilyFallback: proseFont == null ? null : kKeFontFallback,
+      ),
     );
   }
 

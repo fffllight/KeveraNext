@@ -6,15 +6,25 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import '../../settings/display_settings_scope.dart';
-import '../../theme/tokens/ke_tokens.dart';
+import '../../theme/kevera_theme.dart';
 
 /// Markdown renderer styled with KeTokens.
 /// Supports inline styles, lists, quotes, tables, and fenced code blocks with a copy button.
 class KeMarkdown extends StatelessWidget {
-  const KeMarkdown({super.key, required this.data, this.selectable = true});
+  const KeMarkdown({
+    super.key,
+    required this.data,
+    this.selectable = true,
+    this.fontFamily,
+  });
 
   final String data;
   final bool selectable;
+
+  /// Prose family override for this markdown body; null inherits the
+  /// ambient app font (Anthropic Sans). Assistant messages pass
+  /// [kKeFontSerif] for Claude-style serif prose.
+  final String? fontFamily;
 
   @override
   Widget build(BuildContext context) {
@@ -22,7 +32,11 @@ class KeMarkdown extends StatelessWidget {
     final colors = tokens.colors;
     final typography = tokens.typography;
 
-    final baseStyle = typography.body.copyWith(color: colors.textPrimary);
+    final baseStyle = typography.body.copyWith(
+      color: colors.textPrimary,
+      fontFamily: fontFamily,
+      fontFamilyFallback: fontFamily == null ? null : kKeFontFallback,
+    );
 
     final styleSheet = MarkdownStyleSheet(
       p: baseStyle,
@@ -53,7 +67,7 @@ class KeMarkdown extends StatelessWidget {
       em: baseStyle.copyWith(fontStyle: FontStyle.italic),
       strong: baseStyle.copyWith(fontWeight: FontWeight.bold),
       del: baseStyle.copyWith(decoration: TextDecoration.lineThrough),
-      blockquote: typography.body.copyWith(
+      blockquote: baseStyle.copyWith(
         color: colors.textSecondary,
         fontStyle: FontStyle.italic,
       ),
@@ -69,9 +83,7 @@ class KeMarkdown extends StatelessWidget {
           ),
         ),
       ),
-      code: TextStyle(
-        fontFamily: 'monospace',
-        fontSize: 13,
+      code: typography.code.copyWith(
         color: colors.accent,
         backgroundColor: colors.surfaceElevated.withValues(alpha: 0.6),
       ),
@@ -95,7 +107,7 @@ class KeMarkdown extends StatelessWidget {
         width: 0.5,
       ),
       tableCellsPadding: EdgeInsets.all(tokens.spacing.xs),
-      listBullet: typography.body.copyWith(color: colors.accent),
+      listBullet: baseStyle.copyWith(color: colors.accent),
       listIndent: 20.0,
     );
 
@@ -191,9 +203,7 @@ class _KeCodeBlockState extends State<KeCodeBlock> {
         ? lines.take(threshold).join('\n')
         : widget.code;
 
-    final codeStyle = TextStyle(
-      fontFamily: 'monospace',
-      fontSize: 13,
+    final codeStyle = tokens.typography.code.copyWith(
       height: 1.45,
       color: colors.textPrimary,
     );

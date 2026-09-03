@@ -81,22 +81,24 @@ flutter:
   # For details regarding adding assets from package dependencies, see
   # https://flutter.dev/to/asset-from-package
 
-  # To add custom fonts to your application, add a fonts section here,
-  # in this "flutter" section. Each entry in this list should have a
-  # "family" key with the font family name, and a "fonts" key with a
-  # list giving the asset and other descriptors for the font. For
-  # example:
-  # fonts:
-  #   - family: Schyler
-  #     fonts:
-  #       - asset: fonts/Schyler-Regular.ttf
-  #       - asset: fonts/Schyler-Italic.ttf
-  #         style: italic
-  #   - family: Trajan Pro
-  #     fonts:
-  #       - asset: fonts/TrajanPro.ttf
-  #       - asset: fonts/TrajanPro_Bold.ttf
-  #         weight: 700
-  #
-  # For details regarding fonts from package dependencies,
-  # see https://flutter.dev/to/font-from-package
+  fonts:
+    - family: AnthropicSans
+      fonts:
+        - asset: assets/fonts/AnthropicSans-Roman.ttf
+        - asset: assets/fonts/AnthropicSans-Italic.ttf
+          style: italic
+    - family: AnthropicSerif
+      fonts:
+        - asset: assets/fonts/AnthropicSerif-Roman.ttf
+        - asset: assets/fonts/AnthropicSerif-Italic.ttf
+          style: italic
+    - family: AnthropicMono
+      fonts:
+        - asset: assets/fonts/AnthropicMono-Roman.ttf
+        - asset: assets/fonts/AnthropicMono-Italic.ttf
+          style: italic
+    # CJK fallback: variable font covering wght 100-900 (Noto Sans CJK SC).
+    - family: NotoSansCJKsc
+      fonts:
+        - asset: assets/fonts/NotoSansCJKsc-VF.ttf
+
