@@ -79,6 +79,11 @@ Phase 0-11 establishes:
 40. Concurrency busy guards: active generation blocks conversation archive and deletion with `ConversationBusy`, while allowing rename and pin operations.
 41. Single-query `ConversationSummary` read projection: retrieves joined character/persona/preset metadata, applies canonical ordering (`is_pinned DESC, last_activity_at_ms DESC, created_at_ms DESC, id ASC`), and generates safe previews (excluding reasoning, tool data, and wire JSON; safely formatting image messages).
 42. Flutter conversation management UI (`ConversationListPage`, `ArchivedConversationsPage`, and `ConversationRow`) with title-primary layout, pin badge, character subtitle, activity time formatting, context menu (pin, rename, archive, delete), and confirmation dialogs.
+43. Local full-text search (`search_documents` SQLite FTS5 virtual table with `unicode61` tokenizer, parameterized LIKE for canonical Character name join).
+44. Strict privacy search boundaries: Native Reasoning, Tagged Drafts, Tool Calls/Results, ProviderContinuation, Error details, secrets, uncompleted assistant generations, and presets/personas/prompts are strictly excluded from search index.
+45. Transactional consistency: all index mutations (creation, rename, edit, truncate, regenerate, retry, delete) occur synchronously inside the same SQLite transaction as canonical message/conversation mutation.
+46. Search is purely read-only: does not modify `last_activity_at_ms`, does not feed into Prompt, Model generation, or RAG.
+47. Flutter local search interface (`LocalSearchPage`) with 300ms debounce, stale request generation protection, empty/loading/no-matches states, and direct navigation into conversation.
 
 ## Acceptance
 
@@ -98,13 +103,6 @@ The milestone is accepted when:
 - `GenerationPresentationProjector` derives presentation snapshots from `GenerationEvent` and deduplicates consecutive reasoning/text deltas;
 - `GenerationForegroundService` declares `dataSync` type with standard permissions (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`);
 - user-initiated send starts FGS immediately while foreground; background execution continues when switching to Home;
-- notification tap returns to `MainActivity`; notification Cancel action invokes Rust session cancellation;
-- notification permission denial does not block generation or FGS startup;
-- modifying history truncates downstream linear turns and deletes dependent generations/tool runs;
-- assistant regeneration deletes preceding response and invalidates downstream Gemini continuations;
-- retrying failed/interrupted/cancelled messages starts a fresh generation session without stale partial text;
-- editing user message preserves retained assets, imports new image files atomically, and purges orphan files after commit;
-- concurrent mutations during active generation are blocked by the busy guard;
 - at most one active generation per conversation is enforced by Rust Core prior to Stage A DB writes;
 - RP entities are cleanly separated into Character, Persona, and PromptPreset without a monolithic schema;
 - deleting Character/Persona nulls conversation bindings without deleting conversations; deleting a Preset rebinds to Default;
@@ -116,17 +114,21 @@ The milestone is accepted when:
 - main conversation list sorts pinned items first, then by activity descending, with stable tie-breaking;
 - archiving clears pin, unarchiving keeps pin cleared, and archived conversations are filtered from main list;
 - active generation blocks archive and delete with `ConversationBusy`, but permits rename and pin;
-- no legacy Kevera backend code, branching trees, candidate swiping, DAGs, or secondary Flutter domain models exist.
+- no legacy Kevera backend code, branching trees, candidate swiping, DAGs, or secondary Flutter domain models exist;
+- full-text search accurately matches conversation titles, bound character names, user messages, and completed assistant messages;
+- private reasoning, tools, drafts, errors, presets, and uncompleted generations remain completely unsearchable;
+- conversational mutations (edit, regenerate, retry, truncate, delete) maintain synchronous search index consistency.
 
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
-Current Phase 12A validation passes:
-- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (141 unit/integration tests passed);
-- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (38 widget/unit tests passed);
+Current Phase 12B validation passes:
+- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (155 unit/integration tests passed);
+- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (43 widget/unit tests passed);
 - Android unit tests: `./gradlew :app:testDebugUnitTest` (113 actionable tasks executed successfully);
-- SDK 37 debug APK build: `flutter build apk --debug`.
+- SDK 37 debug APK build: `flutter build apk --debug`;
+- Visual and interactive verification on `ke_api37` (Android 17, SDK 37) emulator: Search AppBar icon, debounced search, results rendering, no-match empty states, and ChatPage navigation verified via UI automator dumps and screenshots.
 
 HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.
 

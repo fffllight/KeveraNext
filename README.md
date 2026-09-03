@@ -95,6 +95,16 @@ Conversations can be managed directly from the conversation list:
 - **Archive / Unarchive**: archive completed chats out of the main list into the Archived view.
 - **Delete**: permanently delete conversation history and associated local attachments.
 
+## Local Full-Text Search
+
+Phase 12B adds high-performance, private, local full-text search across conversations:
+
+- **Indexed content**: Conversation titles, bound Character names, user messages, and completed assistant messages.
+- **Strict privacy boundaries**: Native Reasoning, Tagged Drafts, Tool Calls, Tool Results, ProviderContinuation, errors, secrets, uncompleted assistant generations, and prompts/personas/presets are completely excluded.
+- **Transactional consistency**: Synchronous index updates inside SQLite transactions across conversation creation, rename, user message edit, assistant regenerate/retry, truncation, and deletion.
+- **Pure read-only operation**: Search queries never modify conversation activity timestamps or feed into model contexts.
+- **Search UI**: Dedicated Flutter search screen with 300ms debounce, loading indicators, stale request protection, source badges, and direct navigation to chat.
+
 The provider dialog can select an OpenAI-compatible endpoint at runtime. Its
 `base_url` is the API root, for example `https://api.openai.com/v1`; Kevera
 posts to `{base_url}/chat/completions`. Multimodal requests serialize typed

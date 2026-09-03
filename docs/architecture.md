@@ -433,6 +433,36 @@ Key invariants:
 - **Busy guard**: Mutations requested while a generation is active on the same conversation are rejected with a structured `CoreErrorKind::ConversationBusy` error.
 - **User edit & assistant regenerate**: Users can edit text and add/remove image attachments with "Save & Regenerate" or "Save only". Assistant messages offer "Regenerate" when complete and "Retry" when failed/interrupted/cancelled.
 
+## Local full-text search
+
+Phase 12B implements safe, local, Rust-owned full-text search over conversation titles, bound character names, user messages, and completed assistant messages:
+
+```text
+Query Input (Flutter LocalSearchPage)
+    ↓ 300ms debounce + monotonic request generation ID
+KeveraCore.search(query, limit)
+    ↓ Rust Core
+SQLite Query Execution
+    ├─ search_documents (FTS5 virtual table, unicode61 tokenizer)
+    │     - conversation titles
+    │     - user message text parts
+    │     - completed assistant text parts
+    │     - ranked by bm25(search_documents) ASC, rowid DESC
+    ├─ conversations + characters (parameterized LIKE)
+    │     - bound character names
+    │     - deduplicated with title match (title takes precedence)
+    ↓
+Deduplicated SearchResults with UTF-8 safe snippets
+    ↓ flutter_rust_bridge
+Flutter LocalSearchPage (results list, badges, time, navigation)
+```
+
+Key invariants:
+- **Strict Privacy Isolation**: Native Reasoning, Tagged Drafts, Tool Calls, Tool Results, ProviderContinuation, Error kinds/messages, image bytes/metadata, persona definitions, preset definitions, and incomplete assistant turns (Generating, Failed, Cancelled, Interrupted) are strictly excluded from the search index and unsearchable.
+- **Synchronous Transactional Consistency**: All index mutations (insert, update, delete) occur inside the exact same SQLite transaction as the canonical operation (create conversation, rename conversation, delete conversation, start generation, finish generation, edit user message, truncate, regenerate, retry).
+- **Read-Only Invariant**: Executing a search never alters `last_activity_at_ms`, updates timestamps, or feeds into Prompt, Model generation, or RAG.
+- **Stale Query Protection**: Flutter UI uses a monotonic request generation counter to discard slow out-of-order search responses.
+
 ## Current boundary
 
-Phase 10 completes canonical conversation mutation, causal linear truncation, user message editing, assistant regenerate/retry, tool run cleanup, continuation invalidation, and Flutter UI integration. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
+Phase 12B completes local full-text search with synchronous SQLite transaction consistency, strict reasoning/tool privacy exclusions, and Flutter search UI. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
