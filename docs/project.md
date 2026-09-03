@@ -163,6 +163,15 @@ Phase 0-17 established the following (Phase 16 Liquid Glass UI migration of rema
 77. Chat UI wiring: Continue action on the completed conversation tail, `i/n` variant switcher row
     on swipe-group bubbles, impersonate (draft-my-next-message) composer action with live draft
     streaming and cancellation.
+78. Phase 18 Character-based Album:
+    - Added `origin` column (`upload` vs `generated`) to `assets` table with backwards-compatible migration defaulting existing rows to `upload`.
+    - Dedicated `message_attachments` index table with compound primary key `(message_id, attachment_id, part_kind)` and cascade deletion, replacing `LIKE '%attachment_id%'` GC scanning with exact indexed queries.
+    - Soft-hiding support via `album_hidden_assets` table.
+    - Structured `ToolResult::Success { output, attachments: Vec<ToolAttachment> }` materializing MCP `ContentBlock::Image` base64 into generated asset files and substituting summaries (`[generated image: <id>]`) to prevent prompt context bloat.
+    - Deduplicated character album read projections (`album_buckets` and `album_photos`) ordering by earliest message appearance timestamp.
+    - Backfill scanner `scan_unmaterialized_tool_images` idempotently materializing legacy base64 images into generated assets.
+    - Android MediaStore platform bridge (`saveImageToGallery`) for direct gallery export.
+    - Flutter RP Library Album tab with character shelf cards, detail thumbnail grid with AI origin badges, and fullscreen swipeable photo viewer with pinch-zoom, message navigation, and hiding toggles.
 
 ## Acceptance
 

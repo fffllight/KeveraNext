@@ -613,6 +613,35 @@ Key invariants:
 - **Definition Boundary Management**: Description, personality, and scenario are assembled into `definition` upon import with a delimiter (`\n\n---\n\n`). Upon export, cards with existing raw preserve their original sub-fields; native characters export full `definition` to `description`.
 - **Zero Heavy Runtime Bloat**: World Book, lorebook, CHARX/BYAF/YAML archives, macro engines, and runtime evaluation of `system_prompt` / `post_history_instructions` are strictly out-of-scope; raw data is stored safely without polluting prompt assembly or generation runtime.
 
+## Character-Based Album (Phase 18)
+
+Phase 18 introduces character-based album management, indexing, and image materialization:
+
+```text
+Message Attachments & Asset Indexing Flow:
+  User Upload / MCP Tool Result (Image)
+          ↓
+  materialize_image_bytes -> writes asset file, sets origin ('upload' | 'generated')
+          ↓
+  reindex_message_attachments -> populates message_attachments (message_id, attachment_id, part_kind)
+          ↓
+  Album Queries:
+    album_buckets -> joins message_attachments, messages, conversations, assets
+                     excluding album_hidden_assets, grouped by character_id
+    album_photos  -> deduplicates identical asset per character (taking earliest message timestamp)
+          ↓
+  FRB API -> Flutter UI (AlbumShelfPage, AlbumDetailPage, AlbumPhotoViewer)
+          ↓
+  Android 17 MediaStore -> saveImageToGallery (or SAF document fallback)
+```
+
+Key invariants:
+- **Indexed Attachment Registry**: `message_attachments` table with compound primary key `(message_id, attachment_id, part_kind)` replaces table scans (`LIKE '%attachment_id%'`) during asset garbage collection, guaranteeing exact referential integrity and fast album queries.
+- **MCP Image Materialization & Prompt Sanitization**: tool results returning `ContentBlock::Image` base64 are immediately materialized to disk with `origin = 'generated'`. The prompt context replaces the multi-megabyte payload with `{"type": "text", "text": "[generated image: <id>]"}`, strictly preventing LLM context window exhaustion.
+- **Character Album Deduplication**: when a character uses or generates the same asset across multiple messages or conversations, the album deduplicates to a single photo instance with `taken_at_ms` reflecting the earliest message creation timestamp.
+- **Soft Hiding**: `album_hidden_assets` preserves historical message content while filtering hidden photos from album shelf cards, counts, and detail grids.
+- **Native Platform MediaStore**: Android 17 scoped storage exports images directly to `Environment.DIRECTORY_PICTURES/Kevera` via `MediaStore.Images.Media.insert` without requiring legacy storage permissions or SAF picker interaction.
+
 ## Current boundary
 
-Phase 17 (generation interactions) is complete on branch `phase17-generation-interactions`: swipe variants, continue, and impersonate are wired through storage, core, FRB, and the chat surface with full regression gates. Phase 16 (Liquid Glass UI refresh) foundation is merged; migration of the remaining surfaces (`lib/rp/`, local search, archived list, feature dialogs) is queued. Anthropic is a reserved provider extension point. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
+Phase 18 (character-based album) is complete: origin tracking, attachment indexing, MCP image materialization, album queries, soft hiding, backfill scanner, FRB API, MediaStore bridge, and Flutter album shelf/detail/viewer are implemented and verified. Phase 17 (generation interactions) is complete: swipe variants, continue, and impersonate are wired through storage, core, FRB, and the chat surface with full regression gates. Phase 16 (Liquid Glass UI refresh) foundation is merged; migration of the remaining surfaces (`lib/rp/`, local search, archived list, feature dialogs) is queued. Anthropic is a reserved provider extension point. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
