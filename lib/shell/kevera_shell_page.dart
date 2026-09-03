@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:kevera_next/conversations/conversation_list_page.dart';
 import 'package:kevera_next/discover/discover_page.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
+import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/settings_page.dart';
 import 'package:kevera_next/shell/ke_tab_bar.dart';
@@ -14,10 +15,12 @@ class KeveraShellPage extends StatefulWidget {
     super.key,
     required this.core,
     required this.credentialStore,
+    this.displaySettings,
   });
 
   final KeveraCore core;
   final ProviderCredentialStore credentialStore;
+  final DisplaySettingsController? displaySettings;
 
   @override
   State<KeveraShellPage> createState() => _KeveraShellPageState();
@@ -48,6 +51,7 @@ class _KeveraShellPageState extends State<KeveraShellPage> {
           SettingsPage(
             core: widget.core,
             credentialStore: widget.credentialStore,
+            displaySettings: widget.displaySettings,
           ),
         ],
       ),

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/conversations/archived_conversations_page.dart';
 import 'package:kevera_next/conversations/backup_restore_dialogs.dart';
+import 'package:kevera_next/settings/display_settings_controller.dart';
+import 'package:kevera_next/settings/display_settings_page.dart';
 import 'package:kevera_next/settings/mcp_servers_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
@@ -15,10 +17,12 @@ class SettingsPage extends StatefulWidget {
     super.key,
     required this.core,
     required this.credentialStore,
+    this.displaySettings,
   });
 
   final KeveraCore core;
   final ProviderProfileCredentialStore credentialStore;
+  final DisplaySettingsController? displaySettings;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -27,6 +31,8 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   String _providerSubtitle = 'Mock Provider';
   String _mcpSubtitle = 'Model Context Protocol servers';
+  late final DisplaySettingsController _displaySettings =
+      widget.displaySettings ?? DisplaySettingsController(widget.core);
 
   @override
   void initState() {
@@ -122,6 +128,26 @@ class _SettingsPageState extends State<SettingsPage> {
                   );
                   if (mounted) _refreshSubtitles();
                 },
+              ),
+            ],
+          ),
+          KeListGroup(
+            header: 'Display & Appearance',
+            children: [
+              KeListRow(
+                leading: Icon(
+                  Icons.palette_outlined,
+                  color: tokens.colors.textSecondary,
+                ),
+                title: 'Display',
+                subtitle: 'Color mode and rendering preferences',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        DisplaySettingsPage(controller: _displaySettings),
+                  ),
+                ),
               ),
             ],
           ),

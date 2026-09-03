@@ -1,0 +1,98 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+
+extension DisplaySettingsCopyWith on DisplaySettings {
+  DisplaySettings copyWith({
+    String? themeMode,
+    bool? markdownUser,
+    bool? markdownReasoning,
+    bool? markdownAssistant,
+    bool? autoCollapseCodeBlock,
+    PlatformInt64? autoCollapseCodeBlockLines,
+    bool? codeBlockWrap,
+  }) {
+    return DisplaySettings(
+      themeMode: themeMode ?? this.themeMode,
+      markdownUser: markdownUser ?? this.markdownUser,
+      markdownReasoning: markdownReasoning ?? this.markdownReasoning,
+      markdownAssistant: markdownAssistant ?? this.markdownAssistant,
+      autoCollapseCodeBlock:
+          autoCollapseCodeBlock ?? this.autoCollapseCodeBlock,
+      autoCollapseCodeBlockLines:
+          autoCollapseCodeBlockLines ?? this.autoCollapseCodeBlockLines,
+      codeBlockWrap: codeBlockWrap ?? this.codeBlockWrap,
+    );
+  }
+}
+
+/// Display/appearance settings loaded from Rust canonical storage.
+/// Optimistic update: state changes immediately, write-through to Rust,
+/// rollback + re-notify on failure.
+class DisplaySettingsController extends ChangeNotifier {
+  DisplaySettingsController(this._core);
+
+  final KeveraCore _core;
+
+  DisplaySettings _settings = _initial();
+  bool _loaded = false;
+
+  static DisplaySettings _initial() => const DisplaySettings(
+        themeMode: 'system',
+        markdownUser: true,
+        markdownReasoning: false,
+        markdownAssistant: true,
+        autoCollapseCodeBlock: false,
+        autoCollapseCodeBlockLines: 2,
+        codeBlockWrap: false,
+      );
+
+  DisplaySettings get settings => _settings;
+  bool get loaded => _loaded;
+
+  ThemeMode get themeMode {
+    switch (_settings.themeMode) {
+      case 'light':
+        return ThemeMode.light;
+      case 'dark':
+        return ThemeMode.dark;
+      default:
+        return ThemeMode.system;
+    }
+  }
+
+  Future<void> load() async {
+    try {
+      _settings = await _core.getDisplaySettings();
+    } on Object {
+      _settings = _initial(); // 读失败保持默认，不阻塞启动
+    } finally {
+      _loaded = true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) => _update(
+        (s) => s.copyWith(
+          themeMode: switch (mode) {
+            ThemeMode.light => 'light',
+            ThemeMode.dark => 'dark',
+            _ => 'system',
+          },
+        ),
+      );
+
+  Future<void> _update(DisplaySettings Function(DisplaySettings) mutate) async {
+    final old = _settings;
+    final next = mutate(old);
+    if (next == old) return;
+    _settings = next;
+    notifyListeners(); // 乐观更新
+    try {
+      await _core.setDisplaySettings(settings: next);
+    } on Object {
+      _settings = old; // 写失败回滚
+      notifyListeners();
+    }
+  }
+}

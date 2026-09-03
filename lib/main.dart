@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/app/kevera_app.dart';
+import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/frb_generated.dart';
@@ -17,6 +18,8 @@ Future<void> main() async {
       dataDirectory: dataDirectory.path,
       enableDebugTools: kDebugMode,
     );
+    final displaySettings = DisplaySettingsController(core);
+    await displaySettings.load();
     final credentialStore = ProviderProfileCredentialStore();
     try {
       await credentialStore.migrateLegacyCredentialsIfPresent(core);
@@ -43,7 +46,13 @@ Future<void> main() async {
     } on Object {
       // Secure-storage failure must not prevent access to local conversations.
     }
-    runApp(KeveraApp(core: core, credentialStore: credentialStore));
+    runApp(
+      KeveraApp(
+        core: core,
+        credentialStore: credentialStore,
+        displaySettings: displaySettings,
+      ),
+    );
   } on Object {
     runApp(const KeveraBootstrapFailure());
   }

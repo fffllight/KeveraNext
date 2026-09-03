@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/shell/kevera_shell_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -8,21 +9,32 @@ class KeveraApp extends StatelessWidget {
   const KeveraApp({
     required this.core,
     required this.credentialStore,
+    required this.displaySettings,
     super.key,
   });
 
   final KeveraCore core;
   final ProviderCredentialStore credentialStore;
+  final DisplaySettingsController displaySettings;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Kevera Next',
-      debugShowCheckedModeBanner: false,
-      theme: KeveraTheme.light(),
-      darkTheme: KeveraTheme.dark(),
-      themeMode: ThemeMode.system,
-      home: KeveraShellPage(core: core, credentialStore: credentialStore),
+    return ListenableBuilder(
+      listenable: displaySettings,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'Kevera Next',
+          debugShowCheckedModeBanner: false,
+          theme: KeveraTheme.light(),
+          darkTheme: KeveraTheme.dark(),
+          themeMode: displaySettings.themeMode,
+          home: KeveraShellPage(
+            core: core,
+            credentialStore: credentialStore,
+            displaySettings: displaySettings,
+          ),
+        );
+      },
     );
   }
 }
