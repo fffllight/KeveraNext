@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:kevera_next/conversation_list_page.dart';
-import 'package:kevera_next/main.dart';
-import 'package:kevera_next/provider_credentials.dart';
+import 'package:kevera_next/chat/chat_page.dart';
+import 'package:kevera_next/conversations/format_time.dart';
+import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 
 class LocalSearchPage extends StatefulWidget {
@@ -90,6 +90,7 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
           core: widget.core,
           credentialStore: widget.credentialStore,
           initialConversationId: result.conversationId,
+          initialMessageId: result.messageId,
         ),
       ),
     );

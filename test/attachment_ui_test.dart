@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kevera_next/main.dart';
+import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 
 void main() {

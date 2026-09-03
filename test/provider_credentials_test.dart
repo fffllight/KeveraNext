@@ -1,6 +1,6 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kevera_next/provider_credentials.dart';
+import 'package:kevera_next/settings/provider_credentials.dart';
 
 void main() {
   setUp(() {

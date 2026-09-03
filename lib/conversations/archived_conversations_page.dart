@@ -1,0 +1,196 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:kevera_next/chat/chat_page.dart';
+import 'package:kevera_next/conversations/conversation_dialogs.dart';
+import 'package:kevera_next/conversations/conversation_row.dart';
+import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/error.dart';
+
+class ArchivedConversationsPage extends StatefulWidget {
+  const ArchivedConversationsPage({
+    required this.core,
+    required this.credentialStore,
+    super.key,
+  });
+
+  final KeveraCore core;
+  final ProviderCredentialStore credentialStore;
+
+  @override
+  State<ArchivedConversationsPage> createState() =>
+      _ArchivedConversationsPageState();
+}
+
+class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
+  List<ConversationSummaryView> _summaries = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadSummaries());
+  }
+
+  Future<void> _loadSummaries() async {
+    try {
+      final summaries = await widget.core.listConversationSummaries(
+        archived: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _summaries = summaries;
+        _loading = false;
+        _error = null;
+      });
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Could not load archived conversations: $e';
+      });
+    }
+  }
+
+  Future<void> _openChat(String conversationId) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChatPage(
+          core: widget.core,
+          credentialStore: widget.credentialStore,
+          initialConversationId: conversationId,
+        ),
+      ),
+    );
+    if (mounted) {
+      await _loadSummaries();
+    }
+  }
+
+  Future<void> _unarchiveConversation(ConversationSummaryView summary) async {
+    try {
+      await widget.core.setConversationArchived(
+        conversationId: summary.id,
+        archived: false,
+      );
+      await _loadSummaries();
+      _showSnackbar('Conversation unarchived');
+    } on Object catch (e) {
+      _showSnackbar('Could not unarchive conversation: $e');
+    }
+  }
+
+  Future<void> _renameConversation(ConversationSummaryView summary) async {
+    final newTitle = await showRenameConversationDialog(context, summary.title);
+    if (newTitle == null || newTitle == summary.title || !mounted) return;
+    try {
+      await widget.core.renameConversation(
+        conversationId: summary.id,
+        title: newTitle,
+      );
+      await _loadSummaries();
+    } on Object catch (e) {
+      _showSnackbar('Could not rename conversation: $e');
+    }
+  }
+
+  Future<void> _deleteConversation(ConversationSummaryView summary) async {
+    final bool hasToolActivity;
+    try {
+      final impact = await widget.core.inspectMutationImpact(
+        conversationId: summary.id,
+        fromMessageId: null,
+      );
+      hasToolActivity = impact.hasToolActivity;
+    } on Object catch (e) {
+      _showSnackbar(
+        e is CoreError
+            ? 'Could not verify tool activity: ${e.userMessage}'
+            : 'Could not verify tool activity: $e',
+      );
+      return;
+    }
+    if (!mounted) return;
+    final confirmed = await showDeleteConversationDialog(
+      context,
+      summary.title,
+      hasToolActivity: hasToolActivity,
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.core.deleteConversation(conversationId: summary.id);
+      await _loadSummaries();
+      _showSnackbar('Conversation deleted');
+    } on CoreError catch (e) {
+      if (e.kind == CoreErrorKind.conversationBusy) {
+        _showSnackbar('A generation is running. Stop it before deleting.');
+      } else {
+        _showSnackbar('Could not delete conversation: ${e.userMessage}');
+      }
+    } on Object catch (e) {
+      _showSnackbar('Could not delete conversation: $e');
+    }
+  }
+
+  void _showSnackbar(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Archived')),
+      body: _buildBody(theme),
+    );
+  }
+
+  Widget _buildBody(ThemeData theme) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(_error!, textAlign: TextAlign.center),
+        ),
+      );
+    }
+    if (_summaries.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'No archived conversations.',
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: theme.colorScheme.outline,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      itemCount: _summaries.length,
+      separatorBuilder: (_, _) => const Divider(height: 1, indent: 72),
+      itemBuilder: (context, index) {
+        final summary = _summaries[index];
+        return ConversationRow(
+          summary: summary,
+          isArchivedPage: true,
+          onTap: () => _openChat(summary.id),
+          onPinToggle: () {},
+          onRename: () => _renameConversation(summary),
+          onArchiveToggle: () => _unarchiveConversation(summary),
+          onDelete: () => _deleteConversation(summary),
+        );
+      },
+    );
+  }
+}

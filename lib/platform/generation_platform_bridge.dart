@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:kevera_next/generation_presentation.dart';
+import 'package:kevera_next/chat/generation_presentation.dart';
 
 typedef GenerationCancelHandler = void Function(String generationId);
 

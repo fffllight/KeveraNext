@@ -1,0 +1,102 @@
+import 'package:flutter/material.dart';
+import 'package:kevera_next/chat/message_bubble.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+
+class ChatTimeline extends StatelessWidget {
+  const ChatTimeline({
+    required this.scrollController,
+    required this.messages,
+    required this.loading,
+    required this.generating,
+    required this.liveAssistantId,
+    required this.liveReasoning,
+    required this.liveText,
+    required this.liveToolName,
+    required this.liveToolState,
+    required this.liveError,
+    required this.onEdit,
+    required this.onRegenerate,
+    required this.onRetry,
+    required this.onDelete,
+    this.highlightedMessageId,
+    super.key,
+  });
+
+  final ScrollController scrollController;
+  final List<MessageView> messages;
+  final bool loading;
+  final bool generating;
+  final String? liveAssistantId;
+  final String liveReasoning;
+  final String liveText;
+  final String? liveToolName;
+  final ToolStateView? liveToolState;
+  final String? liveError;
+  final String? highlightedMessageId;
+  final ValueChanged<MessageView> onEdit;
+  final ValueChanged<MessageView> onRegenerate;
+  final ValueChanged<MessageView> onRetry;
+  final ValueChanged<MessageView> onDelete;
+
+  int? _findLastAssistantIndex() {
+    for (int i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role == MessageRoleView.assistant) {
+        return i;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (messages.isEmpty && !generating && liveError == null) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Send a message to exercise the Rust generation and persistence loop.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+
+    final actionsEnabled = !generating && !loading;
+    final lastAssistantIndex = _findLastAssistantIndex();
+
+    return ListView.builder(
+      controller: scrollController,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      itemCount: messages.length,
+      itemBuilder: (context, index) {
+        final message = messages[index];
+        return MessageBubble(
+          key: ValueKey(message.id),
+          message: message,
+          liveAssistantId: liveAssistantId,
+          liveReasoning: liveReasoning,
+          liveText: liveText,
+          liveToolName: liveToolName,
+          liveToolState: liveToolState,
+          liveError: liveError,
+          actionsEnabled: actionsEnabled,
+          isLastAssistantMessage: index == lastAssistantIndex,
+          isHighlighted: message.id == highlightedMessageId,
+          onEdit: message.role == MessageRoleView.user
+              ? () => onEdit(message)
+              : null,
+          onRegenerate: message.role == MessageRoleView.assistant
+              ? () => onRegenerate(message)
+              : null,
+          onRetry: message.role == MessageRoleView.assistant
+              ? () => onRetry(message)
+              : null,
+          onDelete: () => onDelete(message),
+        );
+      },
+    );
+  }
+}

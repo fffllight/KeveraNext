@@ -1,0 +1,51 @@
+import 'package:flutter/material.dart';
+import 'package:kevera_next/conversations/conversation_list_page.dart';
+import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+
+class KeveraApp extends StatelessWidget {
+  const KeveraApp({
+    required this.core,
+    required this.credentialStore,
+    super.key,
+  });
+
+  final KeveraCore core;
+  final ProviderCredentialStore credentialStore;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Kevera Next',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff6750a4)),
+        useMaterial3: true,
+      ),
+      home: ConversationListPage(core: core, credentialStore: credentialStore),
+    );
+  }
+}
+
+class KeveraBootstrapFailure extends StatelessWidget {
+  const KeveraBootstrapFailure({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const MaterialApp(
+      home: Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'Kevera could not open local storage. Restart the app to try again.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

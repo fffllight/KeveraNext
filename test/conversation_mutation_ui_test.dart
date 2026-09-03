@@ -4,60 +4,70 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kevera_next/generation_platform_bridge.dart';
-import 'package:kevera_next/main.dart';
-import 'package:kevera_next/provider_credentials.dart';
+import 'package:kevera_next/platform/generation_platform_bridge.dart';
+import 'package:kevera_next/chat/chat_page.dart';
+import 'package:kevera_next/chat/message_bubble.dart';
+import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 
 void main() {
-  testWidgets(
-    'User message shows edit and delete actions and triggers callbacks',
-    (tester) async {
-      var editCalled = false;
-      var deleteCalled = false;
+  testWidgets('User message shows edit and delete actions in context menu', (
+    tester,
+  ) async {
+    var editCalled = false;
+    var deleteCalled = false;
 
-      final message = MessageView(
-        id: 'msg-u1',
-        conversationId: 'conv-1',
-        role: MessageRoleView.user,
-        status: MessageStatusView.complete,
-        parts: const [
-          MessagePartView(kind: MessagePartKindView.text, text: 'Hello world'),
-        ],
-        createdAtMs: 0,
-      );
+    final message = MessageView(
+      id: 'msg-u1',
+      conversationId: 'conv-1',
+      role: MessageRoleView.user,
+      status: MessageStatusView.complete,
+      parts: const [
+        MessagePartView(kind: MessagePartKindView.text, text: 'Hello world'),
+      ],
+      createdAtMs: 0,
+    );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: MessageBubbleForTesting(
-              message: message,
-              actionsEnabled: true,
-              onEdit: () => editCalled = true,
-              onDelete: () => deleteCalled = true,
-            ),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MessageBubbleForTesting(
+            message: message,
+            actionsEnabled: true,
+            onEdit: () => editCalled = true,
+            onDelete: () => deleteCalled = true,
           ),
         ),
-      );
+      ),
+    );
 
-      expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
-      expect(find.byIcon(Icons.refresh), findsNothing);
-      expect(find.byIcon(Icons.replay), findsNothing);
+    // Raw action buttons are not directly exposed on bubble
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+    expect(find.byIcon(Icons.delete_outline), findsNothing);
 
-      await tester.tap(find.byIcon(Icons.edit_outlined));
-      await tester.pump();
-      expect(editCalled, isTrue);
+    // Context menu action button is present
+    expect(find.byTooltip('Message actions'), findsOneWidget);
+    await tester.tap(find.byTooltip('Message actions'));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.delete_outline));
-      await tester.pump();
-      expect(deleteCalled, isTrue);
-    },
-  );
+    expect(find.text('Edit message'), findsOneWidget);
+    expect(find.text('Delete from here'), findsOneWidget);
+    expect(find.text('Regenerate'), findsNothing);
+
+    await tester.tap(find.text('Edit message'));
+    await tester.pumpAndSettle();
+    expect(editCalled, isTrue);
+
+    await tester.tap(find.byTooltip('Message actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete from here'));
+    await tester.pumpAndSettle();
+    expect(deleteCalled, isTrue);
+  });
 
   testWidgets(
-    'Complete assistant message shows regenerate and delete actions',
+    'Complete assistant message shows regenerate and delete actions in context menu',
     (tester) async {
       var regenerateCalled = false;
       var deleteCalled = false;
@@ -82,6 +92,7 @@ void main() {
             body: MessageBubbleForTesting(
               message: message,
               actionsEnabled: true,
+              isLastAssistantMessage: true,
               onRegenerate: () => regenerateCalled = true,
               onDelete: () => deleteCalled = true,
             ),
@@ -89,23 +100,31 @@ void main() {
         ),
       );
 
-      expect(find.byIcon(Icons.refresh), findsOneWidget);
-      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
-      expect(find.byIcon(Icons.edit_outlined), findsNothing);
-      expect(find.byIcon(Icons.replay), findsNothing);
+      expect(find.byIcon(Icons.refresh), findsNothing);
+      expect(find.byIcon(Icons.delete_outline), findsNothing);
 
-      await tester.tap(find.byIcon(Icons.refresh));
-      await tester.pump();
+      expect(find.byTooltip('Message actions'), findsOneWidget);
+      await tester.tap(find.byTooltip('Message actions'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Regenerate'), findsOneWidget);
+      expect(find.text('Delete response'), findsOneWidget);
+      expect(find.text('Edit message'), findsNothing);
+
+      await tester.tap(find.text('Regenerate'));
+      await tester.pumpAndSettle();
       expect(regenerateCalled, isTrue);
 
-      await tester.tap(find.byIcon(Icons.delete_outline));
-      await tester.pump();
+      await tester.tap(find.byTooltip('Message actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete response'));
+      await tester.pumpAndSettle();
       expect(deleteCalled, isTrue);
     },
   );
 
   testWidgets(
-    'Failed, interrupted, and cancelled assistant messages show Retry button',
+    'Failed, interrupted, and cancelled assistant messages show Retry button directly',
     (tester) async {
       for (final status in [
         MessageStatusView.failed,
@@ -141,10 +160,10 @@ void main() {
         );
 
         expect(find.byIcon(Icons.replay), findsOneWidget);
-        expect(find.text('Retry'), findsOneWidget);
+        expect(find.widgetWithText(FilledButton, 'Retry'), findsOneWidget);
         expect(find.byIcon(Icons.refresh), findsNothing);
 
-        await tester.tap(find.byIcon(Icons.replay));
+        await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
         await tester.pump();
         expect(retryCalled, isTrue);
       }
@@ -180,13 +199,8 @@ void main() {
       ),
     );
 
-    final editBtn = tester.widget<IconButton>(
-      find.ancestor(
-        of: find.byIcon(Icons.edit_outlined),
-        matching: find.byType(IconButton),
-      ),
-    );
-    expect(editBtn.onPressed, isNull);
+    expect(find.byTooltip('Message actions'), findsNothing);
+    expect(editCalled, isFalse);
 
     final assistantMsg = MessageView(
       id: 'msg-a1',
@@ -211,14 +225,7 @@ void main() {
       ),
     );
 
-    final regenBtn = tester.widget<IconButton>(
-      find.ancestor(
-        of: find.byIcon(Icons.refresh),
-        matching: find.byType(IconButton),
-      ),
-    );
-    expect(regenBtn.onPressed, isNull);
-    expect(editCalled, isFalse);
+    expect(find.byTooltip('Message actions'), findsNothing);
     expect(regenerateCalled, isFalse);
   });
 
@@ -274,8 +281,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap edit on the user message
-      await tester.tap(find.byIcon(Icons.edit_outlined));
+      // Tap message actions and tap "Edit message"
+      await tester.tap(find.byTooltip('Message actions').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit message'));
       await tester.pumpAndSettle();
 
       expect(find.text('Editing message'), findsOneWidget);
@@ -358,8 +367,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap delete on the user message
-      await tester.tap(find.byIcon(Icons.delete_outline).first);
+      // Tap message actions and tap "Delete from here"
+      await tester.tap(find.byTooltip('Message actions').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete from here'));
       await tester.pumpAndSettle();
 
       // Check dialog content has the tool warning
@@ -434,8 +445,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap delete on the user message
-      await tester.tap(find.byIcon(Icons.delete_outline).first);
+      // Tap message actions and tap "Delete from here"
+      await tester.tap(find.byTooltip('Message actions').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete from here'));
       await tester.pumpAndSettle();
 
       expect(find.text('Delete from here?'), findsOneWidget);
@@ -504,8 +517,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Tap delete on user message
-    await tester.tap(find.byIcon(Icons.delete_outline).first);
+    // Tap message actions and tap "Delete from here"
+    await tester.tap(find.byTooltip('Message actions').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete from here'));
     await tester.pumpAndSettle();
 
     // Deletion dialog must NOT be shown
@@ -568,8 +583,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap edit
-      await tester.tap(find.byIcon(Icons.edit_outlined));
+      // Tap message actions and tap "Edit message"
+      await tester.tap(find.byTooltip('Message actions').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit message'));
       await tester.pumpAndSettle();
 
       expect(find.text('Editing message'), findsOneWidget);

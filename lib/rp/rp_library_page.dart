@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:kevera_next/prompt_settings_page.dart';
+import 'package:kevera_next/rp/prompt_settings_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 

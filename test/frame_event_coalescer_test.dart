@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kevera_next/frame_event_coalescer.dart';
+import 'package:kevera_next/chat/frame_event_coalescer.dart';
 
 void main() {
   testWidgets('coalesces all pending events into the next frame', (
