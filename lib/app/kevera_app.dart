@@ -3,6 +3,8 @@ import 'package:kevera_next/conversations/conversation_list_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 
+import 'package:kevera_next/theme/kevera_theme.dart';
+
 class KeveraApp extends StatelessWidget {
   const KeveraApp({
     required this.core,
@@ -18,10 +20,9 @@ class KeveraApp extends StatelessWidget {
     return MaterialApp(
       title: 'Kevera Next',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff6750a4)),
-        useMaterial3: true,
-      ),
+      theme: KeveraTheme.light(),
+      darkTheme: KeveraTheme.dark(),
+      themeMode: ThemeMode.system,
       home: ConversationListPage(core: core, credentialStore: credentialStore),
     );
   }
