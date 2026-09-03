@@ -41,6 +41,16 @@ impl CoreError {
         }
     }
 
+    pub fn prompt_budget_exceeded(context: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::InvalidInput,
+            user_message:
+                "Prompt 配置超出上下文预算：请提高上下文窗口、降低响应预留或精简 prompt 模块。"
+                    .to_owned(),
+            debug_context: context.into(),
+        }
+    }
+
     pub fn storage(context: impl Into<String>) -> Self {
         Self {
             kind: CoreErrorKind::Storage,

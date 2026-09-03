@@ -1,0 +1,184 @@
+// Functions and constants will be consumed across Task 2 (budget) and Task 5 (assembler).
+#![allow(dead_code)]
+
+use crate::provider::{CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole};
+
+/// Conservative constant for a single image attachment in tokens.
+/// Chosen at the upper bound of mainstream vision models (Gemini ~258, OpenAI high ~850, Claude ~1150).
+pub(crate) const IMAGE_TOKEN_ESTIMATE: u64 = 1024;
+
+/// Conservative framing overhead per canonical message (role, delimiters, name wraps).
+pub(crate) const MESSAGE_OVERHEAD_TOKENS: u64 = 4;
+
+/// Determine whether a character belongs to CJK unified ideographs, extensions, or CJK scripts.
+pub(crate) fn is_cjk(c: char) -> bool {
+    matches!(c,
+        '\u{4E00}'..='\u{9FFF}'   // CJK Unified Ideographs
+        | '\u{3400}'..='\u{4DBF}' // CJK Extension A
+        | '\u{20000}'..='\u{2A6DF}' // CJK Extension B
+        | '\u{F900}'..='\u{FAFF}' // CJK Compatibility Ideographs
+        | '\u{3000}'..='\u{303F}' // CJK Symbols and Punctuation
+        | '\u{FF00}'..='\u{FFEF}' // Halfwidth and Fullwidth Forms
+        | '\u{3040}'..='\u{309F}' // Hiragana
+        | '\u{30A0}'..='\u{30FF}' // Katakana
+        | '\u{AC00}'..='\u{D7AF}' // Hangul Syllables
+    )
+}
+
+/// Conservative token estimation for arbitrary text:
+/// - 1 token per CJK character
+/// - 1 token per 4 non-CJK characters, rounded up
+pub(crate) fn estimate_text_tokens(text: &str) -> u64 {
+    let mut cjk_count = 0u64;
+    let mut non_cjk_count = 0u64;
+
+    for c in text.chars() {
+        if is_cjk(c) {
+            cjk_count += 1;
+        } else {
+            non_cjk_count += 1;
+        }
+    }
+
+    let non_cjk_tokens = if non_cjk_count == 0 {
+        0
+    } else {
+        non_cjk_count.div_ceil(4)
+    };
+
+    cjk_count + non_cjk_tokens
+}
+
+/// Estimate tokens consumed by a canonical message:
+/// text parts + image parts + framing overhead.
+pub(crate) fn estimate_message_tokens(
+    _role: CanonicalMessageRole,
+    parts: &[CanonicalMessagePart],
+) -> u64 {
+    let mut tokens = MESSAGE_OVERHEAD_TOKENS;
+    for part in parts {
+        match part {
+            CanonicalMessagePart::Text(text) => {
+                tokens += estimate_text_tokens(text);
+            }
+            CanonicalMessagePart::Image { .. } => {
+                tokens += IMAGE_TOKEN_ESTIMATE;
+            }
+            CanonicalMessagePart::ToolCall(call) => {
+                let args_str = call.arguments.to_string();
+                tokens += estimate_text_tokens(&call.name)
+                    + estimate_text_tokens(&args_str)
+                    + MESSAGE_OVERHEAD_TOKENS;
+            }
+            CanonicalMessagePart::ToolResult { name, result, .. } => {
+                let result_str = match result {
+                    crate::tool::ToolResult::Success { output } => output.to_string(),
+                    crate::tool::ToolResult::Failure { error } => error.message.clone(),
+                };
+                tokens += estimate_text_tokens(name)
+                    + estimate_text_tokens(&result_str)
+                    + MESSAGE_OVERHEAD_TOKENS;
+            }
+        }
+    }
+    tokens
+}
+
+/// Helper to estimate tokens for a `CanonicalMessage`.
+pub(crate) fn estimate_canonical_message_tokens(message: &CanonicalMessage) -> u64 {
+    estimate_message_tokens(message.role, &message.parts)
+}
+
+/// Helper to estimate a plain message block with text and overhead.
+pub(crate) fn estimate_plain_block_tokens(text: &str) -> u64 {
+    if text.trim().is_empty() {
+        0
+    } else {
+        estimate_text_tokens(text) + MESSAGE_OVERHEAD_TOKENS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_text_is_message_overhead_only() {
+        assert_eq!(estimate_text_tokens(""), 0);
+        let msg = CanonicalMessage {
+            source_message_id: None,
+            role: CanonicalMessageRole::System,
+            parts: vec![CanonicalMessagePart::Text(String::new())],
+        };
+        assert_eq!(estimate_canonical_message_tokens(&msg), 4);
+    }
+
+    #[test]
+    fn latin_text_quarter_ratio() {
+        let text_100_a = "a".repeat(100);
+        assert_eq!(estimate_text_tokens(&text_100_a), 25);
+        let text_101_a = "a".repeat(101);
+        assert_eq!(estimate_text_tokens(&text_101_a), 26);
+    }
+
+    #[test]
+    fn cjk_text_one_per_char() {
+        assert_eq!(estimate_text_tokens("你好世界"), 4);
+        assert_eq!(estimate_text_tokens("こんにちは"), 5);
+        assert_eq!(estimate_text_tokens("안녕하세요"), 5);
+    }
+
+    #[test]
+    fn mixed_text_sums_components() {
+        // "你好 abcd!" -> CJK: 2 ("你好"), non-CJK: 7 (" abcd!") -> 7/4 ceil = 2 -> total 4
+        assert_eq!(estimate_text_tokens("你好 abcd!"), 4);
+    }
+
+    #[test]
+    fn long_conversation_estimate_is_monotonic() {
+        let mut text = String::new();
+        let mut prev = 0;
+        for word in [
+            "Hello", " ", "world", "，", "这是", "一段", "测试", "文本", "!",
+        ] {
+            text.push_str(word);
+            let cur = estimate_text_tokens(&text);
+            assert!(cur >= prev, "estimate must be monotonic: {cur} >= {prev}");
+            prev = cur;
+        }
+    }
+
+    #[test]
+    fn image_part_charges_conservative_constant() {
+        let msg = CanonicalMessage {
+            source_message_id: None,
+            role: CanonicalMessageRole::User,
+            parts: vec![CanonicalMessagePart::Image {
+                asset_id: "img-1".to_owned(),
+                mime_type: "image/png".to_owned(),
+                width: None,
+                height: None,
+            }],
+        };
+        assert_eq!(estimate_canonical_message_tokens(&msg), 1024 + 4);
+    }
+
+    #[test]
+    fn message_with_image_and_text_sums_both() {
+        let msg = CanonicalMessage {
+            source_message_id: None,
+            role: CanonicalMessageRole::User,
+            parts: vec![
+                CanonicalMessagePart::Text("你好世界".to_owned()),
+                CanonicalMessagePart::Image {
+                    asset_id: "img-1".to_owned(),
+                    mime_type: "image/jpeg".to_owned(),
+                    width: Some(1920),
+                    height: Some(1080),
+                },
+            ],
+        };
+        // 4 (text) + 1024 (image) + 4 (overhead) = 1032
+        assert_eq!(estimate_canonical_message_tokens(&msg), 1032);
+    }
+}
