@@ -50,7 +50,6 @@ class FakeInteropCore implements KeveraCore {
 
   bool importCalled = false;
   Uint8List? lastImportBytes;
-  String? lastImportFormat;
   bool exportCalled = false;
   String? lastExportId;
   String? lastExportFormat;
@@ -66,13 +65,9 @@ class FakeInteropCore implements KeveraCore {
   Future<List<PromptPresetSummaryView>> listPromptPresets() async => [];
 
   @override
-  Future<CharacterView> importCharacterCard({
-    required List<int> bytes,
-    required String format,
-  }) async {
+  Future<CharacterView> importCharacterCard({required List<int> bytes}) async {
     importCalled = true;
     lastImportBytes = Uint8List.fromList(bytes);
-    lastImportFormat = format;
 
     if (failImport) {
       throw const CoreError(
@@ -157,7 +152,6 @@ void main() {
 
       // Verify core import called
       expect(core.importCalled, isTrue);
-      expect(core.lastImportFormat, 'json');
       expect(bridge.deletedPaths, contains(sampleCardFile.path));
 
       // Verify imported character rendered in list
@@ -240,6 +234,54 @@ void main() {
 
       expect(bridge.deletedPaths, contains(sampleCardFile.path));
       expect(find.text('Corrupt card payload.'), findsOneWidget);
+    });
+
+    testWidgets('Import PNG without stored card image warns user', (
+      tester,
+    ) async {
+      // A PNG-magic file whose embedded image cannot be stored as an asset:
+      // the import succeeds but the fake core reports no card image asset.
+      final sampleCardFile = File('${tempDir.path}/card.png');
+      sampleCardFile.writeAsBytesSync([
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+        1,
+        2,
+        3,
+        4,
+      ]);
+
+      final core = FakeInteropCore();
+      final bridge = FakeInteropBridge(openDocumentResult: sampleCardFile.path);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RpLibraryPage(core: core, documentBridge: bridge),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('rp_library_overflow_menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Import character card'));
+      await tester.pumpAndSettle();
+
+      expect(core.importCalled, isTrue);
+      // The fake core returns a CharacterView without a card image asset, so
+      // the snackbar must mention the missing card image.
+      expect(
+        find.text(
+          'Character "Imported Hero" imported (card image could not be stored).',
+        ),
+        findsOneWidget,
+      );
+      expect(bridge.deletedPaths, contains(sampleCardFile.path));
     });
   });
 }

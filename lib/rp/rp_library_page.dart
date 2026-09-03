@@ -155,16 +155,31 @@ class _RpLibraryPageState extends State<RpLibraryPage>
       }
       try {
         final file = File(path);
+        // Synchronous read: flutter_test runs in a fake async zone where the
+        // microtask from an async read would not be flushed by pumpAndSettle,
+        // and the 10 MiB import cap keeps the read cheap on the UI isolate.
         final bytes = file.readAsBytesSync();
-        final ext = path.toLowerCase().endsWith('.png') ? 'png' : 'json';
-        final character = await widget.core.importCharacterCard(
-          bytes: bytes,
-          format: ext,
-        );
+        // The bridge sniffs the container format from the PNG magic bytes, so
+        // content URIs without file extensions work as well.
+        final isPng =
+            bytes.length >= 8 &&
+            bytes[0] == 0x89 &&
+            bytes[1] == 0x50 &&
+            bytes[2] == 0x4E &&
+            bytes[3] == 0x47;
+        final character = await widget.core.importCharacterCard(bytes: bytes);
         _loadAll();
         if (mounted) {
+          final lostCardImage = isPng && character.cardImageAssetId == null;
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Character "${character.name}" imported.')),
+            SnackBar(
+              content: Text(
+                lostCardImage
+                    ? 'Character "${character.name}" imported '
+                          '(card image could not be stored).'
+                    : 'Character "${character.name}" imported.',
+              ),
+            ),
           );
         }
       } finally {
