@@ -101,9 +101,20 @@ pub fn enqueue_post_job(
         return Err(CoreError::not_found("Author character not found"));
     }
 
-    // Filter audience to existing characters, excluding the author
+    // Filter audience to existing characters, excluding the author.
+    // If audience_ids is empty, default to all other existing characters.
+    let target_audience: Vec<String> = if audience_ids.is_empty() {
+        let mut stmt = connection.prepare(
+            "SELECT id FROM characters WHERE id != ?1 ORDER BY created_at_ms ASC",
+        )?;
+        let rows = stmt.query_map([character_id], |row| row.get::<_, String>(0))?;
+        rows.filter_map(Result::ok).collect()
+    } else {
+        audience_ids.to_vec()
+    };
+
     let mut valid_audience = Vec::new();
-    for aud_id in audience_ids {
+    for aud_id in &target_audience {
         if aud_id == character_id {
             continue;
         }
@@ -619,6 +630,10 @@ pub fn cancel_job(
         "UPDATE moment_jobs SET state = 'cancelled', finished_at_ms = ?2 WHERE id = ?1",
         params![job_id, now],
     )?;
+    connection.execute(
+        "UPDATE moment_job_steps SET state = 'cancelled' WHERE job_id = ?1 AND state = 'pending'",
+        [job_id],
+    )?;
 
     bump_revision();
     Ok(true)
@@ -909,11 +924,9 @@ impl MomentRunner {
 
     pub fn start(self: &Arc<Self>) {
         let this = Arc::clone(self);
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move {
-                this.run_loop().await;
-            });
-        }
+        self.core.async_handle().spawn(async move {
+            this.run_loop().await;
+        });
     }
 
     pub fn stop(&self) {
@@ -999,6 +1012,7 @@ impl MomentRunner {
             // Spawn execution
             let runner_core = Arc::clone(&self.core);
             let runner_notify = Arc::clone(&self.notify);
+            let runner_cancellations = Arc::clone(&self.cancellations);
             let job_id = step.job_id;
             let character_id = step.character_id;
             let action = step.action;
@@ -1018,7 +1032,14 @@ impl MomentRunner {
                 )
                 .await;
 
-                finish_step(&runner_core, &job_id, &character_id, &action, step_result);
+                finish_step(
+                    &runner_core,
+                    &runner_cancellations,
+                    &job_id,
+                    &character_id,
+                    &action,
+                    step_result,
+                );
                 runner_notify.notify_waiters();
             });
         }
@@ -1068,6 +1089,15 @@ async fn execute_step(
             let payload: PostJobPayload = serde_json::from_str(payload_json)
                 .map_err(|e| CoreError::invalid_input(format!("Bad payload: {e}")))?;
 
+            // Replay protection: if post already exists in database, succeed immediately
+            let existing_post = {
+                let conn = core.storage.lock()?;
+                super::storage::get_post(&conn, &payload.moment_id)?
+            };
+            if let Some(post) = existing_post {
+                return Ok(serde_json::json!({ "body": post.body }).to_string());
+            }
+
             let recent_posts = {
                 let conn = core.storage.lock()?;
                 get_character_recent_posts(&conn, character_id, 5)?
@@ -1113,10 +1143,7 @@ async fn execute_step(
 
             let (post_view, comments) = {
                 let conn = core.storage.lock()?;
-                let feed = super::storage::get_feed(&conn, &settings.user_display_name)?;
-                let pv = feed
-                    .into_iter()
-                    .find(|p| p.id == moment_id)
+                let pv = super::storage::get_post_view(&conn, &moment_id, &settings.user_display_name)?
                     .ok_or_else(|| CoreError::not_found("Moment not found"))?;
                 let cmts = pv.comments.clone();
                 (pv, cmts)
@@ -1231,10 +1258,7 @@ async fn execute_step(
 
             let (post_view, target_reaction) = {
                 let conn = core.storage.lock()?;
-                let feed = super::storage::get_feed(&conn, &settings.user_display_name)?;
-                let pv = feed
-                    .into_iter()
-                    .find(|p| p.id == payload.moment_id)
+                let pv = super::storage::get_post_view(&conn, &payload.moment_id, &settings.user_display_name)?
                     .ok_or_else(|| CoreError::not_found("Moment not found"))?;
                 let target = pv
                     .comments
@@ -1283,10 +1307,7 @@ async fn execute_step(
 
             let (post_view, existing_reaction) = {
                 let conn = core.storage.lock()?;
-                let feed = super::storage::get_feed(&conn, &settings.user_display_name)?;
-                let pv = feed
-                    .into_iter()
-                    .find(|p| p.id == payload.moment_id)
+                let pv = super::storage::get_post_view(&conn, &payload.moment_id, &settings.user_display_name)?
                     .ok_or_else(|| CoreError::not_found("Moment not found"))?;
                 let existing = pv
                     .comments
@@ -1419,6 +1440,7 @@ async fn execute_step(
 
 fn finish_step(
     core: &Arc<CoreInner>,
+    cancellations: &Arc<Mutex<HashMap<String, CancellationToken>>>,
     job_id: &str,
     character_id: &str,
     action: &str,
@@ -1430,6 +1452,7 @@ fn finish_step(
 
     let (step_state, outcome_json, step_error) = match result {
         Ok(out) => ("answered", Some(out), None),
+        Err(err) if err.is_cancelled() => ("cancelled", None, Some(err.to_string())),
         Err(err) => ("failed", None, Some(err.to_string())),
     };
 
@@ -1444,16 +1467,19 @@ fn finish_step(
         params![job_id, character_id, step_state, outcome_json, step_error],
     );
 
-    // If core step failed, fail the job immediately
+    // If core step failed, fail the job immediately (unless already cancelled)
     let is_core_action = action == "post" || action == "outreach";
     if step_state == "failed" && is_core_action {
         let now = now_ms().unwrap_or(0);
         let _ = tx.execute(
-            "UPDATE moment_jobs SET state = 'failed', error = ?2, finished_at_ms = ?3 WHERE id = ?1",
+            "UPDATE moment_jobs SET state = 'failed', error = ?2, finished_at_ms = ?3 WHERE id = ?1 AND state != 'cancelled'",
             params![job_id, step_error, now],
         );
         let _ = tx.commit();
         let _ = prune_finished_jobs(&conn);
+        if let Ok(mut map) = cancellations.lock() {
+            map.remove(job_id);
+        }
         bump_revision();
         return;
     }
@@ -1475,7 +1501,7 @@ fn finish_step(
 
     let all_terminal = steps
         .iter()
-        .all(|(_, st)| st == "answered" || st == "failed");
+        .all(|(_, st)| st == "answered" || st == "failed" || st == "cancelled");
 
     if all_terminal {
         let core_failed = steps
@@ -1483,8 +1509,11 @@ fn finish_step(
             .any(|(act, st)| (act == "post" || act == "outreach") && st == "failed");
         let any_failed = steps.iter().any(|(_, st)| st == "failed");
         let all_failed = steps.iter().all(|(_, st)| st == "failed");
+        let all_cancelled = steps.iter().all(|(_, st)| st == "cancelled");
 
-        let final_state = if core_failed || all_failed {
+        let final_state = if all_cancelled {
+            "cancelled"
+        } else if core_failed || all_failed {
             "failed"
         } else if any_failed {
             "partial"
@@ -1494,9 +1523,12 @@ fn finish_step(
 
         let now = now_ms().unwrap_or(0);
         let _ = tx.execute(
-            "UPDATE moment_jobs SET state = ?2, finished_at_ms = ?3 WHERE id = ?1",
+            "UPDATE moment_jobs SET state = ?2, finished_at_ms = ?3 WHERE id = ?1 AND state != 'cancelled'",
             params![job_id, final_state, now],
         );
+        if let Ok(mut map) = cancellations.lock() {
+            map.remove(job_id);
+        }
     }
 
     let _ = tx.commit();

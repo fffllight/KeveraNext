@@ -62,6 +62,7 @@ pub struct CoreInner {
     provider: Mutex<ActiveProvider>,
     generation_state: Mutex<GenerationState>,
     prompt_budget: Mutex<Option<crate::prompt::budget::PromptBudgetSpec>>,
+    moments_preset_api_key: Mutex<Option<String>>,
 }
 
 struct GenerationState {
@@ -166,7 +167,22 @@ impl CoreInner {
                 storage_degraded: None,
             }),
             prompt_budget: Mutex::new(None),
+            moments_preset_api_key: Mutex::new(None),
         })
+    }
+
+    pub fn async_handle(&self) -> &tokio::runtime::Handle {
+        self.executor.handle()
+    }
+
+    pub fn set_moments_preset_api_key(&self, key: Option<String>) {
+        if let Ok(mut lock) = self.moments_preset_api_key.lock() {
+            *lock = key;
+        }
+    }
+
+    pub fn moments_preset_api_key(&self) -> Option<String> {
+        self.moments_preset_api_key.lock().ok().and_then(|k| k.clone())
     }
 
     pub fn configure_prompt_budget(

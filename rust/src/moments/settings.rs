@@ -28,6 +28,8 @@ pub struct ProviderPreset {
     pub base_url: Option<String>,
     pub api_key: String,
     pub model: String,
+    #[serde(default)]
+    pub allow_insecure_http: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

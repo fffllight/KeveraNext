@@ -134,6 +134,10 @@ impl CoreError {
         }
     }
 
+    pub fn is_cancelled(&self) -> bool {
+        self.kind == CoreErrorKind::Cancelled
+    }
+
     pub fn conversation_busy() -> Self {
         Self {
             kind: CoreErrorKind::ConversationBusy,

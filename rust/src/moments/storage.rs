@@ -85,6 +85,9 @@ pub fn load_settings(connection: &Connection) -> Result<MomentSettings, CoreErro
 pub fn save_settings(connection: &Connection, settings: &MomentSettings) -> Result<(), CoreError> {
     let mut sanitized = settings.clone();
     sanitized.sanitize();
+    if let Some(preset) = &mut sanitized.model_preset {
+        preset.api_key.clear();
+    }
     let json_str = serde_json::to_string(&sanitized)
         .map_err(|e| CoreError::internal(format!("failed to serialize moment settings: {e}")))?;
     save_business_setting(connection, BUSINESS_KEY_MOMENTS, &json_str)?;
@@ -95,7 +98,8 @@ pub fn save_settings(connection: &Connection, settings: &MomentSettings) -> Resu
 pub fn insert_post(connection: &Connection, post: &MomentPost) -> Result<(), CoreError> {
     connection.execute(
         "INSERT INTO moments(id, author_character_id, created_at_ms, body, image_prompt, model, prompt_version)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(id) DO NOTHING",
         params![
             post.id,
             post.author_character_id,
@@ -164,9 +168,16 @@ pub fn insert_reaction(
     connection: &Connection,
     reaction: &MomentReaction,
 ) -> Result<(), CoreError> {
-    connection.execute(
+    let sql = if reaction.kind == "like" {
         "INSERT INTO moment_reactions(id, moment_id, author_character_id, kind, body, reply_to_id, created_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT DO NOTHING"
+    } else {
+        "INSERT INTO moment_reactions(id, moment_id, author_character_id, kind, body, reply_to_id, created_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
+    };
+    connection.execute(
+        sql,
         params![
             reaction.id,
             reaction.moment_id,
@@ -302,12 +313,13 @@ pub fn get_feed(
         return Ok(Vec::new());
     }
 
-    // 2. Fetch all reactions for these posts
+    // 2. Fetch reactions for these posts
     let mut rx_stmt = connection.prepare(
         "SELECT r.id, r.moment_id, r.author_character_id, r.kind, r.body, r.reply_to_id, r.created_at_ms,
                 c.name, c.card_image_asset_id
          FROM moment_reactions r
          LEFT JOIN characters c ON r.author_character_id = c.id
+         WHERE r.moment_id IN (SELECT id FROM moments ORDER BY created_at_ms DESC LIMIT 200)
          ORDER BY r.created_at_ms ASC",
     )?;
 
@@ -442,4 +454,171 @@ pub fn get_feed(
     }
 
     Ok(views)
+}
+
+pub fn get_post_view(
+    connection: &Connection,
+    moment_id: &str,
+    user_display_name: &str,
+) -> Result<Option<MomentPostView>, CoreError> {
+    let mut stmt = connection.prepare(
+        "SELECT m.id, m.author_character_id, m.created_at_ms, m.body, m.image_prompt, m.model, m.prompt_version,
+                c.name, c.card_image_asset_id
+         FROM moments m
+         LEFT JOIN characters c ON m.author_character_id = c.id
+         WHERE m.id = ?1",
+    )?;
+
+    struct RawPost {
+        id: String,
+        author_character_id: Option<String>,
+        created_at_ms: i64,
+        body: String,
+        image_prompt: Option<String>,
+        model: Option<String>,
+        prompt_version: String,
+        char_name: Option<String>,
+        char_asset_id: Option<String>,
+    }
+
+    let post_opt = stmt
+        .query_row([moment_id], |row| {
+            Ok(RawPost {
+                id: row.get(0)?,
+                author_character_id: row.get(1)?,
+                created_at_ms: row.get(2)?,
+                body: row.get(3)?,
+                image_prompt: row.get(4)?,
+                model: row.get(5)?,
+                prompt_version: row.get(6)?,
+                char_name: row.get(7)?,
+                char_asset_id: row.get(8)?,
+            })
+        })
+        .optional()?;
+    drop(stmt);
+
+    let Some(p) = post_opt else {
+        return Ok(None);
+    };
+
+    let mut rx_stmt = connection.prepare(
+        "SELECT r.id, r.moment_id, r.author_character_id, r.kind, r.body, r.reply_to_id, r.created_at_ms,
+                c.name, c.card_image_asset_id
+         FROM moment_reactions r
+         LEFT JOIN characters c ON r.author_character_id = c.id
+         WHERE r.moment_id = ?1
+         ORDER BY r.created_at_ms ASC",
+    )?;
+
+    struct RawReaction {
+        id: String,
+        author_character_id: Option<String>,
+        kind: String,
+        body: String,
+        reply_to_id: Option<String>,
+        created_at_ms: i64,
+        char_name: Option<String>,
+        char_asset_id: Option<String>,
+    }
+
+    let reactions = rx_stmt
+        .query_map([moment_id], |row| {
+            Ok(RawReaction {
+                id: row.get(0)?,
+                author_character_id: row.get(2)?,
+                kind: row.get(3)?,
+                body: row.get(4)?,
+                reply_to_id: row.get(5)?,
+                created_at_ms: row.get(6)?,
+                char_name: row.get(7)?,
+                char_asset_id: row.get(8)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(rx_stmt);
+
+    let mut reaction_author_names = std::collections::HashMap::new();
+    for rx in &reactions {
+        let name = match &rx.author_character_id {
+            Some(_) => rx
+                .char_name
+                .clone()
+                .unwrap_or_else(|| DELETED_CHARACTER_NAME.to_owned()),
+            None => user_display_name.to_owned(),
+        };
+        reaction_author_names.insert(rx.id.clone(), name);
+    }
+
+    let author = match p.author_character_id {
+        Some(cid) => MomentAuthorView::Character {
+            id: cid,
+            name: p
+                .char_name
+                .unwrap_or_else(|| DELETED_CHARACTER_NAME.to_owned()),
+            image_asset_id: p.char_asset_id,
+        },
+        None => MomentAuthorView::User {
+            name: user_display_name.to_owned(),
+        },
+    };
+
+    let mut likes = Vec::new();
+    let mut comments = Vec::new();
+    let mut user_liked = false;
+
+    for r in &reactions {
+        let rx_author = match &r.author_character_id {
+            Some(cid) => MomentAuthorView::Character {
+                id: cid.clone(),
+                name: r
+                    .char_name
+                    .clone()
+                    .unwrap_or_else(|| DELETED_CHARACTER_NAME.to_owned()),
+                image_asset_id: r.char_asset_id.clone(),
+            },
+            None => {
+                if r.kind == "like" {
+                    user_liked = true;
+                }
+                MomentAuthorView::User {
+                    name: user_display_name.to_owned(),
+                }
+            }
+        };
+
+        if r.kind == "like" {
+            likes.push(rx_author);
+        } else if r.kind == "comment" {
+            let reply_to_author = r
+                .reply_to_id
+                .as_ref()
+                .and_then(|id| reaction_author_names.get(id))
+                .cloned();
+
+            comments.push(MomentReactionView {
+                id: r.id.clone(),
+                moment_id: moment_id.to_owned(),
+                author: rx_author,
+                kind: r.kind.clone(),
+                body: r.body.clone(),
+                reply_to_id: r.reply_to_id.clone(),
+                reply_to_author_name: reply_to_author,
+                created_at_ms: r.created_at_ms,
+            });
+        }
+    }
+
+    Ok(Some(MomentPostView {
+        id: p.id,
+        author,
+        created_at_ms: p.created_at_ms,
+        body: p.body,
+        image_prompt: p.image_prompt,
+        model: p.model,
+        prompt_version: p.prompt_version,
+        likes,
+        user_liked,
+        comments,
+    }))
 }

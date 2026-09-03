@@ -107,6 +107,11 @@ pub(crate) fn resolve_provider(
 ) -> Result<(Arc<dyn Provider>, String), CoreError> {
     if let Some(preset) = preset {
         let model = preset.model.trim().to_owned();
+        let api_key = if !preset.api_key.is_empty() {
+            preset.api_key.clone()
+        } else {
+            core.moments_preset_api_key().unwrap_or_default()
+        };
         match preset.kind.as_str() {
             "openai_compatible" => {
                 let config = OpenAiCompatibleConfig {
@@ -114,16 +119,16 @@ pub(crate) fn resolve_provider(
                         .base_url
                         .clone()
                         .unwrap_or_else(|| "https://api.openai.com/v1".to_owned()),
-                    api_key: preset.api_key.clone(),
+                    api_key,
                     model: model.clone(),
-                    allow_insecure_http: true,
+                    allow_insecure_http: preset.allow_insecure_http,
                 };
                 let provider = OpenAiCompatibleProvider::new(config)?;
                 Ok((Arc::new(provider), model))
             }
             "gemini" => {
                 let config = GeminiInteractionsConfig {
-                    api_key: preset.api_key.clone(),
+                    api_key,
                     model: model.clone(),
                 };
                 let provider = match &preset.base_url {

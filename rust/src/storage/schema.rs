@@ -700,6 +700,12 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
          );
          CREATE INDEX IF NOT EXISTS idx_moment_reactions_moment
            ON moment_reactions(moment_id, created_at_ms ASC);
+         CREATE UNIQUE INDEX IF NOT EXISTS idx_moment_reactions_unique_char_like
+           ON moment_reactions(moment_id, author_character_id)
+           WHERE kind = 'like' AND author_character_id IS NOT NULL;
+         CREATE UNIQUE INDEX IF NOT EXISTS idx_moment_reactions_unique_user_like
+           ON moment_reactions(moment_id)
+           WHERE kind = 'like' AND author_character_id IS NULL;
          CREATE TABLE IF NOT EXISTS moment_jobs (
            id TEXT PRIMARY KEY,
            kind TEXT NOT NULL,

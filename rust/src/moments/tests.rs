@@ -264,6 +264,7 @@ async fn engine_complete_once_and_cancellation() {
         base_url: Some("https://api.openai.com/v1".to_string()),
         api_key: "test-key".to_string(),
         model: "gpt-4o-mini".to_string(),
+        allow_insecure_http: true,
     };
     let (_preset_prov, preset_model) =
         super::engine::resolve_provider(&core, Some(&preset)).unwrap();
@@ -877,4 +878,30 @@ fn test_cancel_retry_and_pruning() {
         )
         .unwrap();
     assert_eq!(count, 50);
+}
+
+#[test]
+fn test_runner_starts_from_std_thread_without_ambient_tokio_runtime() {
+    let handle = std::thread::spawn(|| {
+        assert!(tokio::runtime::Handle::try_current().is_err());
+        let temp = tempfile::tempdir().unwrap();
+        let core = crate::api::core::KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
+
+        let character = core.create_character("Alice".to_owned(), "system".to_owned()).unwrap();
+        let job_id = core.create_moment_post_job(character.id, vec![]).unwrap();
+
+        let mut completed = false;
+        for _ in 0..100 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let jobs = core.list_moment_jobs().unwrap();
+            if let Some(job) = jobs.iter().find(|j| j.id == job_id) {
+                if job.state == "done" || job.state == "failed" {
+                    completed = true;
+                    break;
+                }
+            }
+        }
+        assert!(completed, "Job must be processed even when started on std thread without ambient tokio runtime");
+    });
+    handle.join().unwrap();
 }
