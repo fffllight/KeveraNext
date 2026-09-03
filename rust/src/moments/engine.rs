@@ -148,8 +148,8 @@ pub struct ConcurrencyGate {
     running: AtomicUsize,
 }
 
-pub struct ConcurrencyPermit<'a> {
-    gate: &'a ConcurrencyGate,
+pub struct ConcurrencyPermit {
+    gate: Arc<ConcurrencyGate>,
 }
 
 impl ConcurrencyGate {
@@ -163,7 +163,7 @@ impl ConcurrencyGate {
         self.running.load(Ordering::SeqCst)
     }
 
-    pub fn try_acquire(&self, limit: usize) -> Option<ConcurrencyPermit<'_>> {
+    pub fn try_acquire(self: &Arc<Self>, limit: usize) -> Option<ConcurrencyPermit> {
         let mut current = self.running.load(Ordering::SeqCst);
         loop {
             if current >= limit {
@@ -175,14 +175,14 @@ impl ConcurrencyGate {
                 Ordering::SeqCst,
                 Ordering::SeqCst,
             ) {
-                Ok(_) => return Some(ConcurrencyPermit { gate: self }),
+                Ok(_) => return Some(ConcurrencyPermit { gate: Arc::clone(self) }),
                 Err(actual) => current = actual,
             }
         }
     }
 }
 
-impl Drop for ConcurrencyPermit<'_> {
+impl Drop for ConcurrencyPermit {
     fn drop(&mut self) {
         self.gate.running.fetch_sub(1, Ordering::SeqCst);
     }

@@ -63,15 +63,15 @@ pub(super) fn load_parts(
     .collect()
 }
 
-pub(super) fn insert_parts(
-    transaction: &Transaction<'_>,
+pub(crate) fn insert_parts(
+    connection: &Connection,
     message_id: &str,
     parts: &[MessagePart],
 ) -> Result<(), CoreError> {
     for (index, part) in parts.iter().enumerate() {
         let json =
             serde_json::to_string(part).map_err(|error| CoreError::storage(error.to_string()))?;
-        transaction.execute(
+        connection.execute(
             "INSERT INTO message_parts(message_id, part_index, part_json) VALUES (?1, ?2, ?3)",
             params![message_id, index as i64, json],
         )?;

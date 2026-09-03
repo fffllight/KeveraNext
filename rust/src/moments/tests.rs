@@ -1,8 +1,10 @@
-use rusqlite::Connection;
+use std::collections::HashMap;
+
+use rusqlite::{Connection, params};
 
 use super::{
     domain::{MomentAuthorView, MomentPost, MomentReaction},
-    settings::BanterLevel,
+    settings::{BanterLevel, MomentSettings},
     storage::{
         bump_revision, get_character_recent_posts, get_feed, get_post, get_reaction, insert_post,
         insert_reaction, load_settings, save_settings, subscribe_watch, toggle_user_like,
@@ -264,9 +266,10 @@ async fn engine_complete_once_and_cancellation() {
 
 #[test]
 fn concurrency_gate_limits_concurrent_permits() {
+    use std::sync::Arc;
     use super::engine::ConcurrencyGate;
 
-    let gate = ConcurrencyGate::new();
+    let gate = Arc::new(ConcurrencyGate::new());
     assert_eq!(gate.running_count(), 0);
 
     let permit1 = gate.try_acquire(2).expect("permit 1");
@@ -452,3 +455,380 @@ fn parser_fault_tolerance_and_quote_stripping() {
         r#""He said "yes" to me""#
     );
 }
+
+#[tokio::test]
+async fn test_post_and_reactions_jobs_with_runner() {
+    use std::sync::Arc;
+    use super::queue::{MomentRunner, enqueue_post_job, enqueue_reactions_job, list_jobs};
+
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+    let core = Arc::new(CoreInner::new(storage).unwrap());
+
+    // Insert 2 characters
+    {
+        let conn = core.storage.lock().unwrap();
+        conn.execute(
+            "INSERT INTO characters(id, name, definition, created_at_ms, updated_at_ms)
+             VALUES ('c1', 'Alice', 'Creative painter', 1000, 1000),
+                    ('c2', 'Bob', 'Curious photographer', 1000, 1000)",
+            [],
+        )
+        .unwrap();
+    }
+
+    let runner = Arc::new(MomentRunner::new(Arc::clone(&core)));
+    runner.start();
+
+    // 1. Enqueue Post Job
+    let settings = MomentSettings {
+        stagger_enabled: false, // immediate execution in tests
+        ..Default::default()
+    };
+    let job_id = {
+        let conn = core.storage.lock().unwrap();
+        enqueue_post_job(&conn, "c1", &["c2".to_string()], &settings, "deterministic").unwrap()
+    };
+    runner.notify();
+
+    // Wait until job is done
+    let mut done = false;
+    for _ in 0..50 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let conn = core.storage.lock().unwrap();
+        let jobs = list_jobs(&conn, "我").unwrap();
+        if let Some(j) = jobs.iter().find(|j| j.id == job_id) {
+            if j.state == "done" {
+                done = true;
+                assert_eq!(j.steps.len(), 2); // post + comment
+                break;
+            }
+        }
+    }
+    assert!(done, "post job should be done");
+
+    // Verify post and comment landed in feed
+    let feed = {
+        let conn = core.storage.lock().unwrap();
+        super::storage::get_feed(&conn, "我").unwrap()
+    };
+    assert_eq!(feed.len(), 1);
+    assert_eq!(feed[0].comments.len(), 1);
+
+    // 2. Enqueue Reactions Job (invite c1 on the same moment)
+    let moment_id = feed[0].id.clone();
+    let rx_job_id = {
+        let conn = core.storage.lock().unwrap();
+        enqueue_reactions_job(&conn, &moment_id, &["c1".to_string()], &settings, "deterministic").unwrap()
+    };
+    runner.notify();
+
+    let mut rx_done = false;
+    for _ in 0..50 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let conn = core.storage.lock().unwrap();
+        let jobs = list_jobs(&conn, "我").unwrap();
+        if let Some(j) = jobs.iter().find(|j| j.id == rx_job_id) {
+            if j.state == "done" {
+                rx_done = true;
+                break;
+            }
+        }
+    }
+    assert!(rx_done, "reactions job should be done");
+
+    runner.stop();
+}
+
+#[tokio::test]
+async fn test_replies_and_banter_jobs() {
+    use std::sync::Arc;
+    use super::queue::{
+        MomentRunner, enqueue_banter_job, enqueue_replies_job, list_jobs,
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+    let core = Arc::new(CoreInner::new(storage).unwrap());
+
+    // Insert characters
+    {
+        let conn = core.storage.lock().unwrap();
+        conn.execute(
+            "INSERT INTO characters(id, name, definition, created_at_ms, updated_at_ms)
+             VALUES ('c1', 'Alice', 'Creative painter', 1000, 1000),
+                    ('c2', 'Bob', 'Curious photographer', 1000, 1000)",
+            [],
+        )
+        .unwrap();
+
+        // Insert post by c1
+        super::storage::insert_post(
+            &conn,
+            &MomentPost {
+                id: "post-rep".to_string(),
+                author_character_id: Some("c1".to_string()),
+                created_at_ms: 1000,
+                body: "My new painting".to_string(),
+                image_prompt: None,
+                model: None,
+                prompt_version: "v1".to_string(),
+            },
+        )
+        .unwrap();
+
+        // c2 comments on post-rep
+        super::storage::insert_reaction(
+            &conn,
+            &MomentReaction {
+                id: "rx-c2".to_string(),
+                moment_id: "post-rep".to_string(),
+                author_character_id: Some("c2".to_string()),
+                kind: "comment".to_string(),
+                body: "Love the colors!".to_string(),
+                reply_to_id: None,
+                created_at_ms: 1100,
+            },
+        )
+        .unwrap();
+
+        // User comments replying to c2
+        super::storage::insert_reaction(
+            &conn,
+            &MomentReaction {
+                id: "rx-user".to_string(),
+                moment_id: "post-rep".to_string(),
+                author_character_id: None,
+                kind: "comment".to_string(),
+                body: "Agree with you Bob!".to_string(),
+                reply_to_id: Some("rx-c2".to_string()),
+                created_at_ms: 1200,
+            },
+        )
+        .unwrap();
+    }
+
+    let runner = Arc::new(MomentRunner::new(Arc::clone(&core)));
+    runner.start();
+
+    // 1. Trigger replies job: replying to rx-user
+    let settings = MomentSettings::default();
+    let replies_job = {
+        let conn = core.storage.lock().unwrap();
+        enqueue_replies_job(
+            &conn,
+            "post-rep",
+            "rx-user",
+            Some("rx-c2"),
+            &settings,
+            "deterministic",
+        )
+        .unwrap()
+        .expect("replies job enqueued")
+    };
+    runner.notify();
+
+    let mut rep_done = false;
+    for _ in 0..50 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let conn = core.storage.lock().unwrap();
+        let jobs = list_jobs(&conn, "我").unwrap();
+        if let Some(j) = jobs.iter().find(|j| j.id == replies_job) {
+            if j.state == "done" {
+                rep_done = true;
+                break;
+            }
+        }
+    }
+    assert!(rep_done, "replies job should complete");
+
+    // 2. Trigger banter job
+    let banter_job = {
+        let conn = core.storage.lock().unwrap();
+        enqueue_banter_job(&conn, "post-rep", &settings, "deterministic").unwrap()
+    };
+    runner.notify();
+
+    let mut ban_done = false;
+    for _ in 0..50 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let conn = core.storage.lock().unwrap();
+        let jobs = list_jobs(&conn, "我").unwrap();
+        if let Some(j) = jobs.iter().find(|j| j.id == banter_job) {
+            if j.state == "done" {
+                ban_done = true;
+                break;
+            }
+        }
+    }
+    assert!(ban_done, "banter job should complete");
+
+    runner.stop();
+}
+
+#[tokio::test]
+async fn test_regenerate_and_outreach_jobs() {
+    use std::sync::Arc;
+    use super::queue::{
+        MomentRunner, enqueue_outreach_job, enqueue_regenerate_job, list_jobs,
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+    let core = Arc::new(CoreInner::new(storage).unwrap());
+
+    // Insert character and post
+    {
+        let conn = core.storage.lock().unwrap();
+        conn.execute(
+            "INSERT INTO characters(id, name, definition, created_at_ms, updated_at_ms)
+             VALUES ('c1', 'Alice', 'Creative painter', 1000, 1000)",
+            [],
+        )
+        .unwrap();
+
+        super::storage::insert_post(
+            &conn,
+            &MomentPost {
+                id: "post-out".to_string(),
+                author_character_id: Some("c1".to_string()),
+                created_at_ms: 1000,
+                body: "Stargazing tonight".to_string(),
+                image_prompt: None,
+                model: None,
+                prompt_version: "v1".to_string(),
+            },
+        )
+        .unwrap();
+
+        super::storage::insert_reaction(
+            &conn,
+            &MomentReaction {
+                id: "rx-to-regen".to_string(),
+                moment_id: "post-out".to_string(),
+                author_character_id: Some("c1".to_string()),
+                kind: "comment".to_string(),
+                body: "Initial comment".to_string(),
+                reply_to_id: None,
+                created_at_ms: 1100,
+            },
+        )
+        .unwrap();
+    }
+
+    let runner = Arc::new(MomentRunner::new(Arc::clone(&core)));
+    runner.start();
+
+    // 1. Regenerate
+    let settings = MomentSettings::default();
+    let regen_job = {
+        let conn = core.storage.lock().unwrap();
+        enqueue_regenerate_job(&conn, "rx-to-regen", &settings, "deterministic").unwrap()
+    };
+    runner.notify();
+
+    let mut regen_done = false;
+    for _ in 0..50 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let conn = core.storage.lock().unwrap();
+        let jobs = list_jobs(&conn, "我").unwrap();
+        if let Some(j) = jobs.iter().find(|j| j.id == regen_job) {
+            if j.state == "done" {
+                regen_done = true;
+                break;
+            }
+        }
+    }
+    assert!(regen_done, "regenerate job should complete");
+
+    let rx_after = {
+        let conn = core.storage.lock().unwrap();
+        super::storage::get_reaction(&conn, "rx-to-regen").unwrap().unwrap()
+    };
+    assert_ne!(rx_after.body, "Initial comment");
+
+    // 2. Outreach
+    let outreach_job = {
+        let conn = core.storage.lock().unwrap();
+        enqueue_outreach_job(&conn, "post-out", "c1", &settings, "deterministic").unwrap()
+    };
+    runner.notify();
+
+    let mut out_done = false;
+    for _ in 0..50 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let conn = core.storage.lock().unwrap();
+        let jobs = list_jobs(&conn, "我").unwrap();
+        if let Some(j) = jobs.iter().find(|j| j.id == outreach_job) {
+            if j.state == "done" {
+                out_done = true;
+                break;
+            }
+        }
+    }
+    assert!(out_done, "outreach job should complete");
+
+    // Verify conversation was created with message and searchable in FTS
+    let convs = core.storage.list_conversations().unwrap();
+    assert_eq!(convs.len(), 1);
+    assert_eq!(convs[0].character_id.as_deref(), Some("c1"));
+
+    let search_res = core.storage.search("Mock", Some(10)).unwrap();
+    assert!(!search_res.is_empty(), "outreach message should be indexed in FTS");
+
+    runner.stop();
+}
+
+#[test]
+fn test_cancel_retry_and_pruning() {
+    use std::sync::{Arc, Mutex};
+    use super::queue::{cancel_job, enqueue_post_job, prune_finished_jobs, retry_job};
+
+    let conn = create_test_conn();
+    conn.execute(
+        "INSERT INTO characters(id, name, definition, created_at_ms, updated_at_ms)
+         VALUES ('c1', 'Alice', 'Painter', 1000, 1000)",
+        [],
+    )
+    .unwrap();
+
+    let settings = MomentSettings::default();
+    let job_id = enqueue_post_job(&conn, "c1", &[], &settings, "model").unwrap();
+
+    // 1. Cancel
+    let cancels = Arc::new(Mutex::new(HashMap::new()));
+    assert!(cancel_job(&conn, &job_id, &cancels).unwrap());
+
+    let state: String = conn
+        .query_row("SELECT state FROM moment_jobs WHERE id = ?1", [&job_id], |r| r.get(0))
+        .unwrap();
+    assert_eq!(state, "cancelled");
+
+    // 2. Retry only allowed for failed
+    assert!(!retry_job(&conn, &job_id).unwrap(), "cannot retry cancelled job");
+
+    conn.execute("UPDATE moment_jobs SET state = 'failed' WHERE id = ?1", [&job_id]).unwrap();
+    assert!(retry_job(&conn, &job_id).unwrap(), "can retry failed job");
+    let state2: String = conn
+        .query_row("SELECT state FROM moment_jobs WHERE id = ?1", [&job_id], |r| r.get(0))
+        .unwrap();
+    assert_eq!(state2, "queued");
+
+    // 3. Prune > 50 finished jobs
+    for i in 0..60 {
+        let id = format!("j-prune-{i}");
+        conn.execute(
+            "INSERT INTO moment_jobs(id, kind, state, payload_json, model, error, created_at_ms, finished_at_ms)
+             VALUES (?1, 'post', 'done', '{}', 'm', NULL, ?2, ?2)",
+            params![id, 1000 + i],
+        )
+        .unwrap();
+    }
+    prune_finished_jobs(&conn).unwrap();
+
+    let count: i64 = conn
+        .query_row("SELECT COUNT(1) FROM moment_jobs WHERE state = 'done'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 50);
+}
+

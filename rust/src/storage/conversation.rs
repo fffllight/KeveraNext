@@ -154,6 +154,44 @@ impl Storage {
         Ok(())
     }
 
+    pub(crate) fn insert_outreach_message(
+        &self,
+        conversation_id: &str,
+        text: &str,
+    ) -> Result<String, CoreError> {
+        let now = now_ms()?;
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        let max_pos: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(position), 0) FROM messages WHERE conversation_id = ?1",
+            [conversation_id],
+            |row| row.get(0),
+        )?;
+        let next_pos = max_pos + 1;
+        let message_id = Uuid::new_v4().to_string();
+        tx.execute(
+            "INSERT INTO messages(id, conversation_id, generation_id, role, status, position, created_at_ms, variant_group_id, variant_active)
+             VALUES (?1, ?2, NULL, 'assistant', 'complete', ?3, ?4, NULL, 1)",
+            params![message_id, conversation_id, next_pos, now],
+        )?;
+        let parts = vec![MessagePart::Text {
+            text: text.to_owned(),
+        }];
+        super::message::insert_parts(&tx, &message_id, &parts)?;
+        super::search::index_completed_assistant_message_parts(
+            &tx,
+            conversation_id,
+            &message_id,
+            &parts,
+        )?;
+        tx.execute(
+            "UPDATE conversations SET updated_at_ms = ?1, last_activity_at_ms = ?1 WHERE id = ?2",
+            params![now, conversation_id],
+        )?;
+        tx.commit()?;
+        Ok(message_id)
+    }
+
     pub fn set_conversation_pinned(
         &self,
         conversation_id: &str,
