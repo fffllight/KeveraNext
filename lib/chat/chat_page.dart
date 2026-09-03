@@ -16,6 +16,7 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_settings_dialog.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
+import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
 
 class _PendingSubmission {
   const _PendingSubmission({
@@ -967,27 +968,10 @@ class _ChatPageState extends State<ChatPage> {
   Widget build(BuildContext context) {
     final conversation = _conversation;
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              conversation?.title ?? 'Kevera Next',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            if (_characterName != null && _characterName!.isNotEmpty)
-              Text(
-                _characterName!,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-          ],
-        ),
+      extendBodyBehindAppBar: true,
+      appBar: KeAppBar(
+        title: conversation?.title ?? 'Kevera Next',
+        subtitle: _characterName,
         actions: [
           PopupMenuButton<String>(
             enabled: !_generating && !_loading && _conversation != null,

@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:kevera_next/conversations/conversation_list_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/shell/kevera_shell_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
-
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 class KeveraApp extends StatelessWidget {
@@ -23,7 +22,7 @@ class KeveraApp extends StatelessWidget {
       theme: KeveraTheme.light(),
       darkTheme: KeveraTheme.dark(),
       themeMode: ThemeMode.system,
-      home: ConversationListPage(core: core, credentialStore: credentialStore),
+      home: KeveraShellPage(core: core, credentialStore: credentialStore),
     );
   }
 }

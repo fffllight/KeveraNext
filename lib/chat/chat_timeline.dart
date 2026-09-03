@@ -49,14 +49,16 @@ class ChatTimeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final topPadding = MediaQuery.viewPaddingOf(context).top + 60.0;
+
     if (loading) {
       return const Center(child: CircularProgressIndicator());
     }
     if (messages.isEmpty && !generating && liveError == null) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
+          padding: EdgeInsets.fromLTRB(24, topPadding, 24, 24),
+          child: const Text(
             'Send a message to exercise the Rust generation and persistence loop.',
             textAlign: TextAlign.center,
           ),
@@ -69,8 +71,9 @@ class ChatTimeline extends StatelessWidget {
 
     return ListView.builder(
       controller: scrollController,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      padding: EdgeInsets.fromLTRB(12, topPadding, 12, 16),
       itemCount: messages.length,
+
       itemBuilder: (context, index) {
         final message = messages[index];
         return MessageBubble(

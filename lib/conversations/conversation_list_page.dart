@@ -12,6 +12,8 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
 
 class ConversationListPage extends StatefulWidget {
   const ConversationListPage({
@@ -205,10 +207,13 @@ class _ConversationListPageState extends State<ConversationListPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = context.keTokens;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Chats'),
+      extendBodyBehindAppBar: true,
+      appBar: KeAppBar(
+        title: 'Chats',
+        automaticallyImplyLeading: false,
         actions: [
           IconButton(
             tooltip: 'Search',
@@ -280,23 +285,29 @@ class _ConversationListPageState extends State<ConversationListPage> {
           ),
         ],
       ),
-      body: _buildBody(theme),
-      floatingActionButton: FloatingActionButton(
-        tooltip: 'New chat',
-        onPressed: _createNewChat,
-        child: const Icon(Icons.add),
+      body: _buildBody(theme, tokens),
+      floatingActionButton: Padding(
+        padding: EdgeInsets.only(bottom: tokens.sizes.tabHeight + 12),
+        child: FloatingActionButton(
+          tooltip: 'New chat',
+          onPressed: _createNewChat,
+          child: const Icon(Icons.add),
+        ),
       ),
     );
   }
 
-  Widget _buildBody(ThemeData theme) {
+  Widget _buildBody(ThemeData theme, KeTokens tokens) {
+    final topPadding =
+        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 8;
+
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.fromLTRB(24, topPadding, 24, 24),
           child: Text(_error!, textAlign: TextAlign.center),
         ),
       );
@@ -304,7 +315,7 @@ class _ConversationListPageState extends State<ConversationListPage> {
     if (_summaries.isEmpty) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.fromLTRB(24, topPadding, 24, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -333,6 +344,12 @@ class _ConversationListPageState extends State<ConversationListPage> {
     }
 
     return ListView.separated(
+      padding: EdgeInsets.fromLTRB(
+        0,
+        topPadding,
+        0,
+        tokens.sizes.tabHeight + 36,
+      ),
       itemCount: _summaries.length,
       separatorBuilder: (_, _) => const Divider(height: 1, indent: 72),
       itemBuilder: (context, index) {

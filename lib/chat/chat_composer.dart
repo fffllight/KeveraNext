@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/theme/glass/ke_glass_surface.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
 
 class RetainedAsset {
@@ -50,27 +51,16 @@ class ChatComposer extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
     final colors = tokens.colors;
-    final isDark = colors.isDark;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF14171A) : Colors.white,
-        border: Border(
-          top: BorderSide(
-            color: colors.separator.withValues(alpha: 0.3),
-            width: 0.5,
-          ),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isDark ? const Color(0x33000000) : const Color(0x0A000000),
-            blurRadius: 8,
-            offset: const Offset(0, -2),
-          ),
-        ],
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        tokens.spacing.md,
+        tokens.spacing.xs,
+        tokens.spacing.md,
+        MediaQuery.viewPaddingOf(context).bottom + tokens.spacing.xs,
       ),
-      child: SafeArea(
-        top: false,
+      child: KeGlassSurface(
+        role: KeGlassRole.composer,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1,0 +1,79 @@
+import 'package:flutter/material.dart';
+import 'package:kevera_next/conversations/conversation_list_page.dart';
+import 'package:kevera_next/rp/rp_library_page.dart';
+import 'package:kevera_next/search/local_search_page.dart';
+import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/settings/settings_page.dart';
+import 'package:kevera_next/shell/ke_tab_bar.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+
+/// The root 4-tab shell of Kevera Next with floating Liquid Glass navigation.
+
+class KeveraShellPage extends StatefulWidget {
+  const KeveraShellPage({
+    super.key,
+    required this.core,
+    required this.credentialStore,
+  });
+
+  final KeveraCore core;
+  final ProviderCredentialStore credentialStore;
+
+  @override
+  State<KeveraShellPage> createState() => _KeveraShellPageState();
+}
+
+class _KeveraShellPageState extends State<KeveraShellPage> {
+  int _currentIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      extendBody: true,
+      body: IndexedStack(
+        index: _currentIndex,
+        children: [
+          ConversationListPage(
+            core: widget.core,
+            credentialStore: widget.credentialStore,
+          ),
+          RpLibraryPage(core: widget.core),
+          LocalSearchPage(
+            core: widget.core,
+            credentialStore: widget.credentialStore,
+          ),
+          SettingsPage(
+            core: widget.core,
+            credentialStore: widget.credentialStore,
+          ),
+        ],
+      ),
+      bottomNavigationBar: KeTabBar(
+        currentIndex: _currentIndex,
+        items: const [
+          KeTabItem(
+            label: 'Chats',
+            icon: Icons.chat_bubble_outline,
+            selectedIcon: Icons.chat_bubble,
+          ),
+          KeTabItem(
+            label: 'RP Library',
+            icon: Icons.auto_stories_outlined,
+            selectedIcon: Icons.auto_stories,
+          ),
+          KeTabItem(
+            label: 'Search',
+            icon: Icons.search_outlined,
+            selectedIcon: Icons.search,
+          ),
+          KeTabItem(
+            label: 'Settings',
+            icon: Icons.settings_outlined,
+            selectedIcon: Icons.settings,
+          ),
+        ],
+        onSelected: (index) => setState(() => _currentIndex = index),
+      ),
+    );
+  }
+}
