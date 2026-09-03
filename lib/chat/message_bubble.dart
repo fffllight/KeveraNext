@@ -7,6 +7,7 @@ import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/chat/widgets/ke_markdown.dart';
 import 'package:kevera_next/chat/widgets/reasoning_drawer.dart';
 import 'package:kevera_next/chat/widgets/tool_run_card.dart';
+import 'package:kevera_next/settings/display_settings_scope.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
 
@@ -268,6 +269,7 @@ class MessageBubble extends StatelessWidget {
     final tokens = context.keTokens;
     final colors = tokens.colors;
     final isDark = colors.isDark;
+    final display = DisplaySettingsScope.of(context);
 
     final isUser = message.role == MessageRoleView.user;
     final isLive = message.id == liveAssistantId;
@@ -284,7 +286,15 @@ class MessageBubble extends StatelessWidget {
         ReasoningDrawer(text: liveReasoning, isLive: true),
       if (isLive && liveToolName != null && liveToolState != null)
         ToolRunCard(name: liveToolName!, isLive: true),
-      if (isLive && liveText.isNotEmpty) KeMarkdown(data: liveText),
+      if (isLive && liveText.isNotEmpty)
+        display.markdownAssistant
+            ? KeMarkdown(data: liveText)
+            : SelectableText(
+                liveText,
+                style: tokens.typography.body.copyWith(
+                  color: tokens.colors.textPrimary,
+                ),
+              ),
       if (isLive && liveError != null) _ErrorPart(text: liveError!),
       if (isLive &&
           liveReasoning.isEmpty &&
@@ -474,7 +484,7 @@ class MessageBubble extends StatelessWidget {
     final tokens = context.keTokens;
 
     return switch (part.kind) {
-      MessagePartKindView.text => KeMarkdown(data: part.text ?? ''),
+      MessagePartKindView.text => _buildTextPart(context, part.text ?? ''),
       MessagePartKindView.nativeReasoning ||
       MessagePartKindView.taggedDraft => ReasoningDrawer(text: part.text ?? ''),
       MessagePartKindView.error => _ErrorPart(text: part.text ?? 'Error'),
@@ -507,6 +517,19 @@ class MessageBubble extends StatelessWidget {
       MessagePartKindView.toolCall ||
       MessagePartKindView.toolResult => const SizedBox.shrink(),
     };
+  }
+
+  Widget _buildTextPart(BuildContext context, String text) {
+    final display = DisplaySettingsScope.of(context);
+    final isUser = message.role == MessageRoleView.user;
+    final useMarkdown =
+        isUser ? display.markdownUser : display.markdownAssistant;
+    if (useMarkdown) return KeMarkdown(data: text);
+    final tokens = context.keTokens;
+    return SelectableText(
+      text,
+      style: tokens.typography.body.copyWith(color: tokens.colors.textPrimary),
+    );
   }
 
   Widget _buildImagePart(BuildContext context, MessagePartView part) {

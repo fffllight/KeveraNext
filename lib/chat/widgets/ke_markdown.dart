@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import '../../settings/display_settings_scope.dart';
 import '../../theme/tokens/ke_tokens.dart';
 
 /// Markdown renderer styled with KeTokens.
@@ -152,6 +153,7 @@ class KeCodeBlock extends StatefulWidget {
 
 class _KeCodeBlockState extends State<KeCodeBlock> {
   bool _copied = false;
+  bool _expanded = false;
   Timer? _resetTimer;
 
   @override
@@ -176,8 +178,25 @@ class _KeCodeBlockState extends State<KeCodeBlock> {
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
     final colors = tokens.colors;
+    final display = DisplaySettingsScope.of(context);
 
     final displayLang = widget.language.isEmpty ? 'code' : widget.language;
+
+    final lines = widget.code.split('\n');
+    final threshold = display.autoCollapseCodeBlock
+        ? display.autoCollapseCodeBlockLines.toInt()
+        : null;
+    final shouldCollapse = threshold != null && lines.length > threshold;
+    final shown = shouldCollapse && !_expanded
+        ? lines.take(threshold).join('\n')
+        : widget.code;
+
+    final codeStyle = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 13,
+      height: 1.45,
+      color: colors.textPrimary,
+    );
 
     return Container(
       margin: EdgeInsets.symmetric(vertical: tokens.spacing.sm),
@@ -253,19 +272,56 @@ class _KeCodeBlockState extends State<KeCodeBlock> {
             ),
           ),
           // Code Content
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.all(tokens.spacing.md),
-            child: SelectableText(
-              widget.code,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 13,
-                height: 1.45,
-                color: colors.textPrimary,
+          if (display.codeBlockWrap)
+            Padding(
+              padding: EdgeInsets.all(tokens.spacing.md),
+              child: SelectableText(
+                shown,
+                style: codeStyle,
+              ),
+            )
+          else
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.all(tokens.spacing.md),
+              child: SelectableText(
+                shown,
+                style: codeStyle,
               ),
             ),
-          ),
+          if (shouldCollapse)
+            InkWell(
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  tokens.spacing.md,
+                  0,
+                  tokens.spacing.md,
+                  tokens.spacing.sm,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _expanded
+                          ? Icons.keyboard_arrow_up
+                          : Icons.keyboard_arrow_down,
+                      size: 14,
+                      color: colors.textSecondary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      _expanded
+                          ? 'Collapse'
+                          : 'Expand ${lines.length - threshold} more lines',
+                      style: tokens.typography.caption.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );

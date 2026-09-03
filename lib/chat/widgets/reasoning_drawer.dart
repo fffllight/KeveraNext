@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../settings/display_settings_scope.dart';
 import '../../theme/tokens/ke_tokens.dart';
+import 'ke_markdown.dart';
 
 /// An animated, collapsible Thinking/Reasoning card.
 class ReasoningDrawer extends StatefulWidget {
@@ -37,6 +39,7 @@ class _ReasoningDrawerState extends State<ReasoningDrawer>
     final tokens = context.keTokens;
     final colors = tokens.colors;
     final isDark = colors.isDark;
+    final display = DisplaySettingsScope.of(context);
 
     return Container(
       margin: EdgeInsets.only(bottom: tokens.spacing.sm),
@@ -119,14 +122,16 @@ class _ReasoningDrawerState extends State<ReasoningDrawer>
                 tokens.spacing.md,
                 tokens.spacing.sm,
               ),
-              child: SelectableText(
-                widget.text,
-                style: tokens.typography.subheadline.copyWith(
-                  color: colors.textSecondary,
-                  fontStyle: FontStyle.italic,
-                  height: 1.45,
-                ),
-              ),
+              child: display.markdownReasoning
+                  ? KeMarkdown(data: widget.text, selectable: true)
+                  : SelectableText(
+                      widget.text,
+                      style: tokens.typography.subheadline.copyWith(
+                        color: colors.textSecondary,
+                        fontStyle: FontStyle.italic,
+                        height: 1.45,
+                      ),
+                    ),
             ),
             secondChild: const SizedBox.shrink(),
           ),
