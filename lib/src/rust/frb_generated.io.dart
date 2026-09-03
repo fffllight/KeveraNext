@@ -86,6 +86,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CoreError dco_decode_box_autoadd_core_error(dynamic raw);
 
   @protected
+  DisplaySettings dco_decode_box_autoadd_display_settings(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -131,6 +134,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CustomPromptModuleView dco_decode_custom_prompt_module_view(dynamic raw);
+
+  @protected
+  DisplaySettings dco_decode_display_settings(dynamic raw);
 
   @protected
   ExampleDialogueRoleView dco_decode_example_dialogue_role_view(dynamic raw);
@@ -485,6 +491,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CoreError sse_decode_box_autoadd_core_error(SseDeserializer deserializer);
 
   @protected
+  DisplaySettings sse_decode_box_autoadd_display_settings(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -542,6 +553,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CustomPromptModuleView sse_decode_custom_prompt_module_view(
     SseDeserializer deserializer,
   );
+
+  @protected
+  DisplaySettings sse_decode_display_settings(SseDeserializer deserializer);
 
   @protected
   ExampleDialogueRoleView sse_decode_example_dialogue_role_view(
@@ -1008,6 +1022,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_display_settings(
+    DisplaySettings self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -1079,6 +1099,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_custom_prompt_module_view(
     CustomPromptModuleView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_display_settings(
+    DisplaySettings self,
     SseSerializer serializer,
   );
 
