@@ -6,7 +6,6 @@ import 'package:kevera_next/conversations/archived_conversations_page.dart';
 import 'package:kevera_next/conversations/backup_restore_dialogs.dart';
 import 'package:kevera_next/conversations/conversation_dialogs.dart';
 import 'package:kevera_next/conversations/conversation_row.dart';
-import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/search/local_search_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
@@ -224,17 +223,6 @@ class _ConversationListPageState extends State<ConversationListPage> {
             tooltip: 'Archived chats',
             onPressed: _openArchived,
             icon: const Icon(Icons.archive_outlined),
-          ),
-          IconButton(
-            tooltip: 'RP Library',
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => RpLibraryPage(core: widget.core),
-                ),
-              );
-            },
-            icon: const Icon(Icons.auto_stories_outlined),
           ),
           PopupMenuButton<String>(
             tooltip: 'Backup and restore',

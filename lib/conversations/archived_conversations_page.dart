@@ -7,6 +7,8 @@ import 'package:kevera_next/conversations/conversation_row.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class ArchivedConversationsPage extends StatefulWidget {
   const ArchivedConversationsPage({
@@ -143,21 +145,27 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = context.keTokens;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Archived')),
-      body: _buildBody(theme),
+      extendBodyBehindAppBar: true,
+      appBar: const KeAppBar(title: 'Archived'),
+      body: _buildBody(theme, tokens),
     );
   }
 
-  Widget _buildBody(ThemeData theme) {
+  Widget _buildBody(ThemeData theme, KeTokens tokens) {
+    final topPadding =
+        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 8;
+    final bottomPadding = MediaQuery.viewPaddingOf(context).bottom + 24;
+
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.fromLTRB(24, topPadding, 24, 24),
           child: Text(_error!, textAlign: TextAlign.center),
         ),
       );
@@ -165,7 +173,7 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
     if (_summaries.isEmpty) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.fromLTRB(24, topPadding, 24, 24),
           child: Text(
             'No archived conversations.',
             style: theme.textTheme.titleMedium?.copyWith(
@@ -177,6 +185,7 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
     }
 
     return ListView.separated(
+      padding: EdgeInsets.fromLTRB(0, topPadding, 0, bottomPadding),
       itemCount: _summaries.length,
       separatorBuilder: (_, _) => const Divider(height: 1, indent: 72),
       itemBuilder: (context, index) {
