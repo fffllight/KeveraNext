@@ -1,6 +1,7 @@
 pub mod api;
 pub mod asset;
 pub mod backup;
+pub mod card;
 mod context_projection;
 pub mod domain;
 pub mod error;

@@ -33,6 +33,14 @@ impl CoreError {
         }
     }
 
+    pub fn card_parse(message: impl Into<String>, context: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::InvalidInput,
+            user_message: message.into(),
+            debug_context: context.into(),
+        }
+    }
+
     pub fn storage(context: impl Into<String>) -> Self {
         Self {
             kind: CoreErrorKind::Storage,

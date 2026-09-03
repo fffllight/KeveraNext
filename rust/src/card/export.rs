@@ -1,0 +1,268 @@
+use std::{fs, path::Path};
+
+use serde_json::json;
+
+use crate::{
+    card::{
+        import::CardFileFormat,
+        merge::{merge_card, synthesize_card},
+        png_text,
+    },
+    error::CoreError,
+    storage::Storage,
+};
+
+pub fn export_character_card(
+    storage: &Storage,
+    character_id: &str,
+    format: CardFileFormat,
+    dest_path: &Path,
+) -> Result<(), CoreError> {
+    let character = storage
+        .get_character(character_id)?
+        .ok_or_else(|| CoreError::not_found("Character not found for export"))?;
+
+    let raw_opt = storage.get_character_card_raw(character_id)?;
+    let merged_val = match raw_opt {
+        Some(raw_bytes) => {
+            let raw_val: serde_json::Value =
+                serde_json::from_slice(&raw_bytes).unwrap_or_else(|_| json!({}));
+            merge_card(&raw_val, &character)
+        }
+        None => synthesize_card(&character),
+    };
+
+    if let Some(parent) = dest_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+
+    match format {
+        CardFileFormat::Json => {
+            let json_str = serde_json::to_string_pretty(&merged_val)
+                .map_err(|e| CoreError::internal(format!("Failed to serialize card JSON: {e}")))?;
+            fs::write(dest_path, json_str)?;
+        }
+        CardFileFormat::Png => {
+            let base_image_bytes = if let Some(ref asset_id) = character.card_image_asset_id {
+                match storage.get_asset(asset_id)? {
+                    Some(asset) => {
+                        let full_path = storage.asset_store().resolve_path(&asset.relative_path)?;
+                        fs::read(&full_path).unwrap_or_else(|_| png_text::MINIMAL_PNG.to_vec())
+                    }
+                    None => png_text::MINIMAL_PNG.to_vec(),
+                }
+            } else {
+                png_text::MINIMAL_PNG.to_vec()
+            };
+
+            let ccv3_json_bytes = serde_json::to_vec(&merged_val)
+                .map_err(|e| CoreError::internal(format!("Failed to serialize card JSON: {e}")))?;
+
+            let mut chara_val = merged_val.clone();
+            chara_val["spec"] = json!("chara_card_v2");
+            chara_val["spec_version"] = json!("2.0");
+            let chara_json_bytes = serde_json::to_vec(&chara_val)
+                .map_err(|e| CoreError::internal(format!("Failed to serialize chara JSON: {e}")))?;
+
+            let output_png = png_text::write_card_dual_chunks(
+                &base_image_bytes,
+                &chara_json_bytes,
+                &ccv3_json_bytes,
+            )?;
+            fs::write(dest_path, output_png)?;
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::card::{import::import_character_card, parse::parse_card};
+
+    const V3_RAW: &str = r#"{"spec":"chara_card_v3","spec_version":"3.0","data":{
+        "name":"Sera","description":"A guard","personality":"brave","scenario":"night",
+        "first_mes":"Halt!","alternate_greetings":["Who goes?"],
+        "unknown_future_field":{"preserved":true},"fav":true,"chat":"chat_123.json"},
+        "avatar":"sera.png","chat":"chat_123.json","fav":true}"#;
+
+    #[test]
+    fn roundtrip_json_preserves_unknown_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+
+        let imported =
+            import_character_card(&storage, V3_RAW.as_bytes(), CardFileFormat::Json).unwrap();
+        let _ = storage
+            .update_character(&imported.character_id, "Sera Renamed", "Still a guard")
+            .unwrap();
+
+        let export_path = dir.path().join("exported.json");
+        export_character_card(
+            &storage,
+            &imported.character_id,
+            CardFileFormat::Json,
+            &export_path,
+        )
+        .unwrap();
+
+        let exported_bytes = fs::read(&export_path).unwrap();
+        let parsed = parse_card(&exported_bytes).unwrap();
+        assert_eq!(parsed.name, "Sera Renamed");
+        assert_eq!(
+            parsed.raw["data"]["unknown_future_field"]["preserved"],
+            true
+        );
+        assert_eq!(parsed.raw["spec"], "chara_card_v3");
+        assert_eq!(parsed.raw["spec_version"], "3.0");
+        assert_eq!(parsed.raw["name"], "Sera Renamed");
+    }
+
+    #[test]
+    fn roundtrip_png_preserves_image_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+
+        let input_png = png_text::write_card_chunk(
+            png_text::MINIMAL_PNG,
+            "ccv3",
+            br#"{"spec":"chara_card_v3","spec_version":"3.0","data":{"name":"Visual"}}"#,
+        )
+        .unwrap();
+
+        let imported = import_character_card(&storage, &input_png, CardFileFormat::Png).unwrap();
+
+        let export_path = dir.path().join("exported.png");
+        export_character_card(
+            &storage,
+            &imported.character_id,
+            CardFileFormat::Png,
+            &export_path,
+        )
+        .unwrap();
+
+        let exported_png = fs::read(&export_path).unwrap();
+        let (kw, chunk_json) = png_text::read_card_chunk(&exported_png).unwrap();
+        assert_eq!(kw, "ccv3");
+        let parsed = parse_card(&chunk_json).unwrap();
+        assert_eq!(parsed.name, "Visual");
+
+        // Verify IDAT chunk data is preserved
+        let extract_idat = |bytes: &[u8]| -> Vec<u8> {
+            let mut offset = 8;
+            while offset + 12 <= bytes.len() {
+                let len =
+                    u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
+                let chunk_type = &bytes[offset + 4..offset + 8];
+                if chunk_type == b"IDAT" {
+                    return bytes[offset + 8..offset + 8 + len].to_vec();
+                }
+                offset += 12 + len;
+            }
+            panic!("No IDAT found");
+        };
+
+        assert_eq!(extract_idat(&input_png), extract_idat(&exported_png));
+    }
+
+    #[test]
+    fn export_edits_name_merges_into_raw() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+
+        let imported =
+            import_character_card(&storage, V3_RAW.as_bytes(), CardFileFormat::Json).unwrap();
+        storage
+            .update_character(&imported.character_id, "New Name", "New Def")
+            .unwrap();
+
+        let export_path = dir.path().join("test.json");
+        export_character_card(
+            &storage,
+            &imported.character_id,
+            CardFileFormat::Json,
+            &export_path,
+        )
+        .unwrap();
+
+        let content: serde_json::Value =
+            serde_json::from_slice(&fs::read(&export_path).unwrap()).unwrap();
+        assert_eq!(content["data"]["name"], "New Name");
+        assert_eq!(content["name"], "New Name");
+    }
+
+    #[test]
+    fn export_json_stamps_v3_envelope() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+
+        let v2_raw = r#"{"spec":"chara_card_v2","spec_version":"2.0","data":{"name":"V2Card","description":"Desc"}}"#;
+        let imported =
+            import_character_card(&storage, v2_raw.as_bytes(), CardFileFormat::Json).unwrap();
+
+        let export_path = dir.path().join("stamped.json");
+        export_character_card(
+            &storage,
+            &imported.character_id,
+            CardFileFormat::Json,
+            &export_path,
+        )
+        .unwrap();
+
+        let content: serde_json::Value =
+            serde_json::from_slice(&fs::read(&export_path).unwrap()).unwrap();
+        assert_eq!(content["spec"], "chara_card_v3");
+        assert_eq!(content["spec_version"], "3.0");
+        assert_eq!(content["name"], "V2Card");
+    }
+
+    #[test]
+    fn export_character_without_raw_synthesizes_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+
+        let character = storage
+            .create_character("NativeHero", "Native definition")
+            .unwrap();
+
+        let export_path = dir.path().join("native.json");
+        export_character_card(&storage, &character.id, CardFileFormat::Json, &export_path).unwrap();
+
+        let content: serde_json::Value =
+            serde_json::from_slice(&fs::read(&export_path).unwrap()).unwrap();
+        assert_eq!(content["spec"], "chara_card_v3");
+        assert_eq!(content["spec_version"], "3.0");
+        assert_eq!(content["data"]["name"], "NativeHero");
+        assert_eq!(content["data"]["description"], "Native definition");
+    }
+
+    #[test]
+    fn export_strips_private_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+
+        let imported =
+            import_character_card(&storage, V3_RAW.as_bytes(), CardFileFormat::Json).unwrap();
+
+        let export_path = dir.path().join("stripped.json");
+        export_character_card(
+            &storage,
+            &imported.character_id,
+            CardFileFormat::Json,
+            &export_path,
+        )
+        .unwrap();
+
+        let content: serde_json::Value =
+            serde_json::from_slice(&fs::read(&export_path).unwrap()).unwrap();
+        assert!(content.get("chat").is_none());
+        assert!(content.get("avatar").is_none());
+        assert!(content.get("fav").is_none());
+        assert!(content["data"].get("chat").is_none());
+        assert!(content["data"].get("avatar").is_none());
+        assert!(content["data"].get("fav").is_none());
+    }
+}
