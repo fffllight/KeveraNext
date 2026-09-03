@@ -4,7 +4,10 @@ import 'package:kevera_next/src/rust/api/core.dart';
 
 abstract class AlbumRepository {
   Future<List<AlbumBucketView>> loadBuckets({bool includeUploads = false});
-  Future<List<AlbumPhotoView>> loadPhotos(String? characterId, {bool includeUploads = false});
+  Future<List<AlbumPhotoView>> loadPhotos(
+    String? characterId, {
+    bool includeUploads = false,
+  });
   Future<Uint8List> loadPhotoBytes(String assetId);
   Future<AssetView?> getAsset(String assetId);
   Future<void> setHidden(String assetId, bool hidden);
@@ -21,8 +24,13 @@ class CoreAlbumRepository implements AlbumRepository {
       _core.albumBuckets(includeUploads: includeUploads);
 
   @override
-  Future<List<AlbumPhotoView>> loadPhotos(String? characterId, {bool includeUploads = false}) =>
-      _core.albumPhotos(characterId: characterId, includeUploads: includeUploads);
+  Future<List<AlbumPhotoView>> loadPhotos(
+    String? characterId, {
+    bool includeUploads = false,
+  }) => _core.albumPhotos(
+    characterId: characterId,
+    includeUploads: includeUploads,
+  );
 
   @override
   Future<Uint8List> loadPhotoBytes(String assetId) =>

@@ -268,9 +268,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      currentPhoto.origin == 'generated'
-                          ? 'AI生成'
-                          : '发送图片',
+                      currentPhoto.origin == 'generated' ? 'AI生成' : '发送图片',
                       style: const TextStyle(color: Colors.white, fontSize: 11),
                     ),
                   ),

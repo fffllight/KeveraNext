@@ -12,7 +12,9 @@ class FakeAlbumRepository implements AlbumRepository {
   List<AlbumPhotoView> photos = [];
 
   @override
-  Future<List<AlbumBucketView>> loadBuckets({bool includeUploads = false}) async => [];
+  Future<List<AlbumBucketView>> loadBuckets({
+    bool includeUploads = false,
+  }) async => [];
 
   @override
   Future<List<AlbumPhotoView>> loadPhotos(

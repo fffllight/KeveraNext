@@ -11,7 +11,9 @@ class FakeAlbumRepository implements AlbumRepository {
   final Set<String> hiddenAssets = {};
 
   @override
-  Future<List<AlbumBucketView>> loadBuckets({bool includeUploads = false}) async => [];
+  Future<List<AlbumBucketView>> loadBuckets({
+    bool includeUploads = false,
+  }) async => [];
 
   @override
   Future<List<AlbumPhotoView>> loadPhotos(

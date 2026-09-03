@@ -101,8 +101,9 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                 onTap: () async {
                   Navigator.of(bottomSheetContext).pop();
                   try {
-                    final asset =
-                        await widget.repository.getAsset(photo.assetId);
+                    final asset = await widget.repository.getAsset(
+                      photo.assetId,
+                    );
                     if (asset == null) {
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -119,22 +120,22 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                     final filename =
                         'kevera_${photo.assetId.substring(0, 8.clamp(0, photo.assetId.length))}.$ext';
                     final bridge =
-                        widget.documentBridge ?? DocumentPlatformBridge.instance;
+                        widget.documentBridge ??
+                        DocumentPlatformBridge.instance;
                     final saved = await bridge.saveImageToGallery(
                       sourcePath: asset.displayPath,
                       filename: filename,
                       mimeType: asset.mimeType,
                     );
                     if (saved && mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('已保存到相册')),
-                      );
+                      ScaffoldMessenger.of(
+                        context,
+                      ).showSnackBar(const SnackBar(content: Text('已保存到相册')));
                     }
                   } catch (e) {
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('保存失败: $e')),
-                      );
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text('保存失败: $e')));
                     }
                   }
                 },
@@ -146,9 +147,8 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                   Navigator.of(bottomSheetContext).pop();
                   await widget.repository.setHidden(photo.assetId, true);
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('照片已隐藏')),
-                    );
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(const SnackBar(content: Text('照片已隐藏')));
                     _loadPhotos();
                   }
                 },

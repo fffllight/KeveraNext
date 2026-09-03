@@ -79,9 +79,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
       final msg = report.materializedImages > BigInt.zero
           ? '成功恢复 ${report.materializedImages} 张生成图片'
           : '未发现待恢复的历史图片';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg)),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       await _loadBuckets();
     } catch (e) {
       if (mounted) {
