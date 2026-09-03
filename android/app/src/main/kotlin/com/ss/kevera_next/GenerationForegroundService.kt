@@ -146,5 +146,15 @@ class GenerationForegroundService : Service() {
                 !payload.terminal
             }
         }
+
+        fun teardown(context: Context) {
+            try {
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                manager?.cancel(NOTIFICATION_ID)
+                val stopIntent = Intent(context, GenerationForegroundService::class.java)
+                context.stopService(stopIntent)
+            } catch (_: Exception) {
+            }
+        }
     }
 }
