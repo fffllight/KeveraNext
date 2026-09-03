@@ -46,6 +46,9 @@ pub struct Character {
     pub id: String,
     pub name: String,
     pub definition: String,
+    pub first_message: Option<String>,
+    pub alternate_greetings: Vec<String>,
+    pub card_image_asset_id: Option<String>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
 }

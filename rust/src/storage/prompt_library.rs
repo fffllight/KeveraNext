@@ -153,45 +153,68 @@ impl Storage {
     }
 
     // --- Character CRUD ---
-    pub fn create_character(&self, name: &str, definition: &str) -> Result<Character, CoreError> {
+    pub fn create_character_full(
+        &self,
+        name: &str,
+        definition: &str,
+        first_message: Option<String>,
+        alternate_greetings: Vec<String>,
+        card_image_asset_id: Option<String>,
+    ) -> Result<Character, CoreError> {
         let name = validate_entity_name(name, "Character")?;
         let id = Uuid::new_v4().to_string();
         let now = now_ms()?;
-        let character = Character {
-            id: id.clone(),
-            name,
-            definition: definition.to_owned(),
-            created_at_ms: now,
-            updated_at_ms: now,
-        };
+        let greetings_json =
+            serde_json::to_string(&alternate_greetings).unwrap_or_else(|_| "[]".to_string());
         self.lock()?.execute(
-            "INSERT INTO characters(id, name, definition, created_at_ms, updated_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO characters(id, name, definition, first_message, alternate_greetings_json, card_image_asset_id, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
-                character.id,
-                character.name,
-                character.definition,
-                character.created_at_ms,
-                character.updated_at_ms
+                id,
+                name,
+                definition,
+                first_message,
+                greetings_json,
+                card_image_asset_id,
+                now,
+                now
             ],
         )?;
-        Ok(character)
+        Ok(Character {
+            id,
+            name,
+            definition: definition.to_owned(),
+            first_message,
+            alternate_greetings,
+            card_image_asset_id,
+            created_at_ms: now,
+            updated_at_ms: now,
+        })
+    }
+
+    pub fn create_character(&self, name: &str, definition: &str) -> Result<Character, CoreError> {
+        self.create_character_full(name, definition, None, Vec::new(), None)
     }
 
     pub fn list_characters(&self) -> Result<Vec<Character>, CoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(
-            "SELECT id, name, definition, created_at_ms, updated_at_ms
+            "SELECT id, name, definition, first_message, alternate_greetings_json, card_image_asset_id, created_at_ms, updated_at_ms
              FROM characters
              ORDER BY updated_at_ms DESC, created_at_ms DESC, name ASC, id ASC",
         )?;
         let rows = statement.query_map([], |row| {
+            let greetings_json: String = row.get(4)?;
+            let alternate_greetings = serde_json::from_str(&greetings_json).unwrap_or_default();
             Ok(Character {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 definition: row.get(2)?,
-                created_at_ms: row.get(3)?,
-                updated_at_ms: row.get(4)?,
+                first_message: row.get(3)?,
+                alternate_greetings,
+                card_image_asset_id: row.get(5)?,
+                created_at_ms: row.get(6)?,
+                updated_at_ms: row.get(7)?,
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
@@ -200,21 +223,68 @@ impl Storage {
     pub fn get_character(&self, id: &str) -> Result<Option<Character>, CoreError> {
         self.lock()?
             .query_row(
-                "SELECT id, name, definition, created_at_ms, updated_at_ms
+                "SELECT id, name, definition, first_message, alternate_greetings_json, card_image_asset_id, created_at_ms, updated_at_ms
                  FROM characters WHERE id = ?1",
                 [id],
                 |row| {
+                    let greetings_json: String = row.get(4)?;
+                    let alternate_greetings =
+                        serde_json::from_str(&greetings_json).unwrap_or_default();
                     Ok(Character {
                         id: row.get(0)?,
                         name: row.get(1)?,
                         definition: row.get(2)?,
-                        created_at_ms: row.get(3)?,
-                        updated_at_ms: row.get(4)?,
+                        first_message: row.get(3)?,
+                        alternate_greetings,
+                        card_image_asset_id: row.get(5)?,
+                        created_at_ms: row.get(6)?,
+                        updated_at_ms: row.get(7)?,
                     })
                 },
             )
             .optional()
             .map_err(Into::into)
+    }
+
+    pub fn update_character_full(
+        &self,
+        id: &str,
+        name: &str,
+        definition: &str,
+        first_message: Option<String>,
+        alternate_greetings: Vec<String>,
+    ) -> Result<Character, CoreError> {
+        let name = validate_entity_name(name, "Character")?;
+        let now = now_ms()?;
+        let greetings_json =
+            serde_json::to_string(&alternate_greetings).unwrap_or_else(|_| "[]".to_string());
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        let changed = tx.execute(
+            "UPDATE characters
+             SET name = ?2, definition = ?3, first_message = ?4, alternate_greetings_json = ?5, updated_at_ms = ?6
+             WHERE id = ?1",
+            params![id, name, definition, first_message, greetings_json, now],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::not_found("Character not found."));
+        }
+        let (card_image_asset_id, created_at_ms) = tx.query_row(
+            "SELECT card_image_asset_id, created_at_ms FROM characters WHERE id = ?1",
+            [id],
+            |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?)),
+        )?;
+        tx.commit()?;
+        Ok(Character {
+            id: id.to_owned(),
+            name,
+            definition: definition.to_owned(),
+            first_message,
+            alternate_greetings,
+            card_image_asset_id,
+            created_at_ms,
+            updated_at_ms: now,
+        })
     }
 
     pub fn update_character(
@@ -236,16 +306,28 @@ impl Storage {
         if changed == 0 {
             return Err(CoreError::not_found("Character not found."));
         }
-        let created_at_ms = tx.query_row(
-            "SELECT created_at_ms FROM characters WHERE id = ?1",
+        let (first_message, greetings_json, card_image_asset_id, created_at_ms) = tx.query_row(
+            "SELECT first_message, alternate_greetings_json, card_image_asset_id, created_at_ms
+             FROM characters WHERE id = ?1",
             [id],
-            |row| row.get(0),
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            },
         )?;
         tx.commit()?;
+        let alternate_greetings = serde_json::from_str(&greetings_json).unwrap_or_default();
         Ok(Character {
             id: id.to_owned(),
             name,
             definition: definition.to_owned(),
+            first_message,
+            alternate_greetings,
+            card_image_asset_id,
             created_at_ms,
             updated_at_ms: now,
         })
@@ -256,12 +338,26 @@ impl Storage {
             .get_character(id)?
             .ok_or_else(|| CoreError::not_found("Character not found."))?;
         let copy_name = format!("{} Copy", existing.name);
-        self.create_character(&copy_name, &existing.definition)
+        let new_char = self.create_character_full(
+            &copy_name,
+            &existing.definition,
+            existing.first_message,
+            existing.alternate_greetings,
+            existing.card_image_asset_id,
+        )?;
+        if let Some(raw) = self.get_character_card_raw(id)? {
+            self.set_character_card_raw(&new_char.id, raw)?;
+        }
+        Ok(new_char)
     }
 
     pub fn delete_character(&self, id: &str) -> Result<(), CoreError> {
         let mut connection = self.lock()?;
         let tx = connection.transaction()?;
+        tx.execute(
+            "DELETE FROM character_card_raw WHERE character_id = ?1",
+            [id],
+        )?;
         tx.execute(
             "UPDATE conversations SET character_id = NULL WHERE character_id = ?1",
             [id],
@@ -271,6 +367,63 @@ impl Storage {
             return Err(CoreError::not_found("Character not found."));
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    pub fn set_character_card_raw(
+        &self,
+        character_id: &str,
+        raw_bytes: Vec<u8>,
+    ) -> Result<(), CoreError> {
+        self.set_character_card_raw_with_format(character_id, &raw_bytes, "json")
+    }
+
+    pub fn set_character_card_raw_with_format(
+        &self,
+        character_id: &str,
+        raw_bytes: &[u8],
+        format: &str,
+    ) -> Result<(), CoreError> {
+        let now = now_ms()?;
+        let raw_json = String::from_utf8(raw_bytes.to_vec())
+            .unwrap_or_else(|_| String::from_utf8_lossy(raw_bytes).into_owned());
+        self.lock()?.execute(
+            "INSERT INTO character_card_raw (character_id, raw_json, imported_at_ms, format)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(character_id) DO UPDATE SET
+                raw_json = excluded.raw_json,
+                imported_at_ms = excluded.imported_at_ms,
+                format = excluded.format",
+            params![character_id, raw_json, now, format],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_character_card_raw(&self, character_id: &str) -> Result<Option<Vec<u8>>, CoreError> {
+        let connection = self.lock()?;
+        let result = connection
+            .query_row(
+                "SELECT raw_json FROM character_card_raw WHERE character_id = ?1",
+                [character_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        Ok(result.map(|s| s.into_bytes()))
+    }
+
+    pub fn set_character_image_asset_id(
+        &self,
+        id: &str,
+        asset_id: Option<&str>,
+    ) -> Result<(), CoreError> {
+        let now = now_ms()?;
+        let count = self.lock()?.execute(
+            "UPDATE characters SET card_image_asset_id = ?2, updated_at_ms = ?3 WHERE id = ?1",
+            params![id, asset_id, now],
+        )?;
+        if count == 0 {
+            return Err(CoreError::not_found("Character not found."));
+        }
         Ok(())
     }
 

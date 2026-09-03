@@ -196,6 +196,40 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
         )?;
     }
 
+    let mut char_stmt = connection.prepare("PRAGMA table_info(characters)")?;
+    let char_cols = char_stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<HashSet<String>, _>>()?;
+    drop(char_stmt);
+
+    if !char_cols.contains("first_message") {
+        connection.execute(
+            "ALTER TABLE characters ADD COLUMN first_message TEXT NULL",
+            [],
+        )?;
+    }
+    if !char_cols.contains("alternate_greetings_json") {
+        connection.execute(
+            "ALTER TABLE characters ADD COLUMN alternate_greetings_json TEXT NOT NULL DEFAULT '[]'",
+            [],
+        )?;
+    }
+    if !char_cols.contains("card_image_asset_id") {
+        connection.execute(
+            "ALTER TABLE characters ADD COLUMN card_image_asset_id TEXT NULL REFERENCES assets(id) ON DELETE SET NULL",
+            [],
+        )?;
+    }
+
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS character_card_raw (
+           character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+           raw_json TEXT NOT NULL,
+           imported_at_ms INTEGER NOT NULL,
+           format TEXT NOT NULL
+         );",
+    )?;
+
     let has_old_prompt_config: bool = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='prompt_configuration')",
         [],

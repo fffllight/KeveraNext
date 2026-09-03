@@ -192,6 +192,76 @@ impl AssetStore {
         })
     }
 
+    pub fn import_bytes(
+        &self,
+        bytes: &[u8],
+        original_file_name: Option<String>,
+    ) -> Result<Asset, CoreError> {
+        let total_bytes = bytes.len() as u64;
+        if total_bytes == 0 {
+            return Err(CoreError::invalid_input("Image bytes cannot be empty."));
+        }
+        if total_bytes > MAX_IMAGE_BYTES {
+            return Err(CoreError::invalid_input(format!(
+                "Image size ({total_bytes} bytes) exceeds the limit of {MAX_IMAGE_BYTES} bytes."
+            )));
+        }
+
+        let temp_id = Uuid::new_v4().to_string();
+        let temp_filename = format!(".tmp_{temp_id}");
+        let temp_path = self.assets_dir.join(&temp_filename);
+        let guard = TempFileGuard::new(&temp_path);
+
+        fs::write(&temp_path, bytes)
+            .map_err(|e| CoreError::storage(format!("could not write temp asset file: {e}")))?;
+
+        let (mime_type, ext) = sniff_image_format(&temp_path)?;
+
+        let dimensions = imagesize::size(&temp_path).map_err(|e| {
+            CoreError::invalid_input(format!("Could not read image dimensions: {e}"))
+        })?;
+        if dimensions.width == 0 || dimensions.height == 0 {
+            return Err(CoreError::invalid_input("Image dimensions cannot be zero."));
+        }
+        if dimensions.width > MAX_IMAGE_DIMENSION as usize
+            || dimensions.height > MAX_IMAGE_DIMENSION as usize
+        {
+            return Err(CoreError::invalid_input(format!(
+                "Image dimensions ({}x{}) exceed the maximum supported dimension of {MAX_IMAGE_DIMENSION}x{MAX_IMAGE_DIMENSION}.",
+                dimensions.width, dimensions.height
+            )));
+        }
+
+        let mut hasher = Sha256::new();
+        hasher.update(bytes);
+        let sha256_hex = format!("{:x}", hasher.finalize());
+        let asset_id = Uuid::new_v4().to_string();
+        let asset_filename = format!("{asset_id}.{ext}");
+        let final_path = self.assets_dir.join(&asset_filename);
+
+        fs::rename(&temp_path, &final_path)
+            .map_err(|e| CoreError::storage(format!("could not finalize asset file: {e}")))?;
+        guard.disarm();
+
+        let relative_path = format!("assets/{asset_filename}");
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| CoreError::internal(format!("system clock error: {e}")))?
+            .as_millis() as i64;
+
+        Ok(Asset {
+            id: asset_id,
+            mime_type: mime_type.to_owned(),
+            byte_size: total_bytes,
+            width: dimensions.width as u32,
+            height: dimensions.height as u32,
+            sha256: sha256_hex,
+            relative_path,
+            original_file_name,
+            created_at_ms: now,
+        })
+    }
+
     pub fn resolve_path(&self, relative_path: &str) -> Result<PathBuf, CoreError> {
         let clean_path = relative_path.trim();
         if clean_path.is_empty() || clean_path.contains("..") {

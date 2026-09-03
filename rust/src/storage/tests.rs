@@ -953,6 +953,84 @@ fn character_crud_and_cascade_null() {
 }
 
 #[test]
+fn character_card_migration_and_roundtrip() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let c = storage.create_character("Hero", "Courageous").unwrap();
+    assert_eq!(c.first_message, None);
+    assert!(c.alternate_greetings.is_empty());
+
+    let updated = storage
+        .update_character_full(
+            &c.id,
+            "Hero",
+            "Braver",
+            Some("Halt!".to_owned()),
+            vec!["Who?".to_owned()],
+        )
+        .unwrap();
+    assert_eq!(updated.first_message.as_deref(), Some("Halt!"));
+    assert_eq!(updated.alternate_greetings, vec!["Who?".to_owned()]);
+
+    let loaded = storage.get_character(&c.id).unwrap().unwrap();
+    assert_eq!(loaded.first_message.as_deref(), Some("Halt!"));
+    assert_eq!(loaded.alternate_greetings, vec!["Who?".to_owned()]);
+
+    let asset_id = Uuid::new_v4().to_string();
+    storage
+        .lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO assets (id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms)
+             VALUES (?1, 'image/png', 67, 1, 1, 'mock_sha', 'assets/mock.png', 'card.png', 0)",
+            [&asset_id],
+        )
+        .unwrap();
+    storage
+        .set_character_image_asset_id(&c.id, Some(&asset_id))
+        .unwrap();
+    let loaded = storage.get_character(&c.id).unwrap().unwrap();
+    assert_eq!(
+        loaded.card_image_asset_id.as_deref(),
+        Some(asset_id.as_str())
+    );
+
+    storage
+        .set_character_card_raw(&c.id, br#"{"spec":"chara_card_v3"}"#.to_vec())
+        .unwrap();
+    assert_eq!(
+        storage.get_character_card_raw(&c.id).unwrap().unwrap(),
+        br#"{"spec":"chara_card_v3"}"#.to_vec()
+    );
+}
+
+#[test]
+fn character_raw_deleted_with_character() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let c = storage.create_character("Hero", "Courageous").unwrap();
+    storage
+        .set_character_card_raw(&c.id, br#"{"spec":"chara_card_v3"}"#.to_vec())
+        .unwrap();
+    assert!(storage.get_character_card_raw(&c.id).unwrap().is_some());
+
+    storage.delete_character(&c.id).unwrap();
+    assert!(storage.get_character_card_raw(&c.id).unwrap().is_none());
+}
+
+#[test]
+fn migration_adds_columns_idempotent() {
+    let directory = tempfile::tempdir().unwrap();
+    {
+        let _storage = Storage::open(directory.path()).unwrap();
+    }
+    {
+        let _reopened = Storage::open(directory.path()).unwrap();
+    }
+}
+
+#[test]
 fn persona_crud_and_cascade_null() {
     let directory = tempfile::tempdir().unwrap();
     let storage = Storage::open(directory.path()).unwrap();
