@@ -37,15 +37,18 @@ class DisplaySettingsController extends ChangeNotifier {
   DisplaySettings _settings = _initial();
   bool _loaded = false;
 
+  /// Tail of the serialized write queue (see [_update]).
+  Future<void> _pending = Future<void>.value();
+
   static DisplaySettings _initial() => const DisplaySettings(
-        themeMode: 'system',
-        markdownUser: true,
-        markdownReasoning: false,
-        markdownAssistant: true,
-        autoCollapseCodeBlock: false,
-        autoCollapseCodeBlockLines: 2,
-        codeBlockWrap: false,
-      );
+    themeMode: 'system',
+    markdownUser: true,
+    markdownReasoning: false,
+    markdownAssistant: true,
+    autoCollapseCodeBlock: false,
+    autoCollapseCodeBlockLines: 2,
+    codeBlockWrap: false,
+  );
 
   DisplaySettings get settings => _settings;
   bool get loaded => _loaded;
@@ -73,14 +76,14 @@ class DisplaySettingsController extends ChangeNotifier {
   }
 
   Future<void> setThemeMode(ThemeMode mode) => _update(
-        (s) => s.copyWith(
-          themeMode: switch (mode) {
-            ThemeMode.light => 'light',
-            ThemeMode.dark => 'dark',
-            _ => 'system',
-          },
-        ),
-      );
+    (s) => s.copyWith(
+      themeMode: switch (mode) {
+        ThemeMode.light => 'light',
+        ThemeMode.dark => 'dark',
+        _ => 'system',
+      },
+    ),
+  );
 
   Future<void> setMarkdownUser(bool v) =>
       _update((s) => s.copyWith(markdownUser: v));
@@ -100,7 +103,19 @@ class DisplaySettingsController extends ChangeNotifier {
   Future<void> setCodeBlockWrap(bool v) =>
       _update((s) => s.copyWith(codeBlockWrap: v));
 
-  Future<void> _update(DisplaySettings Function(DisplaySettings) mutate) async {
+  Future<void> _update(DisplaySettings Function(DisplaySettings) mutate) {
+    // Serialize updates: without this, a failed write's rollback could
+    // restore a snapshot taken before a concurrent update's optimistic
+    // change, clobbering it in memory while it was already persisted.
+    final task = _pending.then((_) => _applyUpdate(mutate));
+    // Keep the chain alive even when a task fails.
+    _pending = task.catchError((Object _) {});
+    return task;
+  }
+
+  Future<void> _applyUpdate(
+    DisplaySettings Function(DisplaySettings) mutate,
+  ) async {
     final old = _settings;
     final next = mutate(old);
     if (next == old) return;

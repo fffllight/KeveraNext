@@ -15,6 +15,11 @@ class FakeDisplayCore implements KeveraCore {
   Object? throwOnGet;
   int setCallCount = 0;
 
+  /// When > 0, the next [setDisplaySettings] calls fail (decrementing).
+  /// Unlike [throwOnSet] this gates a specific write regardless of when the
+  /// serialized write queue actually invokes it.
+  int failNextWrites = 0;
+
   @override
   Future<DisplaySettings> getDisplaySettings() async {
     if (throwOnGet != null) throw throwOnGet!;
@@ -24,6 +29,10 @@ class FakeDisplayCore implements KeveraCore {
   @override
   Future<void> setDisplaySettings({required DisplaySettings settings}) async {
     setCallCount++;
+    if (failNextWrites > 0) {
+      failNextWrites--;
+      throw Exception('Disk error');
+    }
     if (throwOnSet != null) throw throwOnSet!;
     _stored = settings;
   }
@@ -120,6 +129,29 @@ void main() {
       expect(notifyCount, 0);
       expect(core.setCallCount, 0);
     });
+
+    test('failed write rollback does not clobber a concurrent update', () async {
+      final core = FakeDisplayCore(defaultSettings);
+      final controller = DisplaySettingsController(core);
+      await controller.load();
+
+      // A: starts first, its write fails. (codeBlockWrap default is false,
+      // so flipping to true is a real change.)
+      core.failNextWrites = 1;
+      final a = controller.setCodeBlockWrap(true);
+      // B: starts while A's write is still in flight, its write succeeds.
+      final b = controller.setMarkdownUser(false);
+
+      await a;
+      await b;
+
+      // A's change rolled back...
+      expect(controller.settings.codeBlockWrap, isFalse);
+      // ...but B's optimistic change must survive in memory (it is persisted).
+      expect(controller.settings.markdownUser, isFalse);
+      expect(core._stored.markdownUser, isFalse);
+      expect(core._stored.codeBlockWrap, isFalse);
+    });
   });
 
   group('DisplaySettings UI', () {
@@ -179,6 +211,54 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(DisplaySettingsPage), findsOneWidget);
+    });
+
+    testWidgets('external settings change syncs threshold field safely', (
+      tester,
+    ) async {
+      final core = FakeDisplayCore(defaultSettings);
+      final controller = DisplaySettingsController(core);
+      await controller.load();
+
+      final exceptions = <FlutterErrorDetails>[];
+      final previousOnError = FlutterError.onError;
+      FlutterError.onError = exceptions.add;
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: DisplaySettingsPage(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // External change while the page is open and the field is unfocused
+        // (e.g. rollback after a failed write elsewhere).
+        await controller.setAutoCollapseCodeBlockLines(7);
+        await tester.pumpAndSettle();
+
+        final field = find.byType(TextField);
+        expect(field, findsOneWidget);
+        expect(
+          (field.evaluate().single.widget as TextField).controller?.text,
+          '7',
+        );
+
+        // Framework contract: setting the controller text from within an
+        // ancestor builder only marks descendants dirty (legal same-frame
+        // rebuild); this guards against regressions raising build-phase
+        // exceptions or dropping the sync.
+        expect(
+          exceptions.where(
+            (e) =>
+                e.toString().contains('markNeedsBuild') ||
+                e.toString().contains('called during build'),
+          ),
+          isEmpty,
+        );
+      } finally {
+        FlutterError.onError = previousOnError;
+      }
     });
   });
 }
