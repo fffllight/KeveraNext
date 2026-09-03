@@ -64,4 +64,137 @@ void main() {
       expect(find.text('System Prompt'), findsNothing);
     },
   );
+
+  testWidgets(
+    'PromptPresetEditorPage renders layout cards and opens edit dialog on tap',
+    (tester) async {
+      final samplePreset = PromptPresetView(
+        id: 'preset-1',
+        name: 'Fantasy RP',
+        systemPrompt: 'You are a wise mage.',
+        scenario: 'A dusty library.',
+        exampleDialogue: const [
+          ExampleDialogueTurnView(
+            role: ExampleDialogueRoleView.user,
+            content: 'Hello traveler',
+          ),
+        ],
+        customModules: const [
+          CustomPromptModuleView(
+            id: 'mod-1',
+            name: 'Spellbook Lore',
+            content: 'Contains ancient spells.',
+            enabled: true,
+            order: 0,
+            role: PromptModuleRoleView.assistant,
+            placement: PromptModulePlacementView.inChat,
+            injectionDepth: 2,
+            triggers: ['fireball', 'teleport'],
+          ),
+        ],
+        layout: const [
+          PromptLayoutEntryView(
+            entryKind: LayoutEntryKindView.anchor,
+            entryId: 'system',
+            position: 0,
+            enabled: true,
+          ),
+          PromptLayoutEntryView(
+            entryKind: LayoutEntryKindView.anchor,
+            entryId: 'scenario',
+            position: 1,
+            enabled: true,
+          ),
+          PromptLayoutEntryView(
+            entryKind: LayoutEntryKindView.module,
+            entryId: 'mod-1',
+            position: 2,
+            enabled: true,
+          ),
+          PromptLayoutEntryView(
+            entryKind: LayoutEntryKindView.anchor,
+            entryId: 'chat_history',
+            position: 3,
+            enabled: true,
+          ),
+        ],
+        isDefault: false,
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      );
+
+      final core = _MockEditorCore(preset: samplePreset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PromptPresetEditorPage(core: core, presetId: 'preset-1'),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // 验证预设名称
+      expect(find.text('Edit Preset: Fantasy RP'), findsOneWidget);
+
+      // 验证卡片与标签
+      expect(find.text('System Prompt'), findsOneWidget);
+      expect(find.text('Scenario'), findsOneWidget);
+      expect(find.text('Spellbook Lore'), findsOneWidget);
+      expect(find.text('Chat History'), findsOneWidget);
+
+      // 验证 Module 的徽标：Assistant, In-Chat, Triggers
+      expect(find.text('Assistant'), findsOneWidget);
+      expect(find.text('In-Chat (D=2)'), findsOneWidget);
+      expect(find.text('Triggers (2)'), findsOneWidget);
+
+      // 点击 System Prompt 卡片，打开多行文本弹窗
+      await tester.tap(find.text('System Prompt'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.widgetWithText(AlertDialog, 'System Prompt'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        findsOneWidget,
+      );
+
+      // 点击 Cancel 关闭弹窗
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+
+      // 点击 Add Custom Prompt 按钮，打开新增自定义提示词弹窗
+      await tester.tap(find.byTooltip('Add custom prompt'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Add custom prompt'), findsOneWidget);
+      expect(find.text('Placement'), findsOneWidget);
+      expect(find.text('Trigger words (optional)'), findsOneWidget);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    },
+  );
+}
+
+class _MockEditorCore implements KeveraCore {
+  _MockEditorCore({required this.preset});
+
+  PromptPresetView preset;
+
+  @override
+  Future<PromptPresetView?> getPromptPreset({required String id}) async =>
+      preset;
+
+  @override
+  Future<PromptPresetView> updatePromptPreset({
+    required String id,
+    required PromptPresetInput input,
+  }) async => preset;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
