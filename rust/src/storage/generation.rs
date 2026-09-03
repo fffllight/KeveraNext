@@ -1,7 +1,11 @@
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
-use super::{Storage, message::insert_parts, now_ms};
+use super::{
+    Storage,
+    message::{insert_parts, reindex_message_attachments},
+    now_ms,
+};
 use crate::{
     asset::Asset,
     domain::{GenerationStatus, MessagePart, MessageRole, MessageStatus},
@@ -82,8 +86,8 @@ impl Storage {
         for asset in attachments {
             transaction.execute(
                 "INSERT OR IGNORE INTO assets(
-                   id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                   id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms, origin
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'upload')",
                 params![
                     asset.id,
                     asset.mime_type,
@@ -132,6 +136,7 @@ impl Storage {
             });
         }
         insert_parts(&transaction, &user_message_id, &user_parts)?;
+        reindex_message_attachments(&transaction, &user_message_id, conversation_id, &user_parts)?;
         super::search::index_user_message_parts(
             &transaction,
             conversation_id,
@@ -386,6 +391,12 @@ impl Storage {
                         params![assistant_message_id, MessageStatus::Complete.as_str()],
                     )?;
                     let all_parts = super::message::load_parts(&transaction, assistant_message_id)?;
+                    reindex_message_attachments(
+                        &transaction,
+                        assistant_message_id,
+                        &conversation_id,
+                        &all_parts,
+                    )?;
                     super::search::index_completed_assistant_message_parts(
                         &transaction,
                         &conversation_id,
@@ -434,6 +445,12 @@ impl Storage {
                     [assistant_message_id],
                 )?;
                 insert_parts(&transaction, assistant_message_id, parts)?;
+                reindex_message_attachments(
+                    &transaction,
+                    assistant_message_id,
+                    &conversation_id,
+                    parts,
+                )?;
                 transaction.execute(
                     "UPDATE messages SET status = ?2 WHERE id = ?1",
                     params![assistant_message_id, message_status.as_str()],

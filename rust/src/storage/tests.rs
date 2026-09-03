@@ -4825,3 +4825,236 @@ fn album_hidden_assets_roundtrip() {
         .unwrap();
     assert_eq!(count_after, 0);
 }
+
+const SAMPLE_PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
+];
+
+#[test]
+fn mutation_index_writes_attachment_rows_in_same_transaction() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let asset = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("test.png".to_owned()))
+        .unwrap();
+    let conv = storage.create_conversation("Index Test").unwrap();
+    let _started = storage
+        .start_generation(
+            &conv.id,
+            "Look at this",
+            std::slice::from_ref(&asset),
+            "mock",
+        )
+        .unwrap();
+    let conn = storage.lock().unwrap();
+    let row: (String, String) = conn
+        .query_row(
+            "SELECT attachment_id, part_kind FROM message_attachments WHERE conversation_id = ?1",
+            [&conv.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(row.0, asset.id);
+    assert_eq!(row.1, "image");
+}
+
+#[test]
+fn generation_finalize_writes_attachment_rows() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conv = storage.create_conversation("Finalize Test").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Generate an image", &[], "mock")
+        .unwrap();
+    let assistant_image = MessagePart::Image {
+        attachment_id: "ast-img-1".to_owned(),
+        reference: "assets/ast-img-1.png".to_owned(),
+        mime_type: "image/png".to_owned(),
+        width: Some(200),
+        height: Some(200),
+    };
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[assistant_image],
+            None,
+        )
+        .unwrap();
+    let conn = storage.lock().unwrap();
+    let row: (String, String) = conn
+        .query_row(
+            "SELECT attachment_id, part_kind FROM message_attachments WHERE message_id = ?1",
+            [&started.assistant_message_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(row.0, "ast-img-1");
+    assert_eq!(row.1, "image");
+}
+
+#[test]
+fn message_parts_rewrite_reindexes() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let asset_a = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("a.png".to_owned()))
+        .unwrap();
+    let asset_b = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("b.png".to_owned()))
+        .unwrap();
+    let conv = storage.create_conversation("Rewrite Test").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Init", std::slice::from_ref(&asset_a), "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    // Verify initial index has asset_a
+    {
+        let conn = storage.lock().unwrap();
+        let count_a: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM message_attachments WHERE attachment_id = ?1",
+                [&asset_a.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count_a, 1);
+    }
+
+    // Edit user message to have asset_b instead of asset_a
+    let user_msg_id = started.user_message_id.as_deref().unwrap();
+    storage
+        .edit_user_message_stage_a(crate::storage::EditUserMessageParams {
+            conversation_id: &conv.id,
+            user_message_id: user_msg_id,
+            new_text: "Updated",
+            retained_asset_ids: &[],
+            new_assets: std::slice::from_ref(&asset_b),
+            regenerate: false,
+            provider: "mock",
+        })
+        .unwrap();
+
+    let conn = storage.lock().unwrap();
+    let count_a: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM message_attachments WHERE attachment_id = ?1",
+            [&asset_a.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        count_a, 0,
+        "asset_a should be deleted from attachments index"
+    );
+    let count_b: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM message_attachments WHERE attachment_id = ?1",
+            [&asset_b.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count_b, 1, "asset_b should be in attachments index");
+}
+
+#[test]
+fn prune_unreferenced_uses_index_table() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let asset = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("prune.png".to_owned()))
+        .unwrap();
+    let conv = storage.create_conversation("Prune Test").unwrap();
+    // Message text contains asset.id as a substring, but no image/file part!
+    let text_containing_id = format!("This text mentions {}", asset.id);
+    let started = storage
+        .start_generation(&conv.id, &text_containing_id, &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    // Call prune_unreferenced_assets
+    let mut conn = storage.lock().unwrap();
+    let tx = conn.transaction().unwrap();
+    let unreferenced =
+        crate::storage::asset::prune_unreferenced_assets(&tx, std::slice::from_ref(&asset.id))
+            .unwrap();
+    tx.commit().unwrap();
+
+    assert_eq!(
+        unreferenced.len(),
+        1,
+        "asset should be recognized as unreferenced even if part_json text matches its id"
+    );
+    assert_eq!(unreferenced[0], asset.relative_path);
+}
+
+#[test]
+fn conversation_delete_cascades_index_rows() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let asset = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("cascade.png".to_owned()))
+        .unwrap();
+    let conv = storage.create_conversation("Cascade Test").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Hello", std::slice::from_ref(&asset), "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    {
+        let conn = storage.lock().unwrap();
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM message_attachments WHERE conversation_id = ?1",
+                [&conv.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    storage.delete_conversation(&conv.id).unwrap();
+
+    let conn = storage.lock().unwrap();
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM message_attachments WHERE conversation_id = ?1",
+            [&conv.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        count, 0,
+        "deleting conversation must cascade delete message_attachments"
+    );
+}

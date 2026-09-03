@@ -78,3 +78,35 @@ pub(super) fn insert_parts(
     }
     Ok(())
 }
+
+pub(super) fn reindex_message_attachments(
+    transaction: &Transaction<'_>,
+    message_id: &str,
+    conversation_id: &str,
+    parts: &[MessagePart],
+) -> Result<(), CoreError> {
+    transaction.execute(
+        "DELETE FROM message_attachments WHERE message_id = ?1",
+        [message_id],
+    )?;
+    for part in parts {
+        match part {
+            MessagePart::Image { attachment_id, .. } => {
+                transaction.execute(
+                    "INSERT OR IGNORE INTO message_attachments(message_id, conversation_id, attachment_id, part_kind)
+                     VALUES (?1, ?2, ?3, 'image')",
+                    params![message_id, conversation_id, attachment_id],
+                )?;
+            }
+            MessagePart::File { attachment_id, .. } => {
+                transaction.execute(
+                    "INSERT OR IGNORE INTO message_attachments(message_id, conversation_id, attachment_id, part_kind)
+                     VALUES (?1, ?2, ?3, 'file')",
+                    params![message_id, conversation_id, attachment_id],
+                )?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}

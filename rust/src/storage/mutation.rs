@@ -2,7 +2,10 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use super::{
-    StartedGeneration, Storage, asset::prune_unreferenced_assets, message::insert_parts, now_ms,
+    StartedGeneration, Storage,
+    asset::prune_unreferenced_assets,
+    message::{insert_parts, reindex_message_attachments},
+    now_ms,
 };
 use crate::{
     asset::Asset,
@@ -223,6 +226,7 @@ impl Storage {
             [user_message_id],
         )?;
         insert_parts(&transaction, user_message_id, &new_parts)?;
+        reindex_message_attachments(&transaction, user_message_id, conversation_id, &new_parts)?;
         super::search::index_user_message_parts(
             &transaction,
             conversation_id,
