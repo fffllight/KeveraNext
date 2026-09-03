@@ -57,8 +57,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Discover'), findsOneWidget);
-      expect(find.text('Moments (朋友圈)'), findsOneWidget);
-      expect(find.text('Gallery (相册)'), findsOneWidget);
+      expect(find.text('Moments'), findsOneWidget);
+      expect(find.text('Gallery'), findsOneWidget);
       expect(find.byIcon(Icons.chevron_right), findsNWidgets(2));
     });
 
@@ -70,11 +70,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Moments (朋友圈)'));
+      await tester.tap(find.text('Moments'));
       await tester.pump();
 
       expect(
-        find.text('Moments (朋友圈) will be available in a future update.'),
+        find.text('Moments will be available in a future update.'),
         findsOneWidget,
       );
     });
@@ -87,11 +87,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Gallery (相册)'));
+      await tester.tap(find.text('Gallery'));
       await tester.pump();
 
       expect(
-        find.text('Gallery (相册) will be available in a future update.'),
+        find.text('Gallery will be available in a future update.'),
         findsOneWidget,
       );
     });
@@ -108,7 +108,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Gallery (相册)'));
+      await tester.tap(find.text('Gallery'));
       await tester.pumpAndSettle();
 
       expect(find.byType(AlbumShelfPage), findsOneWidget);
@@ -135,8 +135,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(DiscoverPage), findsOneWidget);
-      expect(find.text('Moments (朋友圈)'), findsOneWidget);
-      expect(find.text('Gallery (相册)'), findsOneWidget);
+      expect(find.text('Moments'), findsOneWidget);
+      expect(find.text('Gallery'), findsOneWidget);
     });
   });
 }

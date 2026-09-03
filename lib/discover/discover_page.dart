@@ -76,7 +76,7 @@ class DiscoverPage extends StatelessWidget {
                   Icons.bubble_chart_outlined,
                   color: tokens.colors.accent,
                 ),
-                title: 'Moments (朋友圈)',
+                title: 'Moments',
                 subtitle: 'Character updates and shared stories',
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
@@ -90,7 +90,7 @@ class DiscoverPage extends StatelessWidget {
                       ),
                     );
                   } else {
-                    _showComingSoon(context, 'Moments (朋友圈)');
+                    _showComingSoon(context, 'Moments');
                   }
                 },
               ),
@@ -99,7 +99,7 @@ class DiscoverPage extends StatelessWidget {
                   Icons.photo_library_outlined,
                   color: tokens.colors.accent,
                 ),
-                title: 'Gallery (相册)',
+                title: 'Gallery',
                 subtitle: 'Character visual assets & generated images',
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
@@ -116,7 +116,7 @@ class DiscoverPage extends StatelessWidget {
                       ),
                     );
                   } else {
-                    _showComingSoon(context, 'Gallery (相册)');
+                    _showComingSoon(context, 'Gallery');
                   }
                 },
               ),
