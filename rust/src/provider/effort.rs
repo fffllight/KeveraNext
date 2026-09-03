@@ -126,25 +126,13 @@ const STD_PREFIXES: &[char] = &['/', '_', ':', '@'];
 const STD_SUFFIXES: &[char] = &['-', '.'];
 
 fn match_gpt5_6(model: &str) -> bool {
-    for prefix in ["", "/", "_", ":", "@"] {
-        for flavor in ["", "-sol", "-terra", "-luna"] {
-            let candidate = format!("{prefix}gpt-5.6{flavor}");
-            if let Some(rest) = model.strip_prefix(&candidate)
-                && (rest.is_empty() || rest.starts_with('.') || rest.starts_with('@'))
-            {
-                return true;
-            }
-            let pattern = format!("{candidate}.");
-            if model.contains(&pattern) {
-                return true;
-            }
-            let pattern_at = format!("{candidate}@");
-            if model.contains(&pattern_at) {
-                return true;
-            }
-        }
-    }
-    false
+    // Plan R2 row: `(^|[/_:@])gpt-5.6(-(sol|terra|luna))?($|[.@])`
+    // Reuse has_delimited_segment so the prefix delimiter is honored for
+    // mid-string occurrences (e.g. "openai/gpt-5.6") and undelimited
+    // occurrences (e.g. "fake-gpt-5.6.mini") are rejected.
+    ["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]
+        .iter()
+        .any(|token| has_delimited_segment(model, token, STD_PREFIXES, &['.', '@']))
 }
 
 fn match_model_prefix(model: &str, prefix: &str, suffixes: &[char]) -> bool {
@@ -733,6 +721,31 @@ mod tests {
         assert_eq!(
             clamp_ladder(ReasoningEffort::Max, &set),
             Some(ReasoningEffort::High)
+        );
+    }
+
+    #[test]
+    fn gpt5_6_delimiter_matching_matches_plan_regex() {
+        // Plan regex: (^|[/_:@])gpt-5.6(-(sol|terra|luna))?($|[.@])
+        // Slash-routed gateway model IDs carry a delimited prefix and must
+        // classify as Gpt56.
+        assert_eq!(
+            openai_normalize_effort("openai/gpt-5.6", Some(ReasoningEffort::Off)),
+            Some("none")
+        );
+        assert_eq!(
+            openai_normalize_effort("openai/gpt-5.6-sol", Some(ReasoningEffort::XHigh)),
+            Some("xhigh")
+        );
+        // Undelimited prefixes (e.g. '-') must NOT classify as Gpt56; the
+        // model falls through to the unknown rules instead.
+        assert_eq!(
+            openai_normalize_effort("fake-gpt-5.6.mini", Some(ReasoningEffort::Max)),
+            Some("high")
+        );
+        assert_eq!(
+            openai_normalize_effort("fake-gpt-5.6.mini", Some(ReasoningEffort::Off)),
+            None
         );
     }
 
