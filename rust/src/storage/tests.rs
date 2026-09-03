@@ -1373,3 +1373,447 @@ fn truncate_after_user_clears_generation_id() {
         "cleared generation_id must persist across reopen"
     );
 }
+
+#[test]
+fn phase12a_migration_preserves_historical_ordering_without_overwriting_timestamps() {
+    let directory = tempfile::tempdir().unwrap();
+    let db_path = directory.path().join("kevera.sqlite3");
+
+    {
+        let connection = rusqlite::Connection::open(&db_path).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE conversations (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    created_at_ms INTEGER NOT NULL,
+                    updated_at_ms INTEGER NOT NULL
+                 );
+                 INSERT INTO conversations VALUES ('c-old', 'Old Chat', 1000, 1000);
+                 INSERT INTO conversations VALUES ('c-mid', 'Mid Chat', 2000, 2000);
+                 INSERT INTO conversations VALUES ('c-new', 'New Chat', 3000, 3000);",
+            )
+            .unwrap();
+    }
+
+    let storage = Storage::open(directory.path()).unwrap();
+    let convs = storage.list_conversations().unwrap();
+    assert_eq!(convs.len(), 3);
+
+    let old = convs.iter().find(|c| c.id == "c-old").unwrap();
+    let mid = convs.iter().find(|c| c.id == "c-mid").unwrap();
+    let new = convs.iter().find(|c| c.id == "c-new").unwrap();
+
+    assert_eq!(old.last_activity_at_ms, 1000);
+    assert_eq!(mid.last_activity_at_ms, 2000);
+    assert_eq!(new.last_activity_at_ms, 3000);
+    assert!(!old.is_pinned);
+    assert!(!old.is_archived);
+
+    let summaries = storage.list_conversation_summaries(false).unwrap();
+    assert_eq!(summaries.len(), 3);
+    assert_eq!(summaries[0].id, "c-new");
+    assert_eq!(summaries[1].id, "c-mid");
+    assert_eq!(summaries[2].id, "c-old");
+}
+
+#[test]
+fn phase12a_sorting_rules_and_archived_filtering() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let c1 = storage.create_conversation("Unpinned Old").unwrap();
+    let c2 = storage.create_conversation("Unpinned New").unwrap();
+    let c3 = storage.create_conversation("Pinned Old").unwrap();
+    let c4 = storage.create_conversation("Pinned New").unwrap();
+    let c5 = storage.create_conversation("Archived Newest").unwrap();
+
+    {
+        let conn = storage.lock().unwrap();
+        conn.execute(
+            "UPDATE conversations SET last_activity_at_ms = 1000 WHERE id = ?1",
+            [&c1.id],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE conversations SET last_activity_at_ms = 3000 WHERE id = ?1",
+            [&c2.id],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE conversations SET last_activity_at_ms = 500, is_pinned = 1 WHERE id = ?1",
+            [&c3.id],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE conversations SET last_activity_at_ms = 2500, is_pinned = 1 WHERE id = ?1",
+            [&c4.id],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE conversations SET last_activity_at_ms = 4000, is_archived = 1 WHERE id = ?1",
+            [&c5.id],
+        )
+        .unwrap();
+    }
+
+    let active = storage.list_conversation_summaries(false).unwrap();
+    assert_eq!(active.len(), 4);
+    assert_eq!(active[0].id, c4.id, "pinned higher activity must be 1st");
+    assert_eq!(active[1].id, c3.id, "pinned lower activity must be 2nd");
+    assert_eq!(active[2].id, c2.id, "unpinned higher activity must be 3rd");
+    assert_eq!(active[3].id, c1.id, "unpinned lower activity must be 4th");
+
+    let archived = storage.list_conversation_summaries(true).unwrap();
+    assert_eq!(archived.len(), 1);
+    assert_eq!(archived[0].id, c5.id);
+}
+
+#[test]
+fn phase12a_stable_tie_breaker() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let c1 = storage.create_conversation("Conv A").unwrap();
+    let c2 = storage.create_conversation("Conv B").unwrap();
+    let c3 = storage.create_conversation("Conv C").unwrap();
+
+    {
+        let conn = storage.lock().unwrap();
+        conn.execute(
+            "UPDATE conversations SET last_activity_at_ms = 1000, created_at_ms = 500 WHERE id IN (?1, ?2, ?3)",
+            [&c1.id, &c2.id, &c3.id],
+        ).unwrap();
+    }
+
+    let list1 = storage.list_conversation_summaries(false).unwrap();
+    let list2 = storage.list_conversation_summaries(false).unwrap();
+    let ids1: Vec<_> = list1.iter().map(|c| &c.id).collect();
+    let ids2: Vec<_> = list2.iter().map(|c| &c.id).collect();
+    assert_eq!(
+        ids1, ids2,
+        "sorting must be strictly deterministic across queries"
+    );
+}
+
+#[test]
+fn phase12a_archive_and_unarchive_semantics() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Test Conv").unwrap();
+    storage.set_conversation_pinned(&conv.id, true).unwrap();
+
+    let before_archive = storage.list_conversation_summaries(false).unwrap();
+    assert_eq!(before_archive.len(), 1);
+    assert!(before_archive[0].is_pinned);
+    assert!(!before_archive[0].is_archived);
+
+    // Archive: must clear pin atomically
+    storage.set_conversation_archived(&conv.id, true).unwrap();
+
+    let active_after_archive = storage.list_conversation_summaries(false).unwrap();
+    assert!(active_after_archive.is_empty());
+
+    let archived_list = storage.list_conversation_summaries(true).unwrap();
+    assert_eq!(archived_list.len(), 1);
+    assert_eq!(archived_list[0].id, conv.id);
+    assert!(archived_list[0].is_archived);
+    assert!(
+        !archived_list[0].is_pinned,
+        "archive must atomically clear pin"
+    );
+
+    // Unarchive: must remain unpinned
+    storage.set_conversation_archived(&conv.id, false).unwrap();
+
+    let active_after_unarchive = storage.list_conversation_summaries(false).unwrap();
+    assert_eq!(active_after_unarchive.len(), 1);
+    assert_eq!(active_after_unarchive[0].id, conv.id);
+    assert!(!active_after_unarchive[0].is_archived);
+    assert!(
+        !active_after_unarchive[0].is_pinned,
+        "unarchive must keep is_pinned = false"
+    );
+
+    let archived_after_unarchive = storage.list_conversation_summaries(true).unwrap();
+    assert!(archived_after_unarchive.is_empty());
+}
+
+#[test]
+fn phase12a_rename_and_pin_activity_timestamp_invariance() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Initial Title").unwrap();
+    let initial_activity = conv.last_activity_at_ms;
+
+    // Rename
+    storage
+        .rename_conversation(&conv.id, "Updated Title")
+        .unwrap();
+    let renamed = storage
+        .list_conversations()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == conv.id)
+        .unwrap();
+    assert_eq!(renamed.title, "Updated Title");
+    assert_eq!(
+        renamed.last_activity_at_ms, initial_activity,
+        "rename must NOT alter last_activity_at_ms"
+    );
+
+    // Rename validation
+    assert!(
+        storage.rename_conversation(&conv.id, "   ").is_err(),
+        "empty title must fail"
+    );
+
+    // Pin
+    storage.set_conversation_pinned(&conv.id, true).unwrap();
+    let pinned = storage
+        .list_conversations()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == conv.id)
+        .unwrap();
+    assert!(pinned.is_pinned);
+    assert_eq!(
+        pinned.last_activity_at_ms, initial_activity,
+        "pin must NOT alter last_activity_at_ms"
+    );
+}
+
+#[test]
+fn phase12a_activity_semantics_send_edit_regenerate_retry() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Activity Test").unwrap();
+    let t0 = conv.last_activity_at_ms;
+
+    std::thread::sleep(std::time::Duration::from_millis(10));
+
+    // Send user message
+    let s1 = storage
+        .start_generation(&conv.id, "msg1", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "reply1".into(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let conv_after_send = storage
+        .list_conversations()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == conv.id)
+        .unwrap();
+    let t1 = conv_after_send.last_activity_at_ms;
+    assert!(t1 > t0, "send must update last_activity_at_ms");
+
+    std::thread::sleep(std::time::Duration::from_millis(10));
+
+    // Edit user message
+    let msgs = storage.load_messages(&conv.id).unwrap();
+    let u1_id = &msgs[0].id;
+    storage
+        .edit_user_message_stage_a(EditUserMessageParams {
+            conversation_id: &conv.id,
+            user_message_id: u1_id,
+            new_text: "edited msg1",
+            retained_asset_ids: &[],
+            new_assets: &[],
+            regenerate: false,
+            provider: "mock",
+        })
+        .unwrap();
+
+    let conv_after_edit = storage
+        .list_conversations()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == conv.id)
+        .unwrap();
+    let t2 = conv_after_edit.last_activity_at_ms;
+    assert!(t2 > t1, "edit must update last_activity_at_ms");
+
+    std::thread::sleep(std::time::Duration::from_millis(10));
+
+    // Profile switch: must NOT update activity
+    let presets = storage.list_prompt_presets().unwrap();
+    let default_preset = presets.iter().find(|p| p.is_default).unwrap();
+    storage
+        .update_conversation_profile(&conv.id, None, None, &default_preset.id)
+        .unwrap();
+
+    let conv_after_profile = storage
+        .list_conversations()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == conv.id)
+        .unwrap();
+    assert_eq!(
+        conv_after_profile.last_activity_at_ms, t2,
+        "profile switch must NOT alter last_activity_at_ms"
+    );
+}
+
+#[test]
+fn phase12a_preview_generation_rules() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    // 1. Assistant message with reasoning + final text
+    let conv1 = storage.create_conversation("Chat 1").unwrap();
+    let s1 = storage
+        .start_generation(&conv1.id, "prompt1", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[
+                MessagePart::NativeReasoning {
+                    text: "private chain of thought".into(),
+                },
+                MessagePart::Text {
+                    text: "Final public answer".into(),
+                },
+            ],
+            None,
+        )
+        .unwrap();
+
+    let summaries = storage.list_conversation_summaries(false).unwrap();
+    let sum1 = summaries.iter().find(|s| s.id == conv1.id).unwrap();
+    assert_eq!(
+        sum1.last_message_preview.as_deref(),
+        Some("Final public answer"),
+        "reasoning must be excluded"
+    );
+
+    // 2. Image-only message
+    let conv2 = storage.create_conversation("Chat 2").unwrap();
+    let dummy_img1 = MessagePart::Image {
+        attachment_id: "att-1".into(),
+        reference: "ref1".into(),
+        mime_type: "image/png".into(),
+        width: Some(100),
+        height: Some(100),
+    };
+    let dummy_img2 = MessagePart::Image {
+        attachment_id: "att-2".into(),
+        reference: "ref2".into(),
+        mime_type: "image/png".into(),
+        width: Some(100),
+        height: Some(100),
+    };
+
+    let conn = storage.lock().unwrap();
+    let now = now_ms().unwrap();
+    conn.execute(
+        "INSERT INTO messages (id, conversation_id, role, status, position, created_at_ms) VALUES ('m-img', ?1, 'user', 'complete', 1, ?2)",
+        rusqlite::params![conv2.id, now],
+    ).unwrap();
+    conn.execute(
+        "INSERT INTO message_parts (message_id, part_index, part_json) VALUES ('m-img', 0, ?1)",
+        rusqlite::params![serde_json::to_string(&dummy_img1).unwrap()],
+    )
+    .unwrap();
+    drop(conn);
+
+    let summaries = storage.list_conversation_summaries(false).unwrap();
+    let sum2 = summaries.iter().find(|s| s.id == conv2.id).unwrap();
+    assert_eq!(sum2.last_message_preview.as_deref(), Some("[Image]"));
+
+    // Two images
+    let conn = storage.lock().unwrap();
+    conn.execute(
+        "INSERT INTO message_parts (message_id, part_index, part_json) VALUES ('m-img', 1, ?1)",
+        rusqlite::params![serde_json::to_string(&dummy_img2).unwrap()],
+    )
+    .unwrap();
+    drop(conn);
+
+    let summaries = storage.list_conversation_summaries(false).unwrap();
+    let sum2_multi = summaries.iter().find(|s| s.id == conv2.id).unwrap();
+    assert_eq!(
+        sum2_multi.last_message_preview.as_deref(),
+        Some("[2 images]")
+    );
+
+    // 3. Mixed image + text
+    let conn = storage.lock().unwrap();
+    let text_part = MessagePart::Text {
+        text: "Photo caption".into(),
+    };
+    conn.execute(
+        "INSERT INTO message_parts (message_id, part_index, part_json) VALUES ('m-img', 2, ?1)",
+        rusqlite::params![serde_json::to_string(&text_part).unwrap()],
+    )
+    .unwrap();
+    drop(conn);
+
+    let summaries = storage.list_conversation_summaries(false).unwrap();
+    let sum2_mixed = summaries.iter().find(|s| s.id == conv2.id).unwrap();
+    assert_eq!(
+        sum2_mixed.last_message_preview.as_deref(),
+        Some("Photo caption"),
+        "mixed image + text must prioritize text"
+    );
+
+    // 4. Interrupted / failed generation
+    let conv3 = storage.create_conversation("Chat 3").unwrap();
+    let s3 = storage
+        .start_generation(&conv3.id, "prompt3", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s3.generation_id,
+            &s3.assistant_message_id,
+            GenerationStatus::Failed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    let summaries = storage.list_conversation_summaries(false).unwrap();
+    let sum3 = summaries.iter().find(|s| s.id == conv3.id).unwrap();
+    assert_eq!(
+        sum3.last_message_preview.as_deref(),
+        Some("Generation failed")
+    );
+}
+
+#[test]
+fn phase12a_persistence_across_restart() {
+    let directory = tempfile::tempdir().unwrap();
+    let conv_id;
+    {
+        let storage = Storage::open(directory.path()).unwrap();
+        let conv = storage.create_conversation("Persistent Chat").unwrap();
+        conv_id = conv.id;
+        storage
+            .rename_conversation(&conv_id, "Renamed Persistent")
+            .unwrap();
+        storage.set_conversation_pinned(&conv_id, true).unwrap();
+    }
+
+    let reopened = Storage::open(directory.path()).unwrap();
+    let summaries = reopened.list_conversation_summaries(false).unwrap();
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].id, conv_id);
+    assert_eq!(summaries[0].title, "Renamed Persistent");
+    assert!(summaries[0].is_pinned);
+    assert!(!summaries[0].is_archived);
+}

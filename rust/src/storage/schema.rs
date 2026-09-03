@@ -24,8 +24,11 @@ pub(super) fn init_database(connection: &mut Connection) -> Result<(), CoreError
              CREATE TABLE IF NOT EXISTS conversations (
                id TEXT PRIMARY KEY,
                title TEXT NOT NULL,
+               is_pinned INTEGER NOT NULL DEFAULT 0,
+               is_archived INTEGER NOT NULL DEFAULT 0,
                created_at_ms INTEGER NOT NULL,
                updated_at_ms INTEGER NOT NULL,
+               last_activity_at_ms INTEGER NOT NULL DEFAULT 0,
                character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
                persona_id TEXT REFERENCES personas(id) ON DELETE SET NULL,
                prompt_preset_id TEXT REFERENCES prompt_presets(id)
@@ -151,6 +154,33 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
             [],
         )?;
     }
+    if !cols.contains("is_pinned") {
+        connection.execute(
+            "ALTER TABLE conversations ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    if !cols.contains("is_archived") {
+        connection.execute(
+            "ALTER TABLE conversations ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    if !cols.contains("last_activity_at_ms") {
+        connection.execute(
+            "ALTER TABLE conversations ADD COLUMN last_activity_at_ms INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    connection.execute(
+        "UPDATE conversations SET last_activity_at_ms = updated_at_ms WHERE last_activity_at_ms = 0",
+        [],
+    )?;
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_conversations_list
+         ON conversations(is_archived, is_pinned, last_activity_at_ms DESC, created_at_ms DESC, id ASC)",
+        [],
+    )?;
 
     let has_old_prompt_config: bool = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='prompt_configuration')",

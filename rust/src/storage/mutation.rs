@@ -42,7 +42,7 @@ impl Storage {
         let asset_ids = truncate_messages_internal(&transaction, conversation_id, position, false)?;
         let unreferenced = prune_unreferenced_assets(&transaction, &asset_ids)?;
         transaction.execute(
-            "UPDATE conversations SET updated_at_ms = ?2 WHERE id = ?1",
+            "UPDATE conversations SET updated_at_ms = ?2, last_activity_at_ms = ?2 WHERE id = ?1",
             params![conversation_id, now],
         )?;
         transaction.commit()?;
@@ -72,7 +72,7 @@ impl Storage {
         let asset_ids = truncate_messages_internal(&transaction, conversation_id, position, true)?;
         let unreferenced = prune_unreferenced_assets(&transaction, &asset_ids)?;
         transaction.execute(
-            "UPDATE conversations SET updated_at_ms = ?2 WHERE id = ?1",
+            "UPDATE conversations SET updated_at_ms = ?2, last_activity_at_ms = ?2 WHERE id = ?1",
             params![conversation_id, now],
         )?;
         transaction.commit()?;
@@ -271,7 +271,7 @@ impl Storage {
 
         let unreferenced = prune_unreferenced_assets(&transaction, &candidate_asset_ids)?;
         transaction.execute(
-            "UPDATE conversations SET updated_at_ms = ?2 WHERE id = ?1",
+            "UPDATE conversations SET updated_at_ms = ?2, last_activity_at_ms = ?2 WHERE id = ?1",
             params![conversation_id, now],
         )?;
         transaction.commit()?;
@@ -387,7 +387,7 @@ impl Storage {
 
         let unreferenced = prune_unreferenced_assets(&transaction, &asset_ids)?;
         transaction.execute(
-            "UPDATE conversations SET updated_at_ms = ?2 WHERE id = ?1",
+            "UPDATE conversations SET updated_at_ms = ?2, last_activity_at_ms = ?2 WHERE id = ?1",
             params![conversation_id, now],
         )?;
         transaction.commit()?;

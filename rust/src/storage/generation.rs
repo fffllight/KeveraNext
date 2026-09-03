@@ -152,7 +152,7 @@ impl Storage {
             ],
         )?;
         transaction.execute(
-            "UPDATE conversations SET updated_at_ms = ?2 WHERE id = ?1",
+            "UPDATE conversations SET updated_at_ms = ?2, last_activity_at_ms = ?2 WHERE id = ?1",
             params![conversation_id, now],
         )?;
         transaction.commit()?;

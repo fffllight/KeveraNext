@@ -6,11 +6,31 @@ use crate::tool::{ToolCall, ToolResult};
 pub struct Conversation {
     pub id: String,
     pub title: String,
+    pub is_pinned: bool,
+    pub is_archived: bool,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    pub last_activity_at_ms: i64,
     pub character_id: Option<String>,
     pub persona_id: Option<String>,
     pub prompt_preset_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConversationSummary {
+    pub id: String,
+    pub title: String,
+    pub is_pinned: bool,
+    pub is_archived: bool,
+    pub created_at_ms: i64,
+    pub last_activity_at_ms: i64,
+    pub character_id: Option<String>,
+    pub character_name: Option<String>,
+    pub persona_id: Option<String>,
+    pub persona_name: Option<String>,
+    pub prompt_preset_id: String,
+    pub prompt_preset_name: String,
+    pub last_message_preview: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

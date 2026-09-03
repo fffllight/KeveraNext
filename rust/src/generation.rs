@@ -11,7 +11,7 @@ use tracing::Instrument;
 use crate::{
     api::{GenerationEvent, ToolStateView},
     context_projection::ContextProjection,
-    domain::{GenerationStatus, MessagePart},
+    domain::{ConversationSummary, GenerationStatus, MessagePart},
     error::CoreError,
     mcp::{McpClient, McpConfig, McpStatus},
     prompt::{PromptAssembler, PromptAssembly, PromptInspectionEntry},
@@ -678,6 +678,36 @@ impl CoreInner {
             persona_id,
             prompt_preset_id,
         )
+    }
+
+    pub fn rename_conversation(&self, conversation_id: &str, title: &str) -> Result<(), CoreError> {
+        self.storage.rename_conversation(conversation_id, title)
+    }
+
+    pub fn set_conversation_pinned(
+        &self,
+        conversation_id: &str,
+        pinned: bool,
+    ) -> Result<(), CoreError> {
+        self.storage
+            .set_conversation_pinned(conversation_id, pinned)
+    }
+
+    pub fn set_conversation_archived(
+        &self,
+        conversation_id: &str,
+        archived: bool,
+    ) -> Result<(), CoreError> {
+        self.ensure_conversation_not_busy(conversation_id)?;
+        self.storage
+            .set_conversation_archived(conversation_id, archived)
+    }
+
+    pub fn list_conversation_summaries(
+        &self,
+        archived: bool,
+    ) -> Result<Vec<ConversationSummary>, CoreError> {
+        self.storage.list_conversation_summaries(archived)
     }
 
     pub fn delete_conversation(&self, conversation_id: &str) -> Result<(), CoreError> {
@@ -4528,5 +4558,42 @@ mod tests {
                 .iter()
                 .any(|c| c.id == conv_id)
         );
+    }
+
+    #[tokio::test]
+    async fn phase12a_archive_blocked_while_busy_rename_and_pin_allowed() {
+        let (_dir, core, conv_id) = test_core();
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        let _gen_id = core
+            .start_text_generation(
+                conv_id.clone(),
+                "Hello".to_string(),
+                Arc::new(ChannelSink(s1)),
+            )
+            .unwrap();
+
+        // Archive is blocked by busy guard
+        let archive_err = core.set_conversation_archived(&conv_id, true);
+        assert!(archive_err.is_err());
+        assert_eq!(
+            archive_err.unwrap_err().kind,
+            CoreErrorKind::ConversationBusy
+        );
+
+        // Rename and Pin are allowed while active
+        assert!(
+            core.rename_conversation(&conv_id, "Renamed Mid Flight")
+                .is_ok()
+        );
+        assert!(core.set_conversation_pinned(&conv_id, true).is_ok());
+
+        // Wait for generation to complete
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+
+        // Now archive succeeds
+        assert!(core.set_conversation_archived(&conv_id, true).is_ok());
+        let archived_list = core.list_conversation_summaries(true).unwrap();
+        assert!(archived_list.iter().any(|c| c.id == conv_id));
     }
 }
