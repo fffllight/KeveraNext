@@ -38,13 +38,7 @@ class FakeExportKeveraCore implements KeveraCore {
       );
 
   @override
-  Future<McpStatusView> mcpStatus() async => const McpStatusView(
-    enabled: false,
-    serverUrl: '',
-    allowInsecureHttp: false,
-    state: McpConnectionStateView.disconnected,
-    toolCount: 0,
-  );
+  Future<List<McpServerView>> listMcpServers() async => const [];
 
   @override
   Future<PreparedExportView> prepareConversationExport({

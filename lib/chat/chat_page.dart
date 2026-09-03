@@ -13,9 +13,9 @@ import 'package:kevera_next/chat/swipe_variant_info.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/rp/conversation_profile_dialog.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
-import 'package:kevera_next/settings/mcp_settings_dialog.dart';
+import 'package:kevera_next/settings/mcp_servers_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
-import 'package:kevera_next/settings/provider_settings_dialog.dart';
+import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
@@ -141,7 +141,6 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _loadInitialConversation() async {
     final projectionEpoch = _projectionEpoch;
     try {
-      final mcpStatus = await widget.core.mcpStatus();
       var conversations = await widget.core.listConversations();
       if (conversations.isEmpty) {
         await widget.core.createConversation(title: 'New chat');
@@ -183,9 +182,6 @@ class _ChatPageState extends State<ChatPage> {
         _messages = messages;
         _loading = false;
       });
-      if (mcpStatus.enabled) {
-        unawaited(_restoreMcpConnection());
-      }
       if (widget.initialMessageId != null) {
         final targetIndex = messages.indexWhere(
           (m) => m.id == widget.initialMessageId,
@@ -763,129 +759,25 @@ class _ChatPageState extends State<ChatPage> {
     if (_generating) {
       return;
     }
-    try {
-      final current = await widget.core.providerSummary();
-      final storedOpenAi = await widget.credentialStore.read(
-        StoredProviderKind.openAiCompatible,
-      );
-      final storedGemini = await widget.credentialStore.read(
-        StoredProviderKind.gemini,
-      );
-      if (!mounted) {
-        return;
-      }
-      final input = await showDialog<ProviderSettingsInput>(
-        context: context,
-        builder: (context) => ProviderSettingsDialog(
-          current: current,
-          storedOpenAi: storedOpenAi,
-          storedGemini: storedGemini,
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ProviderProfilesPage(
+          core: widget.core,
+          credentialStore: widget.credentialStore,
         ),
-      );
-      if (input == null) {
-        return;
-      }
-      final savedForKind = switch (input.kind) {
-        ProviderKindView.openAiCompatible => storedOpenAi,
-        ProviderKindView.gemini => storedGemini,
-        ProviderKindView.mock => null,
-      };
-      final apiKey = input.apiKey.isNotEmpty
-          ? input.apiKey
-          : (savedForKind?.apiKey ?? '');
-      switch (input.kind) {
-        case ProviderKindView.mock:
-          await widget.core.useMockProvider();
-        case ProviderKindView.openAiCompatible:
-          await widget.core.configureOpenAiCompatible(
-            baseUrl: input.baseUrl,
-            apiKey: apiKey,
-            model: input.model,
-            allowInsecureHttp: input.allowInsecureHttp,
-          );
-        case ProviderKindView.gemini:
-          await widget.core.configureGemini(apiKey: apiKey, model: input.model);
-      }
-      await widget.core.configurePromptBudget(
-        contextWindowTokens: input.contextWindowTokens != null
-            ? BigInt.from(input.contextWindowTokens!)
-            : null,
-        responseReserveTokens: input.responseReserveTokens != null
-            ? BigInt.from(input.responseReserveTokens!)
-            : null,
-      );
-      if (input.kind == ProviderKindView.mock) {
-        await widget.credentialStore.select(StoredProviderKind.mock);
-      } else {
-        await widget.credentialStore.write(
-          StoredProviderConfig(
-            kind: input.kind == ProviderKindView.gemini
-                ? StoredProviderKind.gemini
-                : StoredProviderKind.openAiCompatible,
-            baseUrl: input.baseUrl,
-            apiKey: apiKey,
-            model: input.model,
-            allowInsecureHttp: input.allowInsecureHttp,
-            contextWindowTokens: input.contextWindowTokens,
-            responseReserveTokens: input.responseReserveTokens,
-          ),
-        );
-      }
-      if (!mounted) {
-        return;
-      }
-    } on Object catch (error) {
-      _showError(
-        error is CoreError
-            ? error.userMessage
-            : 'Could not update the provider configuration.',
-      );
-    }
-  }
-
-  Future<void> _restoreMcpConnection() async {
-    try {
-      await widget.core.connectMcp();
-    } on Object {
-      // ignore
-    }
+      ),
+    );
   }
 
   Future<void> _showMcpSettings() async {
     if (_generating) {
       return;
     }
-    try {
-      final current = await widget.core.mcpStatus();
-      if (!mounted) {
-        return;
-      }
-      final input = await showDialog<McpSettingsInput>(
-        context: context,
-        builder: (context) => McpSettingsDialog(current: current),
-      );
-      if (input == null) {
-        return;
-      }
-      if (input.disconnect) {
-        await widget.core.disconnectMcp();
-      } else {
-        await widget.core.configureMcp(
-          enabled: input.enabled,
-          serverUrl: input.serverUrl,
-          allowInsecureHttp: input.allowInsecureHttp,
-        );
-        if (input.enabled) {
-          await widget.core.connectMcp();
-        }
-      }
-    } on Object catch (error) {
-      _showError(
-        error is CoreError
-            ? error.userMessage
-            : 'Could not update the MCP connection.',
-      );
-    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => McpServersPage(core: widget.core),
+      ),
+    );
   }
 
   Future<void> _exportConversation() async {

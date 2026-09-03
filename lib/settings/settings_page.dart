@@ -3,14 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/conversations/archived_conversations_page.dart';
 import 'package:kevera_next/conversations/backup_restore_dialogs.dart';
-import 'package:kevera_next/settings/mcp_settings_dialog.dart';
+import 'package:kevera_next/settings/mcp_servers_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
-import 'package:kevera_next/settings/provider_settings_dialog.dart';
+import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
     required this.core,
@@ -18,121 +18,53 @@ class SettingsPage extends StatelessWidget {
   });
 
   final KeveraCore core;
-  final ProviderCredentialStore credentialStore;
+  final ProviderProfileCredentialStore credentialStore;
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  String _providerSubtitle = 'Mock Provider';
+  String _mcpSubtitle = 'Model Context Protocol servers';
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshSubtitles();
+  }
+
+  Future<void> _refreshSubtitles() async {
+    try {
+      final profiles = await widget.core.listProviderProfiles();
+      final active = profiles.where((p) => p.isActive).firstOrNull;
+      if (mounted) {
+        setState(() {
+          _providerSubtitle = active != null
+              ? '${active.displayName} (${active.model})'
+              : 'Mock Provider';
+        });
+      }
+    } catch (_) {}
+
+    try {
+      final servers = await widget.core.listMcpServers();
+      final connected = servers
+          .where((s) => s.state == McpConnectionStateView.connected)
+          .length;
+      if (mounted) {
+        setState(() {
+          _mcpSubtitle = connected > 0
+              ? '$connected connected'
+              : 'Model Context Protocol servers';
+        });
+      }
+    } catch (_) {}
+  }
 
   void _showSnackbar(BuildContext context, String message) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  Future<void> _showProviderSettings(BuildContext context) async {
-    try {
-      final current = await core.providerSummary();
-      final storedOpenAi = await credentialStore.read(
-        StoredProviderKind.openAiCompatible,
-      );
-      final storedGemini = await credentialStore.read(
-        StoredProviderKind.gemini,
-      );
-      if (!context.mounted) return;
-      final input = await showDialog<ProviderSettingsInput>(
-        context: context,
-        builder: (context) => ProviderSettingsDialog(
-          current: current,
-          storedOpenAi: storedOpenAi,
-          storedGemini: storedGemini,
-        ),
-      );
-      if (input == null || !context.mounted) return;
-
-      final savedForKind = switch (input.kind) {
-        ProviderKindView.openAiCompatible => storedOpenAi,
-        ProviderKindView.gemini => storedGemini,
-        ProviderKindView.mock => null,
-      };
-      final apiKey = input.apiKey.isNotEmpty
-          ? input.apiKey
-          : (savedForKind?.apiKey ?? '');
-
-      switch (input.kind) {
-        case ProviderKindView.mock:
-          await core.useMockProvider();
-        case ProviderKindView.openAiCompatible:
-          await core.configureOpenAiCompatible(
-            baseUrl: input.baseUrl,
-            apiKey: apiKey,
-            model: input.model,
-            allowInsecureHttp: input.allowInsecureHttp,
-          );
-        case ProviderKindView.gemini:
-          await core.configureGemini(apiKey: apiKey, model: input.model);
-      }
-      await core.configurePromptBudget(
-        contextWindowTokens: input.contextWindowTokens != null
-            ? BigInt.from(input.contextWindowTokens!)
-            : null,
-        responseReserveTokens: input.responseReserveTokens != null
-            ? BigInt.from(input.responseReserveTokens!)
-            : null,
-      );
-
-      if (input.kind == ProviderKindView.mock) {
-        await credentialStore.select(StoredProviderKind.mock);
-      } else {
-        await credentialStore.write(
-          StoredProviderConfig(
-            kind: input.kind == ProviderKindView.gemini
-                ? StoredProviderKind.gemini
-                : StoredProviderKind.openAiCompatible,
-            baseUrl: input.baseUrl,
-            apiKey: apiKey,
-            model: input.model,
-            allowInsecureHttp: input.allowInsecureHttp,
-            contextWindowTokens: input.contextWindowTokens,
-            responseReserveTokens: input.responseReserveTokens,
-          ),
-        );
-      }
-      if (context.mounted) {
-        _showSnackbar(context, 'Provider updated');
-      }
-    } on Object catch (e) {
-      if (context.mounted) {
-        _showSnackbar(context, 'Could not update provider: $e');
-      }
-    }
-  }
-
-  Future<void> _showMcpSettings(BuildContext context) async {
-    try {
-      final current = await core.mcpStatus();
-      if (!context.mounted) return;
-      final input = await showDialog<McpSettingsInput>(
-        context: context,
-        builder: (context) => McpSettingsDialog(current: current),
-      );
-      if (input == null || !context.mounted) return;
-
-      if (input.disconnect) {
-        await core.disconnectMcp();
-      } else {
-        await core.configureMcp(
-          enabled: input.enabled,
-          serverUrl: input.serverUrl,
-          allowInsecureHttp: input.allowInsecureHttp,
-        );
-        if (input.enabled) {
-          await core.connectMcp();
-        }
-      }
-      if (context.mounted) {
-        _showSnackbar(context, 'MCP settings updated');
-      }
-    } on Object catch (e) {
-      if (context.mounted) {
-        _showSnackbar(context, 'Could not update MCP settings: $e');
-      }
-    }
   }
 
   @override
@@ -162,8 +94,18 @@ class SettingsPage extends StatelessWidget {
                   color: tokens.colors.accent,
                 ),
                 title: 'Model Provider',
-                subtitle: 'OpenAI-compatible, Gemini, or Mock',
-                onTap: () => _showProviderSettings(context),
+                subtitle: _providerSubtitle,
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ProviderProfilesPage(
+                        core: widget.core,
+                        credentialStore: widget.credentialStore,
+                      ),
+                    ),
+                  );
+                  if (mounted) _refreshSubtitles();
+                },
               ),
               KeListRow(
                 leading: Icon(
@@ -171,8 +113,15 @@ class SettingsPage extends StatelessWidget {
                   color: tokens.colors.accent,
                 ),
                 title: 'MCP Tools',
-                subtitle: 'Model Context Protocol connections',
-                onTap: () => _showMcpSettings(context),
+                subtitle: _mcpSubtitle,
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => McpServersPage(core: widget.core),
+                    ),
+                  );
+                  if (mounted) _refreshSubtitles();
+                },
               ),
             ],
           ),
@@ -190,8 +139,8 @@ class SettingsPage extends StatelessWidget {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => ArchivedConversationsPage(
-                        core: core,
-                        credentialStore: credentialStore,
+                        core: widget.core,
+                        credentialStore: widget.credentialStore,
                       ),
                     ),
                   );
@@ -207,7 +156,7 @@ class SettingsPage extends StatelessWidget {
                 onTap: () => unawaited(
                   handleBackupDialog(
                     context: context,
-                    core: core,
+                    core: widget.core,
                     onMessage: (msg) => _showSnackbar(context, msg),
                   ),
                 ),
@@ -222,8 +171,10 @@ class SettingsPage extends StatelessWidget {
                 onTap: () => unawaited(
                   handleRestoreDialog(
                     context: context,
-                    core: core,
-                    onRestored: () async {},
+                    core: widget.core,
+                    onRestored: () async {
+                      if (mounted) setState(() {});
+                    },
                     onMessage: (msg) => _showSnackbar(context, msg),
                   ),
                 ),

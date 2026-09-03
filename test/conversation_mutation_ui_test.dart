@@ -704,13 +704,6 @@ class FakeKeveraCore implements KeveraCore {
       kind: ProviderKindView.mock,
       model: 'mock-model',
     ),
-    this.mcpStatusView = const McpStatusView(
-      enabled: false,
-      serverUrl: '',
-      state: McpConnectionStateView.disconnected,
-      toolCount: 0,
-      allowInsecureHttp: false,
-    ),
     this.mutationImpact = const MutationImpactView(hasToolActivity: false),
     this.inspectMutationImpactError,
     this.onEditUserMessage,
@@ -721,7 +714,6 @@ class FakeKeveraCore implements KeveraCore {
   final List<ConversationView> conversations;
   final List<MessageView> messages;
   final ProviderSummaryView providerSummaryView;
-  final McpStatusView mcpStatusView;
   final MutationImpactView mutationImpact;
   final Object? inspectMutationImpactError;
   final Future<void> Function(
@@ -751,7 +743,7 @@ class FakeKeveraCore implements KeveraCore {
   Future<ProviderSummaryView> providerSummary() async => providerSummaryView;
 
   @override
-  Future<McpStatusView> mcpStatus() async => mcpStatusView;
+  Future<List<McpServerView>> listMcpServers() async => const [];
 
   @override
   Future<MutationImpactView> inspectMutationImpact({

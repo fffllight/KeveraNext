@@ -30,13 +30,7 @@ class _FakeShellCore implements KeveraCore {
       );
 
   @override
-  Future<McpStatusView> mcpStatus() async => const McpStatusView(
-    enabled: false,
-    serverUrl: '',
-    allowInsecureHttp: false,
-    state: McpConnectionStateView.disconnected,
-    toolCount: 0,
-  );
+  Future<List<McpServerView>> listMcpServers() async => const [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

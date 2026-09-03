@@ -1,0 +1,475 @@
+import 'package:flutter/material.dart';
+import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
+class ProviderProfileEditPage extends StatefulWidget {
+  const ProviderProfileEditPage({
+    super.key,
+    required this.core,
+    required this.credentialStore,
+    this.profile,
+  });
+
+  final KeveraCore core;
+  final ProviderProfileCredentialStore credentialStore;
+  final ProviderProfileView? profile;
+
+  @override
+  State<ProviderProfileEditPage> createState() =>
+      _ProviderProfileEditPageState();
+}
+
+class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
+  late final TextEditingController _displayNameController;
+  late final TextEditingController _baseUrlController;
+  late final TextEditingController _modelController;
+  late final TextEditingController _apiKeyController;
+  late final TextEditingController _contextWindowController;
+  late final TextEditingController _responseReserveController;
+  late ProviderKindView _kind;
+  bool _allowInsecureHttp = false;
+  bool _saveAndActivate = false;
+  bool _obscureApiKey = true;
+  bool _testingConnection = false;
+  String? _testResultBanner;
+  bool? _testResultSuccess;
+  bool _loadingInitialKey = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.profile;
+    _kind = p?.kind ?? ProviderKindView.openAiCompatible;
+    _displayNameController = TextEditingController(text: p?.displayName ?? '');
+    _baseUrlController = TextEditingController(text: p?.baseUrl ?? '');
+    _modelController = TextEditingController(text: p?.model ?? '');
+    _apiKeyController = TextEditingController();
+    _contextWindowController = TextEditingController(
+      text: p?.contextWindowTokens != null
+          ? p!.contextWindowTokens.toString()
+          : '',
+    );
+    _responseReserveController = TextEditingController(
+      text: p?.responseReserveTokens != null
+          ? p!.responseReserveTokens.toString()
+          : '',
+    );
+    _allowInsecureHttp = p?.allowInsecureHttp ?? false;
+    _saveAndActivate = p == null;
+
+    _loadExistingKey();
+  }
+
+  Future<void> _loadExistingKey() async {
+    if (widget.profile != null) {
+      final key = await widget.credentialStore.readApiKey(widget.profile!.id);
+      if (mounted && key != null) {
+        _apiKeyController.text = key;
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _loadingInitialKey = false;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _displayNameController.dispose();
+    _baseUrlController.dispose();
+    _modelController.dispose();
+    _apiKeyController.dispose();
+    _contextWindowController.dispose();
+    _responseReserveController.dispose();
+    super.dispose();
+  }
+
+  ProviderProfileInput _buildInput() {
+    final cw = int.tryParse(_contextWindowController.text.trim());
+    final rr = int.tryParse(_responseReserveController.text.trim());
+    return ProviderProfileInput(
+      displayName: _displayNameController.text.trim(),
+      kind: _kind,
+      baseUrl: _kind == ProviderKindView.openAiCompatible
+          ? _baseUrlController.text.trim()
+          : '',
+      model: _modelController.text.trim(),
+      allowInsecureHttp:
+          _kind == ProviderKindView.openAiCompatible && _allowInsecureHttp,
+      contextWindowTokens: cw != null && rr != null ? BigInt.from(cw) : null,
+      responseReserveTokens: cw != null && rr != null ? BigInt.from(rr) : null,
+    );
+  }
+
+  Future<void> _testConnection() async {
+    final input = _buildInput();
+    if (input.model.isEmpty) {
+      setState(() {
+        _testResultSuccess = false;
+        _testResultBanner = 'Model name is required for connection testing.';
+      });
+      return;
+    }
+    if (input.kind == ProviderKindView.openAiCompatible &&
+        input.baseUrl.isEmpty) {
+      setState(() {
+        _testResultSuccess = false;
+        _testResultBanner =
+            'Base URL is required for OpenAI-compatible providers.';
+      });
+      return;
+    }
+
+    setState(() {
+      _testingConnection = true;
+      _testResultBanner = null;
+    });
+
+    try {
+      final res = await widget.core.testProviderProfile(
+        input: input,
+        apiKey: _apiKeyController.text.trim(),
+      );
+      if (mounted) {
+        setState(() {
+          _testingConnection = false;
+          _testResultSuccess = res.ok;
+          _testResultBanner = res.ok
+              ? 'Connection successful (${res.latencyMs} ms)'
+              : 'Connection failed: ${res.message}';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _testingConnection = false;
+          _testResultSuccess = false;
+          _testResultBanner = 'Test failed: $e';
+        });
+      }
+    }
+  }
+
+  Future<void> _save() async {
+    final displayName = _displayNameController.text.trim();
+    final model = _modelController.text.trim();
+    final baseUrl = _baseUrlController.text.trim();
+    final apiKey = _apiKeyController.text.trim();
+
+    if (displayName.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Display name cannot be empty.')),
+      );
+      return;
+    }
+    if (model.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Model cannot be empty.')));
+      return;
+    }
+    if (_kind == ProviderKindView.openAiCompatible && baseUrl.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Base URL cannot be empty for OpenAI-compatible.'),
+        ),
+      );
+      return;
+    }
+
+    final input = _buildInput();
+
+    try {
+      if (widget.profile == null) {
+        final created = await widget.core.createProviderProfile(input: input);
+        await widget.credentialStore.writeApiKey(created.id, apiKey);
+        if (_saveAndActivate) {
+          await widget.core.activateProviderProfile(
+            id: created.id,
+            apiKey: apiKey,
+          );
+        }
+      } else {
+        final updated = await widget.core.updateProviderProfile(
+          id: widget.profile!.id,
+          input: input,
+        );
+        await widget.credentialStore.writeApiKey(updated.id, apiKey);
+        if (widget.profile!.isActive) {
+          await widget.core.activateProviderProfile(
+            id: updated.id,
+            apiKey: apiKey,
+          );
+        }
+      }
+      if (mounted) {
+        Navigator.of(context).pop(true);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to save profile: $e')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+    final isEditing = widget.profile != null;
+
+    if (_loadingInitialKey) {
+      return Scaffold(
+        appBar: KeAppBar(title: isEditing ? 'Edit Profile' : 'New Profile'),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: KeAppBar(
+        title: isEditing ? 'Edit Profile' : 'New Profile',
+        actions: [
+          KeButton(label: 'Save', role: KeButtonRole.primary, onPressed: _save),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12,
+          16,
+          32,
+        ),
+        children: [
+          // Basic Info
+          KeListGroup(
+            header: 'Profile Info',
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: TextField(
+                  controller: _displayNameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Display Name',
+                    hintText: 'e.g. Work Claude, My DeepSeek',
+                    border: InputBorder.none,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    Text('Provider Protocol', style: tokens.typography.body),
+                    const Spacer(),
+                    SegmentedButton<ProviderKindView>(
+                      segments: const [
+                        ButtonSegment(
+                          value: ProviderKindView.openAiCompatible,
+                          label: Text('OpenAI'),
+                        ),
+                        ButtonSegment(
+                          value: ProviderKindView.gemini,
+                          label: Text('Gemini'),
+                        ),
+                      ],
+                      selected: {_kind},
+                      onSelectionChanged: (set) {
+                        setState(() {
+                          _kind = set.first;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              if (_kind == ProviderKindView.openAiCompatible)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: TextField(
+                    controller: _baseUrlController,
+                    decoration: const InputDecoration(
+                      labelText: 'API Base URL',
+                      hintText: 'https://api.openai.com/v1',
+                      border: InputBorder.none,
+                    ),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: TextField(
+                  controller: _modelController,
+                  decoration: InputDecoration(
+                    labelText: 'Model Identifier',
+                    hintText: _kind == ProviderKindView.gemini
+                        ? 'gemini-2.0-flash'
+                        : 'gpt-4o-mini',
+                    border: InputBorder.none,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Credentials
+          KeListGroup(
+            header: 'Credentials',
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: TextField(
+                  controller: _apiKeyController,
+                  obscureText: _obscureApiKey,
+                  decoration: InputDecoration(
+                    labelText: 'API Key',
+                    hintText: 'Stored securely in Android Keystore',
+                    border: InputBorder.none,
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscureApiKey
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
+                      onPressed: () {
+                        setState(() {
+                          _obscureApiKey = !_obscureApiKey;
+                        });
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Advanced settings
+          KeListGroup(
+            header: 'Options & Limits',
+            children: [
+              if (_kind == ProviderKindView.openAiCompatible)
+                SwitchListTile(
+                  title: const Text('Allow Insecure HTTP'),
+                  subtitle: const Text('Permits unencrypted http:// endpoints'),
+                  value: _allowInsecureHttp,
+                  onChanged: (val) {
+                    setState(() {
+                      _allowInsecureHttp = val;
+                    });
+                  },
+                ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: TextField(
+                  controller: _contextWindowController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Context Window Tokens (Optional)',
+                    hintText: 'e.g. 128000',
+                    border: InputBorder.none,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: TextField(
+                  controller: _responseReserveController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Response Reserve Tokens (Optional)',
+                    hintText: 'e.g. 4096',
+                    border: InputBorder.none,
+                  ),
+                ),
+              ),
+              if (!isEditing)
+                SwitchListTile(
+                  title: const Text('Activate Immediately'),
+                  subtitle: const Text('Set as active provider upon creation'),
+                  value: _saveAndActivate,
+                  onChanged: (val) {
+                    setState(() {
+                      _saveAndActivate = val;
+                    });
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // Test Connection button and status banner
+          Center(
+            child: KeButton(
+              label: _testingConnection ? 'Testing...' : 'Test Connection',
+              icon: Icons.network_check_outlined,
+              role: KeButtonRole.secondary,
+              onPressed: _testingConnection ? null : _testConnection,
+            ),
+          ),
+          if (_testResultBanner != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: _testResultSuccess == true
+                    ? tokens.colors.accent.withValues(alpha: 0.15)
+                    : tokens.colors.danger.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _testResultSuccess == true
+                        ? Icons.check_circle_outline
+                        : Icons.error_outline,
+                    color: _testResultSuccess == true
+                        ? tokens.colors.accent
+                        : tokens.colors.danger,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _testResultBanner!,
+                      style: tokens.typography.body.copyWith(
+                        color: _testResultSuccess == true
+                            ? tokens.colors.accent
+                            : tokens.colors.danger,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
