@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -47,6 +48,59 @@ class FakeAlbumRepository implements AlbumRepository {
   Future<void> setFavorite(String assetId, bool favorite) async {
     favoriteMap[assetId] = favorite;
   }
+
+  @override
+  Future<ScanReportView> scanUnmaterializedImages() async => ScanReportView(
+    scannedMessages: BigInt.zero,
+    materializedImages: BigInt.zero,
+    failedImages: BigInt.zero,
+  );
+}
+
+/// Repository whose photo loads can be parked on a [Completer] so tests can
+/// control completion order and reproduce out-of-order async results.
+class ControllableDetailRepository implements AlbumRepository {
+  Completer<List<AlbumPhotoView>>? pendingPhotos;
+
+  @override
+  Future<List<AlbumBucketView>> loadBuckets({
+    bool includeUploads = false,
+  }) async => [];
+
+  @override
+  Future<AlbumBucketView?> loadFavoriteBucket({
+    bool includeUploads = false,
+  }) async => null;
+
+  @override
+  Future<List<AlbumPhotoView>> loadPhotos(
+    String? characterId, {
+    bool includeUploads = false,
+  }) {
+    final pending = pendingPhotos;
+    if (pending != null) {
+      pendingPhotos = null;
+      return pending.future;
+    }
+    return Future.value(const []);
+  }
+
+  @override
+  Future<List<AlbumPhotoView>> loadFavoritePhotos({
+    bool includeUploads = false,
+  }) async => [];
+
+  @override
+  Future<Uint8List> loadPhotoBytes(String assetId) async => Uint8List(0);
+
+  @override
+  Future<AssetView?> getAsset(String assetId) async => null;
+
+  @override
+  Future<void> setHidden(String assetId, bool hidden) async {}
+
+  @override
+  Future<void> setFavorite(String assetId, bool favorite) async {}
 
   @override
   Future<ScanReportView> scanUnmaterializedImages() async => ScanReportView(
@@ -148,28 +202,65 @@ void main() {
       expect(find.text('该相册暂无照片'), findsOneWidget);
     });
 
-    testWidgets('loads favorite photos in favorites bucket mode and toggles favorite via long press', (
+    testWidgets(
+      'loads favorite photos in favorites bucket mode and toggles favorite via long press',
+      (tester) async {
+        final repo = FakeAlbumRepository()
+          ..favoritePhotos = [
+            AlbumPhotoView(
+              assetId: 'fav-1',
+              conversationId: 'conv-fav',
+              messageId: 'msg-fav',
+              takenAtMs: 1700000000000,
+              origin: 'generated',
+              width: 1024,
+              height: 1024,
+              byteSize: BigInt.from(2048),
+              isFavorite: true,
+            ),
+          ];
+
+        const bucket = AlbumBucketView(
+          characterId: '__favorites__',
+          characterName: '收藏夹',
+          coverAssetId: 'fav-1',
+          photoCount: 1,
+          latestPhotoAtMs: 1700000000000,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: AlbumDetailPage(repository: repo, bucket: bucket),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('收藏夹'), findsOneWidget);
+        expect(find.byKey(const ValueKey('photo_tile_fav-1')), findsOneWidget);
+
+        // Long press on photo tile
+        await tester.longPress(find.byKey(const ValueKey('photo_tile_fav-1')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('取消收藏'), findsOneWidget);
+        await tester.tap(find.text('取消收藏'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(repo.favoriteMap['fav-1'], false);
+      },
+    );
+
+    testWidgets('rapid includeUploads toggles drop stale photo loads', (
       tester,
     ) async {
-      final repo = FakeAlbumRepository()
-        ..favoritePhotos = [
-          AlbumPhotoView(
-            assetId: 'fav-1',
-            conversationId: 'conv-fav',
-            messageId: 'msg-fav',
-            takenAtMs: 1700000000000,
-            origin: 'generated',
-            width: 1024,
-            height: 1024,
-            byteSize: BigInt.from(2048),
-            isFavorite: true,
-          ),
-        ];
+      final repo = ControllableDetailRepository();
 
       const bucket = AlbumBucketView(
-        characterId: '__favorites__',
-        characterName: '收藏夹',
-        coverAssetId: 'fav-1',
+        characterId: 'char-1',
+        characterName: 'Alice',
+        coverAssetId: 'asset-1',
         photoCount: 1,
         latestPhotoAtMs: 1700000000000,
       );
@@ -182,19 +273,54 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('收藏夹'), findsOneWidget);
-      expect(find.byKey(const ValueKey('photo_tile_fav-1')), findsOneWidget);
+      // First toggle: park the photo load (slow request).
+      final firstLoad = Completer<List<AlbumPhotoView>>();
+      repo.pendingPhotos = firstLoad;
+      await tester.tap(find.text('包含我发送的图片'));
+      await tester.pump();
 
-      // Long press on photo tile
-      await tester.longPress(find.byKey(const ValueKey('photo_tile_fav-1')));
+      // Second toggle before the first finishes (fast overtakes slow).
+      final secondLoad = Completer<List<AlbumPhotoView>>();
+      repo.pendingPhotos = secondLoad;
+      await tester.tap(find.text('包含我发送的图片'));
+      await tester.pump();
+
+      // Newest request completes first: shows photo B only.
+      secondLoad.complete([
+        AlbumPhotoView(
+          assetId: 'asset-b',
+          conversationId: 'conv-1',
+          messageId: 'msg-b',
+          takenAtMs: 1700000000000,
+          origin: 'generated',
+          width: 1024,
+          height: 1024,
+          byteSize: BigInt.from(2048),
+          isFavorite: false,
+        ),
+      ]);
       await tester.pumpAndSettle();
 
-      expect(find.text('取消收藏'), findsOneWidget);
-      await tester.tap(find.text('取消收藏'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(const ValueKey('photo_tile_asset-b')), findsOneWidget);
 
-      expect(repo.favoriteMap['fav-1'], false);
+      // Stale first request completes afterwards: must be dropped.
+      firstLoad.complete([
+        AlbumPhotoView(
+          assetId: 'asset-a',
+          conversationId: 'conv-1',
+          messageId: 'msg-a',
+          takenAtMs: 1700000000000,
+          origin: 'generated',
+          width: 1024,
+          height: 1024,
+          byteSize: BigInt.from(2048),
+          isFavorite: false,
+        ),
+      ]);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('photo_tile_asset-b')), findsOneWidget);
+      expect(find.byKey(const ValueKey('photo_tile_asset-a')), findsNothing);
     });
   });
 }

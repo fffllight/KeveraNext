@@ -33,6 +33,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
   bool _loading = true;
   bool _scanning = false;
   bool _includeUploads = false;
+  int _loadEpoch = 0;
   final LruCache<String, Uint8List> _coverCache = LruCache(50);
 
   @override
@@ -42,6 +43,9 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
   }
 
   Future<void> _loadBuckets() async {
+    // Guard against out-of-order completions when the include-uploads filter
+    // is toggled rapidly: only the most recent request may update state.
+    final epoch = ++_loadEpoch;
     try {
       final bucketsFuture = widget.repository.loadBuckets(
         includeUploads: _includeUploads,
@@ -50,14 +54,14 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
         includeUploads: _includeUploads,
       );
       final results = await Future.wait([bucketsFuture, favFuture]);
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
       setState(() {
         _buckets = results[0] as List<AlbumBucketView>;
         _favoriteBucket = results[1] as AlbumBucketView?;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
       setState(() => _loading = false);
     }
   }
@@ -116,7 +120,8 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
   }
 
   void _openFavorites() {
-    final bucket = _favoriteBucket ??
+    final bucket =
+        _favoriteBucket ??
         const AlbumBucketView(
           characterId: '__favorites__',
           characterName: '收藏夹',
@@ -207,7 +212,8 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                                 tokens.radii.sm,
                               ),
                             ),
-                            child: _favoriteBucket != null &&
+                            child:
+                                _favoriteBucket != null &&
                                     _favoriteBucket!.coverAssetId.isNotEmpty
                                 ? ClipRRect(
                                     borderRadius: BorderRadius.circular(

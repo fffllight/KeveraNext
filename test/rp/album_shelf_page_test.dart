@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -53,6 +54,65 @@ class FakeAlbumRepository implements AlbumRepository {
 
   @override
   Future<ScanReportView> scanUnmaterializedImages() async => scanResult;
+}
+
+/// Repository whose bucket loads can be parked on [Completer]s so tests can
+/// control completion order and reproduce out-of-order async results.
+class ControllableAlbumRepository implements AlbumRepository {
+  List<AlbumBucketView> immediateBuckets = [];
+  AlbumBucketView? immediateFavoriteBucket;
+  Completer<List<AlbumBucketView>>? pendingBuckets;
+  Completer<AlbumBucketView?>? pendingFavoriteBucket;
+
+  @override
+  Future<List<AlbumBucketView>> loadBuckets({bool includeUploads = false}) {
+    final pending = pendingBuckets;
+    if (pending != null) {
+      pendingBuckets = null;
+      return pending.future;
+    }
+    return Future.value(immediateBuckets);
+  }
+
+  @override
+  Future<AlbumBucketView?> loadFavoriteBucket({bool includeUploads = false}) {
+    final pending = pendingFavoriteBucket;
+    if (pending != null) {
+      pendingFavoriteBucket = null;
+      return pending.future;
+    }
+    return Future.value(immediateFavoriteBucket);
+  }
+
+  @override
+  Future<List<AlbumPhotoView>> loadPhotos(
+    String? characterId, {
+    bool includeUploads = false,
+  }) async => [];
+
+  @override
+  Future<List<AlbumPhotoView>> loadFavoritePhotos({
+    bool includeUploads = false,
+  }) async => [];
+
+  @override
+  Future<Uint8List> loadPhotoBytes(String assetId) async => Uint8List(0);
+
+  @override
+  Future<AssetView?> getAsset(String assetId) async => null;
+
+  @override
+  Future<void> setHidden(String assetId, bool hidden) async {}
+
+  @override
+  Future<void> setFavorite(String assetId, bool favorite) async {}
+
+  @override
+  Future<ScanReportView> scanUnmaterializedImages() async => ScanReportView(
+    scannedMessages: BigInt.zero,
+    materializedImages: BigInt.zero,
+    failedImages: BigInt.zero,
+  );
 }
 
 void main() {
@@ -141,17 +201,45 @@ void main() {
       },
     );
 
-    testWidgets('renders favorite card and navigates to favorites detail on tap', (
+    testWidgets(
+      'renders favorite card and navigates to favorites detail on tap',
+      (tester) async {
+        final repo = FakeAlbumRepository()
+          ..favoriteBucket = const AlbumBucketView(
+            characterId: '__favorites__',
+            characterName: '收藏夹',
+            coverAssetId: 'fav-asset-1',
+            photoCount: 3,
+            latestPhotoAtMs: 1700000000000,
+          );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: Scaffold(body: AlbumShelfPage(repository: repo)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('album_favorites_card')),
+          findsOneWidget,
+        );
+        expect(find.text('我的收藏'), findsOneWidget);
+        expect(find.text('3 张照片'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('album_favorites_card')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlbumDetailPage), findsOneWidget);
+        expect(find.text('收藏夹'), findsOneWidget);
+      },
+    );
+
+    testWidgets('rapid includeUploads toggles drop stale load results', (
       tester,
     ) async {
-      final repo = FakeAlbumRepository()
-        ..favoriteBucket = const AlbumBucketView(
-          characterId: '__favorites__',
-          characterName: '收藏夹',
-          coverAssetId: 'fav-asset-1',
-          photoCount: 3,
-          latestPhotoAtMs: 1700000000000,
-        );
+      final repo = ControllableAlbumRepository();
 
       await tester.pumpWidget(
         MaterialApp(
@@ -161,15 +249,52 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('album_favorites_card')), findsOneWidget);
-      expect(find.text('我的收藏'), findsOneWidget);
-      expect(find.text('3 张照片'), findsOneWidget);
+      // First toggle: park the load on completers (slow request).
+      final firstBuckets = Completer<List<AlbumBucketView>>();
+      final firstFavorite = Completer<AlbumBucketView?>();
+      repo.pendingBuckets = firstBuckets;
+      repo.pendingFavoriteBucket = firstFavorite;
+      await tester.tap(find.text('包含我发送的图片'));
+      await tester.pump();
 
-      await tester.tap(find.byKey(const ValueKey('album_favorites_card')));
+      // Second toggle before the first finishes (fast overtakes slow).
+      final secondBuckets = Completer<List<AlbumBucketView>>();
+      final secondFavorite = Completer<AlbumBucketView?>();
+      repo.pendingBuckets = secondBuckets;
+      repo.pendingFavoriteBucket = secondFavorite;
+      await tester.tap(find.text('包含我发送的图片'));
+      await tester.pump();
+
+      // Newest request completes first: shows bucket B.
+      secondBuckets.complete([
+        const AlbumBucketView(
+          characterId: 'char-b',
+          characterName: 'Bob',
+          coverAssetId: 'asset-b',
+          photoCount: 1,
+          latestPhotoAtMs: 1700000000000,
+        ),
+      ]);
+      secondFavorite.complete(null);
       await tester.pumpAndSettle();
 
-      expect(find.byType(AlbumDetailPage), findsOneWidget);
-      expect(find.text('收藏夹'), findsOneWidget);
+      expect(find.text('Bob'), findsOneWidget);
+
+      // Stale first request completes afterwards: must be dropped.
+      firstBuckets.complete([
+        const AlbumBucketView(
+          characterId: 'char-a',
+          characterName: 'Alice',
+          coverAssetId: 'asset-a',
+          photoCount: 1,
+          latestPhotoAtMs: 1700000000000,
+        ),
+      ]);
+      firstFavorite.complete(null);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bob'), findsOneWidget);
+      expect(find.text('Alice'), findsNothing);
     });
   });
 }

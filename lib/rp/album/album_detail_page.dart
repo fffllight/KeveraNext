@@ -32,6 +32,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   List<AlbumPhotoView> _photos = [];
   bool _loading = true;
   bool _includeUploads = false;
+  int _loadEpoch = 0;
   final LruCache<String, Uint8List> _thumbCache = LruCache(100);
 
   @override
@@ -41,6 +42,9 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   }
 
   Future<void> _loadPhotos() async {
+    // Guard against out-of-order completions when the include-uploads filter
+    // is toggled rapidly: only the most recent request may update state.
+    final epoch = ++_loadEpoch;
     try {
       final isFavorites = widget.bucket.characterId == '__favorites__';
       final photos = isFavorites
@@ -51,13 +55,13 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
               widget.bucket.characterId,
               includeUploads: _includeUploads,
             );
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
       setState(() {
         _photos = photos;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
       setState(() => _loading = false);
     }
   }
@@ -116,18 +120,15 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text(
-                            photo.isFavorite ? '已取消收藏' : '已添加到收藏',
-                          ),
+                          content: Text(photo.isFavorite ? '已取消收藏' : '已添加到收藏'),
                         ),
                       );
                       _loadPhotos();
                     }
                   } catch (e) {
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('操作失败: $e')),
-                      );
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text('操作失败: $e')));
                     }
                   }
                 },
