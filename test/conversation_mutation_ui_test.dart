@@ -464,6 +464,7 @@ class FakeKeveraCore implements KeveraCore {
       serverUrl: '',
       state: McpConnectionStateView.disconnected,
       toolCount: 0,
+      allowInsecureHttp: false,
     ),
     this.mutationImpact = const MutationImpactView(hasToolActivity: false),
     this.onEditUserMessage,

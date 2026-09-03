@@ -8,12 +8,14 @@ class StoredProviderConfig {
     required this.baseUrl,
     required this.apiKey,
     required this.model,
+    this.allowInsecureHttp = false,
   });
 
   final StoredProviderKind kind;
   final String baseUrl;
   final String apiKey;
   final String model;
+  final bool allowInsecureHttp;
 }
 
 class ProviderCredentialStore {
@@ -28,6 +30,7 @@ class ProviderCredentialStore {
   static const _openAiBaseUrlKey = 'openai_compatible_base_url';
   static const _openAiApiKeyKey = 'openai_compatible_api_key';
   static const _openAiModelKey = 'openai_compatible_model';
+  static const _openAiAllowInsecureHttpKey = 'openai_compatible_allow_insecure_http';
   static const _geminiApiKeyKey = 'gemini_api_key';
   static const _geminiModelKey = 'gemini_model';
 
@@ -60,6 +63,10 @@ class ProviderCredentialStore {
         await _storage.write(key: _openAiBaseUrlKey, value: config.baseUrl);
         await _storage.write(key: _openAiApiKeyKey, value: config.apiKey);
         await _storage.write(key: _openAiModelKey, value: config.model);
+        await _storage.write(
+          key: _openAiAllowInsecureHttpKey,
+          value: config.allowInsecureHttp ? 'true' : 'false',
+        );
       case StoredProviderKind.gemini:
         await _storage.write(key: _geminiApiKeyKey, value: config.apiKey);
         await _storage.write(key: _geminiModelKey, value: config.model);
@@ -80,11 +87,13 @@ class ProviderCredentialStore {
     if (baseUrl.isEmpty || apiKey.isEmpty || model.isEmpty) {
       return null;
     }
+    final allowInsecureHttp = values[_openAiAllowInsecureHttpKey] == 'true';
     return StoredProviderConfig(
       kind: StoredProviderKind.openAiCompatible,
       baseUrl: baseUrl,
       apiKey: apiKey,
       model: model,
+      allowInsecureHttp: allowInsecureHttp,
     );
   }
 
@@ -99,6 +108,7 @@ class ProviderCredentialStore {
       baseUrl: '',
       apiKey: apiKey,
       model: model,
+      allowInsecureHttp: false,
     );
   }
 

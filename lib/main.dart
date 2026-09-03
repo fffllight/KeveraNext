@@ -37,6 +37,7 @@ Future<void> main() async {
               baseUrl: saved.baseUrl,
               apiKey: saved.apiKey,
               model: saved.model,
+              allowInsecureHttp: saved.allowInsecureHttp,
             );
           case StoredProviderKind.gemini:
             await core.configureGemini(
@@ -787,6 +788,7 @@ class _ChatPageState extends State<ChatPage> {
             baseUrl: input.baseUrl,
             apiKey: apiKey,
             model: input.model,
+            allowInsecureHttp: input.allowInsecureHttp,
           ),
         ProviderKindView.gemini => await widget.core.configureGemini(
           apiKey: apiKey,
@@ -804,6 +806,7 @@ class _ChatPageState extends State<ChatPage> {
             baseUrl: input.baseUrl,
             apiKey: apiKey,
             model: input.model,
+            allowInsecureHttp: input.allowInsecureHttp,
           ),
         );
       }
@@ -857,6 +860,7 @@ class _ChatPageState extends State<ChatPage> {
         status = await widget.core.configureMcp(
           enabled: input.enabled,
           serverUrl: input.serverUrl,
+          allowInsecureHttp: input.allowInsecureHttp,
         );
         if (input.enabled) {
           status = await widget.core.connectMcp();
@@ -1407,11 +1411,13 @@ class _McpSettingsInput {
     required this.enabled,
     required this.serverUrl,
     required this.disconnect,
+    this.allowInsecureHttp = false,
   });
 
   final bool enabled;
   final String serverUrl;
   final bool disconnect;
+  final bool allowInsecureHttp;
 }
 
 class _McpSettingsDialog extends StatefulWidget {
@@ -1426,12 +1432,14 @@ class _McpSettingsDialog extends StatefulWidget {
 class _McpSettingsDialogState extends State<_McpSettingsDialog> {
   late bool _enabled;
   late final TextEditingController _serverUrl;
+  late bool _allowInsecureHttp;
 
   @override
   void initState() {
     super.initState();
     _enabled = widget.current.enabled;
     _serverUrl = TextEditingController(text: widget.current.serverUrl);
+    _allowInsecureHttp = widget.current.allowInsecureHttp;
   }
 
   @override
@@ -1479,6 +1487,22 @@ class _McpSettingsDialogState extends State<_McpSettingsDialog> {
                 border: OutlineInputBorder(),
               ),
             ),
+            if (_enabled)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Allow insecure HTTP'),
+                subtitle: _allowInsecureHttp
+                    ? Text(
+                        'MCP traffic will not be encrypted.',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      )
+                    : null,
+                value: _allowInsecureHttp,
+                onChanged: (v) => setState(() => _allowInsecureHttp = v ?? false),
+              ),
             const SizedBox(height: 12),
             Text(_statusText, style: Theme.of(context).textTheme.bodySmall),
           ],
@@ -1509,6 +1533,7 @@ class _McpSettingsDialogState extends State<_McpSettingsDialog> {
                     enabled: _enabled,
                     serverUrl: _serverUrl.text.trim(),
                     disconnect: false,
+                    allowInsecureHttp: _allowInsecureHttp,
                   ),
                 )
               : null,
@@ -1525,12 +1550,14 @@ class _ProviderSettingsInput {
     required this.baseUrl,
     required this.apiKey,
     required this.model,
+    this.allowInsecureHttp = false,
   });
 
   final ProviderKindView kind;
   final String baseUrl;
   final String apiKey;
   final String model;
+  final bool allowInsecureHttp;
 }
 
 class _ProviderSettingsDialog extends StatefulWidget {
@@ -1554,6 +1581,7 @@ class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
   late final TextEditingController _baseUrl;
   late final TextEditingController _apiKey;
   late final TextEditingController _model;
+  bool _allowInsecureHttp = false;
 
   @override
   void initState() {
@@ -1573,6 +1601,7 @@ class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
         ProviderKindView.mock => ProviderCredentialStore.defaultOpenAiModel,
       },
     );
+    _allowInsecureHttp = widget.storedOpenAi?.allowInsecureHttp ?? false;
   }
 
   @override
@@ -1666,6 +1695,21 @@ class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Allow insecure HTTP'),
+                  subtitle: _allowInsecureHttp
+                      ? Text(
+                          'API key will be sent in cleartext.',
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        )
+                      : null,
+                  value: _allowInsecureHttp,
+                  onChanged: (v) => setState(() => _allowInsecureHttp = v ?? false),
+                ),
               ],
               if (_kind != ProviderKindView.mock) ...[
                 const SizedBox(height: 12),
@@ -1716,6 +1760,7 @@ class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
                     baseUrl: _baseUrl.text.trim(),
                     apiKey: _apiKey.text.trim(),
                     model: _model.text.trim(),
+                    allowInsecureHttp: _allowInsecureHttp,
                   ),
                 )
               : null,
