@@ -83,10 +83,11 @@ pub(super) fn init_database(connection: &mut Connection) -> Result<(), CoreError
              CREATE TABLE IF NOT EXISTS mcp_config (
                id INTEGER PRIMARY KEY CHECK(id = 1),
                enabled INTEGER NOT NULL,
-               server_url TEXT NOT NULL
+               server_url TEXT NOT NULL,
+               allow_insecure_http INTEGER NOT NULL DEFAULT 0
              );
-             INSERT OR IGNORE INTO mcp_config(id, enabled, server_url)
-             VALUES (1, 0, '');",
+             INSERT OR IGNORE INTO mcp_config(id, enabled, server_url, allow_insecure_http)
+             VALUES (1, 0, '', 0);",
     )?;
 
     migrate_schema(connection)?;
@@ -181,6 +182,19 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
          ON conversations(is_archived, is_pinned, last_activity_at_ms DESC, created_at_ms DESC, id ASC)",
         [],
     )?;
+
+    let mut mcp_stmt = connection.prepare("PRAGMA table_info(mcp_config)")?;
+    let mcp_cols = mcp_stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<HashSet<String>, _>>()?;
+    drop(mcp_stmt);
+
+    if !mcp_cols.contains("allow_insecure_http") {
+        connection.execute(
+            "ALTER TABLE mcp_config ADD COLUMN allow_insecure_http INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
 
     let has_old_prompt_config: bool = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='prompt_configuration')",

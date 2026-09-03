@@ -21,6 +21,7 @@ pub(crate) struct OpenAiCompatibleConfig {
     pub base_url: String,
     pub api_key: String,
     pub model: String,
+    pub allow_insecure_http: bool,
 }
 
 pub(crate) struct OpenAiCompatibleProvider {
@@ -49,6 +50,11 @@ impl OpenAiCompatibleProvider {
         {
             return Err(CoreError::invalid_input(
                 "Base URL must be an HTTP(S) API root without a query or fragment.",
+            ));
+        }
+        if parsed_base.scheme() == "http" && !config.allow_insecure_http {
+            return Err(CoreError::invalid_input(
+                "This endpoint uses unencrypted HTTP. Enable insecure HTTP explicitly if this is an intentional local/LAN endpoint.",
             ));
         }
         if parsed_base

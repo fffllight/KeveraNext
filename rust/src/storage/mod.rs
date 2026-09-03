@@ -13,6 +13,7 @@ mod tests;
 
 pub use generation::StartedGeneration;
 pub use mutation::EditUserMessageParams;
+pub use tool::MutationImpact;
 
 use std::{
     fs,
@@ -28,6 +29,8 @@ use crate::{asset::AssetStore, error::CoreError};
 pub struct Storage {
     connection: Mutex<Connection>,
     pub(crate) asset_store: AssetStore,
+    #[cfg(test)]
+    pub(crate) fail_terminal_write: std::sync::atomic::AtomicBool,
 }
 
 impl Storage {
@@ -40,6 +43,8 @@ impl Storage {
         let storage = Self {
             connection: Mutex::new(connection),
             asset_store,
+            #[cfg(test)]
+            fail_terminal_write: std::sync::atomic::AtomicBool::new(false),
         };
         storage.recover_interrupted_generations()?;
         storage.recover_interrupted_tool_runs()?;
@@ -58,6 +63,12 @@ impl Storage {
 
     pub fn root_dir(&self) -> &Path {
         self.asset_store.root_dir()
+    }
+
+    #[cfg(test)]
+    pub fn fail_next_terminal_write(&self) {
+        self.fail_terminal_write
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 

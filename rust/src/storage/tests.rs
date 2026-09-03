@@ -199,6 +199,7 @@ fn mcp_config_survives_reopen_without_transport_state() {
             .save_mcp_config(&McpConfig {
                 enabled: true,
                 server_url: "http://10.0.2.2:8000/mcp".to_owned(),
+                allow_insecure_http: true,
             })
             .unwrap();
     }
@@ -208,6 +209,7 @@ fn mcp_config_survives_reopen_without_transport_state() {
         McpConfig {
             enabled: true,
             server_url: "http://10.0.2.2:8000/mcp".to_owned(),
+            allow_insecure_http: true,
         }
     );
 }

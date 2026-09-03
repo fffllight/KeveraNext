@@ -25,6 +25,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 pub(crate) struct McpConfig {
     pub enabled: bool,
     pub server_url: String,
+    pub allow_insecure_http: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,7 +139,7 @@ impl McpClient {
                 "MCP connect requested while disabled",
             ));
         }
-        validate_server_url(&state.config.server_url)?;
+        validate_server_url(&state.config.server_url, state.config.allow_insecure_http)?;
         state.clear_connection();
         runtime.clear_dynamic()?;
         state.connection_state = McpConnectionState::Connecting;
@@ -243,10 +244,10 @@ async fn establish_connection(
 }
 
 pub(crate) fn validate_config(config: &McpConfig) -> Result<(), ToolError> {
-    validate_server_url(&config.server_url)
+    validate_server_url(&config.server_url, config.allow_insecure_http)
 }
 
-fn validate_server_url(server_url: &str) -> Result<(), ToolError> {
+fn validate_server_url(server_url: &str, allow_insecure_http: bool) -> Result<(), ToolError> {
     let url = reqwest::Url::parse(server_url.trim()).map_err(|error| {
         ToolError::invalid_arguments(
             "MCP server URL is invalid.",
@@ -257,6 +258,12 @@ fn validate_server_url(server_url: &str) -> Result<(), ToolError> {
         return Err(ToolError::invalid_arguments(
             "MCP server URL must use HTTP or HTTPS.",
             format!("unsupported MCP URL scheme: {}", url.scheme()),
+        ));
+    }
+    if url.scheme() == "http" && !allow_insecure_http {
+        return Err(ToolError::invalid_arguments(
+            "This endpoint uses unencrypted HTTP. Enable insecure HTTP explicitly if this is an intentional local/LAN endpoint.",
+            "MCP server URL used unencrypted HTTP without explicit opt-in",
         ));
     }
     if url.host_str().is_none() {
@@ -601,11 +608,12 @@ pub(crate) mod tests {
 
     #[test]
     fn server_url_accepts_only_http_and_https() {
-        assert!(validate_server_url("http://10.0.2.2:8000/mcp").is_ok());
-        assert!(validate_server_url("https://example.com/mcp").is_ok());
-        assert!(validate_server_url("file:///tmp/mcp").is_err());
-        assert!(validate_server_url("javascript:alert(1)").is_err());
-        assert!(validate_server_url("https://secret@example.com/mcp").is_err());
+        assert!(validate_server_url("http://10.0.2.2:8000/mcp", false).is_err());
+        assert!(validate_server_url("http://10.0.2.2:8000/mcp", true).is_ok());
+        assert!(validate_server_url("https://example.com/mcp", false).is_ok());
+        assert!(validate_server_url("file:///tmp/mcp", true).is_err());
+        assert!(validate_server_url("javascript:alert(1)", true).is_err());
+        assert!(validate_server_url("https://secret@example.com/mcp", false).is_err());
     }
 
     #[test]
@@ -640,6 +648,7 @@ pub(crate) mod tests {
         let client = McpClient::new(McpConfig {
             enabled: true,
             server_url: server.url.clone(),
+            allow_insecure_http: true,
         });
 
         let status = client.connect(&runtime).await.unwrap();
@@ -703,6 +712,7 @@ pub(crate) mod tests {
         let client = McpClient::new(McpConfig {
             enabled: true,
             server_url: server.url.clone(),
+            allow_insecure_http: true,
         });
 
         let status = client.connect(&runtime).await.unwrap();
@@ -717,6 +727,7 @@ pub(crate) mod tests {
         let client = McpClient::new(McpConfig {
             enabled: true,
             server_url: server.url.clone(),
+            allow_insecure_http: true,
         });
 
         let error = client.connect(&runtime).await.unwrap_err();
@@ -733,6 +744,7 @@ pub(crate) mod tests {
         let client = McpClient::new(McpConfig {
             enabled: true,
             server_url: server.url.clone(),
+            allow_insecure_http: true,
         });
         client.connect(&runtime).await.unwrap();
         server.shutdown().await;
@@ -760,6 +772,7 @@ pub(crate) mod tests {
         let client = McpClient::new(McpConfig {
             enabled: true,
             server_url: server.url.clone(),
+            allow_insecure_http: true,
         });
         client.connect(&runtime).await.unwrap();
         let cancellation = CancellationToken::new();
