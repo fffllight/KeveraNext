@@ -115,9 +115,7 @@ void main() {
   testWidgets('LocalSearchPage shows no matches when result list is empty', (
     tester,
   ) async {
-    final core = FakeSearchKeveraCore(
-      onSearch: (query, limit) async => [],
-    );
+    final core = FakeSearchKeveraCore(onSearch: (query, limit) async => []);
 
     await tester.pumpWidget(buildTestApp(core));
 
@@ -225,4 +223,3 @@ void main() {
     expect(find.byType(ChatPage), findsOneWidget);
   });
 }
-

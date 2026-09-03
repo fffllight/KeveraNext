@@ -431,7 +431,10 @@ class _ChatPageState extends State<ChatPage> {
     _composerFocus.requestFocus();
   }
 
-  Future<bool> _checkToolActivity(String conversationId, String? fromMessageId) async {
+  Future<bool> _checkToolActivity(
+    String conversationId,
+    String? fromMessageId,
+  ) async {
     try {
       final impact = await widget.core.inspectMutationImpact(
         conversationId: conversationId,
@@ -443,7 +446,10 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<bool> _confirmToolSideEffects(String conversationId, String? fromMessageId) async {
+  Future<bool> _confirmToolSideEffects(
+    String conversationId,
+    String? fromMessageId,
+  ) async {
     final hasActivity = await _checkToolActivity(conversationId, fromMessageId);
     if (!hasActivity || !mounted) {
       return true;
@@ -621,7 +627,10 @@ class _ChatPageState extends State<ChatPage> {
     if (conversation == null) {
       return;
     }
-    final confirmed = await _confirmToolSideEffects(conversation.id, message.id);
+    final confirmed = await _confirmToolSideEffects(
+      conversation.id,
+      message.id,
+    );
     if (!confirmed || !mounted) {
       return;
     }
@@ -651,7 +660,10 @@ class _ChatPageState extends State<ChatPage> {
     if (conversation == null) {
       return;
     }
-    final confirmed = await _confirmToolSideEffects(conversation.id, message.id);
+    final confirmed = await _confirmToolSideEffects(
+      conversation.id,
+      message.id,
+    );
     if (!confirmed || !mounted) {
       return;
     }
@@ -1501,7 +1513,8 @@ class _McpSettingsDialogState extends State<_McpSettingsDialog> {
                       )
                     : null,
                 value: _allowInsecureHttp,
-                onChanged: (v) => setState(() => _allowInsecureHttp = v ?? false),
+                onChanged: (v) =>
+                    setState(() => _allowInsecureHttp = v ?? false),
               ),
             const SizedBox(height: 12),
             Text(_statusText, style: Theme.of(context).textTheme.bodySmall),
@@ -1708,7 +1721,8 @@ class _ProviderSettingsDialogState extends State<_ProviderSettingsDialog> {
                         )
                       : null,
                   value: _allowInsecureHttp,
-                  onChanged: (v) => setState(() => _allowInsecureHttp = v ?? false),
+                  onChanged: (v) =>
+                      setState(() => _allowInsecureHttp = v ?? false),
                 ),
               ],
               if (_kind != ProviderKindView.mock) ...[

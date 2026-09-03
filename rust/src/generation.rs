@@ -4699,17 +4699,29 @@ mod tests {
         let reservation = core.reserve_tool_runtime_mutation().unwrap();
         let (s0, _r0) = mpsc::unbounded_channel();
         let busy_err = core
-            .start_text_generation(conv_id.clone(), "Hello".to_string(), Arc::new(ChannelSink(s0)))
+            .start_text_generation(
+                conv_id.clone(),
+                "Hello".to_string(),
+                Arc::new(ChannelSink(s0)),
+            )
             .unwrap_err();
         assert_eq!(busy_err.kind, CoreErrorKind::RuntimeBusy);
-        assert!(busy_err.user_message.contains("MCP tools are currently being updated"));
+        assert!(
+            busy_err
+                .user_message
+                .contains("MCP tools are currently being updated")
+        );
 
         // Dropping reservation allows generation to proceed.
         drop(reservation);
 
         let (s1, mut r1) = mpsc::unbounded_channel();
         let _gen_id = core
-            .start_text_generation(conv_id.clone(), "Hello".to_string(), Arc::new(ChannelSink(s1)))
+            .start_text_generation(
+                conv_id.clone(),
+                "Hello".to_string(),
+                Arc::new(ChannelSink(s1)),
+            )
             .unwrap();
 
         // 2. While generation is active, MCP mutations are rejected with InvalidInput.
@@ -4718,7 +4730,11 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(mcp_err.kind, CoreErrorKind::InvalidInput);
-        assert!(mcp_err.user_message.contains("MCP settings cannot change during generation"));
+        assert!(
+            mcp_err
+                .user_message
+                .contains("MCP settings cannot change during generation")
+        );
 
         let connect_err = core.connect_mcp().await.unwrap_err();
         assert_eq!(connect_err.kind, CoreErrorKind::InvalidInput);
@@ -4730,7 +4746,11 @@ mod tests {
         while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
 
         // 3. Once generation finishes, MCP configuration succeeds.
-        assert!(core.configure_mcp(false, "".to_owned(), false).await.is_ok());
+        assert!(
+            core.configure_mcp(false, "".to_owned(), false)
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
@@ -4770,10 +4790,18 @@ mod tests {
         // Core must now be degraded: next generation fails with Storage error
         let (s2, _r2) = mpsc::unbounded_channel();
         let degraded_err = core
-            .start_text_generation(conv_id.clone(), "Second".to_string(), Arc::new(ChannelSink(s2)))
+            .start_text_generation(
+                conv_id.clone(),
+                "Second".to_string(),
+                Arc::new(ChannelSink(s2)),
+            )
             .unwrap_err();
         assert_eq!(degraded_err.kind, CoreErrorKind::Storage);
-        assert!(degraded_err.user_message.contains("Restart Kevera after resolving the storage problem"));
+        assert!(
+            degraded_err
+                .user_message
+                .contains("Restart Kevera after resolving the storage problem")
+        );
 
         // Busy guard also reports the degraded state
         let busy_check = core.ensure_conversation_not_busy(&conv_id).unwrap_err();
@@ -4802,7 +4830,9 @@ mod tests {
             name: "echo".to_owned(),
             arguments: serde_json::json!({"text": "hi"}),
         };
-        storage.create_tool_run(&started.generation_id, &call).unwrap();
+        storage
+            .create_tool_run(&started.generation_id, &call)
+            .unwrap();
 
         // Finish generation 1
         storage

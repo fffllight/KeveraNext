@@ -30,7 +30,8 @@ class ProviderCredentialStore {
   static const _openAiBaseUrlKey = 'openai_compatible_base_url';
   static const _openAiApiKeyKey = 'openai_compatible_api_key';
   static const _openAiModelKey = 'openai_compatible_model';
-  static const _openAiAllowInsecureHttpKey = 'openai_compatible_allow_insecure_http';
+  static const _openAiAllowInsecureHttpKey =
+      'openai_compatible_allow_insecure_http';
   static const _geminiApiKeyKey = 'gemini_api_key';
   static const _geminiModelKey = 'gemini_model';
 
