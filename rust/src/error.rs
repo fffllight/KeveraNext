@@ -13,6 +13,7 @@ pub enum CoreErrorKind {
     InvalidInput,
     Internal,
     ConversationBusy,
+    RuntimeBusy,
     NotFound,
 }
 
@@ -36,6 +37,17 @@ impl CoreError {
         Self {
             kind: CoreErrorKind::Storage,
             user_message: "Could not access local conversations.".to_owned(),
+            debug_context: context.into(),
+        }
+    }
+
+    pub fn storage_with_message(
+        user_message: impl Into<String>,
+        context: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: CoreErrorKind::Storage,
+            user_message: user_message.into(),
             debug_context: context.into(),
         }
     }
@@ -109,6 +121,14 @@ impl CoreError {
             kind: CoreErrorKind::ConversationBusy,
             user_message: "A generation is already running. Please stop it first.".to_owned(),
             debug_context: "active generation is running".to_owned(),
+        }
+    }
+
+    pub fn runtime_busy(message: impl Into<String>) -> Self {
+        Self {
+            kind: CoreErrorKind::RuntimeBusy,
+            user_message: message.into(),
+            debug_context: "runtime operation is busy".to_owned(),
         }
     }
 

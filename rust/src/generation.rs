@@ -57,6 +57,24 @@ pub struct CoreInner {
 struct GenerationState {
     sessions: HashMap<String, SessionControl>,
     active_conversation_id: Option<String>,
+    tool_runtime_mutation_active: bool,
+    storage_degraded: Option<CoreError>,
+}
+
+pub(crate) struct ToolRuntimeMutationReservation {
+    core: Arc<CoreInner>,
+    active: bool,
+}
+
+impl Drop for ToolRuntimeMutationReservation {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        if let Ok(mut state) = self.core.generation_state.lock() {
+            state.tool_runtime_mutation_active = false;
+        }
+    }
 }
 
 pub(crate) struct ConversationReservation {
@@ -134,6 +152,8 @@ impl CoreInner {
             generation_state: Mutex::new(GenerationState {
                 sessions: HashMap::new(),
                 active_conversation_id: None,
+                tool_runtime_mutation_active: false,
+                storage_degraded: None,
             }),
         })
     }
@@ -167,11 +187,13 @@ impl CoreInner {
         base_url: String,
         api_key: String,
         model: String,
+        allow_insecure_http: bool,
     ) -> Result<ProviderSummary, CoreError> {
         let config = OpenAiCompatibleConfig {
             base_url,
             api_key,
             model,
+            allow_insecure_http,
         };
         let instance = OpenAiCompatibleProvider::new(config.clone())?;
         let summary = ProviderSummary {
@@ -213,6 +235,33 @@ impl CoreInner {
         Ok(summary)
     }
 
+    pub(crate) fn reserve_tool_runtime_mutation(
+        self: &Arc<Self>,
+    ) -> Result<ToolRuntimeMutationReservation, CoreError> {
+        let mut state = self
+            .generation_state
+            .lock()
+            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+        if let Some(error) = &state.storage_degraded {
+            return Err(error.clone());
+        }
+        if state.active_conversation_id.is_some() || !state.sessions.is_empty() {
+            return Err(CoreError::invalid_input(
+                "MCP settings cannot change during generation.",
+            ));
+        }
+        if state.tool_runtime_mutation_active {
+            return Err(CoreError::runtime_busy(
+                "MCP tools are currently being updated. Try again after the operation finishes.",
+            ));
+        }
+        state.tool_runtime_mutation_active = true;
+        Ok(ToolRuntimeMutationReservation {
+            core: Arc::clone(self),
+            active: true,
+        })
+    }
+
     pub(crate) fn reserve_conversation(
         self: &Arc<Self>,
         conversation_id: &str,
@@ -221,6 +270,14 @@ impl CoreInner {
             .generation_state
             .lock()
             .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+        if let Some(error) = &state.storage_degraded {
+            return Err(error.clone());
+        }
+        if state.tool_runtime_mutation_active {
+            return Err(CoreError::runtime_busy(
+                "MCP tools are currently being updated. Try again after the operation finishes.",
+            ));
+        }
         if state.active_conversation_id.is_some() || !state.sessions.is_empty() {
             return Err(CoreError::conversation_busy());
         }
@@ -580,7 +637,7 @@ impl CoreInner {
                 if start_receiver.await.is_err() {
                     return;
                 }
-                run_session(
+                let exit = run_session(
                     storage,
                     request,
                     provider,
@@ -601,6 +658,12 @@ impl CoreInner {
                     state.sessions.remove(&task_generation_id);
                     if state.active_conversation_id.as_deref() == Some(&task_conversation_id) {
                         state.active_conversation_id = None;
+                    }
+                    if let SessionExit::TerminalPersistenceFailed(error) = exit {
+                        state.storage_degraded = Some(CoreError::storage_with_message(
+                            "Local storage could not finalize the previous generation. Restart Kevera after resolving the storage problem.",
+                            format!("terminal generation persistence failed: {}", error.debug_context),
+                        ));
                     }
                 }
             }
@@ -747,14 +810,16 @@ impl CoreInner {
     }
 
     pub async fn configure_mcp(
-        &self,
+        self: &Arc<Self>,
         enabled: bool,
         server_url: String,
+        allow_insecure_http: bool,
     ) -> Result<McpStatus, CoreError> {
-        self.ensure_no_active_generation()?;
+        let _reservation = self.reserve_tool_runtime_mutation()?;
         let config = McpConfig {
             enabled,
             server_url: server_url.trim().to_owned(),
+            allow_insecure_http,
         };
         if enabled || !config.server_url.is_empty() {
             crate::mcp::validate_config(&config).map_err(core_tool_error)?;
@@ -763,16 +828,16 @@ impl CoreInner {
         Ok(self.mcp_client.configure(config, &self.tool_runtime).await)
     }
 
-    pub async fn connect_mcp(&self) -> Result<McpStatus, CoreError> {
-        self.ensure_no_active_generation()?;
+    pub async fn connect_mcp(self: &Arc<Self>) -> Result<McpStatus, CoreError> {
+        let _reservation = self.reserve_tool_runtime_mutation()?;
         self.mcp_client
             .connect(&self.tool_runtime)
             .await
             .map_err(core_tool_error)
     }
 
-    pub async fn disconnect_mcp(&self) -> Result<McpStatus, CoreError> {
-        self.ensure_no_active_generation()?;
+    pub async fn disconnect_mcp(self: &Arc<Self>) -> Result<McpStatus, CoreError> {
+        let _reservation = self.reserve_tool_runtime_mutation()?;
         self.mcp_client
             .disconnect(&self.tool_runtime)
             .await
@@ -784,24 +849,22 @@ impl CoreInner {
             .generation_state
             .lock()
             .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+        if let Some(error) = &state.storage_degraded {
+            return Err(error.clone());
+        }
         if state.active_conversation_id.as_deref() == Some(conversation_id) {
             return Err(CoreError::conversation_busy());
         }
         Ok(())
     }
 
-    fn ensure_no_active_generation(&self) -> Result<(), CoreError> {
-        let state = self
-            .generation_state
-            .lock()
-            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
-        if state.active_conversation_id.is_none() && state.sessions.is_empty() {
-            Ok(())
-        } else {
-            Err(CoreError::invalid_input(
-                "MCP settings cannot change during generation.",
-            ))
-        }
+    pub fn inspect_mutation_impact(
+        &self,
+        conversation_id: &str,
+        from_message_id: Option<&str>,
+    ) -> Result<crate::storage::MutationImpact, CoreError> {
+        self.storage
+            .inspect_mutation_impact(conversation_id, from_message_id)
     }
 }
 
@@ -843,8 +906,16 @@ impl Drop for CoreInner {
             }
             state.sessions.clear();
             state.active_conversation_id = None;
+            state.tool_runtime_mutation_active = false;
+            state.storage_degraded = None;
         }
     }
+}
+
+#[derive(Debug)]
+enum SessionExit {
+    TerminalPersisted,
+    TerminalPersistenceFailed(CoreError),
 }
 
 async fn run_session(
@@ -855,7 +926,7 @@ async fn run_session(
     context: SessionContext,
     cancellation: CancellationToken,
     sink: Arc<dyn EventSink>,
-) {
+) -> SessionExit {
     let SessionContext {
         generation_id,
         assistant_message_id,
@@ -878,13 +949,12 @@ async fn run_session(
         let mut stream = tokio::select! {
             biased;
             () = cancellation.cancelled() => {
-                finish_cancelled(&storage, &generation_id, &assistant_message_id, &parts, &sink);
-                return;
+                return finish_cancelled(&storage, &generation_id, &assistant_message_id, &parts, &sink);
             }
             result = provider.generate(request.clone()) => match result {
                 Ok(stream) => stream,
                 Err(error) => {
-                    finish_failed(
+                    return finish_failed(
                         &storage,
                         &generation_id,
                         &assistant_message_id,
@@ -892,7 +962,6 @@ async fn run_session(
                         error,
                         &sink,
                     );
-                    return;
                 }
             },
         };
@@ -901,14 +970,13 @@ async fn run_session(
             let event = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => {
-                    finish_cancelled(&storage, &generation_id, &assistant_message_id, &parts, &sink);
-                    return;
+                    return finish_cancelled(&storage, &generation_id, &assistant_message_id, &parts, &sink);
                 }
                 event = stream.next() => event,
             };
             let Some(event) = event else {
                 if cancellation.is_cancelled() {
-                    finish_cancelled(
+                    return finish_cancelled(
                         &storage,
                         &generation_id,
                         &assistant_message_id,
@@ -916,7 +984,7 @@ async fn run_session(
                         &sink,
                     );
                 } else {
-                    finish_failed(
+                    return finish_failed(
                         &storage,
                         &generation_id,
                         &assistant_message_id,
@@ -925,7 +993,6 @@ async fn run_session(
                         &sink,
                     );
                 }
-                return;
             };
 
             match event {
@@ -959,7 +1026,7 @@ async fn run_session(
                     continuation,
                 } => {
                     if calls.is_empty() {
-                        finish_failed(
+                        return finish_failed(
                             &storage,
                             &generation_id,
                             &assistant_message_id,
@@ -967,10 +1034,9 @@ async fn run_session(
                             CoreError::protocol("provider requested an empty tool-call turn"),
                             &sink,
                         );
-                        return;
                     }
                     if tool_iterations >= MAX_TOOL_ITERATIONS {
-                        finish_failed(
+                        return finish_failed(
                             &storage,
                             &generation_id,
                             &assistant_message_id,
@@ -981,7 +1047,6 @@ async fn run_session(
                             ),
                             &sink,
                         );
-                        return;
                     }
                     tool_iterations += 1;
                     if let Some(continuation) = continuation {
@@ -1004,7 +1069,7 @@ async fn run_session(
                         let tool_run = match storage.create_tool_run(&generation_id, &call) {
                             Ok(tool_run) => tool_run,
                             Err(error) => {
-                                finish_failed(
+                                return finish_failed(
                                     &storage,
                                     &generation_id,
                                     &assistant_message_id,
@@ -1012,11 +1077,10 @@ async fn run_session(
                                     error,
                                     &sink,
                                 );
-                                return;
                             }
                         };
                         if let Err(error) = storage.mark_tool_run_running(&tool_run.id) {
-                            finish_failed(
+                            return finish_failed(
                                 &storage,
                                 &generation_id,
                                 &assistant_message_id,
@@ -1024,7 +1088,6 @@ async fn run_session(
                                 error,
                                 &sink,
                             );
-                            return;
                         }
                         sink.add(GenerationEvent::ToolStateUpdated {
                             generation_id: generation_id.clone(),
@@ -1040,17 +1103,16 @@ async fn run_session(
                                     ToolRunStatus::Cancelled,
                                     None,
                                 ) {
-                                    sink.add_error(error);
-                                    return;
+                                    sink.add_error(error.clone());
+                                    return SessionExit::TerminalPersistenceFailed(error);
                                 }
-                                finish_cancelled(
+                                return finish_cancelled(
                                     &storage,
                                     &generation_id,
                                     &assistant_message_id,
                                     &parts,
                                     &sink,
                                 );
-                                return;
                             }
                             Ok(ToolExecution::Result(result @ ToolResult::Success { .. })) => {
                                 if let Err(error) = storage.finish_tool_run(
@@ -1058,7 +1120,7 @@ async fn run_session(
                                     ToolRunStatus::Completed,
                                     Some(&result),
                                 ) {
-                                    finish_failed(
+                                    return finish_failed(
                                         &storage,
                                         &generation_id,
                                         &assistant_message_id,
@@ -1066,7 +1128,6 @@ async fn run_session(
                                         error,
                                         &sink,
                                     );
-                                    return;
                                 }
                                 parts.push(MessagePart::ToolResult {
                                     call_id: call.id,
@@ -1086,8 +1147,8 @@ async fn run_session(
                                     ToolRunStatus::Failed,
                                     Some(&result),
                                 ) {
-                                    sink.add_error(storage_error);
-                                    return;
+                                    sink.add_error(storage_error.clone());
+                                    return SessionExit::TerminalPersistenceFailed(storage_error);
                                 }
                                 parts.push(MessagePart::ToolResult {
                                     call_id: call.id,
@@ -1107,8 +1168,8 @@ async fn run_session(
                                     ToolRunStatus::Failed,
                                     None,
                                 ) {
-                                    sink.add_error(storage_error);
-                                    return;
+                                    sink.add_error(storage_error.clone());
+                                    return SessionExit::TerminalPersistenceFailed(storage_error);
                                 }
                                 sink.add(GenerationEvent::ToolStateUpdated {
                                     generation_id: generation_id.clone(),
@@ -1116,7 +1177,7 @@ async fn run_session(
                                     tool_name: call.name,
                                     status: ToolStateView::Failed,
                                 });
-                                finish_failed(
+                                return finish_failed(
                                     &storage,
                                     &generation_id,
                                     &assistant_message_id,
@@ -1124,18 +1185,16 @@ async fn run_session(
                                     core_tool_error(tool_error),
                                     &sink,
                                 );
-                                return;
                             }
                         }
                         if cancellation.is_cancelled() {
-                            finish_cancelled(
+                            return finish_cancelled(
                                 &storage,
                                 &generation_id,
                                 &assistant_message_id,
                                 &parts,
                                 &sink,
                             );
-                            return;
                         }
                     }
                     sync_current_response_message(&mut request, &parts);
@@ -1161,16 +1220,21 @@ async fn run_session(
                         None,
                         continuation.as_ref(),
                     ) {
-                        Ok(()) => sink.add(GenerationEvent::Completed {
-                            generation_id,
-                            assistant_message_id,
-                        }),
-                        Err(error) => sink.add_error(error),
+                        Ok(()) => {
+                            sink.add(GenerationEvent::Completed {
+                                generation_id,
+                                assistant_message_id,
+                            });
+                            return SessionExit::TerminalPersisted;
+                        }
+                        Err(error) => {
+                            sink.add_error(error.clone());
+                            return SessionExit::TerminalPersistenceFailed(error);
+                        }
                     }
-                    return;
                 }
                 ProviderEvent::Failed(error) => {
-                    finish_failed(
+                    return finish_failed(
                         &storage,
                         &generation_id,
                         &assistant_message_id,
@@ -1178,7 +1242,6 @@ async fn run_session(
                         error,
                         &sink,
                     );
-                    return;
                 }
             }
         }
@@ -1263,7 +1326,7 @@ fn finish_cancelled(
     assistant_message_id: &str,
     parts: &[MessagePart],
     sink: &Arc<dyn EventSink>,
-) {
+) -> SessionExit {
     match storage.finish_generation(
         generation_id,
         assistant_message_id,
@@ -1271,11 +1334,17 @@ fn finish_cancelled(
         parts,
         None,
     ) {
-        Ok(()) => sink.add(GenerationEvent::Cancelled {
-            generation_id: generation_id.to_owned(),
-            assistant_message_id: assistant_message_id.to_owned(),
-        }),
-        Err(error) => sink.add_error(error),
+        Ok(()) => {
+            sink.add(GenerationEvent::Cancelled {
+                generation_id: generation_id.to_owned(),
+                assistant_message_id: assistant_message_id.to_owned(),
+            });
+            SessionExit::TerminalPersisted
+        }
+        Err(error) => {
+            sink.add_error(error.clone());
+            SessionExit::TerminalPersistenceFailed(error)
+        }
     }
 }
 
@@ -1286,7 +1355,7 @@ fn finish_failed(
     parts: &mut Vec<MessagePart>,
     error: CoreError,
     sink: &Arc<dyn EventSink>,
-) {
+) -> SessionExit {
     parts.push(MessagePart::Error {
         kind: format!("{:?}", error.kind).to_lowercase(),
         message: error.user_message.clone(),
@@ -1298,12 +1367,18 @@ fn finish_failed(
         parts,
         Some(&error),
     ) {
-        Ok(()) => sink.add(GenerationEvent::Failed {
-            generation_id: generation_id.to_owned(),
-            assistant_message_id: assistant_message_id.to_owned(),
-            error,
-        }),
-        Err(storage_error) => sink.add_error(storage_error),
+        Ok(()) => {
+            sink.add(GenerationEvent::Failed {
+                generation_id: generation_id.to_owned(),
+                assistant_message_id: assistant_message_id.to_owned(),
+                error,
+            });
+            SessionExit::TerminalPersisted
+        }
+        Err(storage_error) => {
+            sink.add_error(storage_error.clone());
+            SessionExit::TerminalPersistenceFailed(storage_error)
+        }
     }
 }
 
@@ -1349,6 +1424,23 @@ mod tests {
 
         fn add_error(&self, error: CoreError) {
             panic!("unexpected event stream error: {error:?}");
+        }
+    }
+
+    struct SafeChannelSink {
+        events: mpsc::UnboundedSender<GenerationEvent>,
+        errors: Arc<Mutex<Vec<CoreError>>>,
+    }
+
+    impl EventSink for SafeChannelSink {
+        fn add(&self, event: GenerationEvent) {
+            let _ = self.events.send(event);
+        }
+
+        fn add_error(&self, error: CoreError) {
+            if let Ok(mut lock) = self.errors.lock() {
+                lock.push(error);
+            }
         }
     }
 
@@ -1512,6 +1604,7 @@ mod tests {
             base_url,
             "test-secret".to_owned(),
             "test-model".to_owned(),
+            true,
         )
         .unwrap();
     }
@@ -1778,6 +1871,7 @@ mod tests {
             "https://example.com/v1".to_owned(),
             "test-secret".to_owned(),
             "openai-model".to_owned(),
+            false,
         )
         .unwrap();
         let openai = core
@@ -2318,7 +2412,7 @@ mod tests {
         let openai_conversation = storage.create_conversation("OpenAI MCP").unwrap().id;
         let gemini_conversation = storage.create_conversation("Gemini MCP").unwrap().id;
         let core = Arc::new(CoreInner::new_with_debug_tools(storage, false).unwrap());
-        core.configure_mcp(true, mcp_server.url.clone())
+        core.configure_mcp(true, mcp_server.url.clone(), true)
             .await
             .unwrap();
         core.connect_mcp().await.unwrap();
@@ -2428,7 +2522,7 @@ mod tests {
         let tool_error_conversation = storage.create_conversation("Tool error").unwrap().id;
         let protocol_error_conversation = storage.create_conversation("Protocol error").unwrap().id;
         let core = Arc::new(CoreInner::new_with_debug_tools(storage, false).unwrap());
-        core.configure_mcp(true, mcp_server.url.clone())
+        core.configure_mcp(true, mcp_server.url.clone(), true)
             .await
             .unwrap();
         core.connect_mcp().await.unwrap();
@@ -2517,7 +2611,7 @@ mod tests {
         let storage = Storage::open(directory.path()).unwrap();
         let conversation_id = storage.create_conversation("Cancel MCP").unwrap().id;
         let core = Arc::new(CoreInner::new_with_debug_tools(storage, false).unwrap());
-        core.configure_mcp(true, mcp_server.url.clone())
+        core.configure_mcp(true, mcp_server.url.clone(), true)
             .await
             .unwrap();
         core.connect_mcp().await.unwrap();
@@ -4595,5 +4689,190 @@ mod tests {
         assert!(core.set_conversation_archived(&conv_id, true).is_ok());
         let archived_list = core.list_conversation_summaries(true).unwrap();
         assert!(archived_list.iter().any(|c| c.id == conv_id));
+    }
+
+    #[tokio::test]
+    async fn phase11_3_tool_runtime_mutation_and_generation_mutual_exclusion() {
+        let (_dir, core, conv_id) = test_core();
+
+        // 1. When tool runtime mutation reservation is held, start_text_generation is rejected with RuntimeBusy.
+        let reservation = core.reserve_tool_runtime_mutation().unwrap();
+        let (s0, _r0) = mpsc::unbounded_channel();
+        let busy_err = core
+            .start_text_generation(conv_id.clone(), "Hello".to_string(), Arc::new(ChannelSink(s0)))
+            .unwrap_err();
+        assert_eq!(busy_err.kind, CoreErrorKind::RuntimeBusy);
+        assert!(busy_err.user_message.contains("MCP tools are currently being updated"));
+
+        // Dropping reservation allows generation to proceed.
+        drop(reservation);
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        let _gen_id = core
+            .start_text_generation(conv_id.clone(), "Hello".to_string(), Arc::new(ChannelSink(s1)))
+            .unwrap();
+
+        // 2. While generation is active, MCP mutations are rejected with InvalidInput.
+        let mcp_err = core
+            .configure_mcp(true, "http://10.0.2.2:8000/mcp".to_owned(), true)
+            .await
+            .unwrap_err();
+        assert_eq!(mcp_err.kind, CoreErrorKind::InvalidInput);
+        assert!(mcp_err.user_message.contains("MCP settings cannot change during generation"));
+
+        let connect_err = core.connect_mcp().await.unwrap_err();
+        assert_eq!(connect_err.kind, CoreErrorKind::InvalidInput);
+
+        let disconnect_err = core.disconnect_mcp().await.unwrap_err();
+        assert_eq!(disconnect_err.kind, CoreErrorKind::InvalidInput);
+
+        // Wait for generation to finish
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+
+        // 3. Once generation finishes, MCP configuration succeeds.
+        assert!(core.configure_mcp(false, "".to_owned(), false).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn phase11_3_terminal_persistence_failure_degrades_core_and_blocks_new_generation() {
+        let (_dir, core, conv_id) = test_core();
+
+        // Inject terminal write failure
+        core.storage.fail_next_terminal_write();
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        let errors = Arc::new(Mutex::new(Vec::new()));
+        let _gen_id = core
+            .start_text_generation(
+                conv_id.clone(),
+                "Hello".to_string(),
+                Arc::new(SafeChannelSink {
+                    events: s1,
+                    errors: Arc::clone(&errors),
+                }),
+            )
+            .unwrap();
+
+        // Drain events: should receive Started and TextDelta, but NOT Completed
+        let mut saw_started = false;
+        let mut saw_completed = false;
+        while let Some(event) = r1.recv().await {
+            match event {
+                GenerationEvent::Started { .. } => saw_started = true,
+                GenerationEvent::Completed { .. } => saw_completed = true,
+                _ => {}
+            }
+        }
+        assert!(saw_started);
+        assert!(!saw_completed);
+        assert_eq!(errors.lock().unwrap().len(), 1);
+
+        // Core must now be degraded: next generation fails with Storage error
+        let (s2, _r2) = mpsc::unbounded_channel();
+        let degraded_err = core
+            .start_text_generation(conv_id.clone(), "Second".to_string(), Arc::new(ChannelSink(s2)))
+            .unwrap_err();
+        assert_eq!(degraded_err.kind, CoreErrorKind::Storage);
+        assert!(degraded_err.user_message.contains("Restart Kevera after resolving the storage problem"));
+
+        // Busy guard also reports the degraded state
+        let busy_check = core.ensure_conversation_not_busy(&conv_id).unwrap_err();
+        assert_eq!(busy_check.kind, CoreErrorKind::Storage);
+    }
+
+    #[tokio::test]
+    async fn phase11_3_inspect_mutation_impact_detects_tool_activity() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let conv_id = storage.create_conversation("Impact Test").unwrap().id;
+
+        // No tool activity initially
+        let impact_empty = storage.inspect_mutation_impact(&conv_id, None).unwrap();
+        assert!(!impact_empty.has_tool_activity);
+
+        // Start generation 1
+        let started = storage
+            .start_generation(&conv_id, "run a tool", &[], "test-provider")
+            .unwrap();
+        let messages = storage.load_messages(&conv_id).unwrap();
+        let user_msg_1_id = messages[0].id.clone();
+
+        let call = crate::tool::ToolCall {
+            id: "call-1".to_owned(),
+            name: "echo".to_owned(),
+            arguments: serde_json::json!({"text": "hi"}),
+        };
+        storage.create_tool_run(&started.generation_id, &call).unwrap();
+
+        // Finish generation 1
+        storage
+            .finish_generation(
+                &started.generation_id,
+                &started.assistant_message_id,
+                GenerationStatus::Completed,
+                &[],
+                None,
+            )
+            .unwrap();
+
+        // Whole conversation impact check
+        let impact_all = storage.inspect_mutation_impact(&conv_id, None).unwrap();
+        assert!(impact_all.has_tool_activity);
+
+        // From user_msg_1 onwards (covers gen_id and tool run)
+        let impact_from_user1 = storage
+            .inspect_mutation_impact(&conv_id, Some(&user_msg_1_id))
+            .unwrap();
+        assert!(impact_from_user1.has_tool_activity);
+
+        // Start generation 2 after generation 1
+        let _started2 = storage
+            .start_generation(&conv_id, "after tool run", &[], "test-provider")
+            .unwrap();
+        let messages2 = storage.load_messages(&conv_id).unwrap();
+        let user_msg_2_id = messages2[2].id.clone();
+
+        // From user_msg_2 onwards (does NOT cover the earlier tool run in generation 1)
+        let impact_from_later = storage
+            .inspect_mutation_impact(&conv_id, Some(&user_msg_2_id))
+            .unwrap();
+        assert!(!impact_from_later.has_tool_activity);
+    }
+
+    #[tokio::test]
+    async fn phase11_3_insecure_http_validation_open_ai_and_mcp() {
+        let (_dir, core, _conv_id) = test_core();
+
+        // OpenAI: plain HTTP rejected without allow_insecure_http
+        let err_openai = core.configure_open_ai_compatible(
+            "http://example.com/v1".to_owned(),
+            "secret".to_owned(),
+            "model".to_owned(),
+            false,
+        );
+        assert!(err_openai.is_err());
+        assert_eq!(err_openai.unwrap_err().kind, CoreErrorKind::InvalidInput);
+
+        // OpenAI: plain HTTP accepted with allow_insecure_http
+        let ok_openai = core.configure_open_ai_compatible(
+            "http://example.com/v1".to_owned(),
+            "secret".to_owned(),
+            "model".to_owned(),
+            true,
+        );
+        assert!(ok_openai.is_ok());
+
+        // MCP: plain HTTP rejected without allow_insecure_http
+        let err_mcp = core
+            .configure_mcp(true, "http://example.com/mcp".to_owned(), false)
+            .await;
+        assert!(err_mcp.is_err());
+        assert_eq!(err_mcp.unwrap_err().kind, CoreErrorKind::Tool);
+
+        // MCP: plain HTTP accepted with allow_insecure_http
+        let ok_mcp = core
+            .configure_mcp(true, "http://example.com/mcp".to_owned(), true)
+            .await;
+        assert!(ok_mcp.is_ok());
     }
 }

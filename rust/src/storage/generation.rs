@@ -273,6 +273,15 @@ impl Storage {
                 now
             ],
         )?;
+
+        #[cfg(test)]
+        if self
+            .fail_terminal_write
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err(CoreError::storage("Injected terminal persistence failure."));
+        }
+
         transaction.commit()?;
 
         Ok(())
