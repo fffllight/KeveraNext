@@ -1,15 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/chat/chat_page.dart';
 import 'package:kevera_next/moments/moment_feed_page.dart';
+import 'package:kevera_next/platform/document_platform_bridge.dart';
+import 'package:kevera_next/rp/album/album_repository.dart';
+import 'package:kevera_next/rp/album/album_shelf_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class DiscoverPage extends StatelessWidget {
-  const DiscoverPage({super.key, this.core, this.credentialStore});
+  const DiscoverPage({
+    super.key,
+    this.core,
+    this.credentialStore,
+    this.documentBridge,
+  });
 
   final KeveraCore? core;
   final ProviderCredentialStore? credentialStore;
+  final DocumentPlatformBridge? documentBridge;
 
   void _showComingSoon(BuildContext context, String feature) {
     ScaffoldMessenger.of(context).clearSnackBars();
@@ -19,6 +29,25 @@ class DiscoverPage extends StatelessWidget {
         duration: const Duration(seconds: 2),
       ),
     );
+  }
+
+  void _navigateToMessage(
+    BuildContext context,
+    String conversationId,
+    String messageId,
+  ) {
+    if (core != null && credentialStore != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatPage(
+            core: core!,
+            credentialStore: credentialStore!,
+            initialConversationId: conversationId,
+            initialMessageId: messageId,
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -72,13 +101,24 @@ class DiscoverPage extends StatelessWidget {
                 ),
                 title: 'Gallery (相册)',
                 subtitle: 'Character visual assets & generated images',
-                trailing: Text(
-                  'Coming soon',
-                  style: tokens.typography.caption.copyWith(
-                    color: tokens.colors.textTertiary,
-                  ),
-                ),
-                onTap: () => _showComingSoon(context, 'Gallery (相册)'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  if (core != null) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => AlbumShelfPage(
+                          repository: CoreAlbumRepository(core!),
+                          onNavigateToMessage: (convId, msgId) =>
+                              _navigateToMessage(context, convId, msgId),
+                          documentBridge:
+                              documentBridge ?? DocumentPlatformBridge.instance,
+                        ),
+                      ),
+                    );
+                  } else {
+                    _showComingSoon(context, 'Gallery (相册)');
+                  }
+                },
               ),
             ],
           ),

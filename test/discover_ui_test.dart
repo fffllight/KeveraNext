@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/discover/discover_page.dart';
+import 'package:kevera_next/rp/album/album_shelf_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/shell/kevera_shell_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -33,6 +34,11 @@ class _FakeShellCore implements KeveraCore {
   Future<List<McpServerView>> listMcpServers() async => const [];
 
   @override
+  Future<List<AlbumBucketView>> albumBuckets({
+    required bool includeUploads,
+  }) async => [];
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -53,7 +59,7 @@ void main() {
       expect(find.text('Discover'), findsOneWidget);
       expect(find.text('Moments (朋友圈)'), findsOneWidget);
       expect(find.text('Gallery (相册)'), findsOneWidget);
-      expect(find.text('Coming soon'), findsOneWidget);
+      expect(find.byIcon(Icons.chevron_right), findsNWidgets(2));
     });
 
     testWidgets('tapping Moments without core shows coming soon snackbar', (
@@ -73,7 +79,9 @@ void main() {
       );
     });
 
-    testWidgets('tapping Gallery shows coming soon snackbar', (tester) async {
+    testWidgets('tapping Gallery without core shows coming soon snackbar', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(theme: KeveraTheme.light(), home: const DiscoverPage()),
       );
@@ -86,6 +94,25 @@ void main() {
         find.text('Gallery (相册) will be available in a future update.'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('tapping Gallery with core navigates to AlbumShelfPage', (
+      tester,
+    ) async {
+      final core = _FakeShellCore();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: DiscoverPage(core: core),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Gallery (相册)'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlbumShelfPage), findsOneWidget);
+      expect(find.text('相册'), findsOneWidget);
     });
 
     testWidgets('KeveraShellPage navigates to Discover tab', (tester) async {
