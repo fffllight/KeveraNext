@@ -1,0 +1,273 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:markdown/markdown.dart' as md;
+
+import '../../theme/tokens/ke_tokens.dart';
+
+/// Markdown renderer styled with KeTokens.
+/// Supports inline styles, lists, quotes, tables, and fenced code blocks with a copy button.
+class KeMarkdown extends StatelessWidget {
+  const KeMarkdown({super.key, required this.data, this.selectable = true});
+
+  final String data;
+  final bool selectable;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+    final colors = tokens.colors;
+    final typography = tokens.typography;
+
+    final baseStyle = typography.body.copyWith(color: colors.textPrimary);
+
+    final styleSheet = MarkdownStyleSheet(
+      p: baseStyle,
+      h1: typography.title.copyWith(
+        color: colors.textPrimary,
+        fontWeight: FontWeight.bold,
+      ),
+      h2: typography.headline.copyWith(
+        color: colors.textPrimary,
+        fontWeight: FontWeight.bold,
+      ),
+      h3: typography.subheadline.copyWith(
+        color: colors.textPrimary,
+        fontWeight: FontWeight.w600,
+      ),
+      h4: typography.bodyMedium.copyWith(
+        color: colors.textPrimary,
+        fontWeight: FontWeight.w600,
+      ),
+      h5: typography.body.copyWith(
+        color: colors.textSecondary,
+        fontWeight: FontWeight.w600,
+      ),
+      h6: typography.caption.copyWith(
+        color: colors.textSecondary,
+        fontWeight: FontWeight.w600,
+      ),
+      em: baseStyle.copyWith(fontStyle: FontStyle.italic),
+      strong: baseStyle.copyWith(fontWeight: FontWeight.bold),
+      del: baseStyle.copyWith(decoration: TextDecoration.lineThrough),
+      blockquote: typography.body.copyWith(
+        color: colors.textSecondary,
+        fontStyle: FontStyle.italic,
+      ),
+      blockquotePadding: EdgeInsets.symmetric(
+        horizontal: tokens.spacing.md,
+        vertical: tokens.spacing.xs,
+      ),
+      blockquoteDecoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(
+            color: colors.accent.withValues(alpha: 0.6),
+            width: 3.0,
+          ),
+        ),
+      ),
+      code: TextStyle(
+        fontFamily: 'monospace',
+        fontSize: 13,
+        color: colors.accent,
+        backgroundColor: colors.surfaceElevated.withValues(alpha: 0.6),
+      ),
+      codeblockPadding: EdgeInsets.zero,
+      codeblockDecoration: const BoxDecoration(),
+      horizontalRuleDecoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: colors.separator.withValues(alpha: 0.4),
+            width: 0.8,
+          ),
+        ),
+      ),
+      tableBody: baseStyle,
+      tableHead: typography.bodyMedium.copyWith(
+        fontWeight: FontWeight.bold,
+        color: colors.textPrimary,
+      ),
+      tableBorder: TableBorder.all(
+        color: colors.separator.withValues(alpha: 0.3),
+        width: 0.5,
+      ),
+      tableCellsPadding: EdgeInsets.all(tokens.spacing.xs),
+      listBullet: typography.body.copyWith(color: colors.accent),
+      listIndent: 20.0,
+    );
+
+    return MarkdownBody(
+      data: data,
+      selectable: selectable,
+      styleSheet: styleSheet,
+      builders: {'pre': _KeCodeBlockBuilder(tokens: tokens)},
+    );
+  }
+}
+
+class _KeCodeBlockBuilder extends MarkdownElementBuilder {
+  _KeCodeBlockBuilder({required this.tokens});
+
+  final KeTokens tokens;
+
+  @override
+  bool isBlockElement() => true;
+
+  @override
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    String language = '';
+    if (element.children != null && element.children!.isNotEmpty) {
+      final first = element.children!.first;
+      if (first is md.Element) {
+        final cls = first.attributes['class'] ?? '';
+        if (cls.startsWith('language-')) {
+          language = cls.substring('language-'.length);
+        }
+      }
+    }
+
+    final code = element.textContent.trimRight();
+
+    return KeCodeBlock(code: code, language: language);
+  }
+}
+
+/// Standalone styled code block with copy action.
+class KeCodeBlock extends StatefulWidget {
+  const KeCodeBlock({super.key, required this.code, this.language = ''});
+
+  final String code;
+  final String language;
+
+  @override
+  State<KeCodeBlock> createState() => _KeCodeBlockState();
+}
+
+class _KeCodeBlockState extends State<KeCodeBlock> {
+  bool _copied = false;
+  Timer? _resetTimer;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  void _copy() {
+    Clipboard.setData(ClipboardData(text: widget.code));
+    HapticFeedback.selectionClick();
+    _resetTimer?.cancel();
+    setState(() => _copied = true);
+    _resetTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        setState(() => _copied = false);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+    final colors = tokens.colors;
+
+    final displayLang = widget.language.isEmpty ? 'code' : widget.language;
+
+    return Container(
+      margin: EdgeInsets.symmetric(vertical: tokens.spacing.sm),
+      decoration: BoxDecoration(
+        color: colors.surfaceElevated.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(tokens.radii.control),
+        border: Border.all(
+          color: colors.separator.withValues(alpha: 0.3),
+          width: 0.5,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Header Bar
+          Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: tokens.spacing.md,
+              vertical: 4,
+            ),
+            decoration: BoxDecoration(
+              color: colors.surface.withValues(alpha: 0.5),
+              border: Border(
+                bottom: BorderSide(
+                  color: colors.separator.withValues(alpha: 0.2),
+                  width: 0.5,
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  displayLang.toLowerCase(),
+                  style: tokens.typography.caption.copyWith(
+                    color: colors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                InkWell(
+                  onTap: _copy,
+                  borderRadius: BorderRadius.circular(tokens.radii.xs),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _copied ? Icons.check : Icons.copy_outlined,
+                          size: 13,
+                          color: _copied ? colors.accent : colors.textSecondary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _copied ? 'Copied' : 'Copy',
+                          style: tokens.typography.caption.copyWith(
+                            color: _copied
+                                ? colors.accent
+                                : colors.textSecondary,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Code Content
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.all(tokens.spacing.md),
+            child: SelectableText(
+              widget.code,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 13,
+                height: 1.45,
+                color: colors.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

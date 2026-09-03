@@ -33,11 +33,13 @@ dependencies:
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
+  flutter_markdown_plus: ^1.0.12
   flutter_rust_bridge: 2.13.0
   flutter_rust_bridge_hooks: 2.13.0
   flutter_secure_storage: ^11.0.0
   freezed_annotation: ^3.1.0
   image_picker: ^1.2.3
+  markdown: ^7.3.1
   path_provider: ^2.1.6
 
 dev_dependencies:
