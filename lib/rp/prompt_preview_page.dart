@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class PromptPreviewPage extends StatelessWidget {
   const PromptPreviewPage({
@@ -16,7 +18,8 @@ class PromptPreviewPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Prompt preview')),
+      extendBodyBehindAppBar: true,
+      appBar: const KeAppBar(title: 'Prompt preview'),
       body: FutureBuilder<PromptInspectionView>(
         future: core.previewPrompt(
           conversationId: conversationId,
@@ -44,33 +47,51 @@ class PromptPreviewEntriesView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+    final topPadding =
+        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 8;
+    final bottomPadding = MediaQuery.viewPaddingOf(context).bottom + 24;
+
     if (entries.isEmpty) {
-      return const Center(child: Text('The canonical prompt is empty.'));
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(24, topPadding, 24, 24),
+          child: const Text('The canonical prompt is empty.'),
+        ),
+      );
     }
     return ListView.separated(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(
+        tokens.spacing.md,
+        topPadding,
+        tokens.spacing.md,
+        bottomPadding,
+      ),
       itemCount: entries.length,
-      separatorBuilder: (context, index) => const SizedBox(height: 12),
+      separatorBuilder: (context, index) => SizedBox(height: tokens.spacing.sm),
       itemBuilder: (context, index) {
         final entry = entries[index];
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    Chip(label: Text(_roleLabel(entry.role))),
-                    Chip(label: Text(_sourceLabel(entry))),
-                  ],
+        return KeCard(
+          padding: EdgeInsets.all(tokens.spacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  Chip(label: Text(_roleLabel(entry.role))),
+                  Chip(label: Text(_sourceLabel(entry))),
+                ],
+              ),
+              SizedBox(height: tokens.spacing.sm),
+              SelectableText(
+                entry.content,
+                style: tokens.typography.body.copyWith(
+                  color: tokens.colors.textPrimary,
                 ),
-                const SizedBox(height: 8),
-                SelectableText(entry.content),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },

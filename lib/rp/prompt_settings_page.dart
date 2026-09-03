@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class PromptSettingsPage extends StatefulWidget {
   const PromptSettingsPage({
@@ -69,7 +71,8 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
     }
     if (_errorMessage != null || _presetId == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Prompt Settings')),
+        extendBodyBehindAppBar: true,
+        appBar: const KeAppBar(title: 'Prompt Settings'),
         body: Center(
           child: Text(
             _errorMessage ?? 'Conversation no longer exists.',
@@ -426,13 +429,14 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _isDefault
-              ? 'Edit Preset: ${_name.text} (Default)'
-              : 'Edit Preset: ${_name.text}',
-        ),
+      extendBodyBehindAppBar: true,
+      appBar: KeAppBar(
+        title: _isDefault
+            ? 'Edit Preset: ${_name.text} (Default)'
+            : 'Edit Preset: ${_name.text}',
         actions: [
           if (widget.conversationId != null)
             IconButton(
@@ -450,7 +454,14 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(
+                tokens.spacing.md,
+                MediaQuery.viewPaddingOf(context).top +
+                    tokens.sizes.navHeight +
+                    8,
+                tokens.spacing.md,
+                MediaQuery.viewPaddingOf(context).bottom + 24,
+              ),
               children: [
                 _PromptSection(
                   title: 'Preset info',
