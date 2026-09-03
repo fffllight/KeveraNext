@@ -412,6 +412,7 @@ pub struct AlbumPhotoView {
     pub width: u32,
     pub height: u32,
     pub byte_size: u64,
+    pub is_favorite: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1047,6 +1048,14 @@ impl KeveraCore {
         Ok(buckets.into_iter().map(Into::into).collect())
     }
 
+    pub fn album_favorite_bucket(
+        &self,
+        include_uploads: bool,
+    ) -> Result<Option<AlbumBucketView>, CoreError> {
+        let bucket = self.inner.storage.album_favorite_bucket(include_uploads)?;
+        Ok(bucket.map(Into::into))
+    }
+
     pub fn album_photos(
         &self,
         character_id: Option<String>,
@@ -1057,6 +1066,24 @@ impl KeveraCore {
             .storage
             .album_photos(character_id.as_deref(), include_uploads)?;
         Ok(photos.into_iter().map(Into::into).collect())
+    }
+
+    pub fn album_favorite_photos(
+        &self,
+        include_uploads: bool,
+    ) -> Result<Vec<AlbumPhotoView>, CoreError> {
+        let photos = self.inner.storage.album_favorite_photos(include_uploads)?;
+        Ok(photos.into_iter().map(Into::into).collect())
+    }
+
+    pub fn set_album_asset_favorite(
+        &self,
+        asset_id: String,
+        favorite: bool,
+    ) -> Result<(), CoreError> {
+        self.inner
+            .storage
+            .set_album_asset_favorite(&asset_id, favorite)
     }
 
     pub fn set_album_asset_hidden(&self, asset_id: String, hidden: bool) -> Result<(), CoreError> {
@@ -2321,6 +2348,7 @@ impl From<crate::storage::album::AlbumPhoto> for AlbumPhotoView {
             width: photo.width,
             height: photo.height,
             byte_size: photo.byte_size,
+            is_favorite: photo.is_favorite,
         }
     }
 }

@@ -47,6 +47,12 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<List<AlbumBucketView>> albumBuckets({required bool includeUploads});
 
+  Future<AlbumBucketView?> albumFavoriteBucket({required bool includeUploads});
+
+  Future<List<AlbumPhotoView>> albumFavoritePhotos({
+    required bool includeUploads,
+  });
+
   Future<List<AlbumPhotoView>> albumPhotos({
     String? characterId,
     required bool includeUploads,
@@ -288,6 +294,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<String> imagePaths,
   });
 
+  Future<void> setAlbumAssetFavorite({
+    required String assetId,
+    required bool favorite,
+  });
+
   Future<void> setAlbumAssetHidden({
     required String assetId,
     required bool hidden,
@@ -446,6 +457,7 @@ class AlbumPhotoView {
   final int width;
   final int height;
   final BigInt byteSize;
+  final bool isFavorite;
 
   const AlbumPhotoView({
     required this.assetId,
@@ -456,6 +468,7 @@ class AlbumPhotoView {
     required this.width,
     required this.height,
     required this.byteSize,
+    required this.isFavorite,
   });
 
   @override
@@ -467,7 +480,8 @@ class AlbumPhotoView {
       origin.hashCode ^
       width.hashCode ^
       height.hashCode ^
-      byteSize.hashCode;
+      byteSize.hashCode ^
+      isFavorite.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -481,7 +495,8 @@ class AlbumPhotoView {
           origin == other.origin &&
           width == other.width &&
           height == other.height &&
-          byteSize == other.byteSize;
+          byteSize == other.byteSize &&
+          isFavorite == other.isFavorite;
 }
 
 class AssetView {
