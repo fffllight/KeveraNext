@@ -149,6 +149,22 @@ pub struct Message {
     pub created_at_ms: i64,
 }
 
+/// Phase 17: one member of a swipe group (visible or archived variant).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwipeVariantSummary {
+    pub id: String,
+    pub is_active: bool,
+    pub status: MessageStatus,
+    pub created_at_ms: i64,
+}
+
+/// Phase 17: all swipe variants sharing one group, ordered by position.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwipeGroupSummary {
+    pub group_id: String,
+    pub variants: Vec<SwipeVariantSummary>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GenerationStatus {
     Created,

@@ -45,6 +45,15 @@ struct SessionContext {
     provider_model: String,
 }
 
+/// Phase 17 continue prompt: delivered as the synthetic current user turn so
+/// layout ordering, trigger matching, and budget accounting all apply.
+const CONTINUE_INSTRUCTION: &str = "Continue your last reply exactly where it stopped. Output only the continuation text; do not repeat earlier text and do not add commentary.";
+
+/// Phase 17 impersonate prompt: asks the model to draft the user's next
+/// message; the persona block (if bound) is already part of the assembled
+/// prompt.
+const IMPERSONATE_INSTRUCTION: &str = "Draft the next message the user would send in this conversation, written in their voice. Output only the message text.";
+
 pub struct CoreInner {
     pub storage: Arc<Storage>,
     executor: GenerationExecutor,
@@ -395,6 +404,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "",
         )
     }
 
@@ -516,6 +526,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "",
         )
     }
 
@@ -551,6 +562,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "",
         )
     }
 
@@ -586,7 +598,94 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "",
         )
+    }
+
+    /// Phase 17 continue: extends the visible tail assistant message with a
+    /// new generation whose output is appended to the original text on
+    /// completion; failures leave the original untouched.
+    pub fn continue_generation(
+        self: &Arc<Self>,
+        conversation_id: String,
+        assistant_message_id: String,
+        sink: Arc<dyn EventSink>,
+    ) -> Result<String, CoreError> {
+        let reservation = self.reserve_conversation(&conversation_id)?;
+        let (provider, provider_summary) = {
+            let active = self
+                .provider
+                .lock()
+                .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
+            (Arc::clone(&active.instance), active.summary.clone())
+        };
+        let provider_name = match provider_summary.kind {
+            ProviderKind::Mock => "mock",
+            ProviderKind::OpenAiCompatible => "openai_compatible",
+            ProviderKind::Gemini => "gemini_interactions",
+        };
+        let started = self.storage.prepare_continue_assistant_stage_a(
+            &conversation_id,
+            &assistant_message_id,
+            provider_name,
+        )?;
+        self.launch_generation_session(
+            conversation_id,
+            started,
+            provider,
+            provider_name,
+            provider_summary.model,
+            sink,
+            reservation,
+            CONTINUE_INSTRUCTION,
+        )
+    }
+
+    /// Phase 17 impersonate: drafts the user's next message into the event
+    /// stream (composer draft on the Flutter side). Nothing is persisted as a
+    /// message; events reference the conversation only.
+    pub fn impersonate_next_user_message(
+        self: &Arc<Self>,
+        conversation_id: String,
+        sink: Arc<dyn EventSink>,
+    ) -> Result<String, CoreError> {
+        let reservation = self.reserve_conversation(&conversation_id)?;
+        let (provider, provider_summary) = {
+            let active = self
+                .provider
+                .lock()
+                .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
+            (Arc::clone(&active.instance), active.summary.clone())
+        };
+        let provider_name = match provider_summary.kind {
+            ProviderKind::Mock => "mock",
+            ProviderKind::OpenAiCompatible => "openai_compatible",
+            ProviderKind::Gemini => "gemini_interactions",
+        };
+        let started = self
+            .storage
+            .prepare_impersonate_stage_a(&conversation_id, provider_name)?;
+        self.launch_generation_session(
+            conversation_id,
+            crate::storage::StartedGeneration {
+                generation_id: started.generation_id,
+                assistant_message_id: String::new(),
+                user_message_id: None,
+            },
+            provider,
+            provider_name,
+            provider_summary.model,
+            sink,
+            reservation,
+            IMPERSONATE_INSTRUCTION,
+        )
+    }
+
+    /// Phase 17 swipe browsing: switches the visible variant of a swipe group
+    /// without touching any other message.
+    pub fn select_variant(&self, conversation_id: &str, message_id: &str) -> Result<(), CoreError> {
+        self.ensure_conversation_not_busy(conversation_id)?;
+        self.storage.select_variant(conversation_id, message_id)
     }
 
     pub fn delete_message_and_subsequent(
@@ -619,6 +718,7 @@ impl CoreInner {
         provider_model: String,
         sink: Arc<dyn EventSink>,
         reservation: ConversationReservation,
+        current_user_input: &str,
     ) -> Result<String, CoreError> {
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
@@ -627,7 +727,11 @@ impl CoreInner {
             let continuations = self
                 .storage
                 .load_provider_continuations(&conversation_id, provider_name)?;
-            let prompt = self.assemble_prompt(&conversation_id, "", user_message_id.as_deref())?;
+            let prompt = self.assemble_prompt(
+                &conversation_id,
+                current_user_input,
+                user_message_id.as_deref(),
+            )?;
             Ok::<_, CoreError>((continuations, prompt))
         })();
         let (continuations, prompt) = match prepared {
@@ -1701,6 +1805,7 @@ fn append_text_part(parts: &mut Vec<MessagePart>, delta: &str, reasoning: bool) 
 #[cfg(test)]
 mod tests {
     use std::{
+        collections::HashSet,
         sync::atomic::{AtomicUsize, Ordering},
         time::Duration,
     };
@@ -1755,6 +1860,218 @@ mod tests {
             Arc::new(CoreInner::new(storage).unwrap()),
             conversation_id,
         )
+    }
+
+    async fn run_to_completion(receiver: &mut mpsc::UnboundedReceiver<GenerationEvent>) -> String {
+        let mut text = String::new();
+        loop {
+            match next_event(receiver).await {
+                GenerationEvent::TextDelta { delta, .. } => text.push_str(&delta),
+                GenerationEvent::Completed { .. } => return text,
+                _ => {}
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn phase17_core_continue_appends_mock_text_to_tail() {
+        let (_dir, core, conv_id) = test_core();
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "Hello".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+        let first_text = run_to_completion(&mut r1).await;
+        assert_eq!(first_text, "Mock response: Hello");
+
+        let messages = core.storage.load_messages(&conv_id).unwrap();
+        let a_id = messages[1].id.clone();
+
+        let (s2, mut r2) = mpsc::unbounded_channel();
+        core.continue_generation(conv_id.clone(), a_id.clone(), Arc::new(ChannelSink(s2)))
+            .unwrap();
+        let mut referenced_ids = HashSet::new();
+        let mut continuation_text = String::new();
+        loop {
+            match next_event(&mut r2).await {
+                GenerationEvent::Started {
+                    assistant_message_id,
+                    ..
+                } => {
+                    referenced_ids.insert(assistant_message_id);
+                }
+                GenerationEvent::TextDelta {
+                    assistant_message_id,
+                    delta,
+                    ..
+                } => {
+                    referenced_ids.insert(assistant_message_id);
+                    continuation_text.push_str(&delta);
+                }
+                GenerationEvent::Completed {
+                    assistant_message_id,
+                    ..
+                } => {
+                    referenced_ids.insert(assistant_message_id);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(
+            referenced_ids,
+            HashSet::from([a_id.clone()]),
+            "continue events target the existing tail message"
+        );
+        assert!(
+            continuation_text.starts_with("Mock response: Continue your last reply"),
+            "mock echoes the synthetic instruction, got: {continuation_text}"
+        );
+
+        let messages_after = core.storage.load_messages(&conv_id).unwrap();
+        assert_eq!(messages_after.len(), 2, "no new message rows");
+        let parts = &messages_after[1].parts;
+        let texts: Vec<&str> = parts
+            .iter()
+            .filter_map(|p| match p {
+                MessagePart::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            texts,
+            vec!["Mock response: Hello", continuation_text.as_str()],
+            "continuation is appended after the original text"
+        );
+    }
+
+    #[tokio::test]
+    async fn phase17_core_impersonate_streams_draft_without_persisting() {
+        let (_dir, core, conv_id) = test_core();
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "Hello".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+        run_to_completion(&mut r1).await;
+        let before = core.storage.load_messages(&conv_id).unwrap().len();
+
+        let (s2, mut r2) = mpsc::unbounded_channel();
+        core.impersonate_next_user_message(conv_id.clone(), Arc::new(ChannelSink(s2)))
+            .unwrap();
+        let mut draft_text = String::new();
+        loop {
+            match next_event(&mut r2).await {
+                GenerationEvent::TextDelta {
+                    assistant_message_id,
+                    delta,
+                    ..
+                } => {
+                    assert!(
+                        assistant_message_id.is_empty(),
+                        "impersonate events carry no message id"
+                    );
+                    draft_text.push_str(&delta);
+                }
+                GenerationEvent::Completed {
+                    assistant_message_id,
+                    ..
+                } => {
+                    assert!(assistant_message_id.is_empty());
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            draft_text.starts_with("Mock response: Draft the next message"),
+            "mock echoes the impersonate instruction, got: {draft_text}"
+        );
+
+        let after = core.storage.load_messages(&conv_id).unwrap().len();
+        assert_eq!(after, before, "impersonate persists no message rows");
+    }
+
+    #[tokio::test]
+    async fn phase17_core_select_variant_and_busy_guard() {
+        let (_dir, core, conv_id) = test_core();
+
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "Hello".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+        run_to_completion(&mut r1).await;
+
+        let (s2, mut r2) = mpsc::unbounded_channel();
+        core.regenerate_assistant(
+            conv_id.clone(),
+            core.storage.load_messages(&conv_id).unwrap()[1].id.clone(),
+            Arc::new(ChannelSink(s2)),
+        )
+        .unwrap();
+        run_to_completion(&mut r2).await;
+
+        let messages = core.storage.load_messages(&conv_id).unwrap();
+        assert_eq!(messages.len(), 2, "visible transcript stays one reply");
+
+        // Browse back to the first variant via the Core entry.
+        let first_variant_id = {
+            let connection = core.storage.lock().unwrap();
+            connection
+                .query_row(
+                    "SELECT id FROM messages
+                     WHERE conversation_id = ?1 AND variant_group_id IS NOT NULL
+                     ORDER BY position ASC LIMIT 1",
+                    [&conv_id],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap()
+        };
+        core.select_variant(&conv_id, &first_variant_id).unwrap();
+        let visible = core.storage.load_messages(&conv_id).unwrap();
+        let texts: Vec<&str> = visible[1]
+            .parts
+            .iter()
+            .filter_map(|p| match p {
+                MessagePart::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            texts,
+            vec!["Mock response: Hello"],
+            "switching restores the archived variant"
+        );
+
+        // Browsing is blocked while a generation is active.
+        let (s3, _r3) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "/delay busy".into(),
+            vec![],
+            Arc::new(ChannelSink(s3)),
+        )
+        .unwrap();
+        let error = core
+            .select_variant(&conv_id, &first_variant_id)
+            .unwrap_err();
+        assert!(
+            error.user_message.contains("already running"),
+            "expected busy rejection, got: {}",
+            error.user_message
+        );
     }
 
     async fn next_event(

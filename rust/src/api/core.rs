@@ -203,6 +203,22 @@ pub struct MessageView {
     pub created_at_ms: i64,
 }
 
+/// Phase 17: one swipe variant (visible or archived) of a reply slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwipeVariantView {
+    pub id: String,
+    pub is_active: bool,
+    pub status: MessageStatusView,
+    pub created_at_ms: i64,
+}
+
+/// Phase 17: all swipe variants of one reply slot, ordered oldest first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwipeGroupView {
+    pub group_id: String,
+    pub variants: Vec<SwipeVariantView>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExampleDialogueRoleView {
     User,
@@ -1065,6 +1081,71 @@ impl KeveraCore {
             Arc::new(FrbEventSink(sink)),
         )?;
         Ok(())
+    }
+
+    /// Phase 17 continue: extends the visible tail assistant message; the
+    /// continuation text is appended to the original on completion.
+    pub fn continue_generation(
+        &self,
+        conversation_id: String,
+        assistant_message_id: String,
+        sink: StreamSink<GenerationEvent>,
+    ) -> Result<(), CoreError> {
+        self.inner.continue_generation(
+            conversation_id,
+            assistant_message_id,
+            Arc::new(FrbEventSink(sink)),
+        )?;
+        Ok(())
+    }
+
+    /// Phase 17 impersonate: streams a draft of the user's next message
+    /// (events carry no message id; the draft is a composer-side artifact and
+    /// is never persisted).
+    pub fn impersonate_next_user_message(
+        &self,
+        conversation_id: String,
+        sink: StreamSink<GenerationEvent>,
+    ) -> Result<(), CoreError> {
+        self.inner
+            .impersonate_next_user_message(conversation_id, Arc::new(FrbEventSink(sink)))?;
+        Ok(())
+    }
+
+    /// Phase 17 swipe browsing: switches the visible variant of a swipe group.
+    pub fn select_variant(
+        &self,
+        conversation_id: String,
+        message_id: String,
+    ) -> Result<(), CoreError> {
+        self.inner.select_variant(&conversation_id, &message_id)
+    }
+
+    /// Phase 17: lists every swipe group of the conversation (all variants,
+    /// visible and archived) so the UI can render variant navigation.
+    pub fn list_swipe_groups(
+        &self,
+        conversation_id: String,
+    ) -> Result<Vec<SwipeGroupView>, CoreError> {
+        Ok(self
+            .inner
+            .storage
+            .list_swipe_groups(&conversation_id)?
+            .into_iter()
+            .map(|group| SwipeGroupView {
+                group_id: group.group_id,
+                variants: group
+                    .variants
+                    .into_iter()
+                    .map(|variant| SwipeVariantView {
+                        id: variant.id,
+                        is_active: variant.is_active,
+                        status: variant.status.into(),
+                        created_at_ms: variant.created_at_ms,
+                    })
+                    .collect(),
+            })
+            .collect())
     }
 
     pub fn delete_message_and_subsequent(

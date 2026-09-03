@@ -6,7 +6,10 @@ use super::{
 };
 use crate::{
     asset::Asset,
-    domain::{GenerationStatus, MessagePart, MessageRole, MessageStatus},
+    domain::{
+        GenerationStatus, MessagePart, MessageRole, MessageStatus, SwipeGroupSummary,
+        SwipeVariantSummary,
+    },
     error::CoreError,
 };
 
@@ -581,6 +584,64 @@ impl Storage {
 
         transaction.commit()?;
         Ok(())
+    }
+
+    /// Phase 17: lists every swipe group of the conversation with all its
+    /// variants (visible and archived), ordered by position within each group.
+    /// Groups are returned in transcript order.
+    pub fn list_swipe_groups(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Vec<SwipeGroupSummary>, CoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT variant_group_id, id, variant_active, status, created_at_ms
+             FROM messages
+             WHERE conversation_id = ?1 AND variant_group_id IS NOT NULL
+             ORDER BY variant_group_id ASC, position ASC",
+        )?;
+        let rows = statement
+            .query_map([conversation_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let mut groups: Vec<SwipeGroupSummary> = Vec::new();
+        let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for (group_id, id, active, status, created_at_ms) in rows {
+            let status = MessageStatus::parse(&status)
+                .ok_or_else(|| CoreError::storage(format!("unknown message status for {id}")))?;
+            let entry = index
+                .entry(group_id.clone())
+                .or_insert_with(|| groups.len());
+            if *entry == groups.len() {
+                groups.push(SwipeGroupSummary {
+                    group_id,
+                    variants: Vec::new(),
+                });
+            }
+            groups[*entry].variants.push(SwipeVariantSummary {
+                id,
+                is_active: active != 0,
+                status,
+                created_at_ms,
+            });
+        }
+        // Order groups by the position of their first member.
+        groups.sort_by_key(|group| {
+            group
+                .variants
+                .first()
+                .map(|variant| variant.created_at_ms)
+                .unwrap_or(i64::MAX)
+        });
+        Ok(groups)
     }
 
     pub fn prepare_retry_generation_stage_a(
