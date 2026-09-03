@@ -104,6 +104,23 @@ Phase 0-11 establishes:
     opening a standard `showModalBottomSheet` for `Edit message`, `Delete from here`, `Regenerate`,
     and `Delete response` (tail assistant turn); terminal non-complete messages (`failed`,
     `interrupted`, `cancelled`) retain an immediate direct `[ Retry ]` button.
+59. Prompt Engine V2: Heuristic Token Estimator (CJK 1:1, non-CJK 4:1 ceil division, 1024 flat image tokens)
+    and deterministic budget truncation (`PromptBudgetSpec`, `BudgetedHistory`, `select_history_within_budget`,
+    and structured `CoreErrorKind::PromptBudgetExceeded`).
+60. Independent per-provider token budget persistence (`StoredProviderConfig.contextWindowTokens` &
+    `responseReserveTokens` in `ProviderCredentialStore`), replayed on app startup and provider switch.
+61. Explicit current user turn boundary tracking (`StartedGeneration.user_message_id`) across send, edit,
+    and regenerate flows, ensuring current input is never purged by context history truncation.
+62. Prompt Preset Layout schema (`prompt_preset_layout` table with `UNIQUE(preset_id, position)` and
+    `UNIQUE(preset_id, entry_kind, entry_id)`) supporting arbitrary interleaved ordering of the 6 anchors
+    (`system`, `character`, `persona`, `scenario`, `example_dialogue`, `chat_history`) and custom modules.
+63. Custom Prompt Module V2 domain capabilities: Role (`System`, `User`, `Assistant`), Placement (`Relative`
+    in layout vs `In-Chat` injection), In-Chat injection depth (`injection_depth`), and trigger words (`triggers`).
+64. Transactional layout reordering and toggle operations with safe two-pass position reassignment avoiding
+    SQLite unique constraint collisions, cascade layout deletion, and continuous renumbering.
+65. Flutter Preset Editor redesign (`PromptPresetEditorPage`) using compact cards (title, badges, 1-line preview)
+    in a `ReorderableListView` with dedicated dialog editing for long text (System Prompt, Scenario, Example Dialogue,
+    and Custom Modules), avoiding screen-filling TextFields and preserving drag targets.
 
 ## Acceptance
 
@@ -149,16 +166,21 @@ The milestone is accepted when:
 - SillyTavern CCv3 character cards (JSON and PNG) import and export with full raw payload preservation (Strategy B restricted);
 - PNG cards prioritize `ccv3` over `chara` chunk on import and dual-write both chunks on export;
 - Character greetings domain extension (`first_message`, `alternate_greetings`) is persisted in SQLite and synchronized on export;
-- Unknown card fields, extensions, and metadata round-trip verbatim without leaking private runtime state (`chat`, `avatar`, `fav`).
+- Unknown card fields, extensions, and metadata round-trip verbatim without leaking private runtime state (`chat`, `avatar`, `fav`);
+- Token budget estimator calculates message tokens heuristically with conservative 1024-token image estimates;
+- History truncation selects maximal recent messages within budget without dropping mandatory current turn or prompt blocks;
+- Prompt preset layout seamlessly combines anchors and custom modules with deterministic serialization and in-chat depth injection;
+- Custom modules filter dynamically against current turn user input when trigger keywords are configured;
+- Flutter Prompt Preset Editor provides smooth drag-and-drop reordering with compact card views and dialog-based editing.
 
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
-Current Phase 14 validation passes:
-- Rust regression gates: `cargo fmt --check`, `cargo test -p kevera_core`, `cargo clippy -p kevera_core --all-targets --all-features -- -D warnings` (202 passed, 0 failed, 1 ignored);
-- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib test`, `flutter test` (65 widget/unit tests passed);
-- Character Card Interop suite: PNG tEXt reading/writing, CCv1/v2/v3 envelope parsing, schema migration, Strategy B merge, dual-chunk PNG export, name collision/sanitization, and Flutter SAF import/export integration.
+Current Phase 15 validation passes:
+- Rust regression gates: `cargo fmt --check`, `cargo test -p kevera_core`, `cargo clippy -p kevera_core --all-targets --all-features -- -D warnings` (225 passed, 0 failed, 1 ignored);
+- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib test`, `flutter test` (67 widget/unit tests passed);
+- Character Card Interop suite & Prompt Engine V2 suite (heuristic token estimation, budget truncation, layout migration, module CRUD, in-chat injection, trigger matching, and Flutter compact editor tests).
 
 HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.
 
