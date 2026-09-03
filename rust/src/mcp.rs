@@ -21,6 +21,7 @@ use crate::tool::{
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
+#[cfg(test)]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct McpConfig {
     pub enabled: bool,
@@ -37,6 +38,7 @@ pub(crate) enum McpConnectionState {
     Error,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct McpStatus {
     pub config: McpConfig,
@@ -52,6 +54,7 @@ struct McpConnection {
     service: McpService,
 }
 
+#[cfg(test)]
 struct McpState {
     config: McpConfig,
     connection_state: McpConnectionState,
@@ -61,6 +64,7 @@ struct McpState {
     error: Option<String>,
 }
 
+#[cfg(test)]
 impl McpState {
     fn new(config: McpConfig) -> Self {
         let connection_state = if config.enabled {
@@ -97,10 +101,12 @@ impl McpState {
     }
 }
 
+#[cfg(test)]
 pub(crate) struct McpClient {
     state: Mutex<McpState>,
 }
 
+#[cfg(test)]
 impl McpClient {
     pub(crate) fn new(config: McpConfig) -> Self {
         Self {
@@ -110,25 +116,6 @@ impl McpClient {
 
     pub(crate) async fn status(&self) -> McpStatus {
         self.state.lock().await.status()
-    }
-
-    pub(crate) async fn configure(&self, config: McpConfig, runtime: &ToolRuntime) -> McpStatus {
-        let mut state = self.state.lock().await;
-        state.clear_connection();
-        if let Err(error) = runtime.clear_dynamic() {
-            state.connection_state = McpConnectionState::Error;
-            state.error = Some(error.message);
-            state.config = config;
-            return state.status();
-        }
-        state.connection_state = if config.enabled {
-            McpConnectionState::Disconnected
-        } else {
-            McpConnectionState::Disabled
-        };
-        state.config = config;
-        state.error = None;
-        state.status()
     }
 
     pub(crate) async fn connect(
@@ -198,6 +185,282 @@ impl McpClient {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct McpServerStatus {
+    pub server_id: String,
+    pub display_name: String,
+    pub server_url: String,
+    pub allow_insecure_http: bool,
+    pub enabled: bool,
+    pub position: i64,
+    pub state: McpConnectionState,
+    pub tool_count: usize,
+    pub protocol_version: Option<String>,
+    pub error: Option<String>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+struct McpServerSession {
+    row: crate::storage::mcp_servers::McpServerRow,
+    state: McpConnectionState,
+    connection: Option<McpConnection>,
+    tools: Vec<Arc<dyn Tool>>,
+    protocol_version: Option<String>,
+    error: Option<String>,
+}
+
+impl McpServerSession {
+    fn new(row: crate::storage::mcp_servers::McpServerRow) -> Self {
+        let state = if row.enabled {
+            McpConnectionState::Disconnected
+        } else {
+            McpConnectionState::Disabled
+        };
+        Self {
+            row,
+            state,
+            connection: None,
+            tools: Vec::new(),
+            protocol_version: None,
+            error: None,
+        }
+    }
+
+    fn clear_connection(&mut self) {
+        if let Some(connection) = self.connection.take() {
+            connection.service.cancellation_token().cancel();
+        }
+        self.tools.clear();
+        self.protocol_version = None;
+    }
+
+    fn status(&self) -> McpServerStatus {
+        McpServerStatus {
+            server_id: self.row.id.clone(),
+            display_name: self.row.display_name.clone(),
+            server_url: self.row.server_url.clone(),
+            allow_insecure_http: self.row.allow_insecure_http,
+            enabled: self.row.enabled,
+            position: self.row.position,
+            state: self.state,
+            tool_count: self.tools.len(),
+            protocol_version: self.protocol_version.clone(),
+            error: self.error.clone(),
+            created_at_ms: self.row.created_at_ms,
+            updated_at_ms: self.row.updated_at_ms,
+        }
+    }
+}
+
+pub(crate) struct McpManager {
+    sessions: Mutex<std::collections::HashMap<String, McpServerSession>>,
+}
+
+impl McpManager {
+    pub(crate) fn new() -> Self {
+        Self {
+            sessions: Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+
+    pub(crate) fn sync_from_storage(
+        &self,
+        storage: &crate::storage::Storage,
+    ) -> Result<(), crate::error::CoreError> {
+        let rows = storage.list_mcp_servers()?;
+        let mut map = match self.sessions.try_lock() {
+            Ok(guard) => guard,
+            Err(_) => {
+                return Err(crate::error::CoreError::internal(
+                    "mcp manager lock poisoned",
+                ));
+            }
+        };
+        map.clear();
+        for row in rows {
+            map.insert(row.id.clone(), McpServerSession::new(row));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn list_status(&self) -> Vec<McpServerStatus> {
+        let sessions = self.sessions.lock().await;
+        let mut list: Vec<_> = sessions.values().map(|s| s.status()).collect();
+        list.sort_by_key(|s| (s.position, s.created_at_ms));
+        list
+    }
+
+    pub(crate) async fn get_status(&self, id: &str) -> Option<McpServerStatus> {
+        let sessions = self.sessions.lock().await;
+        sessions.get(id).map(|s| s.status())
+    }
+
+    pub(crate) async fn connect_server(
+        &self,
+        id: &str,
+        runtime: &ToolRuntime,
+        assets: &crate::asset::AssetStore,
+    ) -> Result<McpServerStatus, ToolError> {
+        let mut sessions = self.sessions.lock().await;
+        let session = sessions.get_mut(id).ok_or_else(|| {
+            ToolError::invalid_arguments("MCP server not found.", format!("no server with id {id}"))
+        })?;
+
+        if !session.row.enabled {
+            return Err(ToolError::invalid_arguments(
+                "Enable MCP before connecting.",
+                "MCP connect requested while disabled",
+            ));
+        }
+        validate_server_url(&session.row.server_url, session.row.allow_insecure_http)?;
+        session.clear_connection();
+        session.state = McpConnectionState::Connecting;
+        session.error = None;
+
+        let result = match tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            establish_connection(session.row.server_url.clone(), assets),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => Err(ToolError::execution(
+                "MCP connection timed out.",
+                format!("MCP connect and tools/list exceeded {CONNECT_TIMEOUT:?}"),
+            )),
+        };
+
+        match result {
+            Ok((connection, tools, protocol_version)) => {
+                let existing_defs = runtime.definitions();
+                if let Some(dup) = tools
+                    .iter()
+                    .find(|t| existing_defs.iter().any(|d| d.name == t.definition().name))
+                {
+                    let dup_name = dup.definition().name.clone();
+                    connection.service.cancellation_token().cancel();
+                    session.state = McpConnectionState::Error;
+                    session.error = Some(format!("Duplicate tool name: {dup_name}"));
+                    return Err(ToolError::invalid_arguments(
+                        format!("Duplicate tool name: {dup_name}"),
+                        "duplicate tool name conflict",
+                    ));
+                }
+
+                if let Err(error) = runtime.add_dynamic(tools.clone()) {
+                    connection.service.cancellation_token().cancel();
+                    session.state = McpConnectionState::Error;
+                    session.error = Some(error.message.clone());
+                    return Err(error);
+                }
+
+                session.connection = Some(connection);
+                session.tools = tools;
+                session.protocol_version = Some(protocol_version);
+                session.state = McpConnectionState::Connected;
+                session.error = None;
+                Ok(session.status())
+            }
+            Err(error) => {
+                session.state = McpConnectionState::Error;
+                session.error = Some(error.message.clone());
+                Err(error)
+            }
+        }
+    }
+
+    pub(crate) async fn disconnect_server(
+        &self,
+        id: &str,
+        runtime: &ToolRuntime,
+    ) -> Result<McpServerStatus, ToolError> {
+        let mut sessions = self.sessions.lock().await;
+        let session = sessions.get_mut(id).ok_or_else(|| {
+            ToolError::invalid_arguments("MCP server not found.", format!("no server with id {id}"))
+        })?;
+
+        session.clear_connection();
+        session.state = if session.row.enabled {
+            McpConnectionState::Disconnected
+        } else {
+            McpConnectionState::Disabled
+        };
+        session.error = None;
+        let status = session.status();
+
+        runtime.clear_dynamic()?;
+        let mut sorted_keys: Vec<String> = sessions
+            .iter()
+            .filter(|(_, s)| s.state == McpConnectionState::Connected)
+            .map(|(k, _)| k.clone())
+            .collect();
+        sorted_keys.sort_by_key(|k| sessions[k].row.position);
+        for other_id in sorted_keys {
+            let other = &sessions[&other_id];
+            let _ = runtime.add_dynamic(other.tools.clone());
+        }
+
+        Ok(status)
+    }
+
+    pub(crate) async fn apply_config_change(
+        &self,
+        id: &str,
+        row: Option<&crate::storage::mcp_servers::McpServerRow>,
+        runtime: &ToolRuntime,
+    ) {
+        let mut sessions = self.sessions.lock().await;
+        match row {
+            None => {
+                if let Some(mut session) = sessions.remove(id) {
+                    session.clear_connection();
+                    let _ = runtime.clear_dynamic();
+                    let mut sorted_keys: Vec<String> = sessions
+                        .iter()
+                        .filter(|(_, s)| s.state == McpConnectionState::Connected)
+                        .map(|(k, _)| k.clone())
+                        .collect();
+                    sorted_keys.sort_by_key(|k| sessions[k].row.position);
+                    for other_id in sorted_keys {
+                        let other = &sessions[&other_id];
+                        let _ = runtime.add_dynamic(other.tools.clone());
+                    }
+                }
+            }
+            Some(row) => {
+                if let Some(session) = sessions.get_mut(id) {
+                    let url_changed = session.row.server_url != row.server_url;
+                    let disabled = !row.enabled;
+                    session.row = row.clone();
+                    if disabled || url_changed {
+                        session.clear_connection();
+                        session.state = if row.enabled {
+                            McpConnectionState::Disconnected
+                        } else {
+                            McpConnectionState::Disabled
+                        };
+                        session.error = None;
+                        let _ = runtime.clear_dynamic();
+                        let mut sorted_keys: Vec<String> = sessions
+                            .iter()
+                            .filter(|(k, s)| *k != id && s.state == McpConnectionState::Connected)
+                            .map(|(k, _)| k.clone())
+                            .collect();
+                        sorted_keys.sort_by_key(|k| sessions[k].row.position);
+                        for other_id in sorted_keys {
+                            let other = &sessions[&other_id];
+                            let _ = runtime.add_dynamic(other.tools.clone());
+                        }
+                    }
+                } else {
+                    sessions.insert(id.to_owned(), McpServerSession::new(row.clone()));
+                }
+            }
+        }
+    }
+}
+
 async fn establish_connection(
     server_url: String,
     asset_store: &crate::asset::AssetStore,
@@ -248,11 +511,10 @@ async fn establish_connection(
     Ok((McpConnection { service }, tools, protocol_version))
 }
 
-pub(crate) fn validate_config(config: &McpConfig) -> Result<(), ToolError> {
-    validate_server_url(&config.server_url, config.allow_insecure_http)
-}
-
-fn validate_server_url(server_url: &str, allow_insecure_http: bool) -> Result<(), ToolError> {
+pub(crate) fn validate_server_url(
+    server_url: &str,
+    allow_insecure_http: bool,
+) -> Result<(), ToolError> {
     let url = reqwest::Url::parse(server_url.trim()).map_err(|error| {
         ToolError::invalid_arguments(
             "MCP server URL is invalid.",
@@ -924,5 +1186,268 @@ pub(crate) mod tests {
             err.debug_context,
             "MCP Audio, Resource, and ResourceLink content require the future artifact pipeline"
         );
+    }
+
+    #[derive(Clone)]
+    struct CustomMcpHandler {
+        tool_names: Vec<&'static str>,
+    }
+
+    impl ServerHandler for CustomMcpHandler {
+        fn get_info(&self) -> ServerInfo {
+            ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+        }
+
+        fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+            Cow::Borrowed(&[ProtocolVersion::V_2026_07_28])
+        }
+
+        async fn list_tools(
+            &self,
+            _request: Option<PaginatedRequestParams>,
+            _context: RequestContext<RoleServer>,
+        ) -> Result<ListToolsResult, McpError> {
+            let tools = self
+                .tool_names
+                .iter()
+                .map(|name| TestMcpHandler::tool(name))
+                .collect();
+            Ok(ListToolsResult::with_all_items(tools))
+        }
+
+        async fn call_tool(
+            &self,
+            _request: CallToolRequestParams,
+            _context: RequestContext<RoleServer>,
+        ) -> Result<CallToolResponse, McpError> {
+            Ok(CallToolResult::success(vec![ContentBlock::text("ok")]).into())
+        }
+    }
+
+    pub(crate) async fn spawn_custom_server(tools: Vec<&'static str>) -> TestServer {
+        let cancellation = CancellationToken::new();
+        let delay_started = Arc::new(Notify::new());
+        let handler = CustomMcpHandler { tool_names: tools };
+        let config = StreamableHttpServerConfig::default()
+            .with_json_response(true)
+            .with_cancellation_token(cancellation.child_token());
+        let service: StreamableHttpService<CustomMcpHandler, LocalSessionManager> =
+            StreamableHttpService::new(move || Ok(handler.clone()), Default::default(), config);
+        let router = Router::new().nest_service("/mcp", service);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn({
+            let cancellation = cancellation.clone();
+            async move {
+                let _ = axum::serve(listener, router)
+                    .with_graceful_shutdown(async move { cancellation.cancelled_owned().await })
+                    .await;
+            }
+        });
+        TestServer {
+            url: format!("http://{address}/mcp"),
+            cancellation,
+            delay_started,
+            task: Some(task),
+        }
+    }
+
+    #[tokio::test]
+    async fn two_servers_connect_aggregates_all_tools() {
+        let server1 = spawn_custom_server(vec!["s1_tool_a", "s1_tool_b"]).await;
+        let server2 = spawn_custom_server(vec!["s2_tool_x", "s2_tool_y", "s2_tool_z"]).await;
+
+        let manager = McpManager::new();
+        let runtime = ToolRuntime::empty();
+        let temp = tempfile::tempdir().unwrap();
+        let assets = crate::asset::AssetStore::new(temp.path()).unwrap();
+
+        let row1 = crate::storage::mcp_servers::McpServerRow {
+            id: "s1".to_owned(),
+            display_name: "Server 1".to_owned(),
+            server_url: server1.url.clone(),
+            allow_insecure_http: true,
+            enabled: true,
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+        };
+        let row2 = crate::storage::mcp_servers::McpServerRow {
+            id: "s2".to_owned(),
+            display_name: "Server 2".to_owned(),
+            server_url: server2.url.clone(),
+            allow_insecure_http: true,
+            enabled: true,
+            position: 1,
+            created_at_ms: 2000,
+            updated_at_ms: 2000,
+        };
+        manager
+            .apply_config_change("s1", Some(&row1), &runtime)
+            .await;
+        manager
+            .apply_config_change("s2", Some(&row2), &runtime)
+            .await;
+
+        let res1 = manager
+            .connect_server("s1", &runtime, &assets)
+            .await
+            .unwrap();
+        assert_eq!(res1.state, McpConnectionState::Connected);
+        assert_eq!(res1.tool_count, 2);
+
+        let res2 = manager
+            .connect_server("s2", &runtime, &assets)
+            .await
+            .unwrap();
+        assert_eq!(res2.state, McpConnectionState::Connected);
+        assert_eq!(res2.tool_count, 3);
+
+        assert_eq!(runtime.definitions().len(), 5);
+        let statuses = manager.list_status().await;
+        assert_eq!(statuses.len(), 2);
+        assert_eq!(statuses[0].tool_count, 2);
+        assert_eq!(statuses[1].tool_count, 3);
+    }
+
+    #[tokio::test]
+    async fn tool_name_conflict_rejects_second_server_and_preserves_first() {
+        let server1 = spawn_custom_server(vec!["conflict_tool", "s1_unique"]).await;
+        let server2 = spawn_custom_server(vec!["conflict_tool", "s2_unique"]).await;
+
+        let manager = McpManager::new();
+        let runtime = ToolRuntime::empty();
+        let temp = tempfile::tempdir().unwrap();
+        let assets = crate::asset::AssetStore::new(temp.path()).unwrap();
+
+        let row1 = crate::storage::mcp_servers::McpServerRow {
+            id: "s1".to_owned(),
+            display_name: "Server 1".to_owned(),
+            server_url: server1.url.clone(),
+            allow_insecure_http: true,
+            enabled: true,
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+        };
+        let row2 = crate::storage::mcp_servers::McpServerRow {
+            id: "s2".to_owned(),
+            display_name: "Server 2".to_owned(),
+            server_url: server2.url.clone(),
+            allow_insecure_http: true,
+            enabled: true,
+            position: 1,
+            created_at_ms: 2000,
+            updated_at_ms: 2000,
+        };
+        manager
+            .apply_config_change("s1", Some(&row1), &runtime)
+            .await;
+        manager
+            .apply_config_change("s2", Some(&row2), &runtime)
+            .await;
+
+        let res1 = manager
+            .connect_server("s1", &runtime, &assets)
+            .await
+            .unwrap();
+        assert_eq!(res1.state, McpConnectionState::Connected);
+        assert_eq!(runtime.definitions().len(), 2);
+
+        let res2 = manager.connect_server("s2", &runtime, &assets).await;
+        assert!(res2.is_err());
+        let err2 = res2.unwrap_err();
+        assert!(err2.message.contains("Duplicate tool name: conflict_tool"));
+
+        let status2 = manager.get_status("s2").await.unwrap();
+        assert_eq!(status2.state, McpConnectionState::Error);
+        assert!(
+            status2
+                .error
+                .unwrap()
+                .contains("Duplicate tool name: conflict_tool")
+        );
+
+        // Server 1 tools in runtime remain intact
+        assert_eq!(runtime.definitions().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn failed_server_isolation_does_not_affect_healthy_server() {
+        let server_healthy = spawn_custom_server(vec!["healthy_tool"]).await;
+
+        let manager = McpManager::new();
+        let runtime = ToolRuntime::empty();
+        let temp = tempfile::tempdir().unwrap();
+        let assets = crate::asset::AssetStore::new(temp.path()).unwrap();
+
+        let row_dead = crate::storage::mcp_servers::McpServerRow {
+            id: "dead".to_owned(),
+            display_name: "Dead Server".to_owned(),
+            server_url: "http://127.0.0.1:9/mcp".to_owned(),
+            allow_insecure_http: true,
+            enabled: true,
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+        };
+        let row_healthy = crate::storage::mcp_servers::McpServerRow {
+            id: "healthy".to_owned(),
+            display_name: "Healthy Server".to_owned(),
+            server_url: server_healthy.url.clone(),
+            allow_insecure_http: true,
+            enabled: true,
+            position: 1,
+            created_at_ms: 2000,
+            updated_at_ms: 2000,
+        };
+        manager
+            .apply_config_change("dead", Some(&row_dead), &runtime)
+            .await;
+        manager
+            .apply_config_change("healthy", Some(&row_healthy), &runtime)
+            .await;
+
+        let dead_res = manager.connect_server("dead", &runtime, &assets).await;
+        assert!(dead_res.is_err());
+        let dead_status = manager.get_status("dead").await.unwrap();
+        assert_eq!(dead_status.state, McpConnectionState::Error);
+
+        let healthy_res = manager
+            .connect_server("healthy", &runtime, &assets)
+            .await
+            .unwrap();
+        assert_eq!(healthy_res.state, McpConnectionState::Connected);
+        assert_eq!(healthy_res.tool_count, 1);
+        assert_eq!(runtime.definitions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn sync_from_storage_loads_multiple_servers() {
+        let temp = tempfile::tempdir().unwrap();
+        let storage = crate::storage::Storage::open(temp.path()).unwrap();
+
+        for i in 0..3 {
+            let row = crate::storage::mcp_servers::McpServerRow {
+                id: format!("srv-{i}"),
+                display_name: format!("Server {i}"),
+                server_url: format!("https://example{i}.com/mcp"),
+                allow_insecure_http: false,
+                enabled: i != 2,
+                position: i,
+                created_at_ms: 1000 + i,
+                updated_at_ms: 1000 + i,
+            };
+            storage.insert_mcp_server(&row).unwrap();
+        }
+
+        let manager = McpManager::new();
+        manager.sync_from_storage(&storage).unwrap();
+
+        let list = manager.list_status().await;
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].state, McpConnectionState::Disconnected);
+        assert_eq!(list[1].state, McpConnectionState::Disconnected);
+        assert_eq!(list[2].state, McpConnectionState::Disabled);
     }
 }

@@ -13,7 +13,7 @@ use crate::{
     context_projection::ContextProjection,
     domain::{ConversationSummary, GenerationStatus, MessagePart},
     error::CoreError,
-    mcp::{McpClient, McpConfig, McpStatus},
+    mcp::{McpManager, McpServerStatus},
     prompt::{PromptAssembler, PromptAssembly, PromptInspectionEntry},
     provider::{
         AssetResolver, CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart,
@@ -57,8 +57,8 @@ const IMPERSONATE_INSTRUCTION: &str = "Draft the next message the user would sen
 pub struct CoreInner {
     pub storage: Arc<Storage>,
     executor: GenerationExecutor,
-    tool_runtime: Arc<ToolRuntime>,
-    mcp_client: McpClient,
+    pub(crate) tool_runtime: Arc<ToolRuntime>,
+    pub(crate) mcp_manager: McpManager,
     provider: Mutex<ActiveProvider>,
     generation_state: Mutex<GenerationState>,
     prompt_budget: Mutex<Option<crate::prompt::budget::PromptBudgetSpec>>,
@@ -142,7 +142,8 @@ impl CoreInner {
         storage: Storage,
         enable_debug_tools: bool,
     ) -> Result<Self, CoreError> {
-        let mcp_config = storage.load_mcp_config()?;
+        let mcp_manager = McpManager::new();
+        mcp_manager.sync_from_storage(&storage)?;
         Ok(Self {
             storage: Arc::new(storage),
             executor: GenerationExecutor::new()?,
@@ -151,7 +152,7 @@ impl CoreInner {
             } else {
                 ToolRuntime::empty()
             }),
-            mcp_client: McpClient::new(mcp_config),
+            mcp_manager,
             provider: Mutex::new(ActiveProvider {
                 instance: Arc::new(MockProvider::default()),
                 summary: ProviderSummary {
@@ -182,7 +183,10 @@ impl CoreInner {
     }
 
     pub fn moments_preset_api_key(&self) -> Option<String> {
-        self.moments_preset_api_key.lock().ok().and_then(|k| k.clone())
+        self.moments_preset_api_key
+            .lock()
+            .ok()
+            .and_then(|k| k.clone())
     }
 
     pub fn configure_prompt_budget(
@@ -214,7 +218,7 @@ impl CoreInner {
         Ok(())
     }
 
-    pub fn get_prompt_budget(
+    pub(crate) fn get_prompt_budget(
         &self,
     ) -> Result<Option<crate::prompt::budget::PromptBudgetSpec>, CoreError> {
         self.prompt_budget
@@ -254,7 +258,119 @@ impl CoreInner {
             .provider
             .lock()
             .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? = active;
+        *self
+            .prompt_budget
+            .lock()
+            .map_err(|_| CoreError::internal("prompt budget lock poisoned"))? = None;
+        self.storage.clear_active_provider_profile_id()?;
         Ok(summary)
+    }
+
+    pub fn activate_provider_profile(
+        &self,
+        id: &str,
+        api_key: &str,
+    ) -> Result<ProviderSummary, CoreError> {
+        {
+            let state = self
+                .generation_state
+                .lock()
+                .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+            if state.active_conversation_id.is_some() || !state.sessions.is_empty() {
+                return Err(CoreError::invalid_input(
+                    "Cannot switch providers while a generation is active.",
+                ));
+            }
+        }
+
+        let profile = self
+            .storage
+            .get_provider_profile(id)?
+            .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
+
+        let (instance, summary): (Arc<dyn Provider>, ProviderSummary) = match profile.kind.as_str()
+        {
+            "openai_compatible" => {
+                let config = OpenAiCompatibleConfig {
+                    base_url: profile.base_url.clone(),
+                    api_key: api_key.to_owned(),
+                    model: profile.model.clone(),
+                    allow_insecure_http: profile.allow_insecure_http,
+                };
+                let p = OpenAiCompatibleProvider::new(config.clone())?;
+                let s = ProviderSummary {
+                    kind: ProviderKind::OpenAiCompatible,
+                    base_url: Some(config.base_url.trim().trim_end_matches('/').to_owned()),
+                    model: config.model.trim().to_owned(),
+                };
+                (Arc::new(p), s)
+            }
+            "gemini" => {
+                let config = GeminiInteractionsConfig {
+                    api_key: api_key.to_owned(),
+                    model: profile.model.clone(),
+                };
+                let p = GeminiInteractionsProvider::new(config.clone())?;
+                let s = ProviderSummary {
+                    kind: ProviderKind::Gemini,
+                    base_url: None,
+                    model: config.model.trim().to_owned(),
+                };
+                (Arc::new(p), s)
+            }
+            other => {
+                return Err(CoreError::invalid_input(format!(
+                    "Unknown provider kind: {other}"
+                )));
+            }
+        };
+
+        *self
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? =
+            ActiveProvider {
+                instance,
+                summary: summary.clone(),
+            };
+
+        match (
+            profile.context_window_tokens,
+            profile.response_reserve_tokens,
+        ) {
+            (Some(window), Some(reserve)) => {
+                let spec = crate::prompt::budget::PromptBudgetSpec {
+                    context_window_tokens: window,
+                    response_reserve_tokens: reserve,
+                };
+                spec.validate()?;
+                *self
+                    .prompt_budget
+                    .lock()
+                    .map_err(|_| CoreError::internal("prompt budget lock poisoned"))? = Some(spec);
+            }
+            _ => {
+                *self
+                    .prompt_budget
+                    .lock()
+                    .map_err(|_| CoreError::internal("prompt budget lock poisoned"))? = None;
+            }
+        }
+
+        self.storage.set_active_provider_profile_id(id)?;
+
+        Ok(summary)
+    }
+
+    pub fn delete_provider_profile(&self, id: &str) -> Result<(), CoreError> {
+        let active_id = self.storage.get_active_provider_profile_id()?;
+        if active_id.as_deref() == Some(id) {
+            return Err(CoreError::invalid_input(
+                "Activate another provider before deleting this one.",
+            ));
+        }
+        self.storage.delete_provider_profile(id)?;
+        Ok(())
     }
 
     pub fn configure_open_ai_compatible(
@@ -875,7 +991,7 @@ impl CoreInner {
         Ok(generation_id)
     }
 
-    pub fn inspect_prompt(
+    pub(crate) fn inspect_prompt(
         &self,
         conversation_id: &str,
         current_user_input: &str,
@@ -1141,41 +1257,28 @@ impl CoreInner {
         Ok(cancelled)
     }
 
-    pub async fn mcp_status(&self) -> McpStatus {
-        self.mcp_client.status().await
+    pub(crate) async fn list_mcp_servers(&self) -> Vec<McpServerStatus> {
+        self.mcp_manager.list_status().await
     }
 
-    pub async fn configure_mcp(
+    pub(crate) async fn connect_mcp_server(
         self: &Arc<Self>,
-        enabled: bool,
-        server_url: String,
-        allow_insecure_http: bool,
-    ) -> Result<McpStatus, CoreError> {
+        id: &str,
+    ) -> Result<McpServerStatus, CoreError> {
         let _reservation = self.reserve_tool_runtime_mutation()?;
-        let config = McpConfig {
-            enabled,
-            server_url: server_url.trim().to_owned(),
-            allow_insecure_http,
-        };
-        if enabled || !config.server_url.is_empty() {
-            crate::mcp::validate_config(&config).map_err(core_tool_error)?;
-        }
-        self.storage.save_mcp_config(&config)?;
-        Ok(self.mcp_client.configure(config, &self.tool_runtime).await)
-    }
-
-    pub async fn connect_mcp(self: &Arc<Self>) -> Result<McpStatus, CoreError> {
-        let _reservation = self.reserve_tool_runtime_mutation()?;
-        self.mcp_client
-            .connect(&self.tool_runtime, self.storage.asset_store())
+        self.mcp_manager
+            .connect_server(id, &self.tool_runtime, self.storage.asset_store())
             .await
             .map_err(core_tool_error)
     }
 
-    pub async fn disconnect_mcp(self: &Arc<Self>) -> Result<McpStatus, CoreError> {
+    pub(crate) async fn disconnect_mcp_server(
+        self: &Arc<Self>,
+        id: &str,
+    ) -> Result<McpServerStatus, CoreError> {
         let _reservation = self.reserve_tool_runtime_mutation()?;
-        self.mcp_client
-            .disconnect(&self.tool_runtime)
+        self.mcp_manager
+            .disconnect_server(id, &self.tool_runtime)
             .await
             .map_err(core_tool_error)
     }
@@ -3070,10 +3173,21 @@ mod tests {
         let openai_conversation = storage.create_conversation("OpenAI MCP").unwrap().id;
         let gemini_conversation = storage.create_conversation("Gemini MCP").unwrap().id;
         let core = Arc::new(CoreInner::new_with_debug_tools(storage, false).unwrap());
-        core.configure_mcp(true, mcp_server.url.clone(), true)
-            .await
-            .unwrap();
-        core.connect_mcp().await.unwrap();
+        let mcp_srv = crate::storage::mcp_servers::McpServerRow {
+            id: "test-mcp".to_owned(),
+            display_name: "Test MCP".to_owned(),
+            server_url: mcp_server.url.clone(),
+            allow_insecure_http: true,
+            enabled: true,
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+        };
+        core.storage.insert_mcp_server(&mcp_srv).unwrap();
+        core.mcp_manager
+            .apply_config_change("test-mcp", Some(&mcp_srv), &core.tool_runtime)
+            .await;
+        core.connect_mcp_server("test-mcp").await.unwrap();
         assert_eq!(
             core.tool_runtime
                 .definitions()
@@ -3169,7 +3283,7 @@ mod tests {
         let _ = gemini.requests.recv().await.unwrap();
         let gemini_continuation = request_json(&gemini.requests.recv().await.unwrap());
         assert!(gemini_continuation.to_string().contains("shared"));
-        assert_eq!(core.mcp_status().await.tool_count, 5);
+        assert_eq!(core.mcp_manager.list_status().await[0].tool_count, 5);
     }
 
     #[tokio::test]
@@ -3180,10 +3294,21 @@ mod tests {
         let tool_error_conversation = storage.create_conversation("Tool error").unwrap().id;
         let protocol_error_conversation = storage.create_conversation("Protocol error").unwrap().id;
         let core = Arc::new(CoreInner::new_with_debug_tools(storage, false).unwrap());
-        core.configure_mcp(true, mcp_server.url.clone(), true)
-            .await
-            .unwrap();
-        core.connect_mcp().await.unwrap();
+        let mcp_srv = crate::storage::mcp_servers::McpServerRow {
+            id: "test-mcp".to_owned(),
+            display_name: "Test MCP".to_owned(),
+            server_url: mcp_server.url.clone(),
+            allow_insecure_http: true,
+            enabled: true,
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+        };
+        core.storage.insert_mcp_server(&mcp_srv).unwrap();
+        core.mcp_manager
+            .apply_config_change("test-mcp", Some(&mcp_srv), &core.tool_runtime)
+            .await;
+        core.connect_mcp_server("test-mcp").await.unwrap();
 
         let mut tool_error_provider = sequence_test_server(vec![
             TestResponse {
@@ -3269,10 +3394,21 @@ mod tests {
         let storage = Storage::open(directory.path()).unwrap();
         let conversation_id = storage.create_conversation("Cancel MCP").unwrap().id;
         let core = Arc::new(CoreInner::new_with_debug_tools(storage, false).unwrap());
-        core.configure_mcp(true, mcp_server.url.clone(), true)
-            .await
-            .unwrap();
-        core.connect_mcp().await.unwrap();
+        let mcp_srv = crate::storage::mcp_servers::McpServerRow {
+            id: "test-mcp".to_owned(),
+            display_name: "Test MCP".to_owned(),
+            server_url: mcp_server.url.clone(),
+            allow_insecure_http: true,
+            enabled: true,
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+        };
+        core.storage.insert_mcp_server(&mcp_srv).unwrap();
+        core.mcp_manager
+            .apply_config_change("test-mcp", Some(&mcp_srv), &core.tool_runtime)
+            .await;
+        core.connect_mcp_server("test-mcp").await.unwrap();
         let mut provider = sequence_test_server(vec![TestResponse {
             status: 200,
             reason: "OK",
@@ -5383,32 +5519,23 @@ mod tests {
             .unwrap();
 
         // 2. While generation is active, MCP mutations are rejected with InvalidInput.
-        let mcp_err = core
-            .configure_mcp(true, "http://10.0.2.2:8000/mcp".to_owned(), true)
-            .await
-            .unwrap_err();
-        assert_eq!(mcp_err.kind, CoreErrorKind::InvalidInput);
+        let connect_err = core.connect_mcp_server("test-srv").await.unwrap_err();
+        assert_eq!(connect_err.kind, CoreErrorKind::InvalidInput);
         assert!(
-            mcp_err
+            connect_err
                 .user_message
                 .contains("MCP settings cannot change during generation")
         );
 
-        let connect_err = core.connect_mcp().await.unwrap_err();
-        assert_eq!(connect_err.kind, CoreErrorKind::InvalidInput);
-
-        let disconnect_err = core.disconnect_mcp().await.unwrap_err();
+        let disconnect_err = core.disconnect_mcp_server("test-srv").await.unwrap_err();
         assert_eq!(disconnect_err.kind, CoreErrorKind::InvalidInput);
 
         // Wait for generation to finish
         while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
 
-        // 3. Once generation finishes, MCP configuration succeeds.
-        assert!(
-            core.configure_mcp(false, "".to_owned(), false)
-                .await
-                .is_ok()
-        );
+        // 3. Once generation finishes, mutating reservation succeeds.
+        let reservation = core.reserve_tool_runtime_mutation();
+        assert!(reservation.is_ok());
     }
 
     #[tokio::test]
@@ -5551,17 +5678,10 @@ mod tests {
         assert!(ok_openai.is_ok());
 
         // MCP: plain HTTP rejected without allow_insecure_http
-        let err_mcp = core
-            .configure_mcp(true, "http://example.com/mcp".to_owned(), false)
-            .await;
-        assert!(err_mcp.is_err());
-        assert_eq!(err_mcp.unwrap_err().kind, CoreErrorKind::Tool);
+        assert!(crate::mcp::validate_server_url("http://example.com/mcp", false).is_err());
 
         // MCP: plain HTTP accepted with allow_insecure_http
-        let ok_mcp = core
-            .configure_mcp(true, "http://example.com/mcp".to_owned(), true)
-            .await;
-        assert!(ok_mcp.is_ok());
+        assert!(crate::mcp::validate_server_url("http://example.com/mcp", true).is_ok());
     }
 
     #[tokio::test]
@@ -5675,5 +5795,153 @@ mod tests {
                 crate::prompt::PromptSource::HistoryTruncation { .. }
             )
         }));
+    }
+
+    #[tokio::test]
+    async fn provider_profile_lifecycle_activation_budget_and_busy_guard() {
+        let (_dir, core, conv_id) = test_core();
+
+        // 1. Initial state is mock provider, no active profile pointer
+        assert_eq!(core.storage.get_active_provider_profile_id().unwrap(), None);
+        assert_eq!(core.provider_summary().unwrap().kind, ProviderKind::Mock);
+
+        // 2. Create profile 1 (openai_compatible with budget)
+        let row1 = crate::storage::provider_profiles::ProviderProfileRow {
+            id: "p1".to_owned(),
+            display_name: "OpenAI Profile".to_owned(),
+            kind: "openai_compatible".to_owned(),
+            base_url: "https://api.openai.com/v1".to_owned(),
+            model: "gpt-4o".to_owned(),
+            allow_insecure_http: false,
+            context_window_tokens: Some(64000),
+            response_reserve_tokens: Some(2048),
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+        };
+        core.storage.insert_provider_profile(&row1).unwrap();
+
+        // 3. Create profile 2 (gemini without budget)
+        let row2 = crate::storage::provider_profiles::ProviderProfileRow {
+            id: "p2".to_owned(),
+            display_name: "Gemini Profile".to_owned(),
+            kind: "gemini".to_owned(),
+            base_url: "".to_owned(),
+            model: "gemini-2.0-flash".to_owned(),
+            allow_insecure_http: false,
+            context_window_tokens: None,
+            response_reserve_tokens: None,
+            position: 1,
+            created_at_ms: 2000,
+            updated_at_ms: 2000,
+        };
+        core.storage.insert_provider_profile(&row2).unwrap();
+
+        // 4. Busy guard: while generation is active, activating provider is blocked
+        let (s1, mut r1) = mpsc::unbounded_channel();
+        core.start_generation(
+            conv_id.clone(),
+            "/delay 600".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
+
+        let busy_err = core.activate_provider_profile("p1", "test-openai-key");
+        assert!(busy_err.is_err());
+        assert_eq!(
+            busy_err.unwrap_err().user_message,
+            "Cannot switch providers while a generation is active."
+        );
+
+        while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
+
+        // 5. After generation completes, activating profile 1 succeeds
+        let summary1 = core
+            .activate_provider_profile("p1", "test-openai-key")
+            .unwrap();
+        assert_eq!(summary1.kind, ProviderKind::OpenAiCompatible);
+        assert_eq!(summary1.model, "gpt-4o");
+        assert_eq!(
+            core.storage.get_active_provider_profile_id().unwrap(),
+            Some("p1".to_owned())
+        );
+
+        // Check that budget was applied to prompt_budget
+        let budget1 = core.get_prompt_budget().unwrap().unwrap();
+        assert_eq!(budget1.context_window_tokens, 64000);
+        assert_eq!(budget1.response_reserve_tokens, 2048);
+
+        // 6. Delete active profile p1 is rejected
+        let del_err = core.delete_provider_profile("p1");
+        assert!(del_err.is_err());
+        assert_eq!(del_err.unwrap_err().kind, CoreErrorKind::InvalidInput);
+
+        // 7. Activating profile 2 succeeds
+        let summary2 = core
+            .activate_provider_profile("p2", "test-gemini-key")
+            .unwrap();
+        assert_eq!(summary2.kind, ProviderKind::Gemini);
+        assert_eq!(summary2.model, "gemini-2.0-flash");
+        assert_eq!(
+            core.storage.get_active_provider_profile_id().unwrap(),
+            Some("p2".to_owned())
+        );
+
+        // Profile 2 has no budget, so budget is reset to None
+        assert_eq!(core.get_prompt_budget().unwrap(), None);
+
+        // 8. Now p1 is no longer active, deleting p1 succeeds
+        core.delete_provider_profile("p1").unwrap();
+        assert!(core.storage.get_provider_profile("p1").unwrap().is_none());
+
+        // 9. Switch back to mock provider clears active pointer and budget
+        core.use_mock_provider().unwrap();
+        assert_eq!(core.provider_summary().unwrap().kind, ProviderKind::Mock);
+        assert_eq!(core.storage.get_active_provider_profile_id().unwrap(), None);
+        assert_eq!(core.get_prompt_budget().unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn core_open_with_mcp_servers_loads_disconnected_status() {
+        let temp = tempfile::tempdir().unwrap();
+        let storage = Storage::open(temp.path()).unwrap();
+
+        let s1 = crate::storage::mcp_servers::McpServerRow {
+            id: "mcp1".to_owned(),
+            display_name: "MCP Server 1".to_owned(),
+            server_url: "https://mcp1.example.com/mcp".to_owned(),
+            allow_insecure_http: false,
+            enabled: true,
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+        };
+        let s2 = crate::storage::mcp_servers::McpServerRow {
+            id: "mcp2".to_owned(),
+            display_name: "MCP Server 2".to_owned(),
+            server_url: "https://mcp2.example.com/mcp".to_owned(),
+            allow_insecure_http: false,
+            enabled: true,
+            position: 1,
+            created_at_ms: 2000,
+            updated_at_ms: 2000,
+        };
+        storage.insert_mcp_server(&s1).unwrap();
+        storage.insert_mcp_server(&s2).unwrap();
+
+        let core = CoreInner::new_with_debug_tools(storage, false).unwrap();
+        let statuses = core.list_mcp_servers().await;
+        assert_eq!(statuses.len(), 2);
+        assert_eq!(statuses[0].server_id, "mcp1");
+        assert_eq!(
+            statuses[0].state,
+            crate::mcp::McpConnectionState::Disconnected
+        );
+        assert_eq!(statuses[1].server_id, "mcp2");
+        assert_eq!(
+            statuses[1].state,
+            crate::mcp::McpConnectionState::Disconnected
+        );
     }
 }

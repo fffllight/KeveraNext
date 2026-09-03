@@ -269,3 +269,111 @@ impl Provider for MockProvider {
         })
     }
 }
+
+pub(crate) async fn test_connection(
+    kind: &str,
+    base_url: &str,
+    model: &str,
+    allow_insecure_http: bool,
+    api_key: Option<&str>,
+) -> (bool, i64, String) {
+    let key = api_key.unwrap_or_default().trim();
+    let start = std::time::Instant::now();
+
+    let timeout_duration = Duration::from_secs(15);
+    let run = tokio::time::timeout(timeout_duration, async {
+        match kind {
+            "openai_compatible" => {
+                let client = http::build_http_client()?;
+                let base_url = base_url.trim().trim_end_matches('/');
+                if base_url.is_empty() {
+                    return Err(CoreError::invalid_input("Base URL is required."));
+                }
+                let parsed_base = reqwest::Url::parse(base_url)
+                    .map_err(|e| CoreError::invalid_input(format!("Base URL is invalid: {e}")))?;
+                if !matches!(parsed_base.scheme(), "http" | "https")
+                    || parsed_base.host_str().is_none()
+                {
+                    return Err(CoreError::invalid_input(
+                        "Base URL must be an HTTP(S) API root.",
+                    ));
+                }
+                if parsed_base.scheme() == "http" && !allow_insecure_http {
+                    return Err(CoreError::invalid_input(
+                        "This endpoint uses unencrypted HTTP. Enable insecure HTTP explicitly if this is an intentional local/LAN endpoint.",
+                    ));
+                }
+                let endpoint = reqwest::Url::parse(&format!("{base_url}/chat/completions"))
+                    .map_err(|e| {
+                        CoreError::invalid_input(format!("Could not build provider endpoint: {e}"))
+                    })?;
+
+                let body = serde_json::json!({
+                    "model": model.trim(),
+                    "max_tokens": 1,
+                    "messages": [{"role": "user", "content": "ping"}]
+                });
+
+                let resp = client
+                    .post(endpoint)
+                    .bearer_auth(key)
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| CoreError::network(format!("request failed: {e}")))?;
+
+                if !resp.status().is_success() {
+                    return Err(http::decode_http_error(resp).await);
+                }
+                Ok(())
+            }
+            "gemini" => {
+                let client = http::build_http_client()?;
+                let endpoint = reqwest::Url::parse(
+                    "https://generativelanguage.googleapis.com/v1beta/interactions",
+                )
+                .map_err(|e| {
+                    CoreError::invalid_input(format!("Could not build Gemini endpoint: {e}"))
+                })?;
+
+                let body = serde_json::json!({
+                    "model": model.trim(),
+                    "input": [{
+                        "type": "user_input",
+                        "content": [{"type": "text", "text": "ping"}]
+                    }],
+                    "stream": false,
+                    "store": false,
+                    "generation_config": {
+                        "thinking_summaries": "THINKING_SUMMARIES_AUTO"
+                    }
+                });
+
+                let resp = client
+                    .post(endpoint)
+                    .header("x-goog-api-key", key)
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| CoreError::network(format!("request failed: {e}")))?;
+
+                if !resp.status().is_success() {
+                    return Err(http::decode_http_error(resp).await);
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    });
+
+    let elapsed = start.elapsed().as_millis() as i64;
+    match run.await {
+        Ok(Ok(())) => (true, elapsed, String::new()),
+        Ok(Err(err)) => (false, elapsed, err.user_message),
+        Err(_) => (
+            false,
+            elapsed,
+            "Connection test timed out after 15 seconds.".to_owned(),
+        ),
+    }
+}

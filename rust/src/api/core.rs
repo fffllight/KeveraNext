@@ -9,7 +9,6 @@ use crate::{
     error::CoreError,
     frb_generated::StreamSink,
     generation::{CoreInner, EventSink, ProviderKind, ProviderSummary},
-    mcp::{McpConnectionState, McpStatus},
     moments::{
         domain::MomentPost,
         queue::MomentRunner,
@@ -1093,57 +1092,350 @@ impl KeveraCore {
         self.inner.use_mock_provider().map(Into::into)
     }
 
-    pub fn configure_open_ai_compatible(
+    pub fn list_provider_profiles(&self) -> Result<Vec<ProviderProfileView>, CoreError> {
+        let rows = self.inner.storage.list_provider_profiles()?;
+        let active_id = self.inner.storage.get_active_provider_profile_id()?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let is_active = active_id.as_deref() == Some(&row.id);
+                let kind = match row.kind.as_str() {
+                    "openai_compatible" => ProviderKindView::OpenAiCompatible,
+                    "gemini" => ProviderKindView::Gemini,
+                    _ => ProviderKindView::Mock,
+                };
+                ProviderProfileView {
+                    id: row.id,
+                    display_name: row.display_name,
+                    kind,
+                    base_url: row.base_url,
+                    model: row.model,
+                    allow_insecure_http: row.allow_insecure_http,
+                    context_window_tokens: row.context_window_tokens,
+                    response_reserve_tokens: row.response_reserve_tokens,
+                    is_active,
+                    position: row.position,
+                    created_at_ms: row.created_at_ms,
+                    updated_at_ms: row.updated_at_ms,
+                }
+            })
+            .collect())
+    }
+
+    pub fn create_provider_profile(
         &self,
-        base_url: String,
+        input: ProviderProfileInput,
+    ) -> Result<ProviderProfileView, CoreError> {
+        let kind_str = match input.kind {
+            ProviderKindView::OpenAiCompatible => "openai_compatible",
+            ProviderKindView::Gemini => "gemini",
+            ProviderKindView::Mock => {
+                return Err(CoreError::invalid_input(
+                    "Mock provider cannot be saved as a profile.",
+                ));
+            }
+        };
+        if input.display_name.trim().is_empty() {
+            return Err(CoreError::invalid_input("Display name is required."));
+        }
+        if input.model.trim().is_empty() {
+            return Err(CoreError::invalid_input("Model is required."));
+        }
+        if input.kind == ProviderKindView::OpenAiCompatible && input.base_url.trim().is_empty() {
+            return Err(CoreError::invalid_input("Base URL is required."));
+        }
+        match (input.context_window_tokens, input.response_reserve_tokens) {
+            (Some(w), Some(r)) => {
+                crate::prompt::budget::PromptBudgetSpec {
+                    context_window_tokens: w,
+                    response_reserve_tokens: r,
+                }
+                .validate()?;
+            }
+            (None, None) => {}
+            _ => {
+                return Err(CoreError::invalid_input(
+                    "Both context window and response reserve must be set together, or both unset.",
+                ));
+            }
+        }
+
+        let now = crate::storage::now_ms()?;
+        let position = self.inner.storage.next_provider_profile_position()?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let row = crate::storage::provider_profiles::ProviderProfileRow {
+            id: id.clone(),
+            display_name: input.display_name.trim().to_owned(),
+            kind: kind_str.to_owned(),
+            base_url: input.base_url.trim().to_owned(),
+            model: input.model.trim().to_owned(),
+            allow_insecure_http: input.allow_insecure_http,
+            context_window_tokens: input.context_window_tokens,
+            response_reserve_tokens: input.response_reserve_tokens,
+            position,
+            created_at_ms: now,
+            updated_at_ms: now,
+        };
+        self.inner.storage.insert_provider_profile(&row)?;
+        let active_id = self.inner.storage.get_active_provider_profile_id()?;
+        Ok(ProviderProfileView {
+            id,
+            display_name: row.display_name,
+            kind: input.kind,
+            base_url: row.base_url,
+            model: row.model,
+            allow_insecure_http: row.allow_insecure_http,
+            context_window_tokens: row.context_window_tokens,
+            response_reserve_tokens: row.response_reserve_tokens,
+            is_active: active_id.as_deref() == Some(&row.id),
+            position: row.position,
+            created_at_ms: row.created_at_ms,
+            updated_at_ms: row.updated_at_ms,
+        })
+    }
+
+    pub fn update_provider_profile(
+        &self,
+        id: String,
+        input: ProviderProfileInput,
+    ) -> Result<ProviderProfileView, CoreError> {
+        let kind_str = match input.kind {
+            ProviderKindView::OpenAiCompatible => "openai_compatible",
+            ProviderKindView::Gemini => "gemini",
+            ProviderKindView::Mock => {
+                return Err(CoreError::invalid_input(
+                    "Mock provider cannot be saved as a profile.",
+                ));
+            }
+        };
+        if input.display_name.trim().is_empty() {
+            return Err(CoreError::invalid_input("Display name is required."));
+        }
+        if input.model.trim().is_empty() {
+            return Err(CoreError::invalid_input("Model is required."));
+        }
+        if input.kind == ProviderKindView::OpenAiCompatible && input.base_url.trim().is_empty() {
+            return Err(CoreError::invalid_input("Base URL is required."));
+        }
+        match (input.context_window_tokens, input.response_reserve_tokens) {
+            (Some(w), Some(r)) => {
+                crate::prompt::budget::PromptBudgetSpec {
+                    context_window_tokens: w,
+                    response_reserve_tokens: r,
+                }
+                .validate()?;
+            }
+            (None, None) => {}
+            _ => {
+                return Err(CoreError::invalid_input(
+                    "Both context window and response reserve must be set together, or both unset.",
+                ));
+            }
+        }
+
+        let existing = self
+            .inner
+            .storage
+            .get_provider_profile(&id)?
+            .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
+
+        let now = crate::storage::now_ms()?;
+        let row = crate::storage::provider_profiles::ProviderProfileRow {
+            id: id.clone(),
+            display_name: input.display_name.trim().to_owned(),
+            kind: kind_str.to_owned(),
+            base_url: input.base_url.trim().to_owned(),
+            model: input.model.trim().to_owned(),
+            allow_insecure_http: input.allow_insecure_http,
+            context_window_tokens: input.context_window_tokens,
+            response_reserve_tokens: input.response_reserve_tokens,
+            position: existing.position,
+            created_at_ms: existing.created_at_ms,
+            updated_at_ms: now,
+        };
+        self.inner.storage.update_provider_profile(&row)?;
+        let active_id = self.inner.storage.get_active_provider_profile_id()?;
+        Ok(ProviderProfileView {
+            id,
+            display_name: row.display_name,
+            kind: input.kind,
+            base_url: row.base_url,
+            model: row.model,
+            allow_insecure_http: row.allow_insecure_http,
+            context_window_tokens: row.context_window_tokens,
+            response_reserve_tokens: row.response_reserve_tokens,
+            is_active: active_id.as_deref() == Some(&row.id),
+            position: row.position,
+            created_at_ms: row.created_at_ms,
+            updated_at_ms: now,
+        })
+    }
+
+    pub fn delete_provider_profile(
+        &self,
+        id: String,
+    ) -> Result<Vec<ProviderProfileView>, CoreError> {
+        self.inner.delete_provider_profile(&id)?;
+        self.list_provider_profiles()
+    }
+
+    pub async fn activate_provider_profile(
+        &self,
+        id: String,
         api_key: String,
-        model: String,
-        allow_insecure_http: bool,
     ) -> Result<ProviderSummaryView, CoreError> {
         self.inner
-            .configure_open_ai_compatible(base_url, api_key, model, allow_insecure_http)
+            .activate_provider_profile(&id, &api_key)
             .map(Into::into)
     }
 
-    pub fn configure_gemini(
+    pub async fn test_provider_profile(
         &self,
-        api_key: String,
-        model: String,
-    ) -> Result<ProviderSummaryView, CoreError> {
-        self.inner.configure_gemini(api_key, model).map(Into::into)
+        input: ProviderProfileInput,
+        api_key: Option<String>,
+    ) -> ProviderTestResult {
+        let kind_str = match input.kind {
+            ProviderKindView::OpenAiCompatible => "openai_compatible",
+            ProviderKindView::Gemini => "gemini",
+            ProviderKindView::Mock => "mock",
+        };
+        let (ok, latency_ms, message) = crate::provider::test_connection(
+            kind_str,
+            &input.base_url,
+            &input.model,
+            input.allow_insecure_http,
+            api_key.as_deref(),
+        )
+        .await;
+        ProviderTestResult {
+            ok,
+            latency_ms,
+            message,
+        }
     }
 
-    pub fn configure_prompt_budget(
+    pub async fn list_mcp_servers(&self) -> Vec<McpServerView> {
+        let statuses = self.inner.list_mcp_servers().await;
+        statuses.into_iter().map(Into::into).collect()
+    }
+
+    pub async fn create_mcp_server(
         &self,
-        context_window_tokens: Option<u64>,
-        response_reserve_tokens: Option<u64>,
-    ) -> Result<(), CoreError> {
+        input: McpServerInput,
+    ) -> Result<McpServerView, CoreError> {
+        let _guard = self.inner.reserve_tool_runtime_mutation()?;
+        if input.display_name.trim().is_empty() {
+            return Err(CoreError::invalid_input("Display name is required."));
+        }
+        if input.server_url.trim().is_empty() {
+            return Err(CoreError::invalid_input("Server URL is required."));
+        }
+        crate::mcp::validate_server_url(&input.server_url, input.allow_insecure_http)
+            .map_err(|e| CoreError::invalid_input(e.message))?;
+
+        let now = crate::storage::now_ms()?;
+        let position = self.inner.storage.next_mcp_server_position()?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let row = crate::storage::mcp_servers::McpServerRow {
+            id: id.clone(),
+            display_name: input.display_name.trim().to_owned(),
+            server_url: input.server_url.trim().to_owned(),
+            allow_insecure_http: input.allow_insecure_http,
+            enabled: input.enabled,
+            position,
+            created_at_ms: now,
+            updated_at_ms: now,
+        };
+        self.inner.storage.insert_mcp_server(&row)?;
         self.inner
-            .configure_prompt_budget(context_window_tokens, response_reserve_tokens)
-    }
+            .mcp_manager
+            .apply_config_change(&id, Some(&row), &self.inner.tool_runtime)
+            .await;
 
-    pub async fn mcp_status(&self) -> McpStatusView {
-        self.inner.mcp_status().await.into()
-    }
+        if input.enabled {
+            let _ = self
+                .inner
+                .mcp_manager
+                .connect_server(
+                    &id,
+                    &self.inner.tool_runtime,
+                    self.inner.storage.asset_store(),
+                )
+                .await;
+        }
 
-    pub async fn configure_mcp(
-        &self,
-        enabled: bool,
-        server_url: String,
-        allow_insecure_http: bool,
-    ) -> Result<McpStatusView, CoreError> {
-        self.inner
-            .configure_mcp(enabled, server_url, allow_insecure_http)
+        let status = self
+            .inner
+            .mcp_manager
+            .get_status(&id)
             .await
-            .map(Into::into)
+            .ok_or_else(|| CoreError::internal("Failed to retrieve created MCP server status."))?;
+        Ok(status.into())
     }
 
-    pub async fn connect_mcp(&self) -> Result<McpStatusView, CoreError> {
-        self.inner.connect_mcp().await.map(Into::into)
+    pub async fn update_mcp_server(
+        &self,
+        id: String,
+        input: McpServerInput,
+    ) -> Result<McpServerView, CoreError> {
+        let _guard = self.inner.reserve_tool_runtime_mutation()?;
+        if input.display_name.trim().is_empty() {
+            return Err(CoreError::invalid_input("Display name is required."));
+        }
+        if input.server_url.trim().is_empty() {
+            return Err(CoreError::invalid_input("Server URL is required."));
+        }
+        crate::mcp::validate_server_url(&input.server_url, input.allow_insecure_http)
+            .map_err(|e| CoreError::invalid_input(e.message))?;
+
+        let existing = self
+            .inner
+            .storage
+            .get_mcp_server(&id)?
+            .ok_or_else(|| CoreError::not_found("MCP server not found."))?;
+
+        let now = crate::storage::now_ms()?;
+        let row = crate::storage::mcp_servers::McpServerRow {
+            id: id.clone(),
+            display_name: input.display_name.trim().to_owned(),
+            server_url: input.server_url.trim().to_owned(),
+            allow_insecure_http: input.allow_insecure_http,
+            enabled: input.enabled,
+            position: existing.position,
+            created_at_ms: existing.created_at_ms,
+            updated_at_ms: now,
+        };
+        self.inner.storage.update_mcp_server(&row)?;
+        self.inner
+            .mcp_manager
+            .apply_config_change(&id, Some(&row), &self.inner.tool_runtime)
+            .await;
+
+        let status = self
+            .inner
+            .mcp_manager
+            .get_status(&id)
+            .await
+            .ok_or_else(|| CoreError::internal("Failed to retrieve updated MCP server status."))?;
+        Ok(status.into())
     }
 
-    pub async fn disconnect_mcp(&self) -> Result<McpStatusView, CoreError> {
-        self.inner.disconnect_mcp().await.map(Into::into)
+    pub async fn delete_mcp_server(&self, id: String) -> Result<Vec<McpServerView>, CoreError> {
+        let _guard = self.inner.reserve_tool_runtime_mutation()?;
+        self.inner.storage.delete_mcp_server(&id)?;
+        self.inner
+            .mcp_manager
+            .apply_config_change(&id, None, &self.inner.tool_runtime)
+            .await;
+        Ok(self.list_mcp_servers().await)
+    }
+
+    pub async fn connect_mcp_server(&self, id: String) -> Result<McpServerView, CoreError> {
+        self.inner.connect_mcp_server(&id).await.map(Into::into)
+    }
+
+    pub async fn disconnect_mcp_server(&self, id: String) -> Result<McpServerView, CoreError> {
+        self.inner.disconnect_mcp_server(&id).await.map(Into::into)
     }
 
     pub fn preview_prompt(
@@ -1476,21 +1768,21 @@ impl KeveraCore {
         crate::moments::storage::insert_reaction(&conn, &reaction)?;
         let settings = crate::moments::storage::load_settings(&conn)?;
 
-        if settings.auto_reply {
-            if let Ok((_, model)) = crate::moments::engine::resolve_provider(
+        if settings.auto_reply
+            && let Ok((_, model)) = crate::moments::engine::resolve_provider(
                 &self.inner,
                 settings.model_preset.as_ref(),
-            ) {
-                let _ = crate::moments::queue::enqueue_replies_job(
-                    &conn,
-                    &moment_id,
-                    &rx_id,
-                    reply_to_id.as_deref(),
-                    &settings,
-                    &model,
-                );
-                self.moment_runner.notify();
-            }
+            )
+        {
+            let _ = crate::moments::queue::enqueue_replies_job(
+                &conn,
+                &moment_id,
+                &rx_id,
+                reply_to_id.as_deref(),
+                &settings,
+                &model,
+            );
+            self.moment_runner.notify();
         }
 
         let reply_to_author_name = if let Some(target_id) = &reply_to_id {
@@ -1593,12 +1885,11 @@ impl KeveraCore {
     pub fn get_moment_settings(&self) -> Result<MomentSettingsView, CoreError> {
         let conn = self.inner.storage.lock()?;
         let mut settings = crate::moments::storage::load_settings(&conn)?;
-        if let Some(preset) = &mut settings.model_preset {
-            if preset.api_key.is_empty() {
-                if let Some(key) = self.inner.moments_preset_api_key() {
-                    preset.api_key = key;
-                }
-            }
+        if let Some(preset) = &mut settings.model_preset
+            && preset.api_key.is_empty()
+            && let Some(key) = self.inner.moments_preset_api_key()
+        {
+            preset.api_key = key;
         }
         Ok(settings.into())
     }
@@ -1739,6 +2030,40 @@ pub struct ProviderSummaryView {
     pub model: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderProfileView {
+    pub id: String,
+    pub display_name: String,
+    pub kind: ProviderKindView,
+    pub base_url: String,
+    pub model: String,
+    pub allow_insecure_http: bool,
+    pub context_window_tokens: Option<u64>,
+    pub response_reserve_tokens: Option<u64>,
+    pub is_active: bool,
+    pub position: i64,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderProfileInput {
+    pub display_name: String,
+    pub kind: ProviderKindView,
+    pub base_url: String,
+    pub model: String,
+    pub allow_insecure_http: bool,
+    pub context_window_tokens: Option<u64>,
+    pub response_reserve_tokens: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderTestResult {
+    pub ok: bool,
+    pub latency_ms: i64,
+    pub message: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum McpConnectionStateView {
     Disabled,
@@ -1762,32 +2087,52 @@ impl From<crate::storage::MutationImpact> for MutationImpactView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct McpStatusView {
-    pub enabled: bool,
+pub struct McpServerView {
+    pub id: String,
+    pub display_name: String,
     pub server_url: String,
     pub allow_insecure_http: bool,
+    pub enabled: bool,
+    pub position: i64,
     pub state: McpConnectionStateView,
     pub tool_count: u32,
     pub protocol_version: Option<String>,
     pub error: Option<String>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
 }
 
-impl From<McpStatus> for McpStatusView {
-    fn from(value: McpStatus) -> Self {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpServerInput {
+    pub display_name: String,
+    pub server_url: String,
+    pub allow_insecure_http: bool,
+    pub enabled: bool,
+}
+
+impl From<crate::mcp::McpServerStatus> for McpServerView {
+    fn from(value: crate::mcp::McpServerStatus) -> Self {
         Self {
-            enabled: value.config.enabled,
-            server_url: value.config.server_url,
-            allow_insecure_http: value.config.allow_insecure_http,
+            id: value.server_id,
+            display_name: value.display_name,
+            server_url: value.server_url,
+            allow_insecure_http: value.allow_insecure_http,
+            enabled: value.enabled,
+            position: value.position,
             state: match value.state {
-                McpConnectionState::Disabled => McpConnectionStateView::Disabled,
-                McpConnectionState::Disconnected => McpConnectionStateView::Disconnected,
-                McpConnectionState::Connecting => McpConnectionStateView::Connecting,
-                McpConnectionState::Connected => McpConnectionStateView::Connected,
-                McpConnectionState::Error => McpConnectionStateView::Error,
+                crate::mcp::McpConnectionState::Disabled => McpConnectionStateView::Disabled,
+                crate::mcp::McpConnectionState::Disconnected => {
+                    McpConnectionStateView::Disconnected
+                }
+                crate::mcp::McpConnectionState::Connecting => McpConnectionStateView::Connecting,
+                crate::mcp::McpConnectionState::Connected => McpConnectionStateView::Connected,
+                crate::mcp::McpConnectionState::Error => McpConnectionStateView::Error,
             },
             tool_count: value.tool_count.try_into().unwrap_or(u32::MAX),
             protocol_version: value.protocol_version,
             error: value.error,
+            created_at_ms: value.created_at_ms,
+            updated_at_ms: value.updated_at_ms,
         }
     }
 }
