@@ -9,7 +9,10 @@ use super::{
         update_reaction_body,
     },
 };
-use crate::storage::schema::init_database;
+use crate::{
+    generation::CoreInner,
+    storage::{Storage, schema::init_database},
+};
 
 fn create_test_conn() -> Connection {
     let mut conn = Connection::open_in_memory().unwrap();
@@ -204,4 +207,248 @@ async fn revision_and_watch_event() {
 
     let event = rx.recv().await.unwrap();
     assert_eq!(event.revision, next_rev);
+}
+
+#[tokio::test]
+async fn engine_complete_once_and_cancellation() {
+    use std::sync::Arc;
+    use tokio_util::sync::CancellationToken;
+    use crate::provider::MockProvider;
+    use super::engine::complete_once;
+
+    let provider = Arc::new(MockProvider::default());
+    let token = CancellationToken::new();
+
+    // 1. Successful roundtrip
+    let res = complete_once(
+        provider.clone(),
+        "You are helpful.".to_string(),
+        "Hi".to_string(),
+        Some(token.clone()),
+    )
+    .await
+    .unwrap();
+    assert!(!res.is_empty());
+
+    // 2. Cancellation
+    let cancelled_token = CancellationToken::new();
+    cancelled_token.cancel();
+    let cancelled_res = complete_once(
+        provider.clone(),
+        "You are helpful.".to_string(),
+        "Hi".to_string(),
+        Some(cancelled_token),
+    )
+    .await;
+    assert!(cancelled_res.is_err());
+
+    // 3. Resolve active provider from CoreInner
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+    let core = Arc::new(CoreInner::new(storage).unwrap());
+
+    let (_active_prov, model) = super::engine::resolve_provider(&core, None).unwrap();
+    assert_eq!(model, "deterministic");
+
+    // 4. Resolve preset provider
+    let preset = super::settings::ProviderPreset {
+        kind: "openai_compatible".to_string(),
+        base_url: Some("https://api.openai.com/v1".to_string()),
+        api_key: "test-key".to_string(),
+        model: "gpt-4o-mini".to_string(),
+    };
+    let (_preset_prov, preset_model) =
+        super::engine::resolve_provider(&core, Some(&preset)).unwrap();
+    assert_eq!(preset_model, "gpt-4o-mini");
+}
+
+#[test]
+fn concurrency_gate_limits_concurrent_permits() {
+    use super::engine::ConcurrencyGate;
+
+    let gate = ConcurrencyGate::new();
+    assert_eq!(gate.running_count(), 0);
+
+    let permit1 = gate.try_acquire(2).expect("permit 1");
+    assert_eq!(gate.running_count(), 1);
+
+    let permit2 = gate.try_acquire(2).expect("permit 2");
+    assert_eq!(gate.running_count(), 2);
+
+    assert!(gate.try_acquire(2).is_none(), "should not exceed limit 2");
+
+    drop(permit1);
+    assert_eq!(gate.running_count(), 1);
+
+    let permit3 = gate.try_acquire(2).expect("permit 3 after drop");
+    assert_eq!(gate.running_count(), 2);
+
+    drop(permit2);
+    drop(permit3);
+    assert_eq!(gate.running_count(), 0);
+}
+
+#[test]
+fn prompt_builders_and_budget_truncations() {
+    use super::{
+        domain::{MomentAuthorView, MomentPostView, MomentReactionView},
+        prompts::{
+            build_comment_prompt, build_outreach_prompt, build_post_prompt, build_reply_prompt,
+        },
+    };
+
+    let char_name = "Alice";
+    let long_identity = "X".repeat(2000);
+    let user_name = "Bob";
+
+    // 1. Post prompt
+    let recent = vec![MomentPost {
+        id: "p1".to_string(),
+        author_character_id: Some("c1".to_string()),
+        created_at_ms: 100,
+        body: "Hello world".to_string(),
+        image_prompt: None,
+        model: None,
+        prompt_version: "v1".to_string(),
+    }];
+    let (sys, usr) = build_post_prompt(char_name, &long_identity, &recent, user_name, None);
+    assert!(sys.contains("你是Alice。"));
+    assert!(usr.contains("Hello world"));
+    // Identity should be truncated to 1200 chars
+    assert!(!sys.contains(&"X".repeat(1201)));
+
+    // 2. Comment prompt
+    let post_view = MomentPostView {
+        id: "p1".to_string(),
+        author: MomentAuthorView::Character {
+            id: "c1".to_string(),
+            name: "Alice".to_string(),
+            image_asset_id: None,
+        },
+        created_at_ms: 100,
+        body: "Beautiful sunset today!".to_string(),
+        image_prompt: Some("golden hour over mountains".to_string()),
+        model: None,
+        prompt_version: "v1".to_string(),
+        likes: vec![],
+        user_liked: false,
+        comments: vec![],
+    };
+    let comments = vec![MomentReactionView {
+        id: "r1".to_string(),
+        moment_id: "p1".to_string(),
+        author: MomentAuthorView::User {
+            name: "Bob".to_string(),
+        },
+        kind: "comment".to_string(),
+        body: "Looks amazing!".to_string(),
+        reply_to_id: None,
+        reply_to_author_name: None,
+        created_at_ms: 150,
+    }];
+    let (c_sys, c_usr) =
+        build_comment_prompt(char_name, &long_identity, &post_view, &comments, user_name, None);
+    assert!(c_sys.contains("好友（用户）叫Bob。"));
+    assert!(c_usr.contains("golden hour over mountains"));
+    assert!(c_usr.contains("Looks amazing!"));
+
+    // 3. Reply prompt
+    let (r_sys, r_usr) =
+        build_reply_prompt(char_name, &long_identity, &post_view, &comments[0], user_name, None);
+    assert!(r_sys.contains("你是Alice。"));
+    assert!(r_usr.contains("<target_comment>\nBob: Looks amazing!\n</target_comment>"));
+
+    // 4. Outreach prompt
+    let (o_sys, o_usr) = build_outreach_prompt(
+        char_name,
+        &long_identity,
+        &post_view,
+        &comments,
+        user_name,
+        true, // post is user's
+        None,
+    );
+    assert!(o_sys.contains("你是Alice。"));
+    assert!(o_usr.contains("这条动态是Bob发的。"));
+}
+
+#[test]
+fn parser_fault_tolerance_and_quote_stripping() {
+    use super::parse::{
+        MomentReactionDraft, parse_post_reply, parse_reaction_reply, strip_outer_quotes,
+    };
+
+    // 1. Post reply parsing
+    // Standard JSON
+    let (b1, p1) = parse_post_reply(r#"{"body": "Just had coffee!", "prompt": "a cup on wooden table"}"#).unwrap();
+    assert_eq!(b1, "Just had coffee!");
+    assert_eq!(p1.as_deref(), Some("a cup on wooden table"));
+
+    // Markdown fence wrapped
+    let (b2, p2) = parse_post_reply(
+        "```json\n{\"body\": \"Rainy afternoon...\", \"prompt\": \"raindrops on window\"}\n```",
+    )
+    .unwrap();
+    assert_eq!(b2, "Rainy afternoon...");
+    assert_eq!(p2.as_deref(), Some("raindrops on window"));
+
+    // Non-JSON fallback
+    let (b3, p3) = parse_post_reply("Just a plain text status update without JSON.").unwrap();
+    assert_eq!(b3, "Just a plain text status update without JSON.");
+    assert_eq!(p3, None);
+
+    // Empty body failure
+    assert!(parse_post_reply("   ").is_err());
+    assert!(parse_post_reply(r#"{"body": "  "}"#).is_err());
+
+    // 2. Reaction reply parsing
+    // Standard JSON
+    let r1 = parse_reaction_reply(r#"{"like": true, "comment": "Great photo!"}"#).unwrap();
+    assert_eq!(
+        r1,
+        MomentReactionDraft {
+            like: true,
+            comment: Some("Great photo!".to_string())
+        }
+    );
+
+    // String "true" tolerance
+    let r2 = parse_reaction_reply(r#"{"like": "true", "comment": ""}"#).unwrap();
+    assert_eq!(
+        r2,
+        MomentReactionDraft {
+            like: true,
+            comment: None
+        }
+    );
+
+    // Non-JSON text treated as comment
+    let r3 = parse_reaction_reply("```\n\"Awesome idea!\"\n```").unwrap();
+    assert_eq!(
+        r3,
+        MomentReactionDraft {
+            like: false,
+            comment: Some("Awesome idea!".to_string())
+        }
+    );
+
+    // Silence
+    let r4 = parse_reaction_reply("   ").unwrap();
+    assert_eq!(
+        r4,
+        MomentReactionDraft {
+            like: false,
+            comment: None
+        }
+    );
+
+    // 3. Quote stripping
+    assert_eq!(strip_outer_quotes(r#""Hello world""#), "Hello world");
+    assert_eq!(strip_outer_quotes("“你好”"), "你好");
+    assert_eq!(strip_outer_quotes("「很好的想法」"), "很好的想法");
+    // Quote with inner quote not stripped
+    assert_eq!(
+        strip_outer_quotes(r#""He said "yes" to me""#),
+        r#""He said "yes" to me""#
+    );
 }

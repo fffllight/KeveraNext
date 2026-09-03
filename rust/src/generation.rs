@@ -214,6 +214,16 @@ impl CoreInner {
             .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))
     }
 
+    pub(crate) fn snapshot_active_provider(
+        &self,
+    ) -> Result<(Arc<dyn Provider>, ProviderSummary), CoreError> {
+        let guard = self
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
+        Ok((guard.instance.clone(), guard.summary.clone()))
+    }
+
     pub fn use_mock_provider(&self) -> Result<ProviderSummary, CoreError> {
         let active = ActiveProvider {
             instance: Arc::new(MockProvider::default()),
