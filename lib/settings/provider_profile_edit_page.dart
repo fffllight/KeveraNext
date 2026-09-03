@@ -30,6 +30,8 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
   late final TextEditingController _responseReserveController;
   late ProviderKindView _kind;
   bool _allowInsecureHttp = false;
+  String? _reasoningEffort;
+  bool _useResponsesApi = false;
   bool _saveAndActivate = false;
   bool _obscureApiKey = true;
   bool _testingConnection = false;
@@ -57,6 +59,8 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
           : '',
     );
     _allowInsecureHttp = p?.allowInsecureHttp ?? false;
+    _reasoningEffort = p?.reasoningEffort;
+    _useResponsesApi = p?.useResponsesApi ?? false;
     _saveAndActivate = p == null;
 
     _loadExistingKey();
@@ -93,15 +97,14 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
     return ProviderProfileInput(
       displayName: _displayNameController.text.trim(),
       kind: _kind,
-      baseUrl: _kind == ProviderKindView.openAiCompatible
-          ? _baseUrlController.text.trim()
-          : '',
+      baseUrl: _baseUrlController.text.trim(),
       model: _modelController.text.trim(),
-      allowInsecureHttp:
-          _kind == ProviderKindView.openAiCompatible && _allowInsecureHttp,
+      allowInsecureHttp: _allowInsecureHttp,
       contextWindowTokens: cw != null && rr != null ? BigInt.from(cw) : null,
       responseReserveTokens: cw != null && rr != null ? BigInt.from(rr) : null,
-      useResponsesApi: false,
+      reasoningEffort: _reasoningEffort,
+      useResponsesApi:
+          _kind == ProviderKindView.openAiCompatible && _useResponsesApi,
     );
   }
 
@@ -295,21 +298,24 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                   ],
                 ),
               ),
-              if (_kind == ProviderKindView.openAiCompatible)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: TextField(
-                    controller: _baseUrlController,
-                    decoration: const InputDecoration(
-                      labelText: 'API Base URL',
-                      hintText: 'https://api.openai.com/v1',
-                      border: InputBorder.none,
-                    ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: TextField(
+                  controller: _baseUrlController,
+                  decoration: InputDecoration(
+                    labelText: _kind == ProviderKindView.gemini
+                        ? 'API Base URL (Optional)'
+                        : 'API Base URL',
+                    hintText: _kind == ProviderKindView.gemini
+                        ? 'Default: Official Google AI endpoint'
+                        : 'https://api.openai.com/v1',
+                    border: InputBorder.none,
                   ),
                 ),
+              ),
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
@@ -369,8 +375,56 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
           KeListGroup(
             header: 'Options & Limits',
             children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: DropdownButtonFormField<String?>(
+                  initialValue: _reasoningEffort,
+                  decoration: const InputDecoration(
+                    labelText: 'Reasoning Effort',
+                    border: InputBorder.none,
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: null,
+                      child: Text('Auto (Default)'),
+                    ),
+                    DropdownMenuItem(value: 'off', child: Text('Off')),
+                    DropdownMenuItem(value: 'minimal', child: Text('Minimal')),
+                    DropdownMenuItem(value: 'low', child: Text('Low')),
+                    DropdownMenuItem(value: 'medium', child: Text('Medium')),
+                    DropdownMenuItem(value: 'high', child: Text('High')),
+                    DropdownMenuItem(value: 'xhigh', child: Text('Extra High')),
+                    DropdownMenuItem(value: 'max', child: Text('Max')),
+                  ],
+                  onChanged: (val) {
+                    setState(() {
+                      _reasoningEffort = val;
+                    });
+                  },
+                ),
+              ),
               if (_kind == ProviderKindView.openAiCompatible)
-                SwitchListTile(
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    title: const Text('Use Responses API'),
+                    subtitle: const Text(
+                      'Use /v1/responses endpoint instead of /v1/chat/completions',
+                    ),
+                    value: _useResponsesApi,
+                    onChanged: (val) {
+                      setState(() {
+                        _useResponsesApi = val;
+                      });
+                    },
+                  ),
+                ),
+              Material(
+                type: MaterialType.transparency,
+                child: SwitchListTile(
                   title: const Text('Allow Insecure HTTP'),
                   subtitle: const Text('Permits unencrypted http:// endpoints'),
                   value: _allowInsecureHttp,
@@ -380,6 +434,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                     });
                   },
                 ),
+              ),
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
@@ -411,15 +466,20 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                 ),
               ),
               if (!isEditing)
-                SwitchListTile(
-                  title: const Text('Activate Immediately'),
-                  subtitle: const Text('Set as active provider upon creation'),
-                  value: _saveAndActivate,
-                  onChanged: (val) {
-                    setState(() {
-                      _saveAndActivate = val;
-                    });
-                  },
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    title: const Text('Activate Immediately'),
+                    subtitle: const Text(
+                      'Set as active provider upon creation',
+                    ),
+                    value: _saveAndActivate,
+                    onChanged: (val) {
+                      setState(() {
+                        _saveAndActivate = val;
+                      });
+                    },
+                  ),
                 ),
             ],
           ),
