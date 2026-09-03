@@ -878,7 +878,7 @@ mod tests {
 
     #[tokio::test]
     async fn sse_playback_text_reasoning_and_completion() {
-        let chunks = vec![
+        let chunks = [
             "data: {\"type\": \"response.output_text.delta\", \"delta\": \"Hello \"}\n\n",
             "data: {\"type\": \"response.output_text.delta\", \"delta\": \"world!\"}\n\n",
             "data: {\"type\": \"response.reasoning_text.delta\", \"delta\": \"Thinking step\"}\n\n",
@@ -920,7 +920,7 @@ mod tests {
 
     #[tokio::test]
     async fn sse_playback_tool_call_lifecycle() {
-        let chunks = vec![
+        let chunks = [
             "data: {\"type\": \"response.output_item.added\", \"output_index\": 0, \"item\": {\"type\": \"function_call\", \"call_id\": \"call_abc\", \"name\": \"calc\", \"arguments\": \"\"}}\n\n",
             "data: {\"type\": \"response.function_call_arguments.delta\", \"output_index\": 0, \"delta\": \"{\\\"x\\\":\"}\n\n",
             "data: {\"type\": \"response.function_call_arguments.delta\", \"output_index\": 0, \"delta\": \"1}\"}\n\n",
