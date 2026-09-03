@@ -180,6 +180,15 @@ Phase 0-17 established the following (Phase 16 Liquid Glass UI migration of rema
     - Durable background runner (`MomentRunner` in `rust/src/moments/queue.rs`) supporting 6 job kinds (`post`, `reactions`, `replies`, `banter`, `regenerate`, `outreach`), post-step precedence, step-level concurrency gating (1..6), failed-step retries, and automatic pruning >50 finished jobs.
     - FRB API surface exposing 15 Moments methods on `KeveraCore`.
     - Flutter UI: `MomentFeedPage` with likes, threaded comments, inline reply composer, and pull-to-post; `MomentJobsPage` with step-level inspection; `MomentSettingsPage` for banter level, concurrency, and custom provider presets; `MomentComposeDialog` for user/character posts; Discover tab integration.
+80. Phase 21 Multi-Provider & Multi-MCP Server Architecture:
+    - Multi-provider profile persistence: `provider_profiles` SQLite table with position ordering, display name, kind (`openai_compatible` or `gemini`), base URL, model, cleartext HTTP allowance, and token budgets (`context_window_tokens`, `response_reserve_tokens`).
+    - Active profile management: active provider profile pointer stored in `business_settings` (`active_provider_profile_id`). Switching to Mock clears the pointer. Deletion of the active profile is rejected with `CoreError::invalid_input`. Prompt budgets are updated atomically on profile activation.
+    - Secure credential separation: API keys never enter SQLite, stored exclusively in platform secure storage under `profile.<id>.api_key`. One-way idempotent migration (`ProviderProfileCredentialStore.migrateLegacyCredentialsIfPresent`) migrates legacy single-slot credentials.
+    - Multi-server MCP manager: `mcp_servers` SQLite table replacing legacy single-slot `mcp_config`. `McpManager` orchestrates concurrent sessions in position order with full connection failure isolation.
+    - Incremental tool registration & collision rejection: connected MCP tools register dynamically; name conflicts reject only the colliding server's toolset with `Duplicate tool name: <name>` without corrupting healthy tools.
+    - Ephemeral MCP connection lifecycle: connection states, tool counts, and errors are in-memory; reconnection is manual-only (no startup auto-reconnect).
+    - Purged hardcoded private gateway endpoints across the entire codebase and documentation.
+    - Flutter UI: `ProviderProfilesPage`, `ProviderProfileEditPage`, `McpServersPage`, `McpServerEditPage`, and rewired navigation in `SettingsPage` and `ChatPage`. Deleted obsolete single-slot dialogs.
 
 ## Acceptance
 

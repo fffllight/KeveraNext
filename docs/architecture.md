@@ -262,34 +262,40 @@ the certificate chain and hostname. This avoids relying on the Android
 platform verifier's OCSP behavior for short-lived certificates; certificate
 verification is never disabled.
 
-### MCP tool backend
+### Multi-Provider profiles and credential separation
 
 ```text
-MCP server
-  -> official rmcp Streamable HTTP client
-  -> McpRemoteTool
-  -> ToolRuntime dynamic snapshot
+ProviderProfile (id, display_name, kind, base_url, model, allow_insecure_http, budget, position)
+  -> SQLite provider_profiles table
+  -> active pointer in business_settings (active_provider_profile_id)
+  -> API keys strictly in FlutterSecureStorage (profile.<id>.api_key)
+  -> KeveraCore.activateProviderProfile(id, api_key)
+  -> atomic PromptBudget update + Provider selection
+```
+
+Provider configuration supports multiple named profiles ordered by `position`:
+- **Persistence separation**: SQLite stores profile configuration (display name, kind `openai_compatible` or `gemini`, base URL, model name, cleartext HTTP allowance, and token budgets). API keys **never enter SQLite** and are stored exclusively in platform secure storage under key `profile.<profile_id>.api_key`.
+- **Active profile pointer**: Stored in `business_settings` under key `active_provider_profile_id`. Activating a profile atomically applies its prompt budget (`context_window_tokens`, `response_reserve_tokens`) to Core. If unset on the profile, any active prompt budget is cleared to `None`.
+- **Deletion guard**: Deleting the active provider profile is rejected with `CoreError::invalid_input("Activate another provider before deleting this one.")`.
+- **Mock provider**: Mock is not a row in `provider_profiles`; selecting Mock clears the active profile pointer.
+- **Legacy migration**: `ProviderProfileCredentialStore.migrateLegacyCredentialsIfPresent` idempotently migrates legacy single-slot credentials to profile rows and securely migrates keys without data loss.
+
+### Multi-Server MCP tool backend
+
+```text
+mcp_servers table
+  -> McpManager (sessions map, position order)
+  -> official rmcp Streamable HTTP client per server
+  -> incremental ToolRuntime dynamic registration
   -> GenerationSession
 ```
 
-MCP transport is not a Provider concern. The client prefers the stateless
-`2026-07-28` discover lifecycle and uses `ClientLifecycleMode::Auto` to fall
-back to legacy `2025-11-25` initialize. A successful connection requires the
-lifecycle plus a fully paginated `tools/list`; the converted snapshot is
-validated for duplicate names and installed atomically. The SDK owns HTTP,
-JSON-RPC, SSE framing, request metadata, and legacy transport state.
-
-`structuredContent` remains JSON. Text-only content is projected into an
-ordered canonical JSON list. Unsupported image, audio, resource, MRTR, task,
-and future result variants fail explicitly rather than being dropped. MCP
-`isError=true` is a canonical ToolResult failure that is persisted and returned
-to the model; rmcp transport/protocol failures are fatal Tool execution errors.
-Cancellation stops local waiting and uses rmcp's cancellable request handle,
-but remote side effects may continue when a server ignores cancellation.
-
-Only `enabled` and `server_url` persist. Peer objects, HTTP connections,
-request/session IDs, and SSE state are ephemeral. Startup reconnect is
-best-effort and never blocks access to local conversations.
+MCP tools support multiple concurrent servers:
+- **Server configuration**: Persisted in SQLite `mcp_servers` table (`id`, `display_name`, `server_url`, `allow_insecure_http`, `enabled`, `position`, timestamps). Legacy single-slot `mcp_config` is automatically migrated into `mcp_servers` and dropped.
+- **Multi-server isolation**: `McpManager` maintains connection sessions for each server independently. Connection failures, timeouts, or disconnection on one server do not disrupt other running or healthy servers.
+- **Incremental tool registration & collision rejection**: Connected tools are registered into `ToolRuntime` dynamically in `position` order. If a connecting server declares a tool name already registered by an earlier server or built-in tool, **only that colliding server's toolset is rejected** and marked as `Error ("Duplicate tool name: <name>")`, preserving earlier tools.
+- **Lifecycle & state**: Connection state (`connected`, `connecting`, `disconnected`, `error`, `disabled`), tool counts, and error messages are strictly ephemeral in-memory state. Reconnection is manual-only (no startup auto-reconnect to ensure instant app launch without network blocking).
+- Only `server_url`, `allow_insecure_http`, `enabled`, and metadata persist in SQLite. Peer objects, HTTP connections, request/session IDs, and SSE state are ephemeral.
 
 ## Multimodal attachment domain and vision wire mapping
 
@@ -530,7 +536,7 @@ lib/
 ├── platform/             Android/HyperOS bridges (SAF document bridge, FGS presentation)
 ├── rp/                   RP Library, character/persona/preset editors, profile dialogs
 ├── search/               Local full-text search page & result item jump handlers
-├── settings/             Provider credentials, endpoint settings, MCP dialogs
+├── settings/             Provider profiles, MCP server manager, secure credentials
 ├── shell/                Root 4-tab shell (KeveraShellPage) & floating KeTabBar
 ├── theme/                Design tokens, liquid glass filter/surface, kevera_theme
 └── ui_kit/               Token-driven UI primitives (buttons, cards, controls, menus, app bar)
@@ -551,7 +557,7 @@ Key invariants:
   - During active generation (`actionsEnabled = false`), mutation actions are disabled.
 - **AppBar Overflow Menu Consolidation**:
   - Replaces individual IconButtons with conversation title, bound character subtitle, and a single `PopupMenuButton` (`More options`).
-  - Provides unified access to `Conversation profile`, `Prompt preview`, `Export`, `Provider settings`, and `MCP tools`.
+  - Provides unified access to `Conversation profile`, `Prompt preview`, `Export`, `Model Providers`, and `MCP tools`.
   - Global RP management belongs to `RpLibraryPage`, one of the four shell tabs.
 - **Root Shell Structure (Phase 16)**:
   - `KeveraShellPage` is the app root: a 4-tab `IndexedStack` (Chats, RP Library, Search, Settings) behind `extendBody` edge-to-edge chrome.

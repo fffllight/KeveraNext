@@ -145,19 +145,17 @@ stops Kevera waiting, sends the SDK request-cancellation signal, and suppresses
 late Provider continuation; a remote server may still complete side effects if
 it does not honor cancellation.
 
-## OpenAI-compatible test configuration
+## OpenAI-compatible configuration
 
-The current manual-test endpoint is:
+Configure provider profiles in Settings > Provider Profiles:
 
 ```text
 Protocol:  OpenAI-compatible chat completions
-API root:  https://gcli.ggchan.dev
-API key:   Android secure storage (entered once in the provider dialog)
-Model:     gemini-3.5-flash-search
+API root:  Custom endpoint (e.g. https://api.openai.com/v1)
+API key:   Android secure storage (entered per provider profile)
+Model:     User-specified model identifier
 ```
 
-The endpoint and model are prefilled in the provider dialog. After successful
-configuration, the API key and provider fields are stored with
-`flutter_secure_storage` and restored into Rust Core on the next launch. A
+Profiles and secure credentials are saved and restored into Rust Core on app launch. A
 usable key must never be copied into this document, source code, logs, test
 fixtures, or SQLite.
