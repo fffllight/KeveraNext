@@ -4,7 +4,7 @@ Repository: <https://github.com/fffllight/KeveraNext>
 
 ## Current milestone
 
-Phase 0-11 establishes:
+Phase 0-15 established the following (Phase 16 Liquid Glass UI refresh is in progress; its completed items are appended as entries 66-71):
 
 1. Android-only Flutter app targeting SDK 37 on HyperOS 4.
 2. Rust canonical conversation/message domain, attachment domain, and SQLite storage.
@@ -121,6 +121,25 @@ Phase 0-11 establishes:
 65. Flutter Preset Editor redesign (`PromptPresetEditorPage`) using compact cards (title, badges, 1-line preview)
     in a `ReorderableListView` with dedicated dialog editing for long text (System Prompt, Scenario, Example Dialogue,
     and Custom Modules), avoiding screen-filling TextFields and preserving drag targets.
+66. Design token system (`lib/theme/tokens/`): `KeTokens` ThemeExtension bundling color, spacing, radius,
+    typography, motion, and size tokens, wired into `kevera_theme.dart` light/dark `ThemeData` with a
+    `fromTheme` fallback and a `BuildContext.keTokens` accessor.
+67. Impeller Liquid Glass foundation: `assets/shaders/kevera_liquid_glass.frag` fragment shader (registered in
+    `pubspec.yaml`), `KeveraLiquidGlassFilter` with a single cached `FragmentProgram` and per-instance
+    `KeveraLiquidGlassSpec` (blur, refraction, tint, highlight, saturation), and `KeGlassSurface` as the semantic
+    material component with 8 whitelisted roles (`navigation`, `tabBar`, `composer`, `sheet`, `popover`,
+    `contextMenu`, `shortInteractionControls`, `overlayClear`) resolving role-specific specs from tokens,
+    degrading to plain `BackdropFilter` blur when the fragment program cannot be loaded.
+68. UI kit primitives (`lib/ui_kit/`): tactile `KeButton` / `KeIconButton`, `KeCard`, `KeListGroup` / `KeListRow`,
+    `KeSwitch`, `KeSegmentedControl`, `KeContextMenu`, and `KeAppBar`, all token-driven with 44dp minimum
+    tap targets and covered by `test/ui_kit_test.dart`.
+69. Chat surface refinement: `MessageBubble` with a collapsible reasoning drawer (`reasoning_drawer.dart`),
+    `ToolRunCard` for durable tool run presentation, and a capsule-style `ChatComposer`.
+70. Floating tab shell (`lib/shell/`): `KeveraShellPage` hosting a 4-tab `IndexedStack` (Chats, RP Library,
+    Search, Settings) with `extendBody` edge-to-edge chrome and `KeTabBar` liquid glass floating navigation
+    (`test/ke_tab_bar_test.dart`).
+71. `SettingsPage` rebuilt as a stateless shell tab body (Model Provider, MCP Tools, Archived Chats,
+    Backup/Restore, About), and `ConversationRow` restyled on `KeListRow` tokens.
 
 ## Acceptance
 
@@ -173,6 +192,14 @@ The milestone is accepted when:
 - Custom modules filter dynamically against current turn user input when trigger keywords are configured;
 - Flutter Prompt Preset Editor provides smooth drag-and-drop reordering with compact card views and dialog-based editing.
 
+Phase 16 (Liquid Glass UI refresh) additionally requires:
+- `KeTokens` is the single styling authority: migrated surfaces consume tokens (directly or via ui_kit) instead of hardcoded per-widget palettes;
+- `KeveraLiquidGlassFilter` degrades to a plain `BackdropFilter` blur when the Impeller fragment program fails to load, never to a blank or broken surface;
+- `KeGlassSurface` roles are the only sanctioned Liquid Glass materials; new glass surfaces must pick a whitelisted role rather than inventing ad-hoc blur parameters;
+- `KeTabBar` floats above `extendBody` content, respects safe-area insets, and keeps 44dp minimum tap targets;
+- migrated pages keep their existing `flutter_rust_bridge` read/write paths — the migration restyles widgets only and introduces no new state source;
+- `flutter analyze` and `flutter test` remain green across the migration.
+
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
@@ -181,6 +208,20 @@ Current Phase 15 validation passes:
 - Rust regression gates: `cargo fmt --check`, `cargo test -p kevera_core`, `cargo clippy -p kevera_core --all-targets --all-features -- -D warnings` (225 passed, 0 failed, 1 ignored);
 - Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib test`, `flutter test` (67 widget/unit tests passed);
 - Character Card Interop suite & Prompt Engine V2 suite (heuristic token estimation, budget truncation, layout migration, module CRUD, in-chat injection, trigger matching, and Flutter compact editor tests).
+
+Current Phase 16 status (foundation complete, migration in progress):
+- Rust Core is untouched by Phase 16; the Phase 15 Rust gates above remain the standing record.
+- Completed and committed: design tokens, Impeller liquid glass filter & surface, ui_kit primitives,
+  chat bubble / reasoning drawer / tool run card / composer refinement, conversation row refinement,
+  settings tab body, and the 4-tab floating glass shell (`KeveraShellPage` + `KeTabBar`).
+- Flutter gate status on the foundation commits: `flutter analyze lib test` — no issues; `flutter test` — 74 tests
+  passed (67 Phase 15 baseline + ui_kit primitives + KeTabBar selection), re-run per migration task
+  (see `docs/plans/2026-09-03-phase16-liquid-glass-ui.md`).
+- Remaining migration scope: `lib/rp/` (library, editors, preset editor, prompt preview, profile dialog),
+  `lib/search/local_search_page.dart`, `lib/conversations/archived_conversations_page.dart` and
+  conversation dialogs, `lib/settings/` provider/MCP dialogs, `lib/conversations/backup_restore_dialogs.dart`,
+  and `lib/chat/conversation_export_dialog.dart`.
+- Real-device Liquid Glass / ARR validation on HyperOS 4 remains pending (see below).
 
 HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.
 

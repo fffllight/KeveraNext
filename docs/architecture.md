@@ -507,7 +507,10 @@ lib/
 ├── platform/             Android/HyperOS bridges (SAF document bridge, FGS presentation)
 ├── rp/                   RP Library, character/persona/preset editors, profile dialogs
 ├── search/               Local full-text search page & result item jump handlers
-└── settings/             Provider credentials, endpoint settings, MCP dialogs
+├── settings/             Provider credentials, endpoint settings, MCP dialogs
+├── shell/                Root 4-tab shell (KeveraShellPage) & floating KeTabBar
+├── theme/                Design tokens, liquid glass filter/surface, kevera_theme
+└── ui_kit/               Token-driven UI primitives (buttons, cards, controls, menus, app bar)
 ```
 
 Key invariants:
@@ -526,7 +529,31 @@ Key invariants:
 - **AppBar Overflow Menu Consolidation**:
   - Replaces individual IconButtons with conversation title, bound character subtitle, and a single `PopupMenuButton` (`More options`).
   - Provides unified access to `Conversation profile`, `Prompt preview`, `Export`, `Provider settings`, and `MCP tools`.
-  - Global RP management belongs to `RpLibraryPage` accessible from the conversation list drawer/app shell.
+  - Global RP management belongs to `RpLibraryPage`, one of the four shell tabs.
+- **Root Shell Structure (Phase 16)**:
+  - `KeveraShellPage` is the app root: a 4-tab `IndexedStack` (Chats, RP Library, Search, Settings) behind `extendBody` edge-to-edge chrome.
+  - `KeTabBar` provides floating Liquid Glass navigation above the extended body, keeping safe-area insets and 44dp tap targets.
+  - Tab state is ephemeral widget state; durable truth stays in `KeveraCore`.
+
+## Design System: Tokens, Liquid Glass, and UI Kit
+
+Phase 16 introduces a token-first design system while leaving all durable business semantics in Rust:
+
+```text
+KeTokens (ThemeExtension: colors / spacing / radii / typography / motion / sizes)
+        ↓ consumed by
+kevera_theme.dart (light/dark ThemeData) · lib/ui_kit/ primitives · migrated feature pages
+        ↓ renders as
+KeGlassSurface (8 whitelisted roles) → KeveraLiquidGlassFilter (Impeller .frag, cached FragmentProgram)
+                                     → fallback: plain BackdropFilter blur
+```
+
+Key invariants:
+- **Single Styling Authority**: `KeTokens` (registered as a `ThemeExtension`) is the only source of color, spacing, radius, typography, motion, and size values; migrated widgets must not carry hardcoded palettes.
+- **Liquid Glass Boundary**: `KeGlassSurface` is the only sanctioned glass material. Its 8 whitelisted roles (`navigation`, `tabBar`, `composer`, `sheet`, `popover`, `contextMenu`, `shortInteractionControls`, `overlayClear`) resolve blur/refraction/tint/highlight/saturation specs from tokens; ad-hoc glass parameters are forbidden.
+- **Graceful Degradation**: when the Impeller fragment program cannot be loaded, `KeveraLiquidGlassFilter` falls back to a plain `BackdropFilter` blur rather than a broken or blank surface.
+- **UI Kit Ownership**: `lib/ui_kit/` primitives (`KeButton`, `KeIconButton`, `KeCard`, `KeListGroup`/`KeListRow`, `KeSwitch`, `KeSegmentedControl`, `KeContextMenu`, `KeAppBar`) are the shared widget vocabulary; feature pages compose them instead of re-deriving Material styling.
+- **Restyle-Only Migration**: migrating remaining surfaces to tokens/ui_kit changes presentation only — no `flutter_rust_bridge` call path, state coordination, or domain logic may change during the migration.
 
 ## SillyTavern Character Card v3 Interoperability (CCv3)
 
@@ -565,4 +592,4 @@ Key invariants:
 
 ## Current boundary
 
-Phase 14 completes SillyTavern CCv3 character card interop. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
+Phase 16 (Liquid Glass UI refresh) is in progress: the design system foundation (tokens, glass, ui_kit), the 4-tab floating shell, chat surfaces, conversation list, and the settings tab are migrated; the RP library pages, local search, archived list, and feature dialogs still present the pre-Phase-16 styling and are queued for migration. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
