@@ -86,6 +86,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  McpServerInput dco_decode_box_autoadd_mcp_server_input(dynamic raw);
+
+  @protected
   PersonaView dco_decode_box_autoadd_persona_view(dynamic raw);
 
   @protected
@@ -96,6 +99,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProviderPresetView dco_decode_box_autoadd_provider_preset_view(dynamic raw);
+
+  @protected
+  ProviderProfileInput dco_decode_box_autoadd_provider_profile_input(
+    dynamic raw,
+  );
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -181,6 +189,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<McpServerView> dco_decode_list_mcp_server_view(dynamic raw);
+
+  @protected
   List<MessagePartView> dco_decode_list_message_part_view(dynamic raw);
 
   @protected
@@ -226,6 +237,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ProviderProfileView> dco_decode_list_provider_profile_view(dynamic raw);
+
+  @protected
   List<SearchResultView> dco_decode_list_search_result_view(dynamic raw);
 
   @protected
@@ -238,7 +252,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   McpConnectionStateView dco_decode_mcp_connection_state_view(dynamic raw);
 
   @protected
-  McpStatusView dco_decode_mcp_status_view(dynamic raw);
+  McpServerInput dco_decode_mcp_server_input(dynamic raw);
+
+  @protected
+  McpServerView dco_decode_mcp_server_view(dynamic raw);
 
   @protected
   MessagePartKindView dco_decode_message_part_kind_view(dynamic raw);
@@ -355,7 +372,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProviderPresetView dco_decode_provider_preset_view(dynamic raw);
 
   @protected
+  ProviderProfileInput dco_decode_provider_profile_input(dynamic raw);
+
+  @protected
+  ProviderProfileView dco_decode_provider_profile_view(dynamic raw);
+
+  @protected
   ProviderSummaryView dco_decode_provider_summary_view(dynamic raw);
+
+  @protected
+  ProviderTestResult dco_decode_provider_test_result(dynamic raw);
 
   @protected
   ScanReportView dco_decode_scan_report_view(dynamic raw);
@@ -451,6 +477,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  McpServerInput sse_decode_box_autoadd_mcp_server_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PersonaView sse_decode_box_autoadd_persona_view(SseDeserializer deserializer);
 
   @protected
@@ -465,6 +496,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProviderPresetView sse_decode_box_autoadd_provider_preset_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProviderProfileInput sse_decode_box_autoadd_provider_profile_input(
     SseDeserializer deserializer,
   );
 
@@ -572,6 +608,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<McpServerView> sse_decode_list_mcp_server_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<MessagePartView> sse_decode_list_message_part_view(
     SseDeserializer deserializer,
   );
@@ -629,6 +670,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ProviderProfileView> sse_decode_list_provider_profile_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SearchResultView> sse_decode_list_search_result_view(
     SseDeserializer deserializer,
   );
@@ -649,7 +695,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  McpStatusView sse_decode_mcp_status_view(SseDeserializer deserializer);
+  McpServerInput sse_decode_mcp_server_input(SseDeserializer deserializer);
+
+  @protected
+  McpServerView sse_decode_mcp_server_view(SseDeserializer deserializer);
 
   @protected
   MessagePartKindView sse_decode_message_part_kind_view(
@@ -804,7 +853,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ProviderProfileInput sse_decode_provider_profile_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProviderProfileView sse_decode_provider_profile_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ProviderSummaryView sse_decode_provider_summary_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProviderTestResult sse_decode_provider_test_result(
     SseDeserializer deserializer,
   );
 
@@ -928,6 +992,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_mcp_server_input(
+    McpServerInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_persona_view(
     PersonaView self,
     SseSerializer serializer,
@@ -948,6 +1018,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_provider_preset_view(
     ProviderPresetView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_provider_profile_input(
+    ProviderProfileInput self,
     SseSerializer serializer,
   );
 
@@ -1078,6 +1154,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_mcp_server_view(
+    List<McpServerView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_message_part_view(
     List<MessagePartView> self,
     SseSerializer serializer,
@@ -1153,6 +1235,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_provider_profile_view(
+    List<ProviderProfileView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_search_result_view(
     List<SearchResultView> self,
     SseSerializer serializer,
@@ -1177,7 +1265,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_mcp_status_view(McpStatusView self, SseSerializer serializer);
+  void sse_encode_mcp_server_input(
+    McpServerInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mcp_server_view(McpServerView self, SseSerializer serializer);
 
   @protected
   void sse_encode_message_part_kind_view(
@@ -1378,8 +1472,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_provider_profile_input(
+    ProviderProfileInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_provider_profile_view(
+    ProviderProfileView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_provider_summary_view(
     ProviderSummaryView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_provider_test_result(
+    ProviderTestResult self,
     SseSerializer serializer,
   );
 

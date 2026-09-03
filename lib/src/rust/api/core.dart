@@ -13,11 +13,16 @@ part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `message_to_view`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
 abstract class KeveraCore implements RustOpaqueInterface {
+  Future<ProviderSummaryView> activateProviderProfile({
+    required String id,
+    required String apiKey,
+  });
+
   Future<PromptPresetView> addCustomPromptToPreset({
     required String presetId,
     required String name,
@@ -59,30 +64,7 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<MomentPostView> composeUserMoment({required String body});
 
-  Future<ProviderSummaryView> configureGemini({
-    required String apiKey,
-    required String model,
-  });
-
-  Future<McpStatusView> configureMcp({
-    required bool enabled,
-    required String serverUrl,
-    required bool allowInsecureHttp,
-  });
-
-  Future<ProviderSummaryView> configureOpenAiCompatible({
-    required String baseUrl,
-    required String apiKey,
-    required String model,
-    required bool allowInsecureHttp,
-  });
-
-  Future<void> configurePromptBudget({
-    BigInt? contextWindowTokens,
-    BigInt? responseReserveTokens,
-  });
-
-  Future<McpStatusView> connectMcp();
+  Future<McpServerView> connectMcpServer({required String id});
 
   /// Phase 17 continue: extends the visible tail assistant message; the
   /// continuation text is appended to the original on completion.
@@ -105,6 +87,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     String? promptPresetId,
   });
 
+  Future<McpServerView> createMcpServer({required McpServerInput input});
+
   Future<String> createMomentPostJob({
     required String characterId,
     required List<String> audienceIds,
@@ -119,6 +103,10 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required PromptPresetInput input,
   });
 
+  Future<ProviderProfileView> createProviderProfile({
+    required ProviderProfileInput input,
+  });
+
   Future<void> deleteCharacter({required String id});
 
   Future<void> deleteConversation({required String conversationId});
@@ -127,6 +115,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String presetId,
     required String moduleId,
   });
+
+  Future<List<McpServerView>> deleteMcpServer({required String id});
 
   Future<void> deleteMessageAndSubsequent({
     required String conversationId,
@@ -137,7 +127,9 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> deletePromptPreset({required String id});
 
-  Future<McpStatusView> disconnectMcp();
+  Future<List<ProviderProfileView>> deleteProviderProfile({required String id});
+
+  Future<McpServerView> disconnectMcpServer({required String id});
 
   Future<CharacterView> duplicateCharacter({required String id});
 
@@ -207,11 +199,15 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<List<ConversationView>> listConversations();
 
+  Future<List<McpServerView>> listMcpServers();
+
   Future<List<MomentJobView>> listMomentJobs();
 
   Future<List<PersonaView>> listPersonas();
 
   Future<List<PromptPresetSummaryView>> listPromptPresets();
+
+  Future<List<ProviderProfileView>> listProviderProfiles();
 
   /// Phase 17: lists every swipe group of the conversation (all variants,
   /// visible and archived) so the UI can render variant navigation.
@@ -220,8 +216,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
   });
 
   Future<List<MessageView>> loadMessages({required String conversationId});
-
-  Future<McpStatusView> mcpStatus();
 
   Future<List<MomentPostView>> momentFeed();
 
@@ -320,6 +314,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String characterId,
   });
 
+  Future<ProviderTestResult> testProviderProfile({
+    required ProviderProfileInput input,
+    String? apiKey,
+  });
+
   Future<PromptPresetView> toggleLayoutEntry({
     required String presetId,
     required LayoutEntryKindView entryKind,
@@ -375,6 +374,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<String> triggers,
   });
 
+  Future<McpServerView> updateMcpServer({
+    required String id,
+    required McpServerInput input,
+  });
+
   Future<MomentSettingsView> updateMomentSettings({required String patchJson});
 
   Future<PersonaView> updatePersona({
@@ -386,6 +390,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<PromptPresetView> updatePromptPreset({
     required String id,
     required PromptPresetInput input,
+  });
+
+  Future<ProviderProfileView> updateProviderProfile({
+    required String id,
+    required ProviderProfileInput input,
   });
 
   Future<ProviderSummaryView> useMockProvider();
@@ -829,47 +838,98 @@ enum McpConnectionStateView {
   error,
 }
 
-class McpStatusView {
-  final bool enabled;
+class McpServerInput {
+  final String displayName;
   final String serverUrl;
   final bool allowInsecureHttp;
-  final McpConnectionStateView state;
-  final int toolCount;
-  final String? protocolVersion;
-  final String? error;
+  final bool enabled;
 
-  const McpStatusView({
-    required this.enabled,
+  const McpServerInput({
+    required this.displayName,
     required this.serverUrl,
     required this.allowInsecureHttp,
-    required this.state,
-    required this.toolCount,
-    this.protocolVersion,
-    this.error,
+    required this.enabled,
   });
 
   @override
   int get hashCode =>
-      enabled.hashCode ^
+      displayName.hashCode ^
       serverUrl.hashCode ^
       allowInsecureHttp.hashCode ^
-      state.hashCode ^
-      toolCount.hashCode ^
-      protocolVersion.hashCode ^
-      error.hashCode;
+      enabled.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is McpStatusView &&
+      other is McpServerInput &&
           runtimeType == other.runtimeType &&
-          enabled == other.enabled &&
+          displayName == other.displayName &&
           serverUrl == other.serverUrl &&
           allowInsecureHttp == other.allowInsecureHttp &&
+          enabled == other.enabled;
+}
+
+class McpServerView {
+  final String id;
+  final String displayName;
+  final String serverUrl;
+  final bool allowInsecureHttp;
+  final bool enabled;
+  final PlatformInt64 position;
+  final McpConnectionStateView state;
+  final int toolCount;
+  final String? protocolVersion;
+  final String? error;
+  final PlatformInt64 createdAtMs;
+  final PlatformInt64 updatedAtMs;
+
+  const McpServerView({
+    required this.id,
+    required this.displayName,
+    required this.serverUrl,
+    required this.allowInsecureHttp,
+    required this.enabled,
+    required this.position,
+    required this.state,
+    required this.toolCount,
+    this.protocolVersion,
+    this.error,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      displayName.hashCode ^
+      serverUrl.hashCode ^
+      allowInsecureHttp.hashCode ^
+      enabled.hashCode ^
+      position.hashCode ^
+      state.hashCode ^
+      toolCount.hashCode ^
+      protocolVersion.hashCode ^
+      error.hashCode ^
+      createdAtMs.hashCode ^
+      updatedAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is McpServerView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          displayName == other.displayName &&
+          serverUrl == other.serverUrl &&
+          allowInsecureHttp == other.allowInsecureHttp &&
+          enabled == other.enabled &&
+          position == other.position &&
           state == other.state &&
           toolCount == other.toolCount &&
           protocolVersion == other.protocolVersion &&
-          error == other.error;
+          error == other.error &&
+          createdAtMs == other.createdAtMs &&
+          updatedAtMs == other.updatedAtMs;
 }
 
 enum MessagePartKindView {
@@ -1358,6 +1418,112 @@ class ProviderPresetView {
           allowInsecureHttp == other.allowInsecureHttp;
 }
 
+class ProviderProfileInput {
+  final String displayName;
+  final ProviderKindView kind;
+  final String baseUrl;
+  final String model;
+  final bool allowInsecureHttp;
+  final BigInt? contextWindowTokens;
+  final BigInt? responseReserveTokens;
+
+  const ProviderProfileInput({
+    required this.displayName,
+    required this.kind,
+    required this.baseUrl,
+    required this.model,
+    required this.allowInsecureHttp,
+    this.contextWindowTokens,
+    this.responseReserveTokens,
+  });
+
+  @override
+  int get hashCode =>
+      displayName.hashCode ^
+      kind.hashCode ^
+      baseUrl.hashCode ^
+      model.hashCode ^
+      allowInsecureHttp.hashCode ^
+      contextWindowTokens.hashCode ^
+      responseReserveTokens.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProviderProfileInput &&
+          runtimeType == other.runtimeType &&
+          displayName == other.displayName &&
+          kind == other.kind &&
+          baseUrl == other.baseUrl &&
+          model == other.model &&
+          allowInsecureHttp == other.allowInsecureHttp &&
+          contextWindowTokens == other.contextWindowTokens &&
+          responseReserveTokens == other.responseReserveTokens;
+}
+
+class ProviderProfileView {
+  final String id;
+  final String displayName;
+  final ProviderKindView kind;
+  final String baseUrl;
+  final String model;
+  final bool allowInsecureHttp;
+  final BigInt? contextWindowTokens;
+  final BigInt? responseReserveTokens;
+  final bool isActive;
+  final PlatformInt64 position;
+  final PlatformInt64 createdAtMs;
+  final PlatformInt64 updatedAtMs;
+
+  const ProviderProfileView({
+    required this.id,
+    required this.displayName,
+    required this.kind,
+    required this.baseUrl,
+    required this.model,
+    required this.allowInsecureHttp,
+    this.contextWindowTokens,
+    this.responseReserveTokens,
+    required this.isActive,
+    required this.position,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      displayName.hashCode ^
+      kind.hashCode ^
+      baseUrl.hashCode ^
+      model.hashCode ^
+      allowInsecureHttp.hashCode ^
+      contextWindowTokens.hashCode ^
+      responseReserveTokens.hashCode ^
+      isActive.hashCode ^
+      position.hashCode ^
+      createdAtMs.hashCode ^
+      updatedAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProviderProfileView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          displayName == other.displayName &&
+          kind == other.kind &&
+          baseUrl == other.baseUrl &&
+          model == other.model &&
+          allowInsecureHttp == other.allowInsecureHttp &&
+          contextWindowTokens == other.contextWindowTokens &&
+          responseReserveTokens == other.responseReserveTokens &&
+          isActive == other.isActive &&
+          position == other.position &&
+          createdAtMs == other.createdAtMs &&
+          updatedAtMs == other.updatedAtMs;
+}
+
 class ProviderSummaryView {
   final ProviderKindView kind;
   final String? baseUrl;
@@ -1380,6 +1546,30 @@ class ProviderSummaryView {
           kind == other.kind &&
           baseUrl == other.baseUrl &&
           model == other.model;
+}
+
+class ProviderTestResult {
+  final bool ok;
+  final PlatformInt64 latencyMs;
+  final String message;
+
+  const ProviderTestResult({
+    required this.ok,
+    required this.latencyMs,
+    required this.message,
+  });
+
+  @override
+  int get hashCode => ok.hashCode ^ latencyMs.hashCode ^ message.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProviderTestResult &&
+          runtimeType == other.runtimeType &&
+          ok == other.ok &&
+          latencyMs == other.latencyMs &&
+          message == other.message;
 }
 
 class ScanReportView {
