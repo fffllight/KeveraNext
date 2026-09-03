@@ -1046,56 +1046,53 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ],
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ChatTimeline(
-                scrollController: _scrollController,
-                messages: _messages,
-                loading: _loading,
-                generating: _generating,
-                liveAssistantId: _assistantMessageId,
-                liveReasoning: _liveReasoning,
-                liveText: _liveText,
-                liveToolName: _liveToolName,
-                liveToolState: _liveToolState,
-                liveError: _liveError,
-                highlightedMessageId: _highlightedMessageId,
-                onEdit: _startEditing,
-                onRegenerate: _regenerateAssistant,
-                onRetry: _retryGeneration,
-                onDelete: _deleteMessageAndSubsequent,
-              ),
+      body: Column(
+        children: [
+          Expanded(
+            child: ChatTimeline(
+              scrollController: _scrollController,
+              messages: _messages,
+              loading: _loading,
+              generating: _generating,
+              liveAssistantId: _assistantMessageId,
+              liveReasoning: _liveReasoning,
+              liveText: _liveText,
+              liveToolName: _liveToolName,
+              liveToolState: _liveToolState,
+              liveError: _liveError,
+              highlightedMessageId: _highlightedMessageId,
+              onEdit: _startEditing,
+              onRegenerate: _regenerateAssistant,
+              onRetry: _retryGeneration,
+              onDelete: _deleteMessageAndSubsequent,
             ),
-            const Divider(height: 1),
-            ChatComposer(
-              composer: _composer,
-              composerFocus: _composerFocus,
-              isEditing: _editingMessageId != null,
-              isGenerating: _generating,
-              isLoading: _loading,
-              retainedAssets: _retainedAssets,
-              pendingImagePaths: _pendingImagePaths,
-              onPickImages: _pickImages,
-              onCancelEdit: _cancelEditing,
-              onSaveEditOnly: () => _submitEdit(regenerate: false),
-              onSaveEditAndRegenerate: () => _submitEdit(regenerate: true),
-              onSendMessage: _sendMessage,
-              onCancelGeneration: _cancelGeneration,
-              onRemoveRetainedAsset: (i) {
-                setState(() {
-                  _retainedAssets.removeAt(i);
-                });
-              },
-              onRemovePendingImage: (i) {
-                setState(() {
-                  _pendingImagePaths.removeAt(i);
-                });
-              },
-            ),
-          ],
-        ),
+          ),
+          ChatComposer(
+            composer: _composer,
+            composerFocus: _composerFocus,
+            isEditing: _editingMessageId != null,
+            isGenerating: _generating,
+            isLoading: _loading,
+            retainedAssets: _retainedAssets,
+            pendingImagePaths: _pendingImagePaths,
+            onPickImages: _pickImages,
+            onCancelEdit: _cancelEditing,
+            onSaveEditOnly: () => _submitEdit(regenerate: false),
+            onSaveEditAndRegenerate: () => _submitEdit(regenerate: true),
+            onSendMessage: _sendMessage,
+            onCancelGeneration: _cancelGeneration,
+            onRemoveRetainedAsset: (i) {
+              setState(() {
+                _retainedAssets.removeAt(i);
+              });
+            },
+            onRemovePendingImage: (i) {
+              setState(() {
+                _pendingImagePaths.removeAt(i);
+              });
+            },
+          ),
+        ],
       ),
     );
   }

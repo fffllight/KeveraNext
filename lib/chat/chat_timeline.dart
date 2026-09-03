@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
 
 class ChatTimeline extends StatelessWidget {
   const ChatTimeline({
@@ -49,7 +50,9 @@ class ChatTimeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final topPadding = MediaQuery.viewPaddingOf(context).top + 60.0;
+    final tokens = context.keTokens;
+    final topPadding =
+        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 8;
 
     if (loading) {
       return const Center(child: CircularProgressIndicator());
