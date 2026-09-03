@@ -44,5 +44,6 @@ enum CoreErrorKind {
   invalidInput,
   internal,
   conversationBusy,
+  runtimeBusy,
   notFound,
 }

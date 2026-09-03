@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1644867895;
+  int get rustContentHash => -1211201241;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -109,6 +109,7 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore that,
     required bool enabled,
     required String serverUrl,
+    required bool allowInsecureHttp,
   });
 
   Future<ProviderSummaryView> crateApiCoreKeveraCoreConfigureOpenAiCompatible({
@@ -116,6 +117,7 @@ abstract class RustLibApi extends BaseApi {
     required String baseUrl,
     required String apiKey,
     required String model,
+    required bool allowInsecureHttp,
   });
 
   Future<McpStatusView> crateApiCoreKeveraCoreConnectMcp({
@@ -241,9 +243,10 @@ abstract class RustLibApi extends BaseApi {
     required String id,
   });
 
-  Future<AssetView> crateApiCoreKeveraCoreImportAsset({
+  Future<MutationImpactView> crateApiCoreKeveraCoreInspectMutationImpact({
     required KeveraCore that,
-    required String path,
+    required String conversationId,
+    String? fromMessageId,
   });
 
   Future<List<CharacterView>> crateApiCoreKeveraCoreListCharacters({
@@ -570,6 +573,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required KeveraCore that,
     required bool enabled,
     required String serverUrl,
+    required bool allowInsecureHttp,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -581,6 +585,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_bool(enabled, serializer);
           sse_encode_String(serverUrl, serializer);
+          sse_encode_bool(allowInsecureHttp, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -593,7 +598,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreConfigureMcpConstMeta,
-        argValues: [that, enabled, serverUrl],
+        argValues: [that, enabled, serverUrl, allowInsecureHttp],
         apiImpl: this,
       ),
     );
@@ -602,7 +607,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreConfigureMcpConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_configure_mcp",
-        argNames: ["that", "enabled", "serverUrl"],
+        argNames: ["that", "enabled", "serverUrl", "allowInsecureHttp"],
       );
 
   @override
@@ -611,6 +616,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String baseUrl,
     required String apiKey,
     required String model,
+    required bool allowInsecureHttp,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -623,6 +629,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(baseUrl, serializer);
           sse_encode_String(apiKey, serializer);
           sse_encode_String(model, serializer);
+          sse_encode_bool(allowInsecureHttp, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -635,7 +642,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreConfigureOpenAiCompatibleConstMeta,
-        argValues: [that, baseUrl, apiKey, model],
+        argValues: [that, baseUrl, apiKey, model, allowInsecureHttp],
         apiImpl: this,
       ),
     );
@@ -644,7 +651,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreConfigureOpenAiCompatibleConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_configure_open_ai_compatible",
-        argNames: ["that", "baseUrl", "apiKey", "model"],
+        argNames: ["that", "baseUrl", "apiKey", "model", "allowInsecureHttp"],
       );
 
   @override
@@ -1557,9 +1564,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<AssetView> crateApiCoreKeveraCoreImportAsset({
+  Future<MutationImpactView> crateApiCoreKeveraCoreInspectMutationImpact({
     required KeveraCore that,
-    required String path,
+    required String conversationId,
+    String? fromMessageId,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1569,7 +1577,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_String(path, serializer);
+          sse_encode_String(conversationId, serializer);
+          sse_encode_opt_String(fromMessageId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1578,20 +1587,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_asset_view,
+          decodeSuccessData: sse_decode_mutation_impact_view,
           decodeErrorData: sse_decode_core_error,
         ),
-        constMeta: kCrateApiCoreKeveraCoreImportAssetConstMeta,
-        argValues: [that, path],
+        constMeta: kCrateApiCoreKeveraCoreInspectMutationImpactConstMeta,
+        argValues: [that, conversationId, fromMessageId],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiCoreKeveraCoreImportAssetConstMeta =>
+  TaskConstMeta get kCrateApiCoreKeveraCoreInspectMutationImpactConstMeta =>
       const TaskConstMeta(
-        debugName: "KeveraCore_import_asset",
-        argNames: ["that", "path"],
+        debugName: "KeveraCore_inspect_mutation_impact",
+        argNames: ["that", "conversationId", "fromMessageId"],
       );
 
   @override
@@ -3069,15 +3078,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   McpStatusView dco_decode_mcp_status_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return McpStatusView(
       enabled: dco_decode_bool(arr[0]),
       serverUrl: dco_decode_String(arr[1]),
-      state: dco_decode_mcp_connection_state_view(arr[2]),
-      toolCount: dco_decode_u_32(arr[3]),
-      protocolVersion: dco_decode_opt_String(arr[4]),
-      error: dco_decode_opt_String(arr[5]),
+      allowInsecureHttp: dco_decode_bool(arr[2]),
+      state: dco_decode_mcp_connection_state_view(arr[3]),
+      toolCount: dco_decode_u_32(arr[4]),
+      protocolVersion: dco_decode_opt_String(arr[5]),
+      error: dco_decode_opt_String(arr[6]),
     );
   }
 
@@ -3129,6 +3139,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       parts: dco_decode_list_message_part_view(arr[5]),
       createdAtMs: dco_decode_i_64(arr[6]),
     );
+  }
+
+  @protected
+  MutationImpactView dco_decode_mutation_impact_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 1)
+      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
+    return MutationImpactView(hasToolActivity: dco_decode_bool(arr[0]));
   }
 
   @protected
@@ -3923,6 +3942,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_enabled = sse_decode_bool(deserializer);
     var var_serverUrl = sse_decode_String(deserializer);
+    var var_allowInsecureHttp = sse_decode_bool(deserializer);
     var var_state = sse_decode_mcp_connection_state_view(deserializer);
     var var_toolCount = sse_decode_u_32(deserializer);
     var var_protocolVersion = sse_decode_opt_String(deserializer);
@@ -3930,6 +3950,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return McpStatusView(
       enabled: var_enabled,
       serverUrl: var_serverUrl,
+      allowInsecureHttp: var_allowInsecureHttp,
       state: var_state,
       toolCount: var_toolCount,
       protocolVersion: var_protocolVersion,
@@ -3998,6 +4019,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       parts: var_parts,
       createdAtMs: var_createdAtMs,
     );
+  }
+
+  @protected
+  MutationImpactView sse_decode_mutation_impact_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_hasToolActivity = sse_decode_bool(deserializer);
+    return MutationImpactView(hasToolActivity: var_hasToolActivity);
   }
 
   @protected
@@ -4828,6 +4858,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.enabled, serializer);
     sse_encode_String(self.serverUrl, serializer);
+    sse_encode_bool(self.allowInsecureHttp, serializer);
     sse_encode_mcp_connection_state_view(self.state, serializer);
     sse_encode_u_32(self.toolCount, serializer);
     sse_encode_opt_String(self.protocolVersion, serializer);
@@ -4884,6 +4915,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_message_status_view(self.status, serializer);
     sse_encode_list_message_part_view(self.parts, serializer);
     sse_encode_i_64(self.createdAtMs, serializer);
+  }
+
+  @protected
+  void sse_encode_mutation_impact_view(
+    MutationImpactView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.hasToolActivity, serializer);
   }
 
   @protected
@@ -5193,21 +5233,25 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
   Future<McpStatusView> configureMcp({
     required bool enabled,
     required String serverUrl,
+    required bool allowInsecureHttp,
   }) => RustLib.instance.api.crateApiCoreKeveraCoreConfigureMcp(
     that: this,
     enabled: enabled,
     serverUrl: serverUrl,
+    allowInsecureHttp: allowInsecureHttp,
   );
 
   Future<ProviderSummaryView> configureOpenAiCompatible({
     required String baseUrl,
     required String apiKey,
     required String model,
+    required bool allowInsecureHttp,
   }) => RustLib.instance.api.crateApiCoreKeveraCoreConfigureOpenAiCompatible(
     that: this,
     baseUrl: baseUrl,
     apiKey: apiKey,
     model: model,
+    allowInsecureHttp: allowInsecureHttp,
   );
 
   Future<McpStatusView> connectMcp() =>
@@ -5356,8 +5400,14 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
       .api
       .crateApiCoreKeveraCoreGetPromptPreset(that: this, id: id);
 
-  Future<AssetView> importAsset({required String path}) => RustLib.instance.api
-      .crateApiCoreKeveraCoreImportAsset(that: this, path: path);
+  Future<MutationImpactView> inspectMutationImpact({
+    required String conversationId,
+    String? fromMessageId,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreInspectMutationImpact(
+    that: this,
+    conversationId: conversationId,
+    fromMessageId: fromMessageId,
+  );
 
   Future<List<CharacterView>> listCharacters() =>
       RustLib.instance.api.crateApiCoreKeveraCoreListCharacters(that: this);

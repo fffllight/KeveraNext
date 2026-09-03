@@ -662,20 +662,6 @@ impl KeveraCore {
             })
     }
 
-    pub fn import_asset(&self, path: String) -> Result<AssetView, CoreError> {
-        let asset = self.inner.storage.asset_store().import_file(&path, None)?;
-        self.inner.storage.insert_asset(&asset)?;
-        let display_path = self.inner.storage.resolve_asset_file(&asset.id)?;
-        Ok(AssetView {
-            id: asset.id,
-            mime_type: asset.mime_type,
-            byte_size: asset.byte_size,
-            width: asset.width,
-            height: asset.height,
-            display_path: display_path.to_string_lossy().into_owned(),
-        })
-    }
-
     pub fn get_asset(&self, id: String) -> Result<Option<AssetView>, CoreError> {
         match self.inner.storage.get_asset(&id)? {
             Some(asset) => {
@@ -693,6 +679,16 @@ impl KeveraCore {
         }
     }
 
+    pub fn inspect_mutation_impact(
+        &self,
+        conversation_id: String,
+        from_message_id: Option<String>,
+    ) -> Result<MutationImpactView, CoreError> {
+        self.inner
+            .inspect_mutation_impact(&conversation_id, from_message_id.as_deref())
+            .map(Into::into)
+    }
+
     pub fn provider_summary(&self) -> Result<ProviderSummaryView, CoreError> {
         self.inner.provider_summary().map(Into::into)
     }
@@ -706,9 +702,10 @@ impl KeveraCore {
         base_url: String,
         api_key: String,
         model: String,
+        allow_insecure_http: bool,
     ) -> Result<ProviderSummaryView, CoreError> {
         self.inner
-            .configure_open_ai_compatible(base_url, api_key, model)
+            .configure_open_ai_compatible(base_url, api_key, model, allow_insecure_http)
             .map(Into::into)
     }
 
@@ -728,9 +725,10 @@ impl KeveraCore {
         &self,
         enabled: bool,
         server_url: String,
+        allow_insecure_http: bool,
     ) -> Result<McpStatusView, CoreError> {
         self.inner
-            .configure_mcp(enabled, server_url)
+            .configure_mcp(enabled, server_url, allow_insecure_http)
             .await
             .map(Into::into)
     }
@@ -890,9 +888,23 @@ pub enum McpConnectionStateView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MutationImpactView {
+    pub has_tool_activity: bool,
+}
+
+impl From<crate::storage::MutationImpact> for MutationImpactView {
+    fn from(value: crate::storage::MutationImpact) -> Self {
+        Self {
+            has_tool_activity: value.has_tool_activity,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct McpStatusView {
     pub enabled: bool,
     pub server_url: String,
+    pub allow_insecure_http: bool,
     pub state: McpConnectionStateView,
     pub tool_count: u32,
     pub protocol_version: Option<String>,
@@ -904,6 +916,7 @@ impl From<McpStatus> for McpStatusView {
         Self {
             enabled: value.config.enabled,
             server_url: value.config.server_url,
+            allow_insecure_http: value.config.allow_insecure_http,
             state: match value.state {
                 McpConnectionState::Disabled => McpConnectionStateView::Disabled,
                 McpConnectionState::Disconnected => McpConnectionStateView::Disconnected,

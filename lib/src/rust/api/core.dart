@@ -12,7 +12,7 @@ part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `message_to_view`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
@@ -35,12 +35,14 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<McpStatusView> configureMcp({
     required bool enabled,
     required String serverUrl,
+    required bool allowInsecureHttp,
   });
 
   Future<ProviderSummaryView> configureOpenAiCompatible({
     required String baseUrl,
     required String apiKey,
     required String model,
+    required bool allowInsecureHttp,
   });
 
   Future<McpStatusView> connectMcp();
@@ -118,7 +120,10 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<PromptPresetView?> getPromptPreset({required String id});
 
-  Future<AssetView> importAsset({required String path});
+  Future<MutationImpactView> inspectMutationImpact({
+    required String conversationId,
+    String? fromMessageId,
+  });
 
   Future<List<CharacterView>> listCharacters();
 
@@ -554,6 +559,7 @@ enum McpConnectionStateView {
 class McpStatusView {
   final bool enabled;
   final String serverUrl;
+  final bool allowInsecureHttp;
   final McpConnectionStateView state;
   final int toolCount;
   final String? protocolVersion;
@@ -562,6 +568,7 @@ class McpStatusView {
   const McpStatusView({
     required this.enabled,
     required this.serverUrl,
+    required this.allowInsecureHttp,
     required this.state,
     required this.toolCount,
     this.protocolVersion,
@@ -572,6 +579,7 @@ class McpStatusView {
   int get hashCode =>
       enabled.hashCode ^
       serverUrl.hashCode ^
+      allowInsecureHttp.hashCode ^
       state.hashCode ^
       toolCount.hashCode ^
       protocolVersion.hashCode ^
@@ -584,6 +592,7 @@ class McpStatusView {
           runtimeType == other.runtimeType &&
           enabled == other.enabled &&
           serverUrl == other.serverUrl &&
+          allowInsecureHttp == other.allowInsecureHttp &&
           state == other.state &&
           toolCount == other.toolCount &&
           protocolVersion == other.protocolVersion &&
@@ -682,6 +691,22 @@ class MessageView {
           status == other.status &&
           parts == other.parts &&
           createdAtMs == other.createdAtMs;
+}
+
+class MutationImpactView {
+  final bool hasToolActivity;
+
+  const MutationImpactView({required this.hasToolActivity});
+
+  @override
+  int get hashCode => hasToolActivity.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MutationImpactView &&
+          runtimeType == other.runtimeType &&
+          hasToolActivity == other.hasToolActivity;
 }
 
 class PersonaView {

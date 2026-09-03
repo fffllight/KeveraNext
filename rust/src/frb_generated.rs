@@ -29,7 +29,7 @@
 
 use crate::api::core::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
-use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 // Section: boilerplate
@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1644867895;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1211201241;
 
 // Section: executor
 
@@ -293,6 +293,7 @@ fn wire__crate__api__core__KeveraCore_configure_mcp_impl(
             >>::sse_decode(&mut deserializer);
             let api_enabled = <bool>::sse_decode(&mut deserializer);
             let api_server_url = <String>::sse_decode(&mut deserializer);
+            let api_allow_insecure_http = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, crate::error::CoreError>(
@@ -318,6 +319,7 @@ fn wire__crate__api__core__KeveraCore_configure_mcp_impl(
                             &*api_that_guard,
                             api_enabled,
                             api_server_url,
+                            api_allow_insecure_http,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -356,6 +358,7 @@ fn wire__crate__api__core__KeveraCore_configure_open_ai_compatible_impl(
             let api_base_url = <String>::sse_decode(&mut deserializer);
             let api_api_key = <String>::sse_decode(&mut deserializer);
             let api_model = <String>::sse_decode(&mut deserializer);
+            let api_allow_insecure_http = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -378,6 +381,7 @@ fn wire__crate__api__core__KeveraCore_configure_open_ai_compatible_impl(
                         api_base_url,
                         api_api_key,
                         api_model,
+                        api_allow_insecure_http,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -1578,7 +1582,7 @@ fn wire__crate__api__core__KeveraCore_get_prompt_preset_impl(
         },
     )
 }
-fn wire__crate__api__core__KeveraCore_import_asset_impl(
+fn wire__crate__api__core__KeveraCore_inspect_mutation_impact_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1586,7 +1590,7 @@ fn wire__crate__api__core__KeveraCore_import_asset_impl(
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "KeveraCore_import_asset",
+            debug_name: "KeveraCore_inspect_mutation_impact",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
@@ -1603,7 +1607,8 @@ fn wire__crate__api__core__KeveraCore_import_asset_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
             >>::sse_decode(&mut deserializer);
-            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_conversation_id = <String>::sse_decode(&mut deserializer);
+            let api_from_message_id = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -1621,8 +1626,11 @@ fn wire__crate__api__core__KeveraCore_import_asset_impl(
                         }
                     }
                     let api_that_guard = api_that_guard.unwrap();
-                    let output_ok =
-                        crate::api::core::KeveraCore::import_asset(&*api_that_guard, api_path)?;
+                    let output_ok = crate::api::core::KeveraCore::inspect_mutation_impact(
+                        &*api_that_guard,
+                        api_conversation_id,
+                        api_from_message_id,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -3210,7 +3218,8 @@ impl SseDecode for crate::error::CoreErrorKind {
             8 => crate::error::CoreErrorKind::InvalidInput,
             9 => crate::error::CoreErrorKind::Internal,
             10 => crate::error::CoreErrorKind::ConversationBusy,
-            11 => crate::error::CoreErrorKind::NotFound,
+            11 => crate::error::CoreErrorKind::RuntimeBusy,
+            12 => crate::error::CoreErrorKind::NotFound,
             _ => unreachable!("Invalid variant for CoreErrorKind: {}", inner),
         };
     }
@@ -3580,6 +3589,7 @@ impl SseDecode for crate::api::core::McpStatusView {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_enabled = <bool>::sse_decode(deserializer);
         let mut var_serverUrl = <String>::sse_decode(deserializer);
+        let mut var_allowInsecureHttp = <bool>::sse_decode(deserializer);
         let mut var_state = <crate::api::core::McpConnectionStateView>::sse_decode(deserializer);
         let mut var_toolCount = <u32>::sse_decode(deserializer);
         let mut var_protocolVersion = <Option<String>>::sse_decode(deserializer);
@@ -3587,6 +3597,7 @@ impl SseDecode for crate::api::core::McpStatusView {
         return crate::api::core::McpStatusView {
             enabled: var_enabled,
             server_url: var_serverUrl,
+            allow_insecure_http: var_allowInsecureHttp,
             state: var_state,
             tool_count: var_toolCount,
             protocol_version: var_protocolVersion,
@@ -3679,6 +3690,16 @@ impl SseDecode for crate::api::core::MessageView {
             status: var_status,
             parts: var_parts,
             created_at_ms: var_createdAtMs,
+        };
+    }
+}
+
+impl SseDecode for crate::api::core::MutationImpactView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_hasToolActivity = <bool>::sse_decode(deserializer);
+        return crate::api::core::MutationImpactView {
+            has_tool_activity: var_hasToolActivity,
         };
     }
 }
@@ -4150,9 +4171,12 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        29 => {
-            wire__crate__api__core__KeveraCore_import_asset_impl(port, ptr, rust_vec_len, data_len)
-        }
+        29 => wire__crate__api__core__KeveraCore_inspect_mutation_impact_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
         30 => wire__crate__api__core__KeveraCore_list_characters_impl(
             port,
             ptr,
@@ -4452,7 +4476,8 @@ impl flutter_rust_bridge::IntoDart for crate::error::CoreErrorKind {
             Self::InvalidInput => 8.into_dart(),
             Self::Internal => 9.into_dart(),
             Self::ConversationBusy => 10.into_dart(),
-            Self::NotFound => 11.into_dart(),
+            Self::RuntimeBusy => 11.into_dart(),
+            Self::NotFound => 12.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -4689,6 +4714,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::McpStatusView {
         [
             self.enabled.into_into_dart().into_dart(),
             self.server_url.into_into_dart().into_dart(),
+            self.allow_insecure_http.into_into_dart().into_dart(),
             self.state.into_into_dart().into_dart(),
             self.tool_count.into_into_dart().into_dart(),
             self.protocol_version.into_into_dart().into_dart(),
@@ -4827,6 +4853,23 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core::MessageView>
     for crate::api::core::MessageView
 {
     fn into_into_dart(self) -> crate::api::core::MessageView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::MutationImpactView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [self.has_tool_activity.into_into_dart().into_dart()].into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::MutationImpactView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::MutationImpactView>
+    for crate::api::core::MutationImpactView
+{
+    fn into_into_dart(self) -> crate::api::core::MutationImpactView {
         self
     }
 }
@@ -5235,7 +5278,8 @@ impl SseEncode for crate::error::CoreErrorKind {
                 crate::error::CoreErrorKind::InvalidInput => 8,
                 crate::error::CoreErrorKind::Internal => 9,
                 crate::error::CoreErrorKind::ConversationBusy => 10,
-                crate::error::CoreErrorKind::NotFound => 11,
+                crate::error::CoreErrorKind::RuntimeBusy => 11,
+                crate::error::CoreErrorKind::NotFound => 12,
                 _ => {
                     unimplemented!("");
                 }
@@ -5555,6 +5599,7 @@ impl SseEncode for crate::api::core::McpStatusView {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.enabled, serializer);
         <String>::sse_encode(self.server_url, serializer);
+        <bool>::sse_encode(self.allow_insecure_http, serializer);
         <crate::api::core::McpConnectionStateView>::sse_encode(self.state, serializer);
         <u32>::sse_encode(self.tool_count, serializer);
         <Option<String>>::sse_encode(self.protocol_version, serializer);
@@ -5643,6 +5688,13 @@ impl SseEncode for crate::api::core::MessageView {
         <crate::api::core::MessageStatusView>::sse_encode(self.status, serializer);
         <Vec<crate::api::core::MessagePartView>>::sse_encode(self.parts, serializer);
         <i64>::sse_encode(self.created_at_ms, serializer);
+    }
+}
+
+impl SseEncode for crate::api::core::MutationImpactView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.has_tool_activity, serializer);
     }
 }
 
@@ -5928,7 +5980,7 @@ mod io {
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
-    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate
@@ -5967,7 +6019,7 @@ mod web {
     };
     use flutter_rust_bridge::for_generated::wasm_bindgen;
     use flutter_rust_bridge::for_generated::wasm_bindgen::prelude::*;
-    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate
