@@ -5196,7 +5196,7 @@ fn album_buckets_group_by_character_and_order_by_latest_photo() {
         .unwrap();
     }
 
-    let buckets = storage.album_buckets().unwrap();
+    let buckets = storage.album_buckets(true).unwrap();
     assert_eq!(buckets.len(), 3);
 
     // Latest first: Unbound (3000) -> Bob (2000) -> Alice (1000)
@@ -5279,7 +5279,7 @@ fn album_photos_deduplicate_identical_asset_in_same_character() {
         .unwrap();
     }
 
-    let photos = storage.album_photos(Some(&character.id)).unwrap();
+    let photos = storage.album_photos(Some(&character.id), true).unwrap();
     assert_eq!(
         photos.len(),
         1,
@@ -5342,28 +5342,28 @@ fn album_hiding_filters_out_assets_across_buckets_and_photos() {
         .unwrap();
 
     // Initial state: 2 photos
-    let buckets = storage.album_buckets().unwrap();
+    let buckets = storage.album_buckets(true).unwrap();
     assert_eq!(buckets[0].photo_count, 2);
-    let photos = storage.album_photos(Some(&character.id)).unwrap();
+    let photos = storage.album_photos(Some(&character.id), true).unwrap();
     assert_eq!(photos.len(), 2);
 
     // Hide asset1
     storage.set_album_asset_hidden(&asset1.id, true).unwrap();
 
-    let buckets = storage.album_buckets().unwrap();
+    let buckets = storage.album_buckets(true).unwrap();
     assert_eq!(buckets[0].photo_count, 1);
     assert_eq!(buckets[0].cover_asset_id, asset2.id);
 
-    let photos = storage.album_photos(Some(&character.id)).unwrap();
+    let photos = storage.album_photos(Some(&character.id), true).unwrap();
     assert_eq!(photos.len(), 1);
     assert_eq!(photos[0].asset_id, asset2.id);
 
     // Unhide asset1
     storage.set_album_asset_hidden(&asset1.id, false).unwrap();
 
-    let buckets = storage.album_buckets().unwrap();
+    let buckets = storage.album_buckets(true).unwrap();
     assert_eq!(buckets[0].photo_count, 2);
-    let photos = storage.album_photos(Some(&character.id)).unwrap();
+    let photos = storage.album_photos(Some(&character.id), true).unwrap();
     assert_eq!(photos.len(), 2);
 }
 
@@ -5413,19 +5413,101 @@ fn album_backfill_scanner_materializes_legacy_tool_call_images() {
         .unwrap();
 
     // Before backfill: 0 photos in album
-    let photos = storage.album_photos(Some(&character.id)).unwrap();
+    let photos = storage.album_photos(Some(&character.id), false).unwrap();
     assert_eq!(photos.len(), 0);
 
     // Run scanner
-    let count = storage.scan_unmaterialized_tool_images().unwrap();
-    assert_eq!(count, 1);
+    let report = storage.scan_unmaterialized_tool_images().unwrap();
+    assert_eq!(report.materialized_images, 1);
 
     // After backfill: 1 photo in album
-    let photos = storage.album_photos(Some(&character.id)).unwrap();
+    let photos = storage.album_photos(Some(&character.id), false).unwrap();
     assert_eq!(photos.len(), 1);
     assert_eq!(photos[0].origin, "generated");
 
     // Idempotent: running again does nothing
-    let count_again = storage.scan_unmaterialized_tool_images().unwrap();
-    assert_eq!(count_again, 0);
+    let report_again = storage.scan_unmaterialized_tool_images().unwrap();
+    assert_eq!(report_again.materialized_images, 0);
+}
+
+#[test]
+fn album_origin_filtering_separates_generated_and_uploaded_photos() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let character = storage.create_character("Alice", "system").unwrap();
+    let conv = storage.create_conversation("Chat").unwrap();
+    storage
+        .update_conversation_profile(&conv.id, Some(&character.id), None, &conv.prompt_preset_id)
+        .unwrap();
+
+    // 1. User upload asset
+    let upload_asset = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("upload.png".to_owned()))
+        .unwrap();
+    let session_upload = storage
+        .start_generation(&conv.id, "upload", std::slice::from_ref(&upload_asset), "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &session_upload.generation_id,
+            &session_upload.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    // 2. Generated asset via tool result
+    let gen_asset = storage
+        .asset_store
+        .import_bytes(SAMPLE_PNG, None, crate::asset::AssetOrigin::Generated)
+        .unwrap();
+    storage.persist_asset(&gen_asset).unwrap();
+
+    let session_gen = storage
+        .start_generation(&conv.id, "gen", &[], "mock")
+        .unwrap();
+    let gen_part = MessagePart::ToolResult {
+        call_id: "draw_1".to_owned(),
+        name: "draw".to_owned(),
+        result: ToolResult::Success {
+            output: serde_json::json!({ "content": [] }),
+            attachments: vec![crate::tool::ToolAttachment {
+                attachment_id: gen_asset.id.clone(),
+                mime_type: gen_asset.mime_type.clone(),
+                width: gen_asset.width,
+                height: gen_asset.height,
+                byte_size: gen_asset.byte_size,
+                sha256: gen_asset.sha256.clone(),
+            }],
+        },
+    };
+    storage
+        .finish_generation(
+            &session_gen.generation_id,
+            &session_gen.assistant_message_id,
+            GenerationStatus::Completed,
+            &[gen_part],
+            None,
+        )
+        .unwrap();
+
+    // When include_uploads = false: only generated asset is visible
+    let gen_only = storage.album_photos(Some(&character.id), false).unwrap();
+    assert_eq!(gen_only.len(), 1);
+    assert_eq!(gen_only[0].asset_id, gen_asset.id);
+    assert_eq!(gen_only[0].origin, "generated");
+
+    let buckets_gen_only = storage.album_buckets(false).unwrap();
+    assert_eq!(buckets_gen_only.len(), 1);
+    assert_eq!(buckets_gen_only[0].photo_count, 1);
+
+    // When include_uploads = true: both generated and uploaded assets are visible
+    let all_photos = storage.album_photos(Some(&character.id), true).unwrap();
+    assert_eq!(all_photos.len(), 2);
+
+    let buckets_all = storage.album_buckets(true).unwrap();
+    assert_eq!(buckets_all.len(), 1);
+    assert_eq!(buckets_all[0].photo_count, 2);
 }

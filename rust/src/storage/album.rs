@@ -25,8 +25,15 @@ pub struct AlbumPhoto {
     pub byte_size: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct ScanReport {
+    pub scanned_messages: usize,
+    pub materialized_images: usize,
+    pub failed_images: usize,
+}
+
 impl Storage {
-    pub fn album_buckets(&self) -> Result<Vec<AlbumBucket>, CoreError> {
+    pub fn album_buckets(&self, include_uploads: bool) -> Result<Vec<AlbumBucket>, CoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(
             "WITH ranked_photos AS (
@@ -45,6 +52,7 @@ impl Storage {
                 LEFT JOIN album_hidden_assets h ON h.asset_id = ma.attachment_id
                 WHERE h.asset_id IS NULL
                   AND ma.part_kind = 'image'
+                  AND (?1 = 1 OR a.origin = 'generated')
             ),
             deduped_photos AS (
                 SELECT
@@ -77,7 +85,7 @@ impl Storage {
             LEFT JOIN characters ch ON ch.id = bs.character_id
             ORDER BY bs.latest_photo_at_ms DESC",
         )?;
-        let rows = statement.query_map([], |row| {
+        let rows = statement.query_map([include_uploads as i64], |row| {
             let character_id: Option<String> = row.get(0)?;
             let character_name: String = row.get(1)?;
             let cover_asset_id: String = row.get(2)?;
@@ -98,7 +106,11 @@ impl Storage {
         Ok(buckets)
     }
 
-    pub fn album_photos(&self, character_id: Option<&str>) -> Result<Vec<AlbumPhoto>, CoreError> {
+    pub fn album_photos(
+        &self,
+        character_id: Option<&str>,
+        include_uploads: bool,
+    ) -> Result<Vec<AlbumPhoto>, CoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(
             "WITH ranked_photos AS (
@@ -122,6 +134,7 @@ impl Storage {
                 LEFT JOIN album_hidden_assets h ON h.asset_id = ma.attachment_id
                 WHERE h.asset_id IS NULL
                   AND ma.part_kind = 'image'
+                  AND (?2 = 1 OR a.origin = 'generated')
                   AND ((?1 IS NULL AND c.character_id IS NULL) OR c.character_id = ?1)
             )
             SELECT
@@ -137,7 +150,7 @@ impl Storage {
             WHERE rn = 1
             ORDER BY taken_at_ms DESC, asset_id DESC",
         )?;
-        let rows = statement.query_map([character_id], |row| {
+        let rows = statement.query_map(params![character_id, include_uploads as i64], |row| {
             let asset_id: String = row.get(0)?;
             let conversation_id: String = row.get(1)?;
             let message_id: String = row.get(2)?;
@@ -181,24 +194,29 @@ impl Storage {
         Ok(())
     }
 
-    pub fn scan_unmaterialized_tool_images(&self) -> Result<usize, CoreError> {
-        let mut connection = self.lock()?;
-        let tx = connection.transaction()?;
-        let mut stmt = tx.prepare(
-            "SELECT DISTINCT m.id, m.conversation_id
-             FROM messages m
-             JOIN message_parts mp ON mp.message_id = m.id
-             WHERE mp.part_json LIKE '%\"type\":\"image\"%'
-                OR mp.part_json LIKE '%\"type\": \"image\"%'",
-        )?;
-        let candidate_messages: Vec<(String, String)> = stmt
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<Result<_, _>>()?;
-        drop(stmt);
+    pub fn scan_unmaterialized_tool_images(&self) -> Result<ScanReport, CoreError> {
+        let candidate_messages: Vec<(String, String)> = {
+            let connection = self.lock()?;
+            let mut stmt = connection.prepare(
+                "SELECT DISTINCT m.id, m.conversation_id
+                 FROM messages m
+                 JOIN message_parts mp ON mp.message_id = m.id
+                 WHERE mp.part_json LIKE '%\"type\":\"image\"%'
+                    OR mp.part_json LIKE '%\"type\": \"image\"%'",
+            )?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
 
-        let mut total_materialized = 0;
+        let mut report = ScanReport {
+            scanned_messages: candidate_messages.len(),
+            materialized_images: 0,
+            failed_images: 0,
+        };
 
         for (message_id, conversation_id) in candidate_messages {
+            let mut connection = self.lock()?;
+            let tx = connection.transaction()?;
             let mut parts = super::message::load_parts(&tx, &message_id)?;
             let mut message_changed = false;
 
@@ -220,27 +238,56 @@ impl Storage {
                         if block.get("type").and_then(Value::as_str) != Some("image") {
                             continue;
                         }
-                        let Some(b64_str) = block.get("data").and_then(Value::as_str) else {
+                        let raw_data = block
+                            .get("data")
+                            .or_else(|| block.get("dataUrl"))
+                            .or_else(|| block.get("data_url"))
+                            .and_then(Value::as_str);
+
+                        let Some(data_str) = raw_data else {
+                            report.failed_images += 1;
                             continue;
                         };
+
+                        let b64_str = if let Some(idx) = data_str.find(";base64,") {
+                            &data_str[idx + 8..]
+                        } else if let Some(stripped) = data_str.strip_prefix("data:") {
+                            if let Some(comma_idx) = stripped.find(',') {
+                                &stripped[comma_idx + 1..]
+                            } else {
+                                stripped
+                            }
+                        } else {
+                            data_str
+                        };
+
                         use base64::Engine;
-                        let Ok(bytes) =
-                            base64::engine::general_purpose::STANDARD.decode(b64_str.trim())
-                        else {
-                            continue;
+                        let bytes = match base64::engine::general_purpose::STANDARD
+                            .decode(b64_str.trim())
+                        {
+                            Ok(b) => b,
+                            Err(_) => {
+                                report.failed_images += 1;
+                                continue;
+                            }
                         };
-                        let Ok(attachment) =
-                            crate::asset::materialize_image_bytes(&self.asset_store, &bytes)
-                        else {
-                            continue;
-                        };
+
+                        let attachment =
+                            match crate::asset::materialize_image_bytes(&self.asset_store, &bytes) {
+                                Ok(att) => att,
+                                Err(_) => {
+                                    report.failed_images += 1;
+                                    continue;
+                                }
+                            };
+
                         *block = serde_json::json!({
                             "type": "text",
                             "text": format!("[generated image: {}]", attachment.attachment_id),
                         });
                         attachments.push(attachment);
                         message_changed = true;
-                        total_materialized += 1;
+                        report.materialized_images += 1;
                     }
                 }
             }
@@ -253,9 +300,9 @@ impl Storage {
                 super::message::insert_parts(&tx, &message_id, &parts)?;
                 reindex_message_attachments(&tx, &message_id, &conversation_id, &parts)?;
             }
+            tx.commit()?;
         }
 
-        tx.commit()?;
-        Ok(total_materialized)
+        Ok(report)
     }
 }
