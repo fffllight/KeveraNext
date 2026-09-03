@@ -145,18 +145,20 @@ The milestone is accepted when:
 - provider and MCP endpoints reject unencrypted HTTP unless explicitly opted into via configuration;
 - Flutter application shell is organized into modular feature packages without monolithic files;
 - Chat AppBar uses a single consolidated overflow menu with character context subtitle;
-- Chat message mutations use bottom sheet context menus while preserving direct Retry buttons.
+- Chat message mutations use bottom sheet context menus while preserving direct Retry buttons;
+- SillyTavern CCv3 character cards (JSON and PNG) import and export with full raw payload preservation (Strategy B restricted);
+- PNG cards prioritize `ccv3` over `chara` chunk on import and dual-write both chunks on export;
+- Character greetings domain extension (`first_message`, `alternate_greetings`) is persisted in SQLite and synchronized on export;
+- Unknown card fields, extensions, and metadata round-trip verbatim without leaking private runtime state (`chat`, `avatar`, `fav`).
 
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
-Current Phase 13 validation passes:
-- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (173 passed, 0 failed, 1 ignored);
-- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (58 widget/unit tests passed);
-- Android unit tests: `./gradlew :app:testDebugUnitTest` (113 actionable tasks executed successfully);
-- Android arm64 release APK build: `flutter build apk --release --target-platform android-arm64 --split-per-abi` (30.3MB APK built successfully);
-- Manual acceptance on `ke_api37` (Android 17, SDK 37) emulator: this round verified via automated regression suites; emulator interactive test pending.
+Current Phase 14 validation passes:
+- Rust regression gates: `cargo fmt --check`, `cargo test -p kevera_core`, `cargo clippy -p kevera_core --all-targets --all-features -- -D warnings` (202 passed, 0 failed, 1 ignored);
+- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib test`, `flutter test` (65 widget/unit tests passed);
+- Character Card Interop suite: PNG tEXt reading/writing, CCv1/v2/v3 envelope parsing, schema migration, Strategy B merge, dual-chunk PNG export, name collision/sanitization, and Flutter SAF import/export integration.
 
 HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.
 

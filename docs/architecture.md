@@ -528,6 +528,41 @@ Key invariants:
   - Provides unified access to `Conversation profile`, `Prompt preview`, `Export`, `Provider settings`, and `MCP tools`.
   - Global RP management belongs to `RpLibraryPage` accessible from the conversation list drawer/app shell.
 
+## SillyTavern Character Card v3 Interoperability (CCv3)
+
+Phase 14 implements CCv3 character card JSON and PNG interoperability in Rust Core (`rust/src/card/`):
+
+```text
+Import Flow:
+  bytes (PNG / JSON)
+    ├── (PNG) -> png_text::read_card_chunk -> extracts ccv3 (fallback chara)
+    └── (JSON) -> direct bytes
+          ↓
+  card::parse::parse_card (v1 / v2 / v3 tolerant normalization)
+          ↓
+  CardData (normalized domain + raw Value)
+          ↓
+  Storage::create_character_full (name, definition, first_message, alternate_greetings, asset_id)
+  Storage::set_character_card_raw_with_format (raw JSON payload)
+
+Export Flow:
+  Storage::get_character + Storage::get_character_card_raw
+          ↓
+  card::merge::merge_card (Strategy B restricted) / synthesize_card
+          ↓
+  merged JSON Value (spec="chara_card_v3", v1 mirrors, private state stripped)
+          ↓
+  CardFileFormat (JSON / PNG)
+    ├── JSON -> pretty-printed UTF-8
+    └── PNG  -> dual-chunk write (chara v2 + ccv3 v3) preserving original IDAT image bytes
+```
+
+Key invariants:
+- **Strategy B (Restricted) Merge Model**: Canonical domain (Rust `Character`) is authoritative for name, definition, first message, alternate greetings, and avatar image. Updates merge into the raw payload while unknown fields, custom extensions, creator info, and tags pass through untouched. SillyTavern private runtime fields (`chat`, `avatar`, `fav`) are stripped on export.
+- **Dual-Chunk PNG Export**: Aligns with SillyTavern specifications by writing both `chara` (v2 spec envelope) and `ccv3` (v3 spec envelope) `tEXt` chunks. On import, `ccv3` is preferred over `chara`.
+- **Definition Boundary Management**: Description, personality, and scenario are assembled into `definition` upon import with a delimiter (`\n\n---\n\n`). Upon export, cards with existing raw preserve their original sub-fields; native characters export full `definition` to `description`.
+- **Zero Heavy Runtime Bloat**: World Book, lorebook, CHARX/BYAF/YAML archives, macro engines, and runtime evaluation of `system_prompt` / `post_history_instructions` are strictly out-of-scope; raw data is stored safely without polluting prompt assembly or generation runtime.
+
 ## Current boundary
 
-Phase 13 completes the Application Shell and Chat UI consolidation. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
+Phase 14 completes SillyTavern CCv3 character card interop. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
