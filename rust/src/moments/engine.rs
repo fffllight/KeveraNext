@@ -106,22 +106,48 @@ pub(crate) fn resolve_provider(
     preset: Option<&ProviderPreset>,
 ) -> Result<(Arc<dyn Provider>, String), CoreError> {
     if let Some(preset) = preset {
-        let model = preset.model.trim().to_owned();
+        let (kind, base_url, model, allow_insecure_http) =
+            if let Some(profile_id) = &preset.profile_id {
+                if let Ok(Some(profile)) = core.storage.get_provider_profile(profile_id) {
+                    (
+                        profile.kind,
+                        if profile.base_url.trim().is_empty() {
+                            None
+                        } else {
+                            Some(profile.base_url)
+                        },
+                        profile.model.trim().to_owned(),
+                        profile.allow_insecure_http,
+                    )
+                } else {
+                    (
+                        preset.kind.clone(),
+                        preset.base_url.clone(),
+                        preset.model.trim().to_owned(),
+                        preset.allow_insecure_http,
+                    )
+                }
+            } else {
+                (
+                    preset.kind.clone(),
+                    preset.base_url.clone(),
+                    preset.model.trim().to_owned(),
+                    preset.allow_insecure_http,
+                )
+            };
+
         let api_key = if !preset.api_key.is_empty() {
             preset.api_key.clone()
         } else {
             core.moments_preset_api_key().unwrap_or_default()
         };
-        match preset.kind.as_str() {
+        match kind.as_str() {
             "openai_compatible" => {
                 let config = OpenAiCompatibleConfig {
-                    base_url: preset
-                        .base_url
-                        .clone()
-                        .unwrap_or_else(|| "https://api.openai.com/v1".to_owned()),
+                    base_url: base_url.unwrap_or_else(|| "https://api.openai.com/v1".to_owned()),
                     api_key,
                     model: model.clone(),
-                    allow_insecure_http: preset.allow_insecure_http,
+                    allow_insecure_http,
                     reasoning_effort: None,
                 };
                 let provider = OpenAiCompatibleProvider::new(config)?;
@@ -132,9 +158,9 @@ pub(crate) fn resolve_provider(
                     api_key,
                     model: model.clone(),
                     reasoning_effort: None,
-                    allow_insecure_http: preset.allow_insecure_http,
+                    allow_insecure_http,
                 };
-                let provider = match &preset.base_url {
+                let provider = match &base_url {
                     Some(url) if !url.trim().is_empty() => {
                         GeminiInteractionsProvider::new_with_base_url(config, url)?
                     }

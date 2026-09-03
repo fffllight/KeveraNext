@@ -30,6 +30,8 @@ pub struct ProviderPreset {
     pub model: String,
     #[serde(default)]
     pub allow_insecure_http: bool,
+    #[serde(default)]
+    pub profile_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

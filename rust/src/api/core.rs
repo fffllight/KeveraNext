@@ -32,6 +32,7 @@ pub struct ProviderPresetView {
     pub api_key: String,
     pub model: String,
     pub allow_insecure_http: bool,
+    pub profile_id: Option<String>,
 }
 
 impl From<ProviderPreset> for ProviderPresetView {
@@ -42,6 +43,7 @@ impl From<ProviderPreset> for ProviderPresetView {
             api_key: p.api_key,
             model: p.model,
             allow_insecure_http: p.allow_insecure_http,
+            profile_id: p.profile_id,
         }
     }
 }
@@ -54,6 +56,7 @@ impl From<ProviderPresetView> for ProviderPreset {
             api_key: p.api_key,
             model: p.model,
             allow_insecure_http: p.allow_insecure_http,
+            profile_id: p.profile_id,
         }
     }
 }

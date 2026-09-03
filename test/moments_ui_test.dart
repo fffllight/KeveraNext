@@ -11,6 +11,7 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/moments/domain.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class _FakeMomentsCore implements KeveraCore {
   final List<MomentPostView> feed = [];
@@ -48,6 +49,19 @@ class _FakeMomentsCore implements KeveraCore {
   @override
   Stream<MomentWatchEvent> watchMoments() => watchController.stream;
 
+  List<ProviderProfileView> providerProfiles = [];
+  String? lastUpdatePatchJson;
+  String? presetApiKey;
+
+  @override
+  Future<void> setMomentsPresetApiKey({String? apiKey}) async {
+    presetApiKey = apiKey;
+  }
+
+  @override
+  Future<List<ProviderProfileView>> listProviderProfiles() async =>
+      providerProfiles;
+
   @override
   Future<List<CharacterView>> listCharacters() async => characters;
 
@@ -60,7 +74,10 @@ class _FakeMomentsCore implements KeveraCore {
   @override
   Future<MomentSettingsView> updateMomentSettings({
     required String patchJson,
-  }) async => settings;
+  }) async {
+    lastUpdatePatchJson = patchJson;
+    return settings;
+  }
 
   @override
   Future<bool> toggleUserMomentLike({required String momentId}) async {
@@ -262,5 +279,128 @@ void main() {
       expect(find.text('角色互评活跃度 (Banter Level):'), findsOneWidget);
       expect(find.text('自动回复互动'), findsOneWidget);
     });
+
+    testWidgets(
+      'MomentSettingsPage toggles independent model and selects existing provider',
+      (tester) async {
+        fakeCore.providerProfiles = [
+          const ProviderProfileView(
+            id: 'prof-1',
+            displayName: 'DeepSeek Chat',
+            kind: ProviderKindView.openAiCompatible,
+            baseUrl: 'https://api.deepseek.com/v1',
+            model: 'deepseek-chat',
+            allowInsecureHttp: false,
+            contextWindowTokens: null,
+            responseReserveTokens: null,
+            isActive: true,
+            position: 0,
+            createdAtMs: 1000,
+            updatedAtMs: 1000,
+            reasoningEffort: null,
+            useResponsesApi: false,
+          ),
+          const ProviderProfileView(
+            id: 'prof-2',
+            displayName: 'Gemini Pro',
+            kind: ProviderKindView.gemini,
+            baseUrl: '',
+            model: 'gemini-1.5-pro',
+            allowInsecureHttp: false,
+            contextWindowTokens: null,
+            responseReserveTokens: null,
+            isActive: false,
+            position: 1,
+            createdAtMs: 1000,
+            updatedAtMs: 1000,
+            reasoningEffort: null,
+            useResponsesApi: false,
+          ),
+        ];
+
+        await credentialStore.writeApiKey('prof-1', 'deepseek-test-key');
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: MomentSettingsPage(
+              repository: repository,
+              credentialStore: credentialStore,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Initially custom preset is off
+        expect(find.text('选择供应商模型:'), findsNothing);
+
+        // Turn on custom preset switch
+        final customPresetSwitch = find.descendant(
+          of: find.ancestor(
+            of: find.text('使用独立模型配置'),
+            matching: find.byType(KeListRow),
+          ),
+          matching: find.byType(KeSwitch),
+        );
+        await tester.drag(find.byType(ListView), const Offset(0, -250));
+        await tester.pumpAndSettle();
+        await tester.tap(customPresetSwitch);
+        await tester.pumpAndSettle();
+
+        // Now provider selector should be visible
+        expect(find.text('选择供应商模型:'), findsOneWidget);
+        expect(
+          find.text('DeepSeek Chat (OpenAI · deepseek-chat)'),
+          findsOneWidget,
+        );
+        expect(find.text('deepseek-chat'), findsOneWidget);
+        expect(find.text('OpenAI Compatible'), findsOneWidget);
+
+        // Tap Save
+        await tester.tap(find.text('保存'));
+        await tester.pumpAndSettle();
+
+        // Verify patch was saved with profile_id and provider fields
+        expect(fakeCore.lastUpdatePatchJson, isNotNull);
+        expect(fakeCore.lastUpdatePatchJson, contains('"profile_id":"prof-1"'));
+        expect(
+          fakeCore.lastUpdatePatchJson,
+          contains('"model":"deepseek-chat"'),
+        );
+      },
+    );
+
+    testWidgets(
+      'MomentSettingsPage shows empty provider state when no profiles exist',
+      (tester) async {
+        fakeCore.providerProfiles = [];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: MomentSettingsPage(
+              repository: repository,
+              credentialStore: credentialStore,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final customPresetSwitch = find.descendant(
+          of: find.ancestor(
+            of: find.text('使用独立模型配置'),
+            matching: find.byType(KeListRow),
+          ),
+          matching: find.byType(KeSwitch),
+        );
+        await tester.drag(find.byType(ListView), const Offset(0, -250));
+        await tester.pumpAndSettle();
+        await tester.tap(customPresetSwitch);
+        await tester.pumpAndSettle();
+
+        expect(find.text('暂无已配置的供应商模型，请先前往添加。'), findsOneWidget);
+        expect(find.text('前往供应商管理'), findsOneWidget);
+      },
+    );
   });
 }

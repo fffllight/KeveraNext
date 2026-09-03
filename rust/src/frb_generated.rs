@@ -7191,12 +7191,14 @@ impl SseDecode for crate::api::core::ProviderPresetView {
         let mut var_apiKey = <String>::sse_decode(deserializer);
         let mut var_model = <String>::sse_decode(deserializer);
         let mut var_allowInsecureHttp = <bool>::sse_decode(deserializer);
+        let mut var_profileId = <Option<String>>::sse_decode(deserializer);
         return crate::api::core::ProviderPresetView {
             kind: var_kind,
             base_url: var_baseUrl,
             api_key: var_apiKey,
             model: var_model,
             allow_insecure_http: var_allowInsecureHttp,
+            profile_id: var_profileId,
         };
     }
 }
@@ -9216,6 +9218,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::ProviderPresetView {
             self.api_key.into_into_dart().into_dart(),
             self.model.into_into_dart().into_dart(),
             self.allow_insecure_http.into_into_dart().into_dart(),
+            self.profile_id.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -10636,6 +10639,7 @@ impl SseEncode for crate::api::core::ProviderPresetView {
         <String>::sse_encode(self.api_key, serializer);
         <String>::sse_encode(self.model, serializer);
         <bool>::sse_encode(self.allow_insecure_http, serializer);
+        <Option<String>>::sse_encode(self.profile_id, serializer);
     }
 }
 

@@ -265,6 +265,7 @@ async fn engine_complete_once_and_cancellation() {
         api_key: "test-key".to_string(),
         model: "gpt-4o-mini".to_string(),
         allow_insecure_http: true,
+        profile_id: None,
     };
     let (_preset_prov, preset_model) =
         super::engine::resolve_provider(&core, Some(&preset)).unwrap();

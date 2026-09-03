@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/moments/moment_repository.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/settings/provider_profiles_page.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
@@ -30,14 +32,10 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
   late TextEditingController _replyPromptController;
   late TextEditingController _outreachPromptController;
 
-  // Preset controllers
-  late TextEditingController _presetKindController;
-  late TextEditingController _presetModelController;
-  late TextEditingController _presetBaseUrlController;
-  late TextEditingController _presetApiKeyController;
+  // Preset selection state
   bool _useCustomPreset = false;
-  bool _presetAllowInsecureHttp = false;
-  bool _obscureApiKey = true;
+  List<ProviderProfileView> _profiles = [];
+  String? _selectedProfileId;
 
   int _concurrency = 2;
   bool _autoReply = true;
@@ -54,11 +52,6 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
     _replyPromptController = TextEditingController();
     _outreachPromptController = TextEditingController();
 
-    _presetKindController = TextEditingController(text: 'openai');
-    _presetModelController = TextEditingController();
-    _presetBaseUrlController = TextEditingController();
-    _presetApiKeyController = TextEditingController();
-
     _loadSettings();
   }
 
@@ -69,10 +62,6 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
     _commentPromptController.dispose();
     _replyPromptController.dispose();
     _outreachPromptController.dispose();
-    _presetKindController.dispose();
-    _presetModelController.dispose();
-    _presetBaseUrlController.dispose();
-    _presetApiKeyController.dispose();
     super.dispose();
   }
 
@@ -91,21 +80,30 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
       _pullToPost = s.pullToPost;
       _banterLevel = s.banterLevel;
 
-      final secureStore = widget.credentialStore ?? ProviderCredentialStore();
-      final secureKey = await secureStore.getMomentsApiKey();
+      final profiles = await widget.repository.core.listProviderProfiles();
+      _profiles = profiles;
 
       if (s.modelPreset != null) {
         _useCustomPreset = true;
-        _presetKindController.text = s.modelPreset!.kind;
-        _presetModelController.text = s.modelPreset!.model;
-        _presetBaseUrlController.text = s.modelPreset!.baseUrl ?? '';
-        _presetApiKeyController.text = secureKey ?? s.modelPreset!.apiKey;
-        _presetAllowInsecureHttp = s.modelPreset!.allowInsecureHttp;
+        final preset = s.modelPreset!;
+        if (preset.profileId != null &&
+            profiles.any((p) => p.id == preset.profileId)) {
+          _selectedProfileId = preset.profileId;
+        } else {
+          final match = profiles.where((p) {
+            final kindStr = p.kind == ProviderKindView.openAiCompatible
+                ? 'openai_compatible'
+                : 'gemini';
+            return p.model == preset.model && kindStr == preset.kind;
+          }).firstOrNull;
+          _selectedProfileId =
+              match?.id ?? (profiles.isNotEmpty ? profiles.first.id : null);
+        }
       } else {
         _useCustomPreset = false;
-        if (secureKey != null) {
-          _presetApiKeyController.text = secureKey;
-        }
+        final active = profiles.where((p) => p.isActive).firstOrNull;
+        _selectedProfileId =
+            active?.id ?? (profiles.isNotEmpty ? profiles.first.id : null);
       }
     } catch (e) {
       if (mounted) {
@@ -133,20 +131,32 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
         'outreach_prompt': _outreachPromptController.text,
       };
 
-      final apiKey = _presetApiKeyController.text.trim();
       final secureStore = widget.credentialStore ?? ProviderCredentialStore();
 
       if (_useCustomPreset) {
+        final profile = _profiles
+            .where((p) => p.id == _selectedProfileId)
+            .firstOrNull;
+        if (profile == null) {
+          throw Exception('请先选择一个供应商模型');
+        }
+        final apiKey = await secureStore.readApiKey(profile.id) ?? '';
         await secureStore.saveMomentsApiKey(apiKey);
         widget.repository.setMomentsPresetApiKey(apiKey);
+
+        final kindStr = profile.kind == ProviderKindView.openAiCompatible
+            ? 'openai_compatible'
+            : 'gemini';
+
         patch['model_preset'] = {
-          'kind': _presetKindController.text.trim(),
-          'model': _presetModelController.text.trim(),
-          'base_url': _presetBaseUrlController.text.trim().isEmpty
+          'profile_id': profile.id,
+          'kind': kindStr,
+          'model': profile.model,
+          'base_url': profile.baseUrl.trim().isEmpty
               ? null
-              : _presetBaseUrlController.text.trim(),
+              : profile.baseUrl.trim(),
           'api_key': apiKey,
-          'allow_insecure_http': _presetAllowInsecureHttp,
+          'allow_insecure_http': profile.allowInsecureHttp,
         };
       } else {
         await secureStore.saveMomentsApiKey('');
@@ -333,112 +343,148 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                   children: [
                     KeListRow(
                       title: '使用独立模型配置',
-                      subtitle: '开启后不复用对话主模型，独立配置专属接口',
+                      subtitle: '开启后不复用对话主模型，独立选择已配置的供应商模型',
                       trailing: KeSwitch(
                         value: _useCustomPreset,
-                        onChanged: (val) =>
-                            setState(() => _useCustomPreset = val),
+                        onChanged: (val) {
+                          setState(() {
+                            _useCustomPreset = val;
+                            if (val &&
+                                _selectedProfileId == null &&
+                                _profiles.isNotEmpty) {
+                              _selectedProfileId =
+                                  _profiles
+                                      .where((p) => p.isActive)
+                                      .firstOrNull
+                                      ?.id ??
+                                  _profiles.first.id;
+                            }
+                          });
+                        },
                       ),
                     ),
                     if (_useCustomPreset) ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 6,
-                        ),
-                        child: InputDecorator(
-                          decoration: const InputDecoration(
-                            labelText: '协议类型',
-                            border: OutlineInputBorder(),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: _presetKindController.text.isEmpty
-                                  ? 'openai'
-                                  : _presetKindController.text,
-                              isDense: true,
-                              items: const [
-                                DropdownMenuItem(
-                                  value: 'openai',
-                                  child: Text('OpenAI Compatible'),
+                      if (_profiles.isEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '暂无已配置的供应商模型，请先前往添加。',
+                                style: tokens.typography.subheadline.copyWith(
+                                  color: tokens.colors.textSecondary,
                                 ),
-                                DropdownMenuItem(
-                                  value: 'gemini',
-                                  child: Text('Google Gemini'),
-                                ),
-                              ],
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setState(
-                                    () => _presetKindController.text = val,
-                                  );
-                                }
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 6,
-                        ),
-                        child: TextField(
-                          controller: _presetModelController,
-                          decoration: const InputDecoration(
-                            labelText: '模型名称 (Model)',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 6,
-                        ),
-                        child: TextField(
-                          controller: _presetBaseUrlController,
-                          decoration: const InputDecoration(
-                            labelText: 'Base URL (选填)',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 6,
-                        ),
-                        child: TextField(
-                          controller: _presetApiKeyController,
-                          obscureText: _obscureApiKey,
-                          decoration: InputDecoration(
-                            labelText: 'API Key',
-                            border: const OutlineInputBorder(),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                _obscureApiKey
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
                               ),
-                              onPressed: () {
-                                setState(() {
-                                  _obscureApiKey = !_obscureApiKey;
-                                });
-                              },
-                            ),
+                              const SizedBox(height: 12),
+                              KeButton(
+                                label: '前往供应商管理',
+                                role: KeButtonRole.secondary,
+                                onPressed: () async {
+                                  await Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => ProviderProfilesPage(
+                                        core: widget.repository.core,
+                                        credentialStore:
+                                            widget.credentialStore ??
+                                            ProviderCredentialStore(),
+                                      ),
+                                    ),
+                                  );
+                                  await _loadSettings();
+                                },
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                      KeListRow(
-                        title: '允许非安全 HTTP',
-                        subtitle: '开启后支持 http:// 协议的自定义端点',
-                        trailing: KeSwitch(
-                          value: _presetAllowInsecureHttp,
-                          onChanged: (val) =>
-                              setState(() => _presetAllowInsecureHttp = val),
+                      ] else ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '选择供应商模型:',
+                                style: tokens.typography.subheadline,
+                              ),
+                              const SizedBox(height: 8),
+                              InputDecorator(
+                                decoration: const InputDecoration(
+                                  border: OutlineInputBorder(),
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                ),
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    value:
+                                        _selectedProfileId != null &&
+                                            _profiles.any(
+                                              (p) => p.id == _selectedProfileId,
+                                            )
+                                        ? _selectedProfileId
+                                        : _profiles.first.id,
+                                    isExpanded: true,
+                                    isDense: true,
+                                    items: _profiles.map((p) {
+                                      final kindLabel =
+                                          p.kind ==
+                                              ProviderKindView.openAiCompatible
+                                          ? 'OpenAI'
+                                          : 'Gemini';
+                                      return DropdownMenuItem<String>(
+                                        value: p.id,
+                                        child: Text(
+                                          '${p.displayName} ($kindLabel · ${p.model})',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      );
+                                    }).toList(),
+                                    onChanged: (val) {
+                                      if (val != null) {
+                                        setState(
+                                          () => _selectedProfileId = val,
+                                        );
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                        () {
+                          final selected = _profiles
+                              .where((p) => p.id == _selectedProfileId)
+                              .firstOrNull;
+                          if (selected == null) return const SizedBox.shrink();
+                          return Column(
+                            children: [
+                              KeListRow(
+                                title: '模型名称',
+                                subtitle: selected.model,
+                              ),
+                              KeListRow(
+                                title: '协议类型',
+                                subtitle:
+                                    selected.kind ==
+                                        ProviderKindView.openAiCompatible
+                                    ? 'OpenAI Compatible'
+                                    : 'Google Gemini',
+                              ),
+                              if (selected.baseUrl.isNotEmpty)
+                                KeListRow(
+                                  title: '接口地址',
+                                  subtitle: selected.baseUrl,
+                                ),
+                            ],
+                          );
+                        }(),
+                      ],
                     ],
                   ],
                 ),

@@ -318,7 +318,10 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (_) => MomentSettingsPage(repository: _repository),
+                  builder: (_) => MomentSettingsPage(
+                    repository: _repository,
+                    credentialStore: widget.credentialStore,
+                  ),
                 ),
               );
             },

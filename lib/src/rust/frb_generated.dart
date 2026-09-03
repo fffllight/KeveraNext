@@ -5968,14 +5968,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ProviderPresetView dco_decode_provider_preset_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return ProviderPresetView(
       kind: dco_decode_String(arr[0]),
       baseUrl: dco_decode_opt_String(arr[1]),
       apiKey: dco_decode_String(arr[2]),
       model: dco_decode_String(arr[3]),
       allowInsecureHttp: dco_decode_bool(arr[4]),
+      profileId: dco_decode_opt_String(arr[5]),
     );
   }
 
@@ -7650,12 +7651,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_apiKey = sse_decode_String(deserializer);
     var var_model = sse_decode_String(deserializer);
     var var_allowInsecureHttp = sse_decode_bool(deserializer);
+    var var_profileId = sse_decode_opt_String(deserializer);
     return ProviderPresetView(
       kind: var_kind,
       baseUrl: var_baseUrl,
       apiKey: var_apiKey,
       model: var_model,
       allowInsecureHttp: var_allowInsecureHttp,
+      profileId: var_profileId,
     );
   }
 
@@ -9179,6 +9182,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.apiKey, serializer);
     sse_encode_String(self.model, serializer);
     sse_encode_bool(self.allowInsecureHttp, serializer);
+    sse_encode_opt_String(self.profileId, serializer);
   }
 
   @protected

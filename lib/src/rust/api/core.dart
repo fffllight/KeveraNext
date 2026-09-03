@@ -1455,6 +1455,7 @@ class ProviderPresetView {
   final String apiKey;
   final String model;
   final bool allowInsecureHttp;
+  final String? profileId;
 
   const ProviderPresetView({
     required this.kind,
@@ -1462,6 +1463,7 @@ class ProviderPresetView {
     required this.apiKey,
     required this.model,
     required this.allowInsecureHttp,
+    this.profileId,
   });
 
   @override
@@ -1470,7 +1472,8 @@ class ProviderPresetView {
       baseUrl.hashCode ^
       apiKey.hashCode ^
       model.hashCode ^
-      allowInsecureHttp.hashCode;
+      allowInsecureHttp.hashCode ^
+      profileId.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1481,7 +1484,8 @@ class ProviderPresetView {
           baseUrl == other.baseUrl &&
           apiKey == other.apiKey &&
           model == other.model &&
-          allowInsecureHttp == other.allowInsecureHttp;
+          allowInsecureHttp == other.allowInsecureHttp &&
+          profileId == other.profileId;
 }
 
 class ProviderProfileInput {
