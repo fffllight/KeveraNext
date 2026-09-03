@@ -11,10 +11,15 @@ class MainActivity : FlutterActivity() {
     }
 
     private var generationPlatformChannel: GenerationPlatformChannel? = null
+    private var documentPlatformChannel: DocumentPlatformChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         generationPlatformChannel = GenerationPlatformChannel(
+            this,
+            flutterEngine.dartExecutor.binaryMessenger
+        )
+        documentPlatformChannel = DocumentPlatformChannel(
             this,
             flutterEngine.dartExecutor.binaryMessenger
         )
@@ -24,6 +29,8 @@ class MainActivity : FlutterActivity() {
         GenerationForegroundService.teardown(this)
         generationPlatformChannel?.cleanUp()
         generationPlatformChannel = null
+        documentPlatformChannel?.cleanUp()
+        documentPlatformChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -41,6 +48,13 @@ class MainActivity : FlutterActivity() {
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (documentPlatformChannel?.handleActivityResult(requestCode, resultCode, data) == true) {
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onFlutterSurfaceViewCreated(flutterSurfaceView: FlutterSurfaceView) {
