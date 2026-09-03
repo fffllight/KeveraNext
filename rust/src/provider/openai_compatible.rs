@@ -408,7 +408,7 @@ fn assistant_tool_call(call: ToolCall) -> Result<AssistantToolCall, CoreError> {
 
 fn tool_result_content(result: ToolResult) -> Result<String, CoreError> {
     match result {
-        ToolResult::Success { output } => serde_json::to_string(&output),
+        ToolResult::Success { output, .. } => serde_json::to_string(&output),
         ToolResult::Failure { error } => serde_json::to_string(&serde_json::json!({
             "error": error,
         })),
@@ -816,6 +816,7 @@ mod tests {
                         name: "echo".to_owned(),
                         result: ToolResult::Success {
                             output: serde_json::json!({"text": "hello"}),
+                            attachments: Vec::new(),
                         },
                     },
                 ],
@@ -977,6 +978,7 @@ mod tests {
             relative_path: "assets/test.png".to_owned(),
             original_file_name: None,
             created_at_ms: 0,
+            origin: crate::asset::AssetOrigin::Upload,
         };
         let resolver = std::sync::Arc::new(TestAssetResolver {
             asset,

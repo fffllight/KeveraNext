@@ -131,7 +131,11 @@ impl McpClient {
         state.status()
     }
 
-    pub(crate) async fn connect(&self, runtime: &ToolRuntime) -> Result<McpStatus, ToolError> {
+    pub(crate) async fn connect(
+        &self,
+        runtime: &ToolRuntime,
+        asset_store: &crate::asset::AssetStore,
+    ) -> Result<McpStatus, ToolError> {
         let mut state = self.state.lock().await;
         if !state.config.enabled {
             return Err(ToolError::invalid_arguments(
@@ -147,7 +151,7 @@ impl McpClient {
 
         let result = match tokio::time::timeout(
             CONNECT_TIMEOUT,
-            establish_connection(state.config.server_url.clone()),
+            establish_connection(state.config.server_url.clone(), asset_store),
         )
         .await
         {
@@ -165,15 +169,14 @@ impl McpClient {
 
         match result {
             Ok((connection, protocol_version, tool_count)) => {
-                state.tool_count = tool_count;
-                state.protocol_version = Some(protocol_version);
-                state.connection = Some(connection);
                 state.connection_state = McpConnectionState::Connected;
+                state.connection = Some(connection);
+                state.protocol_version = Some(protocol_version);
+                state.tool_count = tool_count;
+                state.error = None;
                 Ok(state.status())
             }
             Err(error) => {
-                let _ = runtime.clear_dynamic();
-                state.clear_connection();
                 state.connection_state = McpConnectionState::Error;
                 state.error = Some(error.message.clone());
                 Err(error)
@@ -197,6 +200,7 @@ impl McpClient {
 
 async fn establish_connection(
     server_url: String,
+    asset_store: &crate::asset::AssetStore,
 ) -> Result<(McpConnection, Vec<Arc<dyn Tool>>, String), ToolError> {
     let transport = StreamableHttpClientTransport::from_config(
         StreamableHttpClientTransportConfig::with_uri(server_url),
@@ -237,6 +241,7 @@ async fn establish_connection(
                     input_schema: Value::Object((*tool.input_schema).clone()),
                 },
                 peer: peer.clone(),
+                asset_store: asset_store.clone(),
             }) as Arc<dyn Tool>
         })
         .collect();
@@ -284,6 +289,7 @@ fn validate_server_url(server_url: &str, allow_insecure_http: bool) -> Result<()
 struct McpRemoteTool {
     definition: ToolDefinition,
     peer: Peer<RoleClient>,
+    asset_store: crate::asset::AssetStore,
 }
 
 impl Tool for McpRemoteTool {
@@ -294,6 +300,7 @@ impl Tool for McpRemoteTool {
     fn execute(&self, input: Value, cancellation: CancellationToken) -> ToolFuture {
         let name = self.definition.name.clone();
         let peer = self.peer.clone();
+        let asset_store = self.asset_store.clone();
         Box::pin(async move {
             let arguments = input.as_object().cloned().ok_or_else(|| {
                 ToolError::invalid_arguments(
@@ -334,14 +341,18 @@ impl Tool for McpRemoteTool {
                     ));
                 }
             };
-            map_call_response(&name, response)
+            map_call_response(&name, response, &asset_store)
         })
     }
 }
 
-fn map_call_response(name: &str, response: CallToolResponse) -> Result<ToolExecution, ToolError> {
+fn map_call_response(
+    name: &str,
+    response: CallToolResponse,
+    asset_store: &crate::asset::AssetStore,
+) -> Result<ToolExecution, ToolError> {
     match response {
-        CallToolResponse::Complete(result) => map_call_result(result),
+        CallToolResponse::Complete(result) => map_call_result(result, asset_store),
         CallToolResponse::InputRequired(_) => Err(ToolError::execution(
             "This MCP tool requires an unsupported interactive input round.",
             format!("MCP tool {name} returned input_required"),
@@ -357,7 +368,11 @@ fn map_call_response(name: &str, response: CallToolResponse) -> Result<ToolExecu
     }
 }
 
-fn map_call_result(result: rmcp::model::CallToolResult) -> Result<ToolExecution, ToolError> {
+fn map_call_result(
+    result: rmcp::model::CallToolResult,
+    asset_store: &crate::asset::AssetStore,
+) -> Result<ToolExecution, ToolError> {
+    let mut attachments = Vec::new();
     let output = if let Some(structured) = result.structured_content {
         structured
     } else {
@@ -367,13 +382,35 @@ fn map_call_result(result: rmcp::model::CallToolResult) -> Result<ToolExecution,
                 ContentBlock::Text(text) => {
                     content.push(json!({"type": "text", "text": text.text}));
                 }
-                ContentBlock::Image(_)
-                | ContentBlock::Audio(_)
+                ContentBlock::Image(image) => {
+                    use base64::Engine;
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(image.data.trim())
+                        .map_err(|e| {
+                            ToolError::execution(
+                                "Failed to decode MCP image content base64.",
+                                format!("base64 decode failed: {e}"),
+                            )
+                        })?;
+                    let attachment = crate::asset::materialize_image_bytes(asset_store, &bytes)
+                        .map_err(|e| {
+                            ToolError::execution(
+                                "Failed to materialize MCP image content.",
+                                e.debug_context,
+                            )
+                        })?;
+                    content.push(json!({
+                        "type": "text",
+                        "text": format!("[generated image: {}]", attachment.attachment_id),
+                    }));
+                    attachments.push(attachment);
+                }
+                ContentBlock::Audio(_)
                 | ContentBlock::Resource(_)
                 | ContentBlock::ResourceLink(_) => {
                     return Err(ToolError::execution(
                         "This MCP tool returned unsupported non-text content.",
-                        "MCP Image, Audio, Resource, and ResourceLink content require the future artifact pipeline",
+                        "MCP Audio, Resource, and ResourceLink content require the future artifact pipeline",
                     ));
                 }
                 _ => {
@@ -393,7 +430,10 @@ fn map_call_result(result: rmcp::model::CallToolResult) -> Result<ToolExecution,
             error: ToolError::execution(message, "MCP tools/call returned isError=true"),
         }))
     } else {
-        Ok(ToolExecution::Result(ToolResult::Success { output }))
+        Ok(ToolExecution::Result(ToolResult::Success {
+            output,
+            attachments,
+        }))
     }
 }
 
@@ -618,12 +658,15 @@ pub(crate) mod tests {
 
     #[test]
     fn input_required_and_task_results_fail_explicitly() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::asset::AssetStore::new(temp.path()).unwrap();
         let input_error = map_call_response(
             "interactive",
             CallToolResponse::InputRequired(InputRequiredResult::new(
                 None,
                 Some("state".to_owned()),
             )),
+            &store,
         )
         .unwrap_err();
         assert!(input_error.message.contains("interactive input"));
@@ -636,6 +679,7 @@ pub(crate) mod tests {
                 "2026-09-02T00:00:00Z",
                 "2026-09-02T00:00:00Z",
             ))),
+            &store,
         )
         .unwrap_err();
         assert!(task_error.message.contains("long-running task"));
@@ -650,8 +694,10 @@ pub(crate) mod tests {
             server_url: server.url.clone(),
             allow_insecure_http: true,
         });
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::asset::AssetStore::new(temp.path()).unwrap();
 
-        let status = client.connect(&runtime).await.unwrap();
+        let status = client.connect(&runtime, &store).await.unwrap();
         assert_eq!(status.state, McpConnectionState::Connected);
         assert_eq!(status.protocol_version.as_deref(), Some("2026-07-28"));
         assert_eq!(status.tool_count, 5);
@@ -666,7 +712,8 @@ pub(crate) mod tests {
                 .await
                 .unwrap(),
             ToolExecution::Result(ToolResult::Success {
-                output: json!({"answer": 42})
+                output: json!({"answer": 42}),
+                attachments: Vec::new(),
             })
         );
         assert_eq!(
@@ -680,7 +727,8 @@ pub(crate) mod tests {
             ToolExecution::Result(ToolResult::Success {
                 output: json!({
                     "content": [{"type": "text", "text": "hello"}]
-                })
+                }),
+                attachments: Vec::new(),
             })
         );
         assert!(matches!(
@@ -699,7 +747,7 @@ pub(crate) mod tests {
         assert_eq!(status.state, McpConnectionState::Disconnected);
         assert!(runtime.definitions().is_empty());
 
-        let status = client.connect(&runtime).await.unwrap();
+        let status = client.connect(&runtime, &store).await.unwrap();
         assert_eq!(status.state, McpConnectionState::Connected);
         assert_eq!(status.tool_count, 5);
         assert_eq!(runtime.definitions().len(), 5);
@@ -714,8 +762,10 @@ pub(crate) mod tests {
             server_url: server.url.clone(),
             allow_insecure_http: true,
         });
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::asset::AssetStore::new(temp.path()).unwrap();
 
-        let status = client.connect(&runtime).await.unwrap();
+        let status = client.connect(&runtime, &store).await.unwrap();
         assert_eq!(status.protocol_version.as_deref(), Some("2025-11-25"));
         assert_eq!(status.tool_count, 5);
     }
@@ -729,8 +779,10 @@ pub(crate) mod tests {
             server_url: server.url.clone(),
             allow_insecure_http: true,
         });
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::asset::AssetStore::new(temp.path()).unwrap();
 
-        let error = client.connect(&runtime).await.unwrap_err();
+        let error = client.connect(&runtime, &store).await.unwrap_err();
         assert!(error.message.contains("Duplicate tool name"));
         assert_eq!(runtime.definitions().len(), 1);
         assert_eq!(runtime.definitions()[0].name, "echo");
@@ -746,7 +798,9 @@ pub(crate) mod tests {
             server_url: server.url.clone(),
             allow_insecure_http: true,
         });
-        client.connect(&runtime).await.unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::asset::AssetStore::new(temp.path()).unwrap();
+        client.connect(&runtime, &store).await.unwrap();
         server.shutdown().await;
 
         let error = runtime
@@ -774,7 +828,9 @@ pub(crate) mod tests {
             server_url: server.url.clone(),
             allow_insecure_http: true,
         });
-        client.connect(&runtime).await.unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::asset::AssetStore::new(temp.path()).unwrap();
+        client.connect(&runtime, &store).await.unwrap();
         let cancellation = CancellationToken::new();
         let task_runtime = Arc::clone(&runtime);
         let task_cancellation = cancellation.clone();
@@ -786,5 +842,87 @@ pub(crate) mod tests {
         server.delay_started.notified().await;
         cancellation.cancel();
         assert_eq!(task.await.unwrap().unwrap(), ToolExecution::Cancelled);
+    }
+
+    const TEST_PNG_BYTES: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+
+    #[test]
+    fn mcp_image_content_materializes_to_generated_asset() {
+        use base64::Engine;
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::asset::AssetStore::new(temp.path()).unwrap();
+        let b64 = base64::engine::general_purpose::STANDARD.encode(TEST_PNG_BYTES);
+        let call_result =
+            CallToolResult::success(vec![ContentBlock::image(b64.clone(), "image/png")]);
+
+        let execution = map_call_result(call_result, &store).unwrap();
+        match execution {
+            ToolExecution::Result(ToolResult::Success {
+                output,
+                attachments,
+            }) => {
+                assert_eq!(attachments.len(), 1);
+                assert_eq!(attachments[0].mime_type, "image/png");
+                assert_eq!(attachments[0].width, 1);
+                assert_eq!(attachments[0].height, 1);
+
+                // Verify file exists in assets_dir
+                let asset_file = store
+                    .assets_dir()
+                    .join(format!("{}.png", attachments[0].attachment_id));
+                assert!(asset_file.exists());
+
+                // Verify output JSON contains summary and not raw base64
+                let output_str = output.to_string();
+                assert!(!output_str.contains(&b64));
+                assert!(output_str.contains(&format!(
+                    "[generated image: {}]",
+                    attachments[0].attachment_id
+                )));
+            }
+            other => panic!("expected ToolResult::Success, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn mcp_invalid_image_bytes_fail_with_execution_error() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::asset::AssetStore::new(temp.path()).unwrap();
+        // Invalid base64
+        let bad_b64 =
+            CallToolResult::success(vec![ContentBlock::image("invalid-base64!!", "image/png")]);
+        let err = map_call_result(bad_b64, &store).unwrap_err();
+        assert_eq!(err.kind, crate::tool::ToolErrorKind::Execution);
+
+        // Valid base64 but invalid image bytes
+        use base64::Engine;
+        let non_image_b64 = base64::engine::general_purpose::STANDARD.encode(b"not an image");
+        let bad_image =
+            CallToolResult::success(vec![ContentBlock::image(non_image_b64, "image/png")]);
+        let err = map_call_result(bad_image, &store).unwrap_err();
+        assert_eq!(err.kind, crate::tool::ToolErrorKind::Execution);
+    }
+
+    #[test]
+    fn mcp_audio_resource_still_rejected() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::asset::AssetStore::new(temp.path()).unwrap();
+        let audio = CallToolResult::success(vec![ContentBlock::audio("c29tZQ==", "audio/wav")]);
+        let err = map_call_result(audio, &store).unwrap_err();
+        assert_eq!(err.kind, crate::tool::ToolErrorKind::Execution);
+        assert_eq!(
+            err.message,
+            "This MCP tool returned unsupported non-text content."
+        );
+        assert_eq!(
+            err.debug_context,
+            "MCP Audio, Resource, and ResourceLink content require the future artifact pipeline"
+        );
     }
 }

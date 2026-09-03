@@ -61,8 +61,8 @@ impl Storage {
     pub fn persist_asset(&self, asset: &crate::asset::Asset) -> Result<(), CoreError> {
         let connection = self.lock()?;
         connection.execute(
-            "INSERT INTO assets (id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO assets (id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms, origin)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             rusqlite::params![
                 asset.id,
                 asset.mime_type,
@@ -73,6 +73,7 @@ impl Storage {
                 asset.relative_path,
                 asset.original_file_name,
                 asset.created_at_ms,
+                asset.origin.as_str(),
             ],
         )?;
         Ok(())
@@ -83,7 +84,11 @@ impl Storage {
         bytes: &[u8],
         original_file_name: Option<String>,
     ) -> Result<crate::asset::Asset, CoreError> {
-        let asset = self.asset_store.import_bytes(bytes, original_file_name)?;
+        let asset = self.asset_store.import_bytes(
+            bytes,
+            original_file_name,
+            crate::asset::AssetOrigin::Upload,
+        )?;
         self.persist_asset(&asset)?;
         Ok(asset)
     }

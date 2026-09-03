@@ -13,6 +13,22 @@ use crate::error::CoreError;
 pub const MAX_IMAGE_BYTES: u64 = 25 * 1024 * 1024; // 25 MiB
 pub const MAX_IMAGE_DIMENSION: u32 = 16384;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetOrigin {
+    Upload,
+    Generated,
+}
+
+impl AssetOrigin {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Upload => "upload",
+            Self::Generated => "generated",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asset {
     pub id: String,
@@ -24,8 +40,10 @@ pub struct Asset {
     pub relative_path: String,
     pub original_file_name: Option<String>,
     pub created_at_ms: i64,
+    pub origin: AssetOrigin,
 }
 
+#[derive(Clone, Debug)]
 pub struct AssetStore {
     root_dir: PathBuf,
     assets_dir: PathBuf,
@@ -78,6 +96,7 @@ impl AssetStore {
         &self,
         source_path: impl AsRef<Path>,
         original_file_name: Option<String>,
+        origin: AssetOrigin,
     ) -> Result<Asset, CoreError> {
         let source_path = source_path.as_ref();
         if !source_path.exists() {
@@ -189,6 +208,7 @@ impl AssetStore {
             relative_path,
             original_file_name,
             created_at_ms: now,
+            origin,
         })
     }
 
@@ -196,6 +216,7 @@ impl AssetStore {
         &self,
         bytes: &[u8],
         original_file_name: Option<String>,
+        origin: AssetOrigin,
     ) -> Result<Asset, CoreError> {
         let total_bytes = bytes.len() as u64;
         if total_bytes == 0 {
@@ -259,6 +280,7 @@ impl AssetStore {
             relative_path,
             original_file_name,
             created_at_ms: now,
+            origin,
         })
     }
 
@@ -320,6 +342,19 @@ fn sniff_image_format(path: &Path) -> Result<(&'static str, &'static str), CoreE
     Err(CoreError::invalid_input(
         "Unsupported image format. Only JPEG, PNG, WebP, and GIF images are supported.",
     ))
+}
+
+pub fn materialize_image_bytes(
+    store: &AssetStore,
+    bytes: &[u8],
+) -> Result<crate::tool::ToolAttachment, CoreError> {
+    let asset = store.import_bytes(bytes, None, AssetOrigin::Generated)?;
+    Ok(crate::tool::ToolAttachment {
+        attachment_id: asset.id,
+        mime_type: asset.mime_type,
+        width: asset.width,
+        height: asset.height,
+    })
 }
 
 #[cfg(test)]
@@ -386,7 +421,7 @@ pub(crate) mod tests {
         let src = write_test_file(temp.path(), "test.png", MIN_PNG);
 
         let asset = store
-            .import_file(&src, Some("test.png".to_owned()))
+            .import_file(&src, Some("test.png".to_owned()), AssetOrigin::Upload)
             .unwrap();
         assert_eq!(asset.mime_type, "image/png");
         assert_eq!(asset.width, 1);
@@ -408,7 +443,7 @@ pub(crate) mod tests {
         let src = write_test_file(temp.path(), "fake.jpg", MIN_PNG);
 
         let asset = store
-            .import_file(&src, Some("fake.jpg".to_owned()))
+            .import_file(&src, Some("fake.jpg".to_owned()), AssetOrigin::Upload)
             .unwrap();
         assert_eq!(asset.mime_type, "image/png");
         assert!(asset.relative_path.ends_with(".png"));
@@ -421,7 +456,7 @@ pub(crate) mod tests {
         let src = write_test_file(temp.path(), "test.jpg", MIN_JPEG);
 
         let asset = store
-            .import_file(&src, Some("test.jpg".to_owned()))
+            .import_file(&src, Some("test.jpg".to_owned()), AssetOrigin::Upload)
             .unwrap();
         assert_eq!(asset.mime_type, "image/jpeg");
         assert_eq!(asset.width, 1);
@@ -436,7 +471,7 @@ pub(crate) mod tests {
         let src = write_test_file(temp.path(), "test.webp", MIN_WEBP);
 
         let asset = store
-            .import_file(&src, Some("test.webp".to_owned()))
+            .import_file(&src, Some("test.webp".to_owned()), AssetOrigin::Upload)
             .unwrap();
         assert_eq!(asset.mime_type, "image/webp");
         assert_eq!(asset.width, 1);
@@ -451,7 +486,7 @@ pub(crate) mod tests {
         let src = write_test_file(temp.path(), "test.gif", MIN_GIF);
 
         let asset = store
-            .import_file(&src, Some("test.gif".to_owned()))
+            .import_file(&src, Some("test.gif".to_owned()), AssetOrigin::Upload)
             .unwrap();
         assert_eq!(asset.mime_type, "image/gif");
         assert_eq!(asset.width, 1);
@@ -469,7 +504,7 @@ pub(crate) mod tests {
             b"Hello, this is a plain text file.",
         );
 
-        let result = store.import_file(&src, Some("test.txt".to_owned()));
+        let result = store.import_file(&src, Some("test.txt".to_owned()), AssetOrigin::Upload);
         assert!(result.is_err());
         // Verify no orphan temp files remain in assets directory
         let files = fs::read_dir(store.assets_dir()).unwrap().count();
@@ -482,7 +517,7 @@ pub(crate) mod tests {
         let store = AssetStore::new(temp.path()).unwrap();
         let src = write_test_file(temp.path(), "empty.png", b"");
 
-        let result = store.import_file(&src, None);
+        let result = store.import_file(&src, None, AssetOrigin::Upload);
         assert!(result.is_err());
     }
 
@@ -490,7 +525,11 @@ pub(crate) mod tests {
     fn rejects_missing_file() {
         let temp = tempdir().unwrap();
         let store = AssetStore::new(temp.path()).unwrap();
-        let result = store.import_file(temp.path().join("non_existent.png"), None);
+        let result = store.import_file(
+            temp.path().join("non_existent.png"),
+            None,
+            AssetOrigin::Upload,
+        );
         assert!(result.is_err());
     }
 }

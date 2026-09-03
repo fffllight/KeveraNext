@@ -129,6 +129,7 @@ mod tests {
                         name: "echo".to_owned(),
                         result: ToolResult::Success {
                             output: json!({"secret": "tool output"}),
+                            attachments: Vec::new(),
                         },
                     },
                     MessagePart::Error {

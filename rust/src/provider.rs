@@ -160,7 +160,7 @@ impl Provider for MockProvider {
         }
         if let Some(result) = tool_result {
             let text = match result {
-                ToolResult::Success { output } => output
+                ToolResult::Success { output, .. } => output
                     .get("text")
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or("completed")

@@ -353,7 +353,11 @@ impl CoreInner {
 
         let mut imported_assets = Vec::new();
         for path in &image_paths {
-            match self.storage.asset_store().import_file(path, None) {
+            match self.storage.asset_store().import_file(
+                path,
+                None,
+                crate::asset::AssetOrigin::Upload,
+            ) {
                 Ok(asset) => imported_assets.push(asset),
                 Err(error) => {
                     for imported in imported_assets {
@@ -419,7 +423,11 @@ impl CoreInner {
         self.ensure_conversation_not_busy(&conversation_id)?;
         let mut imported_assets = Vec::new();
         for path in &new_image_paths {
-            match self.storage.asset_store().import_file(path, None) {
+            match self.storage.asset_store().import_file(
+                path,
+                None,
+                crate::asset::AssetOrigin::Upload,
+            ) {
                 Ok(asset) => imported_assets.push(asset),
                 Err(error) => {
                     for imported in imported_assets {
@@ -466,7 +474,11 @@ impl CoreInner {
         let reservation = self.reserve_conversation(&conversation_id)?;
         let mut imported_assets = Vec::new();
         for path in &new_image_paths {
-            match self.storage.asset_store().import_file(path, None) {
+            match self.storage.asset_store().import_file(
+                path,
+                None,
+                crate::asset::AssetOrigin::Upload,
+            ) {
                 Ok(asset) => imported_assets.push(asset),
                 Err(error) => {
                     for imported in imported_assets {
@@ -1129,7 +1141,7 @@ impl CoreInner {
     pub async fn connect_mcp(self: &Arc<Self>) -> Result<McpStatus, CoreError> {
         let _reservation = self.reserve_tool_runtime_mutation()?;
         self.mcp_client
-            .connect(&self.tool_runtime)
+            .connect(&self.tool_runtime, self.storage.asset_store())
             .await
             .map_err(core_tool_error)
     }
@@ -2444,6 +2456,7 @@ mod tests {
                         name: "echo".to_owned(),
                         result: ToolResult::Success {
                             output: serde_json::json!({"schema_marker": "TOOL_OUTPUT"}),
+                            attachments: Vec::new(),
                         },
                     },
                     MessagePart::Text {

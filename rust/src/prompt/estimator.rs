@@ -69,7 +69,7 @@ pub(crate) fn estimate_message_tokens(
             }
             CanonicalMessagePart::ToolResult { name, result, .. } => {
                 let result_str = match result {
-                    crate::tool::ToolResult::Success { output } => output.to_string(),
+                    crate::tool::ToolResult::Success { output, .. } => output.to_string(),
                     crate::tool::ToolResult::Failure { error } => error.message.clone(),
                 };
                 tokens += estimate_text_tokens(name)

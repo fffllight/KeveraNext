@@ -136,6 +136,7 @@ fn tool_run_lifecycle_survives_reopen() {
                 ToolRunStatus::Completed,
                 Some(&ToolResult::Success {
                     output: json!({"text": "hello"}),
+                    attachments: Vec::new(),
                 }),
             )
             .unwrap();
@@ -148,7 +149,8 @@ fn tool_run_lifecycle_survives_reopen() {
     assert_eq!(
         runs[0].result,
         Some(ToolResult::Success {
-            output: json!({"text": "hello"})
+            output: json!({"text": "hello"}),
+            attachments: Vec::new(),
         })
     );
     assert!(runs[0].completed_at_ms.is_some());
@@ -402,7 +404,11 @@ fn asset_and_images_persist_and_restore_after_reopen() {
     let storage = Storage::open(directory.path()).unwrap();
     let asset = storage
         .asset_store()
-        .import_file(&src_path, Some("photo.png".to_owned()))
+        .import_file(
+            &src_path,
+            Some("photo.png".to_owned()),
+            crate::asset::AssetOrigin::Upload,
+        )
         .unwrap();
 
     let conversation = storage.create_conversation("Chat with Image").unwrap();
@@ -487,8 +493,14 @@ fn delete_conversation_cleans_up_orphaned_asset_file_and_row() {
     fs::write(&src2, png_bytes).unwrap();
 
     let storage = Storage::open(directory.path()).unwrap();
-    let asset1 = storage.asset_store().import_file(&src1, None).unwrap();
-    let asset2 = storage.asset_store().import_file(&src2, None).unwrap();
+    let asset1 = storage
+        .asset_store()
+        .import_file(&src1, None, crate::asset::AssetOrigin::Upload)
+        .unwrap();
+    let asset2 = storage
+        .asset_store()
+        .import_file(&src2, None, crate::asset::AssetOrigin::Upload)
+        .unwrap();
 
     let conv1 = storage.create_conversation("Conv 1").unwrap();
     let conv2 = storage.create_conversation("Conv 2").unwrap();
@@ -580,6 +592,7 @@ fn truncate_primitive_cleans_up_downstream_state_and_preserves_prefix() {
             ToolRunStatus::Completed,
             Some(&ToolResult::Success {
                 output: json!({ "msg": "hi" }),
+                attachments: Vec::new(),
             }),
         )
         .unwrap();
@@ -686,9 +699,18 @@ fn edit_user_message_stage_a_retains_and_prunes_assets_correctly() {
     fs::write(&src_c, png_bytes).unwrap();
 
     let storage = Storage::open(directory.path()).unwrap();
-    let asset_a = storage.asset_store().import_file(&src_a, None).unwrap();
-    let asset_b = storage.asset_store().import_file(&src_b, None).unwrap();
-    let asset_c = storage.asset_store().import_file(&src_c, None).unwrap();
+    let asset_a = storage
+        .asset_store()
+        .import_file(&src_a, None, crate::asset::AssetOrigin::Upload)
+        .unwrap();
+    let asset_b = storage
+        .asset_store()
+        .import_file(&src_b, None, crate::asset::AssetOrigin::Upload)
+        .unwrap();
+    let asset_c = storage
+        .asset_store()
+        .import_file(&src_c, None, crate::asset::AssetOrigin::Upload)
+        .unwrap();
 
     let conv = storage.create_conversation("Assets").unwrap();
     let s = storage
@@ -2145,6 +2167,7 @@ fn phase12b_user_and_assistant_search_and_privacy_boundaries() {
             name: "order_item".to_owned(),
             result: ToolResult::Success {
                 output: json!({"status": "SECRET_TOOL_RESULT"}),
+                attachments: Vec::new(),
             },
         },
         MessagePart::Error {
@@ -3661,6 +3684,7 @@ async fn phase12c1_conversation_export_strict_privacy_boundary() {
             name: "test_tool".to_owned(),
             result: crate::tool::ToolResult::Success {
                 output: serde_json::json!({ "secret_result": tool_res_nonce }),
+                attachments: Vec::new(),
             },
         },
         MessagePart::Text {
@@ -3977,7 +4001,11 @@ async fn phase12c2_full_backup_roundtrip_restores_all_state_and_assets() {
     let stored_asset = core
         .storage
         .asset_store()
-        .import_file(&img_path, Some("sample.png".to_owned()))
+        .import_file(
+            &img_path,
+            Some("sample.png".to_owned()),
+            crate::asset::AssetOrigin::Upload,
+        )
         .unwrap();
     {
         let conn = core.storage.lock().unwrap();
@@ -4712,6 +4740,7 @@ fn album_index_backfill_rebuilds_from_existing_parts() {
             name: "calculator".to_owned(),
             result: ToolResult::Success {
                 output: serde_json::json!({"result": 42}),
+                attachments: Vec::new(),
             },
         })
         .unwrap();

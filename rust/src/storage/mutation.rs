@@ -179,13 +179,18 @@ impl Storage {
         for asset_id in retained_asset_ids {
             let asset: Option<Asset> = transaction
                 .query_row(
-                    "SELECT id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms
+                    "SELECT id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms, origin
                      FROM assets WHERE id = ?1",
                     [asset_id],
                     |row| {
                         let byte_size: i64 = row.get(2)?;
                         let width: i64 = row.get(3)?;
                         let height: i64 = row.get(4)?;
+                        let origin_str: String = row.get(9)?;
+                        let origin = match origin_str.as_str() {
+                            "generated" => crate::asset::AssetOrigin::Generated,
+                            _ => crate::asset::AssetOrigin::Upload,
+                        };
                         Ok(Asset {
                             id: row.get(0)?,
                             mime_type: row.get(1)?,
@@ -196,6 +201,7 @@ impl Storage {
                             relative_path: row.get(6)?,
                             original_file_name: row.get(7)?,
                             created_at_ms: row.get(8)?,
+                            origin,
                         })
                     },
                 )

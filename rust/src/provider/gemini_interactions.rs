@@ -473,7 +473,7 @@ fn replay_assistant(
 
 fn canonical_tool_result_value(result: &ToolResult) -> serde_json::Value {
     match result {
-        ToolResult::Success { output } => output.clone(),
+        ToolResult::Success { output, .. } => output.clone(),
         ToolResult::Failure { error } => serde_json::json!({
             "error": error.message,
         }),
@@ -1271,6 +1271,7 @@ mod tests {
                                 name: "echo".to_owned(),
                                 result: ToolResult::Success {
                                     output: serde_json::json!({"text": "hello"}),
+                                    attachments: Vec::new(),
                                 },
                             },
                         ],
@@ -1465,6 +1466,7 @@ mod tests {
             relative_path: "assets/test.jpg".to_owned(),
             original_file_name: None,
             created_at_ms: 0,
+            origin: crate::asset::AssetOrigin::Upload,
         };
         let resolver = std::sync::Arc::new(TestAssetResolver {
             asset,
@@ -1532,6 +1534,7 @@ mod tests {
             relative_path: "assets/big.jpg".to_owned(),
             original_file_name: None,
             created_at_ms: 0,
+            origin: crate::asset::AssetOrigin::Upload,
         };
         let resolver = std::sync::Arc::new(TestAssetResolver {
             asset,

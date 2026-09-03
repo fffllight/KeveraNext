@@ -26,11 +26,25 @@ pub struct ToolCall {
 
 impl Eq for ToolCall {}
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolAttachment {
+    pub attachment_id: String,
+    pub mime_type: String,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToolResult {
-    Success { output: Value },
-    Failure { error: ToolError },
+    Success {
+        output: Value,
+        #[serde(default)]
+        attachments: Vec<ToolAttachment>,
+    },
+    Failure {
+        error: ToolError,
+    },
 }
 
 impl Eq for ToolResult {}
@@ -370,6 +384,7 @@ impl Tool for EchoTool {
             }
             Ok(ToolExecution::Result(ToolResult::Success {
                 output: json!({ "text": text }),
+                attachments: Vec::new(),
             }))
         })
     }
@@ -396,7 +411,8 @@ mod tests {
                 .execute(&call(json!({"text": "hello"})), CancellationToken::new())
                 .await,
             Ok(ToolExecution::Result(ToolResult::Success {
-                output: json!({"text": "hello"})
+                output: json!({"text": "hello"}),
+                attachments: Vec::new(),
             }))
         );
     }
