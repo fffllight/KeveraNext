@@ -19,6 +19,11 @@ class ChatTimeline extends StatelessWidget {
     required this.onRegenerate,
     required this.onRetry,
     required this.onDelete,
+    this.onQuote,
+    this.core,
+    this.characterName,
+    this.characterAssetId,
+    this.tokenUsageText,
     this.highlightedMessageId,
     super.key,
   });
@@ -38,6 +43,11 @@ class ChatTimeline extends StatelessWidget {
   final ValueChanged<MessageView> onRegenerate;
   final ValueChanged<MessageView> onRetry;
   final ValueChanged<MessageView> onDelete;
+  final ValueChanged<String>? onQuote;
+  final KeveraCore? core;
+  final String? characterName;
+  final String? characterAssetId;
+  final String? tokenUsageText;
 
   int? _findLastAssistantIndex() {
     for (int i = messages.length - 1; i >= 0; i--) {
@@ -76,9 +86,9 @@ class ChatTimeline extends StatelessWidget {
       controller: scrollController,
       padding: EdgeInsets.fromLTRB(12, topPadding, 12, 16),
       itemCount: messages.length,
-
       itemBuilder: (context, index) {
         final message = messages[index];
+        final isLastAssistant = index == lastAssistantIndex;
         return MessageBubble(
           key: ValueKey(message.id),
           message: message,
@@ -89,8 +99,14 @@ class ChatTimeline extends StatelessWidget {
           liveToolState: liveToolState,
           liveError: liveError,
           actionsEnabled: actionsEnabled,
-          isLastAssistantMessage: index == lastAssistantIndex,
+          isLastAssistantMessage: isLastAssistant,
           isHighlighted: message.id == highlightedMessageId,
+          core: core,
+          characterName: characterName,
+          characterAssetId: characterAssetId,
+          tokenUsageText: (isLastAssistant || message.id == liveAssistantId)
+              ? tokenUsageText
+              : null,
           onEdit: message.role == MessageRoleView.user
               ? () => onEdit(message)
               : null,
@@ -101,6 +117,7 @@ class ChatTimeline extends StatelessWidget {
               ? () => onRetry(message)
               : null,
           onDelete: () => onDelete(message),
+          onQuote: onQuote,
         );
       },
     );

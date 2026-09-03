@@ -1,6 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:kevera_next/chat/widgets/character_avatar.dart';
+import 'package:kevera_next/chat/widgets/ke_markdown.dart';
 import 'package:kevera_next/chat/widgets/reasoning_drawer.dart';
 import 'package:kevera_next/chat/widgets/tool_run_card.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -16,6 +19,7 @@ class MessageBubbleForTesting extends StatelessWidget {
     this.onRegenerate,
     this.onRetry,
     this.onDelete,
+    this.onQuote,
     super.key,
   });
 
@@ -26,6 +30,7 @@ class MessageBubbleForTesting extends StatelessWidget {
   final VoidCallback? onRegenerate;
   final VoidCallback? onRetry;
   final VoidCallback? onDelete;
+  final ValueChanged<String>? onQuote;
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +48,7 @@ class MessageBubbleForTesting extends StatelessWidget {
       onRegenerate: onRegenerate,
       onRetry: onRetry,
       onDelete: onDelete,
+      onQuote: onQuote,
     );
   }
 }
@@ -62,7 +68,12 @@ class MessageBubble extends StatelessWidget {
     this.onRegenerate,
     this.onRetry,
     this.onDelete,
+    this.onQuote,
     this.isHighlighted = false,
+    this.core,
+    this.characterName,
+    this.characterAssetId,
+    this.tokenUsageText,
     super.key,
   });
 
@@ -79,18 +90,38 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onRegenerate;
   final VoidCallback? onRetry;
   final VoidCallback? onDelete;
+  final ValueChanged<String>? onQuote;
   final bool isHighlighted;
+  final KeveraCore? core;
+  final String? characterName;
+  final String? characterAssetId;
+  final String? tokenUsageText;
+
+  String _extractText() {
+    final buffer = StringBuffer();
+    for (final part in message.parts) {
+      if (part.kind == MessagePartKindView.text && part.text != null) {
+        buffer.writeln(part.text);
+      }
+    }
+    if (message.id == liveAssistantId && liveText.isNotEmpty) {
+      buffer.writeln(liveText);
+    }
+    return buffer.toString().trim();
+  }
 
   bool get _hasActions {
     if (!actionsEnabled) return false;
     final isUser = message.role == MessageRoleView.user;
     if (isUser) {
-      return onEdit != null || onDelete != null;
+      return onEdit != null || onDelete != null || _extractText().isNotEmpty;
     } else {
       if (message.status == MessageStatusView.complete) {
-        return onRegenerate != null || onDelete != null;
+        return onRegenerate != null ||
+            onDelete != null ||
+            _extractText().isNotEmpty;
       } else {
-        return onRetry != null || onDelete != null;
+        return onRetry != null || onDelete != null || _extractText().isNotEmpty;
       }
     }
   }
@@ -99,6 +130,7 @@ class MessageBubble extends StatelessWidget {
     if (!actionsEnabled) return;
     final tokens = context.keTokens;
     final isUser = message.role == MessageRoleView.user;
+    final extracted = _extractText();
 
     showModalBottomSheet<void>(
       context: context,
@@ -119,6 +151,31 @@ class MessageBubble extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (extracted.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.copy_outlined),
+                    title: const Text('Copy text'),
+                    onTap: () {
+                      Navigator.of(bottomSheetContext).pop();
+                      Clipboard.setData(ClipboardData(text: extracted));
+                      HapticFeedback.lightImpact();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Copied to clipboard'),
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                    },
+                  ),
+                if (extracted.isNotEmpty && onQuote != null)
+                  ListTile(
+                    leading: const Icon(Icons.reply_outlined),
+                    title: const Text('Quote reply'),
+                    onTap: () {
+                      Navigator.of(bottomSheetContext).pop();
+                      onQuote?.call(extracted);
+                    },
+                  ),
                 if (isUser && onEdit != null)
                   ListTile(
                     leading: const Icon(Icons.edit_outlined),
@@ -198,11 +255,7 @@ class MessageBubble extends StatelessWidget {
         ReasoningDrawer(text: liveReasoning, isLive: true),
       if (isLive && liveToolName != null && liveToolState != null)
         ToolRunCard(name: liveToolName!, isLive: true),
-      if (isLive && liveText.isNotEmpty)
-        SelectableText(
-          liveText,
-          style: tokens.typography.body.copyWith(color: colors.textPrimary),
-        ),
+      if (isLive && liveText.isNotEmpty) KeMarkdown(data: liveText),
       if (isLive && liveError != null) _ErrorPart(text: liveError!),
       if (isLive &&
           liveReasoning.isEmpty &&
@@ -293,7 +346,42 @@ class MessageBubble extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (!isUser) ...[
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CharacterAvatar(
+                      core: core,
+                      assetId: characterAssetId,
+                      name: characterName ?? 'Assistant',
+                      isAssistant: true,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      characterName ?? 'Assistant',
+                      style: tokens.typography.caption.copyWith(
+                        color: colors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: tokens.spacing.xs),
+              ],
               ...parts,
+              if (tokenUsageText != null &&
+                  tokenUsageText!.isNotEmpty &&
+                  !isUser) ...[
+                SizedBox(height: tokens.spacing.xs),
+                Text(
+                  tokenUsageText!,
+                  style: tokens.typography.caption.copyWith(
+                    color: colors.textTertiary,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
               if (!isLive && _hasActions)
                 Align(
                   alignment: Alignment.centerRight,
@@ -323,12 +411,7 @@ class MessageBubble extends StatelessWidget {
     final tokens = context.keTokens;
 
     return switch (part.kind) {
-      MessagePartKindView.text => SelectableText(
-        part.text ?? '',
-        style: tokens.typography.body.copyWith(
-          color: tokens.colors.textPrimary,
-        ),
-      ),
+      MessagePartKindView.text => KeMarkdown(data: part.text ?? ''),
       MessagePartKindView.nativeReasoning ||
       MessagePartKindView.taggedDraft => ReasoningDrawer(text: part.text ?? ''),
       MessagePartKindView.error => _ErrorPart(text: part.text ?? 'Error'),
@@ -359,18 +442,13 @@ class MessageBubble extends StatelessWidget {
         ),
       ),
       MessagePartKindView.toolCall ||
-      MessagePartKindView.toolResult => ToolRunCard(
-        name: part.name ?? 'Tool',
-        parameters: part.reference,
-        result: part.text,
-      ),
+      MessagePartKindView.toolResult => const SizedBox.shrink(),
     };
   }
 
   Widget _buildImagePart(BuildContext context, MessagePartView part) {
-    final ref = part.reference;
     final tokens = context.keTokens;
-
+    final ref = part.reference;
     if (ref != null && File(ref).existsSync()) {
       return Padding(
         padding: EdgeInsets.only(bottom: tokens.spacing.sm),
@@ -400,10 +478,7 @@ class _ImageUnavailablePart extends StatelessWidget {
     final colors = tokens.colors;
 
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: tokens.spacing.md,
-        vertical: tokens.spacing.sm,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       margin: EdgeInsets.only(bottom: tokens.spacing.sm),
       decoration: BoxDecoration(
         color: colors.danger.withValues(alpha: 0.1),
@@ -413,7 +488,7 @@ class _ImageUnavailablePart extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(Icons.broken_image_outlined, size: 18, color: colors.danger),
-          SizedBox(width: tokens.spacing.xs),
+          const SizedBox(width: 6),
           Text(
             'Image unavailable',
             style: tokens.typography.caption.copyWith(color: colors.danger),
@@ -431,9 +506,35 @@ class _ErrorPart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: TextStyle(color: Theme.of(context).colorScheme.error),
+    final tokens = context.keTokens;
+    final colors = tokens.colors;
+
+    return Container(
+      margin: EdgeInsets.only(bottom: tokens.spacing.sm),
+      padding: EdgeInsets.all(tokens.spacing.sm),
+      decoration: BoxDecoration(
+        color: colors.danger.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(tokens.radii.control),
+        border: Border.all(
+          color: colors.danger.withValues(alpha: 0.3),
+          width: 0.5,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, size: 16, color: colors.danger),
+          SizedBox(width: tokens.spacing.sm),
+          Expanded(
+            child: Text(
+              text,
+              style: tokens.typography.caption.copyWith(
+                color: colors.danger,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
