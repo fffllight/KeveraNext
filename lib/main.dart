@@ -110,6 +110,18 @@ class _RetainedAsset {
   final String displayPath;
 }
 
+class _PendingSubmission {
+  const _PendingSubmission({
+    required this.draftText,
+    required this.draftImagePaths,
+    this.wasEditing = false,
+  });
+
+  final String draftText;
+  final List<String> draftImagePaths;
+  final bool wasEditing;
+}
+
 class ChatPage extends StatefulWidget {
   const ChatPage({
     required this.core,
@@ -150,6 +162,7 @@ class _ChatPageState extends State<ChatPage> {
   List<_RetainedAsset> _retainedAssets = [];
   bool _loading = true;
   bool _generating = false;
+  _PendingSubmission? _pendingSubmission;
   final _presentationProjector = const GenerationPresentationProjector();
   GenerationPresentation? _currentPresentation;
   int _projectionEpoch = 0;
@@ -470,11 +483,19 @@ class _ChatPageState extends State<ChatPage> {
         if (!mounted || projectionEpoch != _projectionEpoch) {
           return;
         }
+        final pending = _pendingSubmission;
+        _pendingSubmission = null;
         setState(() {
           _generating = false;
           _liveError = error is CoreError
               ? error.userMessage
               : 'Could not continue generation.';
+          if (pending != null && _composer.text.isEmpty) {
+            _composer.text = pending.draftText;
+            _pendingImagePaths
+              ..clear()
+              ..addAll(pending.draftImagePaths);
+          }
         });
       },
     );
@@ -493,6 +514,10 @@ class _ChatPageState extends State<ChatPage> {
         _generating) {
       return;
     }
+    _pendingSubmission = _PendingSubmission(
+      draftText: text,
+      draftImagePaths: imagePaths,
+    );
     _composer.clear();
     _pendingImagePaths.clear();
     _composerFocus.requestFocus();
@@ -550,6 +575,11 @@ class _ChatPageState extends State<ChatPage> {
         );
         return;
       }
+      _pendingSubmission = _PendingSubmission(
+        draftText: text,
+        draftImagePaths: newImagePaths,
+        wasEditing: true,
+      );
       _cancelEditing();
       final projectionEpoch = ++_projectionEpoch;
       unawaited(
@@ -936,6 +966,7 @@ class _ChatPageState extends State<ChatPage> {
           started: (generationId, assistantMessageId) {
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
+            _pendingSubmission = null;
             shouldReloadMessages = true;
           },
           textDelta: (generationId, assistantMessageId, delta) {
