@@ -611,7 +611,13 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
          CREATE TABLE IF NOT EXISTS album_hidden_assets (
            asset_id TEXT PRIMARY KEY,
            hidden_at_ms INTEGER NOT NULL
-         );",
+         );
+         CREATE TABLE IF NOT EXISTS album_favorite_assets (
+           asset_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+           favorited_at_ms INTEGER NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_album_favorite_assets_favorited_at
+           ON album_favorite_assets(favorited_at_ms DESC);",
     )?;
 
     // Backfill message_attachments from existing message_parts:

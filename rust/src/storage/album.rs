@@ -23,6 +23,7 @@ pub struct AlbumPhoto {
     pub width: u32,
     pub height: u32,
     pub byte_size: u64,
+    pub is_favorite: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -106,6 +107,68 @@ impl Storage {
         Ok(buckets)
     }
 
+    pub fn album_favorite_bucket(
+        &self,
+        include_uploads: bool,
+    ) -> Result<Option<AlbumBucket>, CoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "WITH ranked_favorites AS (
+                SELECT
+                    ma.attachment_id AS asset_id,
+                    m.created_at_ms AS taken_at_ms,
+                    fav.favorited_at_ms AS favorited_at_ms,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY ma.attachment_id
+                        ORDER BY m.created_at_ms ASC, m.id ASC
+                    ) AS rn_asset
+                FROM album_favorite_assets fav
+                JOIN message_attachments ma ON ma.attachment_id = fav.asset_id
+                JOIN messages m ON m.id = ma.message_id
+                JOIN assets a ON a.id = ma.attachment_id
+                LEFT JOIN album_hidden_assets h ON h.asset_id = ma.attachment_id
+                WHERE h.asset_id IS NULL
+                  AND ma.part_kind = 'image'
+                  AND (?1 = 1 OR a.origin = 'generated')
+            ),
+            deduped_favorites AS (
+                SELECT
+                    asset_id,
+                    taken_at_ms,
+                    favorited_at_ms,
+                    ROW_NUMBER() OVER (
+                        ORDER BY favorited_at_ms DESC, taken_at_ms DESC, asset_id DESC
+                    ) AS rn_latest
+                FROM ranked_favorites
+                WHERE rn_asset = 1
+            )
+            SELECT
+                COUNT(*) AS photo_count,
+                MAX(taken_at_ms) AS latest_photo_at_ms,
+                (SELECT asset_id FROM deduped_favorites WHERE rn_latest = 1) AS cover_asset_id
+            FROM deduped_favorites",
+        )?;
+        let mut rows = statement.query([include_uploads as i64])?;
+        if let Some(row) = rows.next()? {
+            let photo_count: i64 = row.get(0)?;
+            if photo_count == 0 {
+                return Ok(None);
+            }
+            let latest_photo_at_ms: i64 = row.get(1)?;
+            let cover_asset_id: Option<String> = row.get(2)?;
+            if let Some(cover_asset_id) = cover_asset_id {
+                return Ok(Some(AlbumBucket {
+                    character_id: Some("__favorites__".to_owned()),
+                    character_name: "收藏夹".to_owned(),
+                    cover_asset_id,
+                    photo_count: photo_count as u32,
+                    latest_photo_at_ms,
+                }));
+            }
+        }
+        Ok(None)
+    }
+
     pub fn album_photos(
         &self,
         character_id: Option<&str>,
@@ -123,6 +186,7 @@ impl Storage {
                     a.width AS width,
                     a.height AS height,
                     a.byte_size AS byte_size,
+                    (fav.asset_id IS NOT NULL) AS is_favorite,
                     ROW_NUMBER() OVER (
                         PARTITION BY ma.attachment_id
                         ORDER BY m.created_at_ms ASC, m.id ASC
@@ -132,6 +196,7 @@ impl Storage {
                 JOIN conversations c ON c.id = ma.conversation_id
                 JOIN assets a ON a.id = ma.attachment_id
                 LEFT JOIN album_hidden_assets h ON h.asset_id = ma.attachment_id
+                LEFT JOIN album_favorite_assets fav ON fav.asset_id = ma.attachment_id
                 WHERE h.asset_id IS NULL
                   AND ma.part_kind = 'image'
                   AND (?2 = 1 OR a.origin = 'generated')
@@ -145,7 +210,8 @@ impl Storage {
                 origin,
                 width,
                 height,
-                byte_size
+                byte_size,
+                is_favorite
             FROM ranked_photos
             WHERE rn = 1
             ORDER BY taken_at_ms DESC, asset_id DESC",
@@ -159,6 +225,7 @@ impl Storage {
             let width: i64 = row.get(5)?;
             let height: i64 = row.get(6)?;
             let byte_size: i64 = row.get(7)?;
+            let is_favorite: bool = row.get(8)?;
             Ok(AlbumPhoto {
                 asset_id,
                 conversation_id,
@@ -168,6 +235,7 @@ impl Storage {
                 width: width as u32,
                 height: height as u32,
                 byte_size: byte_size as u64,
+                is_favorite,
             })
         })?;
         let mut photos = Vec::new();
@@ -175,6 +243,101 @@ impl Storage {
             photos.push(row?);
         }
         Ok(photos)
+    }
+
+    pub fn album_favorite_photos(
+        &self,
+        include_uploads: bool,
+    ) -> Result<Vec<AlbumPhoto>, CoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "WITH ranked_photos AS (
+                SELECT
+                    ma.attachment_id AS asset_id,
+                    ma.conversation_id AS conversation_id,
+                    ma.message_id AS message_id,
+                    m.created_at_ms AS taken_at_ms,
+                    fav.favorited_at_ms AS favorited_at_ms,
+                    a.origin AS origin,
+                    a.width AS width,
+                    a.height AS height,
+                    a.byte_size AS byte_size,
+                    1 AS is_favorite,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY ma.attachment_id
+                        ORDER BY m.created_at_ms ASC, m.id ASC
+                    ) AS rn
+                FROM album_favorite_assets fav
+                JOIN message_attachments ma ON ma.attachment_id = fav.asset_id
+                JOIN messages m ON m.id = ma.message_id
+                JOIN assets a ON a.id = ma.attachment_id
+                LEFT JOIN album_hidden_assets h ON h.asset_id = ma.attachment_id
+                WHERE h.asset_id IS NULL
+                  AND ma.part_kind = 'image'
+                  AND (?1 = 1 OR a.origin = 'generated')
+            )
+            SELECT
+                asset_id,
+                conversation_id,
+                message_id,
+                taken_at_ms,
+                origin,
+                width,
+                height,
+                byte_size,
+                is_favorite
+            FROM ranked_photos
+            WHERE rn = 1
+            ORDER BY favorited_at_ms DESC, taken_at_ms DESC, asset_id DESC",
+        )?;
+        let rows = statement.query_map([include_uploads as i64], |row| {
+            let asset_id: String = row.get(0)?;
+            let conversation_id: String = row.get(1)?;
+            let message_id: String = row.get(2)?;
+            let taken_at_ms: i64 = row.get(3)?;
+            let origin: String = row.get(4)?;
+            let width: i64 = row.get(5)?;
+            let height: i64 = row.get(6)?;
+            let byte_size: i64 = row.get(7)?;
+            let is_favorite: bool = row.get(8)?;
+            Ok(AlbumPhoto {
+                asset_id,
+                conversation_id,
+                message_id,
+                taken_at_ms,
+                origin,
+                width: width as u32,
+                height: height as u32,
+                byte_size: byte_size as u64,
+                is_favorite,
+            })
+        })?;
+        let mut photos = Vec::new();
+        for row in rows {
+            photos.push(row?);
+        }
+        Ok(photos)
+    }
+
+    pub fn set_album_asset_favorite(
+        &self,
+        asset_id: &str,
+        favorite: bool,
+    ) -> Result<(), CoreError> {
+        let connection = self.lock()?;
+        if favorite {
+            let now = now_ms()?;
+            connection.execute(
+                "INSERT OR REPLACE INTO album_favorite_assets(asset_id, favorited_at_ms) VALUES (?1, ?2)",
+                params![asset_id, now],
+            )?;
+        } else {
+            connection.execute(
+                "DELETE FROM album_favorite_assets WHERE asset_id = ?1",
+                [asset_id],
+            )?;
+        }
+        Ok(())
     }
 
     pub fn set_album_asset_hidden(&self, asset_id: &str, hidden: bool) -> Result<(), CoreError> {

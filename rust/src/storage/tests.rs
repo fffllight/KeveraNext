@@ -5381,6 +5381,116 @@ fn album_hiding_filters_out_assets_across_buckets_and_photos() {
 }
 
 #[test]
+fn album_favorite_assets_and_queries() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let char_alice = storage.create_character("Alice", "system").unwrap();
+    let char_bob = storage.create_character("Bob", "system").unwrap();
+    let asset1 = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("alice.png".to_owned()))
+        .unwrap();
+    let asset2 = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("bob.png".to_owned()))
+        .unwrap();
+
+    let conv_a = storage.create_conversation("Chat A").unwrap();
+    storage
+        .update_conversation_profile(
+            &conv_a.id,
+            Some(&char_alice.id),
+            None,
+            &conv_a.prompt_preset_id,
+        )
+        .unwrap();
+    let s1 = storage
+        .start_generation(&conv_a.id, "1", std::slice::from_ref(&asset1), "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    let conv_b = storage.create_conversation("Chat B").unwrap();
+    storage
+        .update_conversation_profile(
+            &conv_b.id,
+            Some(&char_bob.id),
+            None,
+            &conv_b.prompt_preset_id,
+        )
+        .unwrap();
+    let s2 = storage
+        .start_generation(&conv_b.id, "2", std::slice::from_ref(&asset2), "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s2.generation_id,
+            &s2.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    // Initially: no favorites
+    assert!(storage.album_favorite_bucket(true).unwrap().is_none());
+    let fav_photos = storage.album_favorite_photos(true).unwrap();
+    assert!(fav_photos.is_empty());
+
+    // Favorite asset1 (Alice)
+    storage.set_album_asset_favorite(&asset1.id, true).unwrap();
+
+    let fav_bucket = storage.album_favorite_bucket(true).unwrap().unwrap();
+    assert_eq!(fav_bucket.photo_count, 1);
+    assert_eq!(fav_bucket.cover_asset_id, asset1.id);
+    assert_eq!(fav_bucket.character_name, "收藏夹");
+
+    let fav_photos = storage.album_favorite_photos(true).unwrap();
+    assert_eq!(fav_photos.len(), 1);
+    assert_eq!(fav_photos[0].asset_id, asset1.id);
+    assert!(fav_photos[0].is_favorite);
+
+    // Regular character query should report is_favorite = true
+    let alice_photos = storage.album_photos(Some(&char_alice.id), true).unwrap();
+    assert_eq!(alice_photos.len(), 1);
+    assert!(alice_photos[0].is_favorite);
+
+    let bob_photos = storage.album_photos(Some(&char_bob.id), true).unwrap();
+    assert_eq!(bob_photos.len(), 1);
+    assert!(!bob_photos[0].is_favorite);
+
+    // Favorite asset2 (Bob)
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    storage.set_album_asset_favorite(&asset2.id, true).unwrap();
+
+    let fav_bucket = storage.album_favorite_bucket(true).unwrap().unwrap();
+    assert_eq!(fav_bucket.photo_count, 2);
+    // asset2 was favorited later, so it is the cover
+    assert_eq!(fav_bucket.cover_asset_id, asset2.id);
+
+    let fav_photos = storage.album_favorite_photos(true).unwrap();
+    assert_eq!(fav_photos.len(), 2);
+    assert_eq!(fav_photos[0].asset_id, asset2.id);
+    assert_eq!(fav_photos[1].asset_id, asset1.id);
+
+    // Hiding asset2 should remove it from favorites view
+    storage.set_album_asset_hidden(&asset2.id, true).unwrap();
+    let fav_bucket = storage.album_favorite_bucket(true).unwrap().unwrap();
+    assert_eq!(fav_bucket.photo_count, 1);
+    assert_eq!(fav_bucket.cover_asset_id, asset1.id);
+
+    // Unfavorite asset1
+    storage.set_album_asset_favorite(&asset1.id, false).unwrap();
+    assert!(storage.album_favorite_bucket(true).unwrap().is_none());
+}
+
+#[test]
 fn album_backfill_scanner_materializes_legacy_tool_call_images() {
     use base64::Engine;
     let directory = tempfile::tempdir().unwrap();
