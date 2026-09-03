@@ -17,33 +17,19 @@ Future<void> main() async {
       dataDirectory: dataDirectory.path,
       enableDebugTools: kDebugMode,
     );
-    final credentialStore = ProviderCredentialStore();
+    final credentialStore = ProviderProfileCredentialStore();
     try {
-      final selected = await credentialStore.readSelectedKind();
-      final saved = await credentialStore.read(selected);
-      if (saved != null) {
-        switch (selected) {
-          case StoredProviderKind.openAiCompatible:
-            await core.configureOpenAiCompatible(
-              baseUrl: saved.baseUrl,
-              apiKey: saved.apiKey,
-              model: saved.model,
-              allowInsecureHttp: saved.allowInsecureHttp,
-            );
-          case StoredProviderKind.gemini:
-            await core.configureGemini(
-              apiKey: saved.apiKey,
-              model: saved.model,
-            );
-          case StoredProviderKind.mock:
-            break;
-        }
-        if (saved.contextWindowTokens != null &&
-            saved.responseReserveTokens != null) {
-          await core.configurePromptBudget(
-            contextWindowTokens: BigInt.from(saved.contextWindowTokens!),
-            responseReserveTokens: BigInt.from(saved.responseReserveTokens!),
-          );
+      await credentialStore.migrateLegacyCredentialsIfPresent(core);
+      final profiles = await core.listProviderProfiles();
+      final active = profiles.where((p) => p.isActive).firstOrNull;
+      if (active != null) {
+        final key = await credentialStore.readApiKey(active.id);
+        if (key != null && key.isNotEmpty) {
+          try {
+            await core.activateProviderProfile(id: active.id, apiKey: key);
+          } on Object {
+            // Profile activation failure on boot should not prevent access to local conversations.
+          }
         }
       }
       try {

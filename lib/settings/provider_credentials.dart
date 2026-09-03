@@ -1,50 +1,58 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
 
-enum StoredProviderKind { mock, openAiCompatible, gemini }
-
-class StoredProviderConfig {
-  const StoredProviderConfig({
-    required this.kind,
-    required this.baseUrl,
-    required this.apiKey,
-    required this.model,
-    this.allowInsecureHttp = false,
-    this.contextWindowTokens,
-    this.responseReserveTokens,
-  });
-
-  final StoredProviderKind kind;
-  final String baseUrl;
-  final String apiKey;
-  final String model;
-  final bool allowInsecureHttp;
-  final int? contextWindowTokens;
-  final int? responseReserveTokens;
-}
-
-class ProviderCredentialStore {
-  ProviderCredentialStore({FlutterSecureStorage? storage})
+class ProviderProfileCredentialStore {
+  ProviderProfileCredentialStore({FlutterSecureStorage? storage})
     : _storage = storage ?? const FlutterSecureStorage();
 
-  static const defaultOpenAiBaseUrl = 'https://gcli.ggchan.dev';
-  static const defaultOpenAiModel = 'gemini-3.5-flash-search';
-  static const defaultGeminiModel = 'gemini-3.7-flash';
+  static const _profileApiKeyPrefix = 'profile.';
+  static const _profileApiKeySuffix = '.api_key';
+  static const _momentsApiKeyKey = 'kevera.moments.preset_api_key';
+  static const _migrationDoneKey = 'kevera.migration.provider_profiles_v1_done';
 
-  static const _selectedKindKey = 'selected_provider_kind';
-  static const _openAiBaseUrlKey = 'openai_compatible_base_url';
-  static const _openAiApiKeyKey = 'openai_compatible_api_key';
-  static const _openAiModelKey = 'openai_compatible_model';
-  static const _openAiAllowInsecureHttpKey =
+  // Legacy keys for migration
+  static const _legacySelectedKindKey = 'selected_provider_kind';
+  static const _legacyOpenAiBaseUrlKey = 'openai_compatible_base_url';
+  static const _legacyOpenAiApiKeyKey = 'openai_compatible_api_key';
+  static const _legacyOpenAiModelKey = 'openai_compatible_model';
+  static const _legacyOpenAiAllowInsecureHttpKey =
       'openai_compatible_allow_insecure_http';
-  static const _openAiContextWindowKey = 'openai_compatible_context_window';
-  static const _openAiResponseReserveKey = 'openai_compatible_response_reserve';
-  static const _geminiApiKeyKey = 'gemini_api_key';
-  static const _geminiModelKey = 'gemini_model';
-  static const _geminiContextWindowKey = 'gemini_context_window';
-  static const _geminiResponseReserveKey = 'gemini_response_reserve';
-  static const _momentsApiKeyKey = 'moments_preset_api_key';
+  static const _legacyOpenAiContextWindowKey =
+      'openai_compatible_context_window';
+  static const _legacyOpenAiResponseReserveKey =
+      'openai_compatible_response_reserve';
+  static const _legacyGeminiApiKeyKey = 'gemini_api_key';
+  static const _legacyGeminiModelKey = 'gemini_model';
+  static const _legacyGeminiContextWindowKey = 'gemini_context_window';
+  static const _legacyGeminiResponseReserveKey = 'gemini_response_reserve';
+  static const _legacyMomentsApiKeyKey = 'moments_preset_api_key';
 
   final FlutterSecureStorage _storage;
+
+  static String _apiKeyKey(String profileId) =>
+      '$_profileApiKeyPrefix$profileId$_profileApiKeySuffix';
+
+  Future<String?> readApiKey(String profileId) async {
+    final key = _apiKeyKey(profileId);
+    final val = await _storage.read(key: key);
+    final trimmed = val?.trim();
+    return (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+  }
+
+  Future<void> writeApiKey(String profileId, String apiKey) async {
+    final key = _apiKeyKey(profileId);
+    final trimmed = apiKey.trim();
+    if (trimmed.isEmpty) {
+      await _storage.delete(key: key);
+    } else {
+      await _storage.write(key: key, value: trimmed);
+    }
+  }
+
+  Future<void> deleteApiKey(String profileId) async {
+    final key = _apiKeyKey(profileId);
+    await _storage.delete(key: key);
+  }
 
   Future<void> saveMomentsApiKey(String apiKey) {
     if (apiKey.trim().isEmpty) {
@@ -54,138 +62,129 @@ class ProviderCredentialStore {
   }
 
   Future<String?> getMomentsApiKey() async {
-    final val = await _storage.read(key: _momentsApiKeyKey);
+    var val = await _storage.read(key: _momentsApiKeyKey);
+    if (val == null || val.trim().isEmpty) {
+      val = await _storage.read(key: _legacyMomentsApiKeyKey);
+      if (val != null && val.trim().isNotEmpty) {
+        await _storage.write(key: _momentsApiKeyKey, value: val.trim());
+        await _storage.delete(key: _legacyMomentsApiKeyKey);
+      }
+    }
     final trimmed = val?.trim();
     return (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
   }
 
-  Future<StoredProviderKind> readSelectedKind() async {
-    final values = await _storage.readAll();
-    return switch (values[_selectedKindKey]) {
-      'openai_compatible' => StoredProviderKind.openAiCompatible,
-      'gemini' => StoredProviderKind.gemini,
-      'mock' => StoredProviderKind.mock,
-      _ when _openAiConfig(values) != null =>
-        StoredProviderKind.openAiCompatible,
-      _ => StoredProviderKind.mock,
-    };
-  }
-
-  Future<StoredProviderConfig?> read(StoredProviderKind kind) async {
-    final values = await _storage.readAll();
-    return switch (kind) {
-      StoredProviderKind.openAiCompatible => _openAiConfig(values),
-      StoredProviderKind.gemini => _geminiConfig(values),
-      StoredProviderKind.mock => null,
-    };
-  }
-
-  Future<void> write(StoredProviderConfig config) async {
-    switch (config.kind) {
-      case StoredProviderKind.openAiCompatible:
-        await _storage.write(key: _openAiBaseUrlKey, value: config.baseUrl);
-        await _storage.write(key: _openAiApiKeyKey, value: config.apiKey);
-        await _storage.write(key: _openAiModelKey, value: config.model);
-        await _storage.write(
-          key: _openAiAllowInsecureHttpKey,
-          value: config.allowInsecureHttp ? 'true' : 'false',
-        );
-        if (config.contextWindowTokens != null) {
-          await _storage.write(
-            key: _openAiContextWindowKey,
-            value: config.contextWindowTokens.toString(),
-          );
-        } else {
-          await _storage.delete(key: _openAiContextWindowKey);
-        }
-        if (config.responseReserveTokens != null) {
-          await _storage.write(
-            key: _openAiResponseReserveKey,
-            value: config.responseReserveTokens.toString(),
-          );
-        } else {
-          await _storage.delete(key: _openAiResponseReserveKey);
-        }
-      case StoredProviderKind.gemini:
-        await _storage.write(key: _geminiApiKeyKey, value: config.apiKey);
-        await _storage.write(key: _geminiModelKey, value: config.model);
-        if (config.contextWindowTokens != null) {
-          await _storage.write(
-            key: _geminiContextWindowKey,
-            value: config.contextWindowTokens.toString(),
-          );
-        } else {
-          await _storage.delete(key: _geminiContextWindowKey);
-        }
-        if (config.responseReserveTokens != null) {
-          await _storage.write(
-            key: _geminiResponseReserveKey,
-            value: config.responseReserveTokens.toString(),
-          );
-        } else {
-          await _storage.delete(key: _geminiResponseReserveKey);
-        }
-      case StoredProviderKind.mock:
-        break;
+  Future<void> migrateLegacyCredentialsIfPresent(KeveraCore core) async {
+    final migrationDone = await _storage.read(key: _migrationDoneKey);
+    if (migrationDone == 'true') {
+      return;
     }
-    await select(config.kind);
-  }
 
-  Future<void> select(StoredProviderKind kind) {
-    return _storage.write(key: _selectedKindKey, value: _encodedKind(kind));
-  }
+    final all = await _storage.readAll();
 
-  StoredProviderConfig? _openAiConfig(Map<String, String> values) {
-    final baseUrl = values[_openAiBaseUrlKey]?.trim() ?? '';
-    final apiKey = values[_openAiApiKeyKey]?.trim() ?? '';
-    final model = values[_openAiModelKey]?.trim() ?? '';
-    if (baseUrl.isEmpty || apiKey.isEmpty || model.isEmpty) {
-      return null;
+    final openAiKey = all[_legacyOpenAiApiKeyKey]?.trim();
+    final openAiUrl = all[_legacyOpenAiBaseUrlKey]?.trim();
+    final openAiModel = all[_legacyOpenAiModelKey]?.trim();
+    final openAiInsecure = all[_legacyOpenAiAllowInsecureHttpKey] == 'true';
+    final openAiWindow = int.tryParse(all[_legacyOpenAiContextWindowKey] ?? '');
+    final openAiReserve = int.tryParse(
+      all[_legacyOpenAiResponseReserveKey] ?? '',
+    );
+
+    final geminiKey = all[_legacyGeminiApiKeyKey]?.trim();
+    final geminiModel = all[_legacyGeminiModelKey]?.trim();
+    final geminiWindow = int.tryParse(all[_legacyGeminiContextWindowKey] ?? '');
+    final geminiReserve = int.tryParse(
+      all[_legacyGeminiResponseReserveKey] ?? '',
+    );
+
+    final selectedKind = all[_legacySelectedKindKey]?.trim();
+
+    String? openAiProfileId;
+    if (openAiKey != null &&
+        openAiKey.isNotEmpty &&
+        openAiUrl != null &&
+        openAiUrl.isNotEmpty) {
+      final input = ProviderProfileInput(
+        displayName: 'Migrated OpenAI',
+        kind: ProviderKindView.openAiCompatible,
+        baseUrl: openAiUrl,
+        model: (openAiModel != null && openAiModel.isNotEmpty)
+            ? openAiModel
+            : 'default',
+        allowInsecureHttp: openAiInsecure,
+        contextWindowTokens: (openAiWindow != null && openAiReserve != null)
+            ? BigInt.from(openAiWindow)
+            : null,
+        responseReserveTokens: (openAiWindow != null && openAiReserve != null)
+            ? BigInt.from(openAiReserve)
+            : null,
+      );
+      final view = await core.createProviderProfile(input: input);
+      openAiProfileId = view.id;
+      await writeApiKey(view.id, openAiKey);
     }
-    final allowInsecureHttp = values[_openAiAllowInsecureHttpKey] == 'true';
-    final contextWindowTokens = int.tryParse(
-      values[_openAiContextWindowKey] ?? '',
-    );
-    final responseReserveTokens = int.tryParse(
-      values[_openAiResponseReserveKey] ?? '',
-    );
-    return StoredProviderConfig(
-      kind: StoredProviderKind.openAiCompatible,
-      baseUrl: baseUrl,
-      apiKey: apiKey,
-      model: model,
-      allowInsecureHttp: allowInsecureHttp,
-      contextWindowTokens: contextWindowTokens,
-      responseReserveTokens: responseReserveTokens,
-    );
-  }
 
-  StoredProviderConfig? _geminiConfig(Map<String, String> values) {
-    final apiKey = values[_geminiApiKeyKey]?.trim() ?? '';
-    final model = values[_geminiModelKey]?.trim() ?? '';
-    if (apiKey.isEmpty || model.isEmpty) {
-      return null;
+    String? geminiProfileId;
+    if (geminiKey != null && geminiKey.isNotEmpty) {
+      final input = ProviderProfileInput(
+        displayName: 'Migrated Gemini',
+        kind: ProviderKindView.gemini,
+        baseUrl: '',
+        model: (geminiModel != null && geminiModel.isNotEmpty)
+            ? geminiModel
+            : 'gemini-2.0-flash',
+        allowInsecureHttp: false,
+        contextWindowTokens: (geminiWindow != null && geminiReserve != null)
+            ? BigInt.from(geminiWindow)
+            : null,
+        responseReserveTokens: (geminiWindow != null && geminiReserve != null)
+            ? BigInt.from(geminiReserve)
+            : null,
+      );
+      final view = await core.createProviderProfile(input: input);
+      geminiProfileId = view.id;
+      await writeApiKey(view.id, geminiKey);
     }
-    final contextWindowTokens = int.tryParse(
-      values[_geminiContextWindowKey] ?? '',
-    );
-    final responseReserveTokens = int.tryParse(
-      values[_geminiResponseReserveKey] ?? '',
-    );
-    return StoredProviderConfig(
-      kind: StoredProviderKind.gemini,
-      baseUrl: '',
-      apiKey: apiKey,
-      model: model,
-      allowInsecureHttp: false,
-      contextWindowTokens: contextWindowTokens,
-      responseReserveTokens: responseReserveTokens,
-    );
-  }
 
-  String _encodedKind(StoredProviderKind kind) => switch (kind) {
-    StoredProviderKind.mock => 'mock',
-    StoredProviderKind.openAiCompatible => 'openai_compatible',
-    StoredProviderKind.gemini => 'gemini',
-  };
+    if (selectedKind == 'openai_compatible' &&
+        openAiProfileId != null &&
+        openAiKey != null) {
+      await core.activateProviderProfile(
+        id: openAiProfileId,
+        apiKey: openAiKey,
+      );
+    } else if (selectedKind == 'gemini' &&
+        geminiProfileId != null &&
+        geminiKey != null) {
+      await core.activateProviderProfile(
+        id: geminiProfileId,
+        apiKey: geminiKey,
+      );
+    }
+
+    // Migrate moments key if present
+    final legacyMomentsKey = all[_legacyMomentsApiKeyKey]?.trim();
+    if (legacyMomentsKey != null && legacyMomentsKey.isNotEmpty) {
+      await _storage.write(key: _momentsApiKeyKey, value: legacyMomentsKey);
+    }
+
+    // Clean up legacy keys
+    await _storage.delete(key: _legacySelectedKindKey);
+    await _storage.delete(key: _legacyOpenAiBaseUrlKey);
+    await _storage.delete(key: _legacyOpenAiApiKeyKey);
+    await _storage.delete(key: _legacyOpenAiModelKey);
+    await _storage.delete(key: _legacyOpenAiAllowInsecureHttpKey);
+    await _storage.delete(key: _legacyOpenAiContextWindowKey);
+    await _storage.delete(key: _legacyOpenAiResponseReserveKey);
+    await _storage.delete(key: _legacyGeminiApiKeyKey);
+    await _storage.delete(key: _legacyGeminiModelKey);
+    await _storage.delete(key: _legacyGeminiContextWindowKey);
+    await _storage.delete(key: _legacyGeminiResponseReserveKey);
+    await _storage.delete(key: _legacyMomentsApiKeyKey);
+
+    await _storage.write(key: _migrationDoneKey, value: 'true');
+  }
 }
+
+typedef ProviderCredentialStore = ProviderProfileCredentialStore;

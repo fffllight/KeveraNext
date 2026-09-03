@@ -1,88 +1,107 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+
+class FakeMigrationCore implements KeveraCore {
+  final List<ProviderProfileInput> createdProfiles = [];
+  final List<String> activatedIds = [];
+  int _idSeq = 1;
+
+  @override
+  Future<ProviderProfileView> createProviderProfile({
+    required ProviderProfileInput input,
+  }) async {
+    createdProfiles.add(input);
+    final id = 'prof-${_idSeq++}';
+    return ProviderProfileView(
+      id: id,
+      displayName: input.displayName,
+      kind: input.kind,
+      baseUrl: input.baseUrl,
+      model: input.model,
+      allowInsecureHttp: input.allowInsecureHttp,
+      contextWindowTokens: input.contextWindowTokens,
+      responseReserveTokens: input.responseReserveTokens,
+      position: 0,
+      isActive: false,
+      createdAtMs: 0,
+      updatedAtMs: 0,
+    );
+  }
+
+  @override
+  Future<ProviderSummaryView> activateProviderProfile({
+    required String id,
+    required String apiKey,
+  }) async {
+    activatedIds.add(id);
+    return const ProviderSummaryView(
+      kind: ProviderKindView.openAiCompatible,
+      model: 'test-model',
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
+  test('per-profile API keys can be written, read, and deleted', () async {
+    final store = ProviderProfileCredentialStore();
+    await store.writeApiKey('p1', 'key-1');
+    await store.writeApiKey('p2', 'key-2');
+
+    expect(await store.readApiKey('p1'), 'key-1');
+    expect(await store.readApiKey('p2'), 'key-2');
+
+    await store.deleteApiKey('p1');
+    expect(await store.readApiKey('p1'), isNull);
+    expect(await store.readApiKey('p2'), 'key-2');
+  });
+
   test(
-    'keeps OpenAI and Gemini credentials isolated across selection',
+    'moments preset API key is stored and retrieved independently',
     () async {
-      final store = ProviderCredentialStore();
-      await store.write(
-        const StoredProviderConfig(
-          kind: StoredProviderKind.openAiCompatible,
-          baseUrl: 'https://openai.example/v1',
-          apiKey: 'invalid-openai-test-key',
-          model: 'openai-test-model',
-        ),
-      );
-      await store.write(
-        const StoredProviderConfig(
-          kind: StoredProviderKind.gemini,
-          baseUrl: '',
-          apiKey: 'invalid-gemini-test-key',
-          model: 'gemini-test-model',
-        ),
-      );
+      final store = ProviderProfileCredentialStore();
+      await store.saveMomentsApiKey('moments-secret-key');
+      expect(await store.getMomentsApiKey(), 'moments-secret-key');
 
-      expect(await store.readSelectedKind(), StoredProviderKind.gemini);
-      expect(
-        (await store.read(StoredProviderKind.openAiCompatible))?.apiKey,
-        'invalid-openai-test-key',
-      );
-      expect(
-        (await store.read(StoredProviderKind.gemini))?.apiKey,
-        'invalid-gemini-test-key',
-      );
-
-      await store.select(StoredProviderKind.mock);
-      expect(await store.readSelectedKind(), StoredProviderKind.mock);
-      expect(
-        (await store.read(StoredProviderKind.gemini))?.model,
-        'gemini-test-model',
-      );
+      await store.saveMomentsApiKey('');
+      expect(await store.getMomentsApiKey(), isNull);
     },
   );
 
-  test(
-    'restores a legacy OpenAI configuration when selection is absent',
-    () async {
-      FlutterSecureStorage.setMockInitialValues({
-        'openai_compatible_base_url': 'https://legacy.example/v1',
-        'openai_compatible_api_key': 'invalid-legacy-test-key',
-        'openai_compatible_model': 'legacy-model',
-      });
-      final store = ProviderCredentialStore();
+  test('migrates legacy credentials, activates selected profile, and is idempotent', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'selected_provider_kind': 'openai_compatible',
+      'openai_compatible_base_url': 'https://api.openai.com/v1',
+      'openai_compatible_api_key': 'sk-legacy-openai',
+      'openai_compatible_model': 'gpt-4o',
+      'gemini_api_key': 'sk-legacy-gemini',
+      'gemini_model': 'gemini-1.5-flash',
+      'moments_preset_api_key': 'moments-legacy-key',
+    });
 
-      expect(
-        await store.readSelectedKind(),
-        StoredProviderKind.openAiCompatible,
-      );
-      expect(
-        (await store.read(StoredProviderKind.openAiCompatible))?.model,
-        'legacy-model',
-      );
-    },
-  );
+    final store = ProviderProfileCredentialStore();
+    final core = FakeMigrationCore();
 
-  test('persists and restores prompt budget tokens for provider', () async {
-    final store = ProviderCredentialStore();
-    await store.write(
-      const StoredProviderConfig(
-        kind: StoredProviderKind.openAiCompatible,
-        baseUrl: 'https://openai.example/v1',
-        apiKey: 'test-key',
-        model: 'test-model',
-        contextWindowTokens: 128000,
-        responseReserveTokens: 4096,
-      ),
-    );
+    await store.migrateLegacyCredentialsIfPresent(core);
 
-    final config = await store.read(StoredProviderKind.openAiCompatible);
-    expect(config?.contextWindowTokens, 128000);
-    expect(config?.responseReserveTokens, 4096);
+    expect(core.createdProfiles.length, 2);
+    expect(core.activatedIds.length, 1);
+    expect(core.activatedIds.first, 'prof-1');
+
+    expect(await store.readApiKey('prof-1'), 'sk-legacy-openai');
+    expect(await store.readApiKey('prof-2'), 'sk-legacy-gemini');
+    expect(await store.getMomentsApiKey(), 'moments-legacy-key');
+
+    // Calling migration again does nothing
+    await store.migrateLegacyCredentialsIfPresent(core);
+    expect(core.createdProfiles.length, 2);
   });
 }
