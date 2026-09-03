@@ -1,6 +1,3 @@
-// Functions and constants will be consumed across Task 2 (budget) and Task 5 (assembler).
-#![allow(dead_code)]
-
 use crate::provider::{CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole};
 
 /// Conservative constant for a single image attachment in tokens.

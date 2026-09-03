@@ -295,3 +295,34 @@ git commit -m "docs: record Phase 15 prompt engine v2 validation results"
 **依赖链**：Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8（严格顺序；Task 4 起依赖 Task 1 的估算器与 Task 2 的错误变体）。
 
 **已知外部依赖**：Phase 14（CCv3 interop）与本计划无代码交集（其 `rust/src/card/` 纯解析层 vs 本计划 `rust/src/prompt/` + schema 扩展），可并行开发；schema 迁移函数都遵循探测式幂等风格，合并顺序无冲突面。
+
+---
+
+## 实施后修订记录（2026-09-03 评审 + 修复轮）
+
+Phase 15 主体实现随 `853dd8e..d02d516` 系列提交落地。实现与计划的关键差异与本轮修复如下，供后续 phase 决策参考。
+
+### 评审问答轮的四个设计决策（已全部按此实施）
+
+1. **图片计费**：`IMAGE_TOKEN_ESTIMATE = 1024`（各主流视觉模型单图消耗的上界量级），不依赖 `width/height`（canonical 部件中为 `Option`，按尺寸计费不可靠）。
+2. **当前输入边界**：三条生成路径均以显式 `user_message_id` 归强制项（`StartedGeneration` 透出；regenerate 路径复用 stage_a 已解析的 ID），位置推断仅作回退。旧"投影时跳过该消息"语义保持仅测试使用，生产路径恒传 `None` 给投影。
+3. **预算归属**：按 Provider 分桶存储（`StoredProviderConfig.contextWindowTokens/responseReserveTokens`），启动 / 保存 / 会话内切换三处回放 `configurePromptBudget`。
+4. **编辑器交互**：紧凑卡片 + 弹窗编辑（锚点/模块统一 `ReorderableListView`）。
+
+### 与计划的偏差（有意为之，已记录）
+
+- **triggers 语义**：计划原文为 ST 式生成类型门控（normal/continue/impersonate…）；实现改为**关键词触发**（对当前轮用户输入做大小写不敏感的子串匹配，空列表 = 恒触发）——语义上更接近迷你 World Info，且 `project.md` 已如实记录为 "trigger words"。原 `_generation_kind` 死参数已在评审修复轮删除；若未来需要生成类型门控，应作为模块的独立字段引入而非复用 triggers。
+- **同 (depth, role) 合并**：计划吸收 ST 合并语义；实现为逐模块独立消息（更可预期，token 成本略高）。如需合并属后续优化。
+
+### 评审修复轮（8 项，全部完成）
+
+| # | 级别 | 修复 |
+|---|---|---|
+| 1 | 🔴 | in-chat 模块注入排序改以 layout 表为唯一权威（旧 `position` 列仅作缺失回退） |
+| 2 | 🔴 | `system` / `chat_history` 锚点不可禁用：存储层 toggle 拒绝（禁用方向）+ schema 自愈迁移 + UI 锁图标 |
+| 3 | 🟡 | 触发词匹配大小写不敏感（输入与触发词双侧 lowercase） |
+| 4 | 🟡 | 删除 `_generation_kind` 死参数及其调用链（偏差记录见上） |
+| 5 | 🟡 | 预算截断透出到 prompt 预览：inspection 新增 `HistoryTruncation` source，预览页渲染琥珀色横幅（位于最旧保留消息之前） |
+| 6 | 🟢 | 移除 estimator / budget 模块残留的 `#![allow(dead_code)]` |
+| 7 | 🟢 | 深度上限 64：存储 add/update 写入校验 + UI 钳制（`MAX_INJECTION_DEPTH` 常量单一来源） |
+| 8 | 🟢 | 本计划与审计报告入库跟踪（git），偏差与决策全部留痕 |

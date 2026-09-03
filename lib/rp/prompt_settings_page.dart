@@ -508,6 +508,9 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
     );
   }
 
+  bool _isMandatoryAnchor(String entryId) =>
+      entryId == 'system' || entryId == 'chat_history';
+
   Widget _buildLayoutCard(PromptLayoutEntryView entry, int index) {
     if (entry.entryKind == LayoutEntryKindView.anchor) {
       return _buildAnchorCard(entry, index);
@@ -570,10 +573,19 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        leading: Switch(
-          value: entry.enabled,
-          onChanged: (val) => _toggleLayoutEntry(entry, val),
-        ),
+        leading: _isMandatoryAnchor(entry.entryId)
+            ? Tooltip(
+                message: 'Required anchor — cannot be disabled',
+                child: Icon(
+                  Icons.lock_outline,
+                  size: 20,
+                  color: Theme.of(context).hintColor,
+                ),
+              )
+            : Switch(
+                value: entry.enabled,
+                onChanged: (val) => _toggleLayoutEntry(entry, val),
+              ),
         title: Row(
           children: [
             Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -1167,7 +1179,7 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
                     labelText: 'Injection depth',
-                    hintText: 'e.g. 4 (turns from end of history)',
+                    hintText: 'e.g. 4 (turns from end, 0-64)',
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -1219,7 +1231,7 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                       content: _content.text,
                       role: _role,
                       placement: _placement,
-                      injectionDepth: depth < 0 ? 0 : depth,
+                      injectionDepth: depth.clamp(0, 64).toInt(),
                       triggers: triggers,
                     ),
                   );

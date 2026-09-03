@@ -395,7 +395,6 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
-            "normal",
         )
     }
 
@@ -517,7 +516,6 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
-            "edit_regenerate",
         )
     }
 
@@ -553,7 +551,6 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
-            "regenerate",
         )
     }
 
@@ -589,7 +586,6 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
-            "regenerate",
         )
     }
 
@@ -623,7 +619,6 @@ impl CoreInner {
         provider_model: String,
         sink: Arc<dyn EventSink>,
         reservation: ConversationReservation,
-        generation_kind: &'static str,
     ) -> Result<String, CoreError> {
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
@@ -632,12 +627,7 @@ impl CoreInner {
             let continuations = self
                 .storage
                 .load_provider_continuations(&conversation_id, provider_name)?;
-            let prompt = self.assemble_prompt(
-                &conversation_id,
-                "",
-                user_message_id.as_deref(),
-                generation_kind,
-            )?;
+            let prompt = self.assemble_prompt(&conversation_id, "", user_message_id.as_deref())?;
             Ok::<_, CoreError>((continuations, prompt))
         })();
         let (continuations, prompt) = match prepared {
@@ -748,7 +738,7 @@ impl CoreInner {
         conversation_id: &str,
         current_user_input: &str,
     ) -> Result<Vec<PromptInspectionEntry>, CoreError> {
-        self.assemble_prompt(conversation_id, current_user_input.trim(), None, "normal")
+        self.assemble_prompt(conversation_id, current_user_input.trim(), None)
             .map(|assembly| assembly.inspection)
     }
 
@@ -767,7 +757,6 @@ impl CoreInner {
         conversation_id: &str,
         current_user_input: &str,
         current_user_message_id: Option<&str>,
-        _generation_kind: &str,
     ) -> Result<PromptAssembly, CoreError> {
         let configuration = self.storage.resolve_prompt_configuration(conversation_id)?;
         let messages = self.storage.load_messages(conversation_id)?;
@@ -802,17 +791,54 @@ impl CoreInner {
                     &history_messages,
                     remaining,
                 );
-                let mut final_messages = budgeted.kept;
+                let crate::prompt::budget::BudgetedHistory {
+                    kept,
+                    dropped_message_count,
+                    dropped_estimated_tokens,
+                } = budgeted;
+                let mut final_messages = kept;
                 if let Some(current_msg) = current_turn_msg {
                     final_messages.push(current_msg);
                 }
-                Ok(PromptAssembler::assemble(
+                let mut assembly = PromptAssembler::assemble(
                     &configuration,
                     crate::context_projection::ProjectedConversation {
                         messages: final_messages,
                     },
                     current_user_input,
-                ))
+                );
+                if dropped_message_count > 0 {
+                    // Surface the truncation boundary in the inspection list:
+                    // right before the oldest kept history entry (or, when all
+                    // history was dropped, before the current user input).
+                    let entry = PromptInspectionEntry {
+                        role: crate::provider::CanonicalMessageRole::System,
+                        source: crate::prompt::PromptSource::HistoryTruncation {
+                            dropped_message_count: dropped_message_count as u32,
+                            dropped_estimated_tokens,
+                        },
+                        content: format!(
+                            "已截断 {dropped_message_count} 条最旧历史消息（估算 {dropped_estimated_tokens} tokens）"
+                        ),
+                    };
+                    let insert_at = assembly
+                        .inspection
+                        .iter()
+                        .position(|candidate| {
+                            matches!(
+                                candidate.source,
+                                crate::prompt::PromptSource::Conversation { .. }
+                            )
+                        })
+                        .or_else(|| {
+                            assembly.inspection.iter().position(|candidate| {
+                                matches!(candidate.source, crate::prompt::PromptSource::CurrentUser)
+                            })
+                        })
+                        .unwrap_or(assembly.inspection.len());
+                    assembly.inspection.insert(insert_at, entry);
+                }
+                Ok(assembly)
             }
         }
     }
@@ -2112,7 +2138,7 @@ mod tests {
             .unwrap();
 
         let assembly = core
-            .assemble_prompt(&conversation_id, "current user", None, "normal")
+            .assemble_prompt(&conversation_id, "current user", None)
             .unwrap();
         let rendered = assembly
             .inspection
@@ -2140,7 +2166,7 @@ mod tests {
     fn provider_switch_does_not_change_prompt_assembly() {
         let (_directory, core, conversation_id) = test_core();
         let mock = core
-            .assemble_prompt(&conversation_id, "same input", None, "normal")
+            .assemble_prompt(&conversation_id, "same input", None)
             .unwrap()
             .messages;
         core.configure_open_ai_compatible(
@@ -2151,13 +2177,13 @@ mod tests {
         )
         .unwrap();
         let openai = core
-            .assemble_prompt(&conversation_id, "same input", None, "normal")
+            .assemble_prompt(&conversation_id, "same input", None)
             .unwrap()
             .messages;
         core.configure_gemini("test-secret".to_owned(), "gemini-model".to_owned())
             .unwrap();
         let gemini = core
-            .assemble_prompt(&conversation_id, "same input", None, "normal")
+            .assemble_prompt(&conversation_id, "same input", None)
             .unwrap()
             .messages;
 
@@ -5214,9 +5240,7 @@ mod tests {
             .start_generation(&conversation_id, "msg2", &[], "mock")
             .unwrap();
 
-        let full_assembly = core
-            .assemble_prompt(&conversation_id, "", None, "normal")
-            .unwrap();
+        let full_assembly = core.assemble_prompt(&conversation_id, "", None).unwrap();
         let full_count = full_assembly.messages.len();
 
         // 3. Configure a tight budget that truncates oldest message
@@ -5227,25 +5251,73 @@ mod tests {
 
         core.configure_prompt_budget(Some(mandatory + 10 + 2), Some(10))
             .unwrap();
-        let truncated_assembly = core
-            .assemble_prompt(&conversation_id, "", None, "normal")
-            .unwrap();
+        let truncated_assembly = core.assemble_prompt(&conversation_id, "", None).unwrap();
         assert!(truncated_assembly.messages.len() < full_count);
+
+        // The inspection list surfaces the truncation boundary exactly once,
+        // positioned before the oldest kept conversation entry.
+        let truncation_entries: Vec<&PromptInspectionEntry> = truncated_assembly
+            .inspection
+            .iter()
+            .filter(|entry| {
+                matches!(
+                    entry.source,
+                    crate::prompt::PromptSource::HistoryTruncation { .. }
+                )
+            })
+            .collect();
+        assert_eq!(truncation_entries.len(), 1, "one truncation marker");
+        match &truncation_entries[0].source {
+            crate::prompt::PromptSource::HistoryTruncation {
+                dropped_message_count,
+                dropped_estimated_tokens,
+            } => {
+                assert!(*dropped_message_count >= 1);
+                assert!(*dropped_estimated_tokens > 0);
+                assert!(truncation_entries[0].content.contains("已截断"));
+            }
+            other => panic!("unexpected source: {other:?}"),
+        }
+        let first_truncation_index = truncated_assembly
+            .inspection
+            .iter()
+            .position(|entry| {
+                matches!(
+                    entry.source,
+                    crate::prompt::PromptSource::HistoryTruncation { .. }
+                )
+            })
+            .unwrap();
+        let first_conversation_index = truncated_assembly
+            .inspection
+            .iter()
+            .position(|entry| {
+                matches!(
+                    entry.source,
+                    crate::prompt::PromptSource::Conversation { .. }
+                )
+            })
+            .expect("kept history present");
+        assert!(first_truncation_index < first_conversation_index);
 
         // 4. Over-budget mandatory fails generation
         core.configure_prompt_budget(Some(mandatory + 10 - 1), Some(10))
             .unwrap();
-        let err = core.assemble_prompt(&conversation_id, "", None, "normal");
+        let err = core.assemble_prompt(&conversation_id, "", None);
         assert!(err.is_err());
         let err = err.unwrap_err();
         assert_eq!(err.kind, CoreErrorKind::InvalidInput);
         assert!(err.user_message.contains("超出上下文预算"));
 
-        // 5. Unset budget restores full history
+        // 5. Unset budget restores full history and drops the truncation marker
         core.configure_prompt_budget(None, None).unwrap();
-        let restored_assembly = core
-            .assemble_prompt(&conversation_id, "", None, "normal")
-            .unwrap();
+        let restored_assembly = core.assemble_prompt(&conversation_id, "", None).unwrap();
         assert_eq!(restored_assembly.messages.len(), full_count);
+        assert!(restored_assembly.inspection.iter().all(|entry| {
+            !matches!(
+                entry.source,
+                crate::prompt::PromptSource::HistoryTruncation { .. }
+            )
+        }));
     }
 }

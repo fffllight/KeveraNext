@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use crate::{
     error::CoreError, prompt::estimator::estimate_canonical_message_tokens,
     provider::CanonicalMessage,

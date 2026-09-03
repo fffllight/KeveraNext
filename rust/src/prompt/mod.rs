@@ -10,6 +10,22 @@ use crate::{
 
 pub(crate) const DEFAULT_SYSTEM_PROMPT: &str = "You are a helpful assistant.";
 
+/// Upper bound for in-chat injection depth (parse and UI clamp).
+/// Deliberately a small constant instead of SillyTavern's 10000
+/// (audit `docs/sillytavern_prompt_manager_audit.md` §16.2.6).
+pub(crate) const MAX_INJECTION_DEPTH: u32 = 64;
+
+/// Validates an in-chat injection depth on the write path so corrupted or
+/// oversized values never reach the assembler.
+pub(crate) fn validate_injection_depth(depth: u32) -> Result<(), crate::error::CoreError> {
+    if depth > MAX_INJECTION_DEPTH {
+        return Err(crate::error::CoreError::invalid_input(format!(
+            "Injection depth must not exceed {MAX_INJECTION_DEPTH}."
+        )));
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExampleDialogueRole {
@@ -162,10 +178,18 @@ pub(crate) enum PromptSource {
     Character,
     Persona,
     Scenario,
-    Custom { name: String },
+    Custom {
+        name: String,
+    },
     ExampleDialogue,
-    Conversation { message_id: String },
+    Conversation {
+        message_id: String,
+    },
     CurrentUser,
+    HistoryTruncation {
+        dropped_message_count: u32,
+        dropped_estimated_tokens: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -193,11 +217,11 @@ impl PromptAssembler {
         let mut inspection = Vec::new();
 
         let trigger_context = if !current_user_input.trim().is_empty() {
-            current_user_input.trim().to_string()
+            current_user_input.trim().to_lowercase()
         } else if let Some(last) = projected.messages.last()
             && last.role == CanonicalMessageRole::User
         {
-            render_parts(&last.parts)
+            render_parts(&last.parts).to_lowercase()
         } else {
             String::new()
         };
@@ -206,9 +230,10 @@ impl PromptAssembler {
             if m.triggers.is_empty() {
                 true
             } else {
-                m.triggers
-                    .iter()
-                    .any(|t| !t.trim().is_empty() && trigger_context.contains(t.trim()))
+                m.triggers.iter().any(|t| {
+                    let needle = t.trim().to_lowercase();
+                    !needle.is_empty() && trigger_context.contains(&needle)
+                })
             }
         };
 
@@ -219,7 +244,32 @@ impl PromptAssembler {
                 m.enabled && m.placement == PromptModulePlacement::InChat && is_triggered(m)
             })
             .collect();
-        in_chat_modules.sort_by_key(|m| (m.order, m.id.as_str()));
+        // Layout is the single ordering authority: rank in-chat modules by their
+        // position in the sorted layout list, falling back to the legacy
+        // (order, id) key for modules missing from the layout table.
+        let layout_module_rank: std::collections::HashMap<&str, usize> = {
+            let mut module_entries: Vec<&PromptLayoutEntry> = configuration
+                .layout
+                .iter()
+                .filter(|entry| entry.entry_kind == LayoutEntryKind::Module)
+                .collect();
+            module_entries.sort_by_key(|entry| entry.position);
+            module_entries
+                .iter()
+                .enumerate()
+                .map(|(rank, entry)| (entry.entry_id.as_str(), rank))
+                .collect()
+        };
+        in_chat_modules.sort_by_key(|m| {
+            (
+                layout_module_rank
+                    .get(m.id.as_str())
+                    .copied()
+                    .unwrap_or(usize::MAX),
+                m.order,
+                m.id.as_str(),
+            )
+        });
 
         let mut chat_messages: Vec<(CanonicalMessage, Option<String>)> =
             projected.messages.into_iter().map(|m| (m, None)).collect();
@@ -1044,6 +1094,128 @@ mod tests {
                 "msg3",
                 "msg4",
             ]
+        );
+    }
+
+    #[test]
+    fn in_chat_injection_follows_layout_order_over_legacy_order() {
+        // Legacy `order` puts module "z_first" after "a_second"; the layout
+        // table is the single ordering authority and must win.
+        let configuration = PromptConfiguration {
+            system_prompt: String::new(),
+            character: None,
+            persona: None,
+            scenario: String::new(),
+            example_dialogue: vec![],
+            custom_modules: vec![
+                CustomPromptModule {
+                    id: "z_first".to_owned(),
+                    name: "ZFirst".to_owned(),
+                    content: "Injected from ZFirst".to_owned(),
+                    enabled: true,
+                    order: 9,
+                    role: PromptModuleRole::System,
+                    placement: PromptModulePlacement::InChat,
+                    injection_depth: 1,
+                    triggers: vec![],
+                },
+                CustomPromptModule {
+                    id: "a_second".to_owned(),
+                    name: "ASecond".to_owned(),
+                    content: "Injected from ASecond".to_owned(),
+                    enabled: true,
+                    order: 0,
+                    role: PromptModuleRole::System,
+                    placement: PromptModulePlacement::InChat,
+                    injection_depth: 1,
+                    triggers: vec![],
+                },
+            ],
+            layout: vec![
+                PromptLayoutEntry {
+                    entry_kind: LayoutEntryKind::Anchor,
+                    entry_id: "system".to_owned(),
+                    position: 0,
+                    enabled: true,
+                },
+                PromptLayoutEntry {
+                    entry_kind: LayoutEntryKind::Module,
+                    entry_id: "z_first".to_owned(),
+                    position: 1,
+                    enabled: true,
+                },
+                PromptLayoutEntry {
+                    entry_kind: LayoutEntryKind::Module,
+                    entry_id: "a_second".to_owned(),
+                    position: 2,
+                    enabled: true,
+                },
+            ],
+        };
+
+        let projected = ProjectedConversation {
+            messages: vec![
+                text(CanonicalMessageRole::User, "msg1"),
+                text(CanonicalMessageRole::Assistant, "msg2"),
+            ],
+        };
+
+        let assembly = PromptAssembler::assemble(&configuration, projected, "");
+        let contents = assembly
+            .messages
+            .iter()
+            .map(|m| render_parts(&m.parts))
+            .collect::<Vec<_>>();
+
+        let z_index = contents
+            .iter()
+            .position(|c| c.contains("Injected from ZFirst"))
+            .expect("ZFirst injected");
+        let a_index = contents
+            .iter()
+            .position(|c| c.contains("Injected from ASecond"))
+            .expect("ASecond injected");
+        assert!(
+            z_index < a_index,
+            "layout position must beat legacy order: {contents:?}"
+        );
+    }
+
+    #[test]
+    fn trigger_matching_is_case_insensitive() {
+        let configuration = PromptConfiguration {
+            system_prompt: String::new(),
+            character: None,
+            persona: None,
+            scenario: String::new(),
+            example_dialogue: vec![],
+            custom_modules: vec![CustomPromptModule {
+                id: "trig".to_owned(),
+                name: "Sword Lore".to_owned(),
+                content: "Legendary blade".to_owned(),
+                enabled: true,
+                order: 0,
+                role: PromptModuleRole::System,
+                placement: PromptModulePlacement::Relative,
+                injection_depth: 4,
+                triggers: vec!["SWORD".to_owned()],
+            }],
+            layout: vec![],
+        };
+
+        let assembly = PromptAssembler::assemble(
+            &configuration,
+            ProjectedConversation { messages: vec![] },
+            "Draw your sWoRd!",
+        );
+        let contents = assembly
+            .messages
+            .iter()
+            .map(|m| render_parts(&m.parts))
+            .collect::<Vec<_>>();
+        assert!(
+            contents.iter().any(|c| c.contains("Legendary blade")),
+            "uppercase trigger must match mixed-case input"
         );
     }
 }

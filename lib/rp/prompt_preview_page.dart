@@ -71,6 +71,9 @@ class PromptPreviewEntriesView extends StatelessWidget {
       separatorBuilder: (context, index) => SizedBox(height: tokens.spacing.sm),
       itemBuilder: (context, index) {
         final entry = entries[index];
+        if (entry.source == 'history_truncation') {
+          return _buildTruncationBanner(entry);
+        }
         return KeCard(
           padding: EdgeInsets.all(tokens.spacing.md),
           child: Column(
@@ -98,6 +101,33 @@ class PromptPreviewEntriesView extends StatelessWidget {
     );
   }
 
+  Widget _buildTruncationBanner(PromptInspectionEntryView entry) {
+    return Container(
+      key: const ValueKey('history_truncation_banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8E1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE6A817)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.content_cut, size: 18, color: Color(0xFF8A6D3B)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SelectableText(
+              entry.content,
+              style: const TextStyle(
+                color: Color(0xFF5D4A1F),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   static String _roleLabel(PromptMessageRoleView role) => switch (role) {
     PromptMessageRoleView.system => 'System',
     PromptMessageRoleView.user => 'User',
@@ -114,6 +144,7 @@ class PromptPreviewEntriesView extends StatelessWidget {
       'example_dialogue' => 'Example dialogue',
       'conversation' => 'Conversation',
       'current_user' => 'Current user',
+      'history_truncation' => 'History truncation',
       _ => entry.source,
     };
     return entry.sourceName == null ? source : '$source · ${entry.sourceName}';

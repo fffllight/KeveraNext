@@ -517,5 +517,14 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
         }
     }
 
+    // Self-heal: the `system` and `chat_history` anchors are engine-mandatory
+    // (the assembler always emits them), so any legacy disabled rows from
+    // before the toggle guard existed are force-enabled here.
+    connection.execute(
+        "UPDATE prompt_preset_layout SET enabled = 1
+         WHERE entry_kind = 'anchor' AND entry_id IN ('system', 'chat_history') AND enabled = 0",
+        [],
+    )?;
+
     Ok(())
 }

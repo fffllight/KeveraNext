@@ -1,0 +1,57 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/rp/prompt_preview_page.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+
+void main() {
+  testWidgets(
+    'PromptPreviewEntriesView renders history truncation banner in place',
+    (tester) async {
+      const entries = [
+        PromptInspectionEntryView(
+          role: PromptMessageRoleView.system,
+          source: 'system',
+          sourceName: null,
+          content: 'You are a helpful assistant.',
+        ),
+        PromptInspectionEntryView(
+          role: PromptMessageRoleView.system,
+          source: 'history_truncation',
+          sourceName: '2',
+          content: '已截断 2 条最旧历史消息（估算 96 tokens）',
+        ),
+        PromptInspectionEntryView(
+          role: PromptMessageRoleView.user,
+          source: 'conversation',
+          sourceName: 'msg-3',
+          content: 'latest kept message',
+        ),
+        PromptInspectionEntryView(
+          role: PromptMessageRoleView.user,
+          source: 'current_user',
+          sourceName: null,
+          content: 'current draft',
+        ),
+      ];
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: PromptPreviewEntriesView(entries: entries)),
+        ),
+      );
+
+      // 截断条目渲染为琥珀横幅，位于普通卡片之间
+      expect(
+        find.byKey(const ValueKey('history_truncation_banner')),
+        findsOneWidget,
+      );
+      expect(find.text('已截断 2 条最旧历史消息（估算 96 tokens）'), findsOneWidget);
+      expect(find.byIcon(Icons.content_cut), findsOneWidget);
+
+      // 普通条目仍然渲染为卡片
+      expect(find.text('You are a helpful assistant.'), findsOneWidget);
+      expect(find.text('latest kept message'), findsOneWidget);
+      expect(find.text('current draft'), findsOneWidget);
+    },
+  );
+}

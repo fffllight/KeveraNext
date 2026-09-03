@@ -1333,6 +1333,13 @@ impl From<PromptInspectionEntry> for PromptInspectionEntryView {
             PromptSource::ExampleDialogue => ("example_dialogue", None),
             PromptSource::Conversation { message_id } => ("conversation", Some(message_id)),
             PromptSource::CurrentUser => ("current_user", None),
+            PromptSource::HistoryTruncation {
+                dropped_message_count,
+                ..
+            } => (
+                "history_truncation",
+                Some(dropped_message_count.to_string()),
+            ),
         };
         Self {
             role: match value.role {

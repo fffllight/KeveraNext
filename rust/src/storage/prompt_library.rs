@@ -1033,6 +1033,7 @@ impl Storage {
         triggers: Vec<String>,
     ) -> Result<CustomPromptModule, CoreError> {
         let name = validate_prompt_module_name(name)?;
+        crate::prompt::validate_injection_depth(injection_depth)?;
         let id = Uuid::new_v4().to_string();
         let mut connection = self.lock()?;
         let tx = connection.transaction()?;
@@ -1179,6 +1180,7 @@ impl Storage {
         triggers: Vec<String>,
     ) -> Result<(), CoreError> {
         let name = validate_prompt_module_name(name)?;
+        crate::prompt::validate_injection_depth(injection_depth)?;
         let mut connection = self.lock()?;
         let tx = connection.transaction()?;
         let role_str = match role {
@@ -1327,6 +1329,18 @@ impl Storage {
         entry_id: &str,
         enabled: bool,
     ) -> Result<(), CoreError> {
+        // `system` and `chat_history` anchors are engine-mandatory: the
+        // assembler always emits a system block and always carries the
+        // conversation history, so a disabled switch would silently lie to
+        // the user. Re-enabling stays allowed to heal legacy rows.
+        if !enabled
+            && entry_kind == LayoutEntryKind::Anchor
+            && matches!(entry_id, "system" | "chat_history")
+        {
+            return Err(CoreError::invalid_input(
+                "The 'system' and 'chat_history' anchors are required and cannot be disabled.",
+            ));
+        }
         let kind_str = match entry_kind {
             LayoutEntryKind::Anchor => "anchor",
             LayoutEntryKind::Module => "module",

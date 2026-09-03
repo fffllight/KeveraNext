@@ -3544,15 +3544,21 @@ fn prompt_layout_reorder_and_toggle() {
     assert_eq!(updated.layout[0].entry_id, "chat_history");
     assert_eq!(updated.layout[5].entry_id, "system");
 
-    // 禁用 system anchor
-    storage
-        .toggle_layout_entry(
-            &preset.id,
-            crate::prompt::LayoutEntryKind::Anchor,
-            "system",
-            false,
-        )
-        .unwrap();
+    // 禁用 system / chat_history anchor 被引擎守卫拒绝（二者为必需锚点）
+    let err = storage.toggle_layout_entry(
+        &preset.id,
+        crate::prompt::LayoutEntryKind::Anchor,
+        "system",
+        false,
+    );
+    assert!(err.is_err());
+    let err = storage.toggle_layout_entry(
+        &preset.id,
+        crate::prompt::LayoutEntryKind::Anchor,
+        "chat_history",
+        false,
+    );
+    assert!(err.is_err());
 
     let updated2 = storage.get_prompt_preset(&preset.id).unwrap().unwrap();
     let system_entry = updated2
@@ -3560,7 +3566,13 @@ fn prompt_layout_reorder_and_toggle() {
         .iter()
         .find(|e| e.entry_id == "system")
         .unwrap();
-    assert!(!system_entry.enabled);
+    assert!(system_entry.enabled);
+    let chat_entry = updated2
+        .layout
+        .iter()
+        .find(|e| e.entry_id == "chat_history")
+        .unwrap();
+    assert!(chat_entry.enabled);
 }
 
 #[test]
@@ -3652,4 +3664,51 @@ fn prompt_module_v2_crud_and_cascade_layout() {
     for (i, entry) in preset_after_del.layout.iter().enumerate() {
         assert_eq!(entry.position, i as i64);
     }
+}
+
+#[test]
+fn prompt_module_injection_depth_is_bounded() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let preset = storage
+        .create_prompt_preset("Depth Bound Preset", "System", "Scenario", &[])
+        .unwrap();
+
+    let too_deep = storage.add_custom_prompt_to_preset_v2(
+        &preset.id,
+        "Too Deep",
+        "content",
+        crate::prompt::PromptModuleRole::System,
+        crate::prompt::PromptModulePlacement::InChat,
+        65,
+        vec![],
+    );
+    assert!(too_deep.is_err());
+
+    let bounded = storage
+        .add_custom_prompt_to_preset_v2(
+            &preset.id,
+            "Bounded",
+            "content",
+            crate::prompt::PromptModuleRole::System,
+            crate::prompt::PromptModulePlacement::InChat,
+            64,
+            vec![],
+        )
+        .unwrap();
+    assert_eq!(bounded.injection_depth, 64);
+
+    let updated_too_deep = storage.update_custom_prompt_in_preset_v2(
+        &preset.id,
+        &bounded.id,
+        "Bounded",
+        "content",
+        true,
+        crate::prompt::PromptModuleRole::System,
+        crate::prompt::PromptModulePlacement::InChat,
+        65,
+        vec![],
+    );
+    assert!(updated_too_deep.is_err());
 }

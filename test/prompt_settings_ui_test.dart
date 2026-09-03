@@ -142,6 +142,11 @@ void main() {
       expect(find.text('Spellbook Lore'), findsOneWidget);
       expect(find.text('Chat History'), findsOneWidget);
 
+      // 必需锚点（system / chat_history）显示锁图标而非开关；
+      // 其余锚点（scenario）与模块保留开关
+      expect(find.byIcon(Icons.lock_outline), findsNWidgets(2));
+      expect(find.byType(Switch), findsNWidgets(2));
+
       // 验证 Module 的徽标：Assistant, In-Chat, Triggers
       expect(find.text('Assistant'), findsOneWidget);
       expect(find.text('In-Chat (D=2)'), findsOneWidget);
