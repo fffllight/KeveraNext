@@ -109,8 +109,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verify the 3-dots More options button is present
-      final moreButton = find.byTooltip('More options');
+      // Verify secondary menu button is present
+      final moreButton = find.byTooltip('More actions');
       expect(moreButton, findsOneWidget);
 
       await tester.tap(moreButton);
@@ -173,7 +173,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('More options'));
+      await tester.tap(find.byTooltip('More actions'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Export'));
@@ -234,7 +234,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('More options'));
+      await tester.tap(find.byTooltip('More actions'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Export'));
@@ -277,7 +277,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('More options'));
+    await tester.tap(find.byTooltip('More actions'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Export'));

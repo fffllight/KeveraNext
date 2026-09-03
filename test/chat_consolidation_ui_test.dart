@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/chat/chat_composer.dart';
 import 'package:kevera_next/chat/chat_page.dart';
 import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
 
 class FakeConsolidationCore implements KeveraCore {
   FakeConsolidationCore({
@@ -33,6 +35,22 @@ class FakeConsolidationCore implements KeveraCore {
     }
     return null;
   }
+
+  @override
+  Future<List<CharacterView>> listCharacters() async => characters;
+
+  @override
+  Future<List<PersonaView>> listPersonas() async => const [];
+
+  @override
+  Future<List<PromptPresetSummaryView>> listPromptPresets() async => const [
+    PromptPresetSummaryView(
+      id: 'preset-1',
+      name: 'Default',
+      isDefault: true,
+      updatedAtMs: 0,
+    ),
+  ];
 
   @override
   Future<ProviderSummaryView> providerSummary() async =>
@@ -112,14 +130,23 @@ void main() {
         expect(find.text('Story Planning'), findsOneWidget);
         expect(find.text('Aria the Bard'), findsOneWidget);
 
-        // 2. Verify single overflow menu button exists
-        final moreOptions = find.byTooltip('More options');
-        expect(moreOptions, findsOneWidget);
-
-        // 3. Open overflow menu and verify items
-        await tester.tap(moreOptions);
+        // 2. Verify top-right button directly opens character settings
+        final characterSettings = find.byTooltip('Character settings');
+        expect(characterSettings, findsOneWidget);
+        await tester.tap(characterSettings);
+        await tester.pumpAndSettle();
+        expect(find.text('Conversation Profile'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
 
+        // 3. Verify plus button opens secondary menu with consolidated functions
+        final moreActions = find.byTooltip('More actions');
+        expect(moreActions, findsOneWidget);
+
+        await tester.tap(moreActions);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Attach images'), findsOneWidget);
         expect(find.text('Conversation profile'), findsOneWidget);
         expect(find.text('Prompt preview'), findsOneWidget);
         expect(find.text('Export'), findsOneWidget);
@@ -266,6 +293,114 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
         final bubbleAfter = tester.widget<MessageBubble>(bubbleFinder);
         expect(bubbleAfter.isHighlighted, isFalse);
+      },
+    );
+
+    testWidgets(
+      'ChatComposer plus button expands secondary menu and invokes actions',
+      (tester) async {
+        var pickImagesCalled = false;
+        var impersonateCalled = false;
+        var profileCalled = false;
+        var promptPreviewCalled = false;
+        var exportCalled = false;
+        var providerCalled = false;
+        var mcpCalled = false;
+
+        final controller = TextEditingController();
+        final focusNode = FocusNode();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: Scaffold(
+              body: ChatComposer(
+                composer: controller,
+                composerFocus: focusNode,
+                isEditing: false,
+                isGenerating: false,
+                isLoading: false,
+                retainedAssets: const [],
+                pendingImagePaths: const [],
+                onPickImages: () => pickImagesCalled = true,
+                onCancelEdit: () {},
+                onSaveEditOnly: () {},
+                onSaveEditAndRegenerate: () {},
+                onSendMessage: () {},
+                onCancelGeneration: () {},
+                onImpersonate: () => impersonateCalled = true,
+                onShowProfile: () => profileCalled = true,
+                onShowPromptPreview: () => promptPreviewCalled = true,
+                onExportConversation: () => exportCalled = true,
+                onShowProviderSettings: () => providerCalled = true,
+                onShowMcpSettings: () => mcpCalled = true,
+                onRemoveRetainedAsset: (_) {},
+                onRemovePendingImage: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Verify standalone image and impersonate buttons are NOT loose on composer
+        expect(find.byIcon(Icons.add_photo_alternate_outlined), findsNothing);
+        expect(find.byIcon(Icons.auto_fix_high_outlined), findsNothing);
+
+        // 2. Tap plus button (More actions)
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
+
+        // 3. Verify menu items exist
+        expect(find.text('Attach images'), findsOneWidget);
+        expect(find.text('Draft my next message'), findsOneWidget);
+        expect(find.text('Conversation profile'), findsOneWidget);
+        expect(find.text('Prompt preview'), findsOneWidget);
+        expect(find.text('Export'), findsOneWidget);
+        expect(find.text('Provider settings'), findsOneWidget);
+        expect(find.text('MCP tools'), findsOneWidget);
+
+        // 4. Tap Attach images and verify callback
+        await tester.tap(find.text('Attach images'));
+        await tester.pumpAndSettle();
+        expect(pickImagesCalled, isTrue);
+
+        // 5. Reopen and tap Draft my next message
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Draft my next message'));
+        await tester.pumpAndSettle();
+        expect(impersonateCalled, isTrue);
+
+        // 6. Test remaining secondary menu actions
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Conversation profile'));
+        await tester.pumpAndSettle();
+        expect(profileCalled, isTrue);
+
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Prompt preview'));
+        await tester.pumpAndSettle();
+        expect(promptPreviewCalled, isTrue);
+
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Export'));
+        await tester.pumpAndSettle();
+        expect(exportCalled, isTrue);
+
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Provider settings'));
+        await tester.pumpAndSettle();
+        expect(providerCalled, isTrue);
+
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('MCP tools'));
+        await tester.pumpAndSettle();
+        expect(mcpCalled, isTrue);
       },
     );
   });

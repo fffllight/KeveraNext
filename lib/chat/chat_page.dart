@@ -1094,76 +1094,12 @@ class _ChatPageState extends State<ChatPage> {
         title: conversation?.title ?? 'Kevera Next',
         subtitle: _characterName,
         actions: [
-          PopupMenuButton<String>(
-            enabled: !_generating && !_loading && _conversation != null,
-            tooltip: 'More options',
-            icon: const Icon(Icons.more_vert),
-            onSelected: (value) {
-              switch (value) {
-                case '__profile__':
-                  unawaited(_showConversationProfile());
-                case '__prompt_preview__':
-                  unawaited(_showPromptPreview());
-                case '__export__':
-                  unawaited(_exportConversation());
-                case '__provider__':
-                  unawaited(_showProviderSettings());
-                case '__mcp__':
-                  unawaited(_showMcpSettings());
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: '__profile__',
-                child: Row(
-                  children: [
-                    Icon(Icons.badge_outlined, size: 18),
-                    SizedBox(width: 8),
-                    Expanded(child: Text('Conversation profile')),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: '__prompt_preview__',
-                child: Row(
-                  children: [
-                    Icon(Icons.preview_outlined, size: 18),
-                    SizedBox(width: 8),
-                    Expanded(child: Text('Prompt preview')),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: '__export__',
-                child: Row(
-                  children: [
-                    Icon(Icons.ios_share, size: 18),
-                    SizedBox(width: 8),
-                    Expanded(child: Text('Export')),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: '__provider__',
-                child: Row(
-                  children: [
-                    Icon(Icons.tune_outlined, size: 18),
-                    SizedBox(width: 8),
-                    Expanded(child: Text('Provider settings')),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: '__mcp__',
-                child: Row(
-                  children: [
-                    Icon(Icons.hub_outlined, size: 18),
-                    SizedBox(width: 8),
-                    Expanded(child: Text('MCP tools')),
-                  ],
-                ),
-              ),
-            ],
+          IconButton(
+            tooltip: 'Character settings',
+            icon: const Icon(Icons.manage_accounts_outlined),
+            onPressed: (!_generating && !_loading && _conversation != null)
+                ? () => unawaited(_showConversationProfile())
+                : null,
           ),
         ],
       ),
@@ -1213,6 +1149,12 @@ class _ChatPageState extends State<ChatPage> {
                 onSendMessage: _sendMessage,
                 onCancelGeneration: _cancelGeneration,
                 onImpersonate: _impersonate,
+                onShowProfile: () => unawaited(_showConversationProfile()),
+                onShowPromptPreview: () => unawaited(_showPromptPreview()),
+                onExportConversation: () => unawaited(_exportConversation()),
+                onShowProviderSettings: () =>
+                    unawaited(_showProviderSettings()),
+                onShowMcpSettings: () => unawaited(_showMcpSettings()),
                 onRemoveRetainedAsset: (i) {
                   setState(() {
                     _retainedAssets.removeAt(i);
