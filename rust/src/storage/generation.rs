@@ -1,4 +1,4 @@
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use super::{Storage, message::insert_parts, now_ms};
@@ -445,9 +445,39 @@ impl Storage {
     }
 
     pub(super) fn recover_interrupted_generations(&self) -> Result<(), CoreError> {
-        let now = now_ms()?;
         let mut connection = self.lock()?;
-        let transaction = connection.transaction()?;
+        recover_nonterminal_generations_in(
+            &mut connection,
+            STARTUP_PART_MESSAGE,
+            STARTUP_USER_MESSAGE,
+            STARTUP_DEBUG_CONTEXT,
+        )
+    }
+
+    pub(super) fn recover_interrupted_tool_runs(&self) -> Result<(), CoreError> {
+        let mut connection = self.lock()?;
+        recover_nonterminal_tool_runs_in(&mut connection)
+    }
+}
+
+const STARTUP_PART_MESSAGE: &str = "Generation was interrupted when the app stopped.";
+const STARTUP_USER_MESSAGE: &str = "Generation was interrupted.";
+const STARTUP_DEBUG_CONTEXT: &str = "nonterminal generation recovered on startup";
+
+/// Marks every nonterminal generation (and its assistant message) as
+/// interrupted so the database can never stay busy forever.
+///
+/// Shared by `Storage::open` startup recovery and backup restore validation;
+/// the two paths must not drift apart again.
+pub(crate) fn recover_nonterminal_generations_in(
+    connection: &mut Connection,
+    part_message: &str,
+    user_message: &str,
+    debug_context: &str,
+) -> Result<(), CoreError> {
+    let now = now_ms()?;
+    let transaction = connection.transaction()?;
+    let interrupted: Vec<(String, String)> = {
         let mut statement = transaction.prepare(
             "SELECT id, assistant_message_id
              FROM generations
@@ -456,45 +486,49 @@ impl Storage {
         let rows = statement.query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
-        let interrupted = rows.collect::<Result<Vec<_>, _>>()?;
-        drop(statement);
-        for (generation_id, assistant_message_id) in interrupted {
-            let error = MessagePart::Error {
-                kind: "interrupted".to_owned(),
-                message: "Generation was interrupted when the app stopped.".to_owned(),
-            };
-            transaction.execute(
-                "DELETE FROM message_parts WHERE message_id = ?1",
-                [&assistant_message_id],
-            )?;
-            insert_parts(&transaction, &assistant_message_id, &[error])?;
-            transaction.execute(
-                "UPDATE messages SET status = 'interrupted' WHERE id = ?1",
-                [&assistant_message_id],
-            )?;
-            transaction.execute(
-                "UPDATE generations
-                 SET status = 'interrupted',
-                     error_kind = 'Interrupted',
-                     error_user_message = 'Generation was interrupted.',
-                     error_debug_context = 'nonterminal generation recovered on startup',
-                     updated_at_ms = ?2
-                 WHERE id = ?1",
-                params![generation_id, now],
-            )?;
-        }
-        transaction.commit()?;
-        Ok(())
-    }
-
-    pub(super) fn recover_interrupted_tool_runs(&self) -> Result<(), CoreError> {
-        let now = now_ms()?;
-        self.lock()?.execute(
-            "UPDATE tool_runs
-             SET status = 'interrupted', completed_at_ms = ?1
-             WHERE status IN ('requested', 'running')",
-            [now],
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    for (generation_id, assistant_message_id) in interrupted {
+        let error = MessagePart::Error {
+            kind: "interrupted".to_owned(),
+            message: part_message.to_owned(),
+        };
+        transaction.execute(
+            "DELETE FROM message_parts WHERE message_id = ?1",
+            [&assistant_message_id],
         )?;
-        Ok(())
+        insert_parts(&transaction, &assistant_message_id, &[error])?;
+        transaction.execute(
+            "UPDATE messages SET status = 'interrupted' WHERE id = ?1",
+            [&assistant_message_id],
+        )?;
+        transaction.execute(
+            "UPDATE generations
+             SET status = 'interrupted',
+                 error_kind = 'Interrupted',
+                 error_user_message = ?3,
+                 error_debug_context = ?4,
+                 updated_at_ms = ?2
+             WHERE id = ?1",
+            params![generation_id, now, user_message, debug_context],
+        )?;
     }
+    transaction.commit()?;
+    Ok(())
+}
+
+/// Marks every nonterminal tool run as interrupted.
+///
+/// Shared by `Storage::open` startup recovery and backup restore validation.
+pub(crate) fn recover_nonterminal_tool_runs_in(
+    connection: &mut Connection,
+) -> Result<(), CoreError> {
+    let now = now_ms()?;
+    connection.execute(
+        "UPDATE tool_runs
+         SET status = 'interrupted', completed_at_ms = ?1
+         WHERE status IN ('requested', 'running')",
+        [now],
+    )?;
+    Ok(())
 }

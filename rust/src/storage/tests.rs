@@ -3201,3 +3201,81 @@ async fn phase12c2_backup_and_restore_blocked_when_busy() {
     core.cleanup_prepared_file(&prepared_idle_backup.local_path)
         .unwrap();
 }
+
+#[tokio::test]
+async fn phase12c2_restore_recovers_nonterminal_generation_and_tool_runs() {
+    use crate::generation::CoreInner;
+
+    // Source: a database whose last generation never reached a terminal
+    // state (as after a crash), plus a requested tool run.
+    let source_dir = tempfile::tempdir().unwrap();
+    let source = std::sync::Arc::new(
+        CoreInner::new_with_debug_tools(Storage::open(source_dir.path()).unwrap(), false).unwrap(),
+    );
+    let conversation = source.storage.create_conversation("Stuck Chat").unwrap();
+    let started = source
+        .storage
+        .start_generation(&conversation.id, "hello", &[], "mock")
+        .unwrap();
+    let call = ToolCall {
+        id: "call-1".to_owned(),
+        name: "echo".to_owned(),
+        arguments: json!({"text": "hello"}),
+    };
+    let tool_run = source
+        .storage
+        .create_tool_run(&started.generation_id, &call)
+        .unwrap();
+    assert_eq!(tool_run.status, ToolRunStatus::Requested);
+
+    let prepared = source.prepare_full_backup().unwrap();
+
+    // Restore into a fresh target core.
+    let target_dir = tempfile::tempdir().unwrap();
+    let target = std::sync::Arc::new(
+        CoreInner::new_with_debug_tools(Storage::open(target_dir.path()).unwrap(), false).unwrap(),
+    );
+    target.apply_restore(&prepared.local_path).unwrap();
+
+    // The restored generation must be terminal: its assistant message is
+    // interrupted with a visible error part, the generation row is
+    // interrupted, and the requested tool run is interrupted.
+    let messages = target.storage.load_messages(&conversation.id).unwrap();
+    assert_eq!(messages.len(), 2);
+    let assistant = &messages[1];
+    assert_eq!(assistant.status, MessageStatus::Interrupted);
+    assert!(matches!(
+        assistant.parts.as_slice(),
+        [MessagePart::Error { .. }]
+    ));
+    {
+        let connection = target.storage.lock().unwrap();
+        let generation_status: String = connection
+            .query_row(
+                "SELECT status FROM generations WHERE id = ?1",
+                [&started.generation_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(generation_status, "interrupted");
+        let tool_run_status: String = connection
+            .query_row(
+                "SELECT status FROM tool_runs WHERE id = ?1",
+                [&tool_run.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(tool_run_status, "interrupted");
+    }
+
+    // The restored conversation is not stuck busy: retrying the interrupted
+    // assistant message is accepted instead of returning ConversationBusy.
+    let retry = target.storage.prepare_retry_generation_stage_a(
+        &conversation.id,
+        &started.assistant_message_id,
+        "mock",
+    );
+    assert!(retry.is_ok());
+
+    source.cleanup_prepared_file(&prepared.local_path).unwrap();
+}

@@ -445,19 +445,23 @@ pub fn validate_staged_database(
     }
     drop(asset_stmt);
 
-    // 5. Interrupted generation cleanup on restored database
-    conn.execute(
-        "UPDATE generations
-         SET status = 'interrupted',
-             error_kind = 'interrupted',
-             error_user_message = 'Generation was interrupted by restore',
-             error_debug_context = 'restore'
-         WHERE status IN ('pending', 'streaming', 'requires_action');",
-        [],
-    )?;
-
-    // 6. Ensure schema is fully migrated
+    // 5. Ensure schema is fully migrated first so recovery below can rely on
+    //    the complete current schema (e.g. tool_runs may be missing in older
+    //    archives).
     crate::storage::schema::init_database(&mut conn)?;
+
+    // 6. Interrupted generation cleanup on the restored database.
+    //    A restored archive must never leave generations, messages, or tool
+    //    runs in nonterminal states, otherwise the conversation stays busy
+    //    forever (retry returns ConversationBusy until the app restarts).
+    //    This mirrors the Storage::open startup recovery by design.
+    crate::storage::generation::recover_nonterminal_generations_in(
+        &mut conn,
+        "Generation was interrupted by restore.",
+        "Generation was interrupted by restore.",
+        "nonterminal generation recovered on restore",
+    )?;
+    crate::storage::generation::recover_nonterminal_tool_runs_in(&mut conn)?;
 
     Ok(())
 }
