@@ -455,10 +455,6 @@ impl KeveraCore {
             .map(Into::into)
     }
 
-    pub fn get_character_card_raw(&self, id: String) -> Result<Option<Vec<u8>>, CoreError> {
-        self.inner.storage.get_character_card_raw(&id)
-    }
-
     pub fn set_character_image_asset_id(
         &self,
         id: String,
@@ -477,19 +473,14 @@ impl KeveraCore {
         self.inner.storage.delete_character(&id)
     }
 
-    pub fn import_character_card(
-        &self,
-        bytes: Vec<u8>,
-        format: String,
-    ) -> Result<CharacterView, CoreError> {
-        let card_format = match format.to_ascii_lowercase().trim() {
-            "png" | ".png" | "image/png" => crate::card::import::CardFileFormat::Png,
-            "json" | ".json" | "application/json" => crate::card::import::CardFileFormat::Json,
-            other => {
-                return Err(CoreError::invalid_input(format!(
-                    "Unsupported card format '{other}', expected JSON or PNG"
-                )));
-            }
+    /// Imports a character card from raw JSON or PNG bytes. The container
+    /// format is detected from the PNG magic bytes, so callers do not need to
+    /// know (or guess from file extensions) which format they are holding.
+    pub fn import_character_card(&self, bytes: Vec<u8>) -> Result<CharacterView, CoreError> {
+        let card_format = if bytes.starts_with(&crate::card::png_text::PNG_SIGNATURE) {
+            crate::card::import::CardFileFormat::Png
+        } else {
+            crate::card::import::CardFileFormat::Json
         };
         let result =
             crate::card::import::import_character_card(&self.inner.storage, &bytes, card_format)?;

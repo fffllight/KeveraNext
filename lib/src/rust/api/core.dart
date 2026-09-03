@@ -141,16 +141,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<CharacterView?> getCharacter({required String id});
 
-  Future<Uint8List?> getCharacterCardRaw({required String id});
-
   Future<PersonaView?> getPersona({required String id});
 
   Future<PromptPresetView?> getPromptPreset({required String id});
 
-  Future<CharacterView> importCharacterCard({
-    required List<int> bytes,
-    required String format,
-  });
+  Future<CharacterView> importCharacterCard({required List<int> bytes});
 
   Future<MutationImpactView> inspectMutationImpact({
     required String conversationId,

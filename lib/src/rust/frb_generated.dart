@@ -267,11 +267,6 @@ abstract class RustLibApi extends BaseApi {
     required String id,
   });
 
-  Future<Uint8List?> crateApiCoreKeveraCoreGetCharacterCardRaw({
-    required KeveraCore that,
-    required String id,
-  });
-
   Future<PersonaView?> crateApiCoreKeveraCoreGetPersona({
     required KeveraCore that,
     required String id,
@@ -285,7 +280,6 @@ abstract class RustLibApi extends BaseApi {
   Future<CharacterView> crateApiCoreKeveraCoreImportCharacterCard({
     required KeveraCore that,
     required List<int> bytes,
-    required String format,
   });
 
   Future<MutationImpactView> crateApiCoreKeveraCoreInspectMutationImpact({
@@ -1811,44 +1805,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<Uint8List?> crateApiCoreKeveraCoreGetCharacterCardRaw({
-    required KeveraCore that,
-    required String id,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
-            that,
-            serializer,
-          );
-          sse_encode_String(id, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 32,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_list_prim_u_8_strict,
-          decodeErrorData: sse_decode_core_error,
-        ),
-        constMeta: kCrateApiCoreKeveraCoreGetCharacterCardRawConstMeta,
-        argValues: [that, id],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiCoreKeveraCoreGetCharacterCardRawConstMeta =>
-      const TaskConstMeta(
-        debugName: "KeveraCore_get_character_card_raw",
-        argNames: ["that", "id"],
-      );
-
-  @override
   Future<PersonaView?> crateApiCoreKeveraCoreGetPersona({
     required KeveraCore that,
     required String id,
@@ -1928,7 +1884,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Future<CharacterView> crateApiCoreKeveraCoreImportCharacterCard({
     required KeveraCore that,
     required List<int> bytes,
-    required String format,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1939,7 +1894,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_list_prim_u_8_loose(bytes, serializer);
-          sse_encode_String(format, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1952,7 +1906,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreImportCharacterCardConstMeta,
-        argValues: [that, bytes, format],
+        argValues: [that, bytes],
         apiImpl: this,
       ),
     );
@@ -1961,7 +1915,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreImportCharacterCardConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_import_character_card",
-        argNames: ["that", "bytes", "format"],
+        argNames: ["that", "bytes"],
       );
 
   @override
@@ -6520,11 +6474,6 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
       .api
       .crateApiCoreKeveraCoreGetCharacter(that: this, id: id);
 
-  Future<Uint8List?> getCharacterCardRaw({required String id}) => RustLib
-      .instance
-      .api
-      .crateApiCoreKeveraCoreGetCharacterCardRaw(that: this, id: id);
-
   Future<PersonaView?> getPersona({required String id}) =>
       RustLib.instance.api.crateApiCoreKeveraCoreGetPersona(that: this, id: id);
 
@@ -6533,14 +6482,11 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
       .api
       .crateApiCoreKeveraCoreGetPromptPreset(that: this, id: id);
 
-  Future<CharacterView> importCharacterCard({
-    required List<int> bytes,
-    required String format,
-  }) => RustLib.instance.api.crateApiCoreKeveraCoreImportCharacterCard(
-    that: this,
-    bytes: bytes,
-    format: format,
-  );
+  Future<CharacterView> importCharacterCard({required List<int> bytes}) =>
+      RustLib.instance.api.crateApiCoreKeveraCoreImportCharacterCard(
+        that: this,
+        bytes: bytes,
+      );
 
   Future<MutationImpactView> inspectMutationImpact({
     required String conversationId,
