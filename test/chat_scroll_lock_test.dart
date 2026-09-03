@@ -1,0 +1,139 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/chat/chat_composer.dart';
+import 'package:kevera_next/chat/message_bubble.dart';
+import 'package:kevera_next/chat/widgets/character_avatar.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Chat Pure Frontend Features', () {
+    testWidgets('MessageBubble context menu has Copy text and Quote reply', (
+      tester,
+    ) async {
+      final message = MessageView(
+        id: 'msg-1',
+        conversationId: 'conv-1',
+        role: MessageRoleView.assistant,
+        status: MessageStatusView.complete,
+        parts: const [
+          MessagePartView(
+            kind: MessagePartKindView.text,
+            text: 'Hello from Kevera Next!',
+          ),
+        ],
+        createdAtMs: 0,
+      );
+
+      String? quotedText;
+      String? copiedClipboardText;
+
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall methodCall) async {
+          if (methodCall.method == 'Clipboard.setData') {
+            final args = methodCall.arguments as Map<dynamic, dynamic>;
+            copiedClipboardText = args['text'] as String?;
+            return null;
+          }
+          return null;
+        },
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: Scaffold(
+            body: MessageBubbleForTesting(
+              message: message,
+              onQuote: (text) => quotedText = text,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open message action bottom sheet via more_horiz button
+      final moreButton = find.byIcon(Icons.more_horiz);
+      expect(moreButton, findsOneWidget);
+      await tester.tap(moreButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Copy text'), findsOneWidget);
+      expect(find.text('Quote reply'), findsOneWidget);
+
+      // Tap Copy text
+      await tester.tap(find.text('Copy text'));
+      await tester.pumpAndSettle();
+
+      expect(copiedClipboardText, equals('Hello from Kevera Next!'));
+
+      // Reopen menu to tap Quote reply
+      await tester.tap(moreButton);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Quote reply'));
+      await tester.pumpAndSettle();
+
+      expect(quotedText, equals('Hello from Kevera Next!'));
+    });
+
+    testWidgets('ChatComposer clear button clears text', (tester) async {
+      final controller = TextEditingController(text: 'Initial message');
+      final focusNode = FocusNode();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: Scaffold(
+            body: ChatComposer(
+              composer: controller,
+              composerFocus: focusNode,
+              isEditing: false,
+              isGenerating: false,
+              isLoading: false,
+              retainedAssets: const [],
+              pendingImagePaths: const [],
+              onPickImages: () {},
+              onCancelEdit: () {},
+              onSaveEditOnly: () {},
+              onSaveEditAndRegenerate: () {},
+              onSendMessage: () {},
+              onCancelGeneration: () {},
+              onRemoveRetainedAsset: (_) {},
+              onRemovePendingImage: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.cancel), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.cancel));
+      await tester.pumpAndSettle();
+
+      expect(controller.text, isEmpty);
+      expect(find.byIcon(Icons.cancel), findsNothing);
+    });
+
+    testWidgets('CharacterAvatar displays monogram for character', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: const Scaffold(
+            body: CharacterAvatar(assetId: null, name: 'Alice', size: 40),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('A'), findsOneWidget);
+    });
+  });
+}

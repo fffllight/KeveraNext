@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:kevera_next/chat/chat_composer.dart';
 import 'package:kevera_next/chat/chat_timeline.dart';
@@ -58,6 +59,7 @@ class _ChatPageState extends State<ChatPage> {
   List<MessageView> _messages = const [];
   ConversationView? _conversation;
   String? _characterName;
+  String? _characterAssetId;
   String? _generationId;
   String? _assistantMessageId;
   String _liveReasoning = '';
@@ -65,6 +67,10 @@ class _ChatPageState extends State<ChatPage> {
   String? _liveToolName;
   ToolStateView? _liveToolState;
   String? _liveError;
+  BigInt? _liveInputTokens;
+  BigInt? _liveOutputTokens;
+  BigInt? _liveTotalTokens;
+  bool _isNearBottom = true;
   final List<String> _pendingImagePaths = [];
   String? _editingMessageId;
   List<RetainedAsset> _retainedAssets = [];
@@ -80,6 +86,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     _eventCoalescer = FrameEventCoalescer<GenerationEvent>(
       onFlush: _applyGenerationEvents,
     );
@@ -91,8 +98,21 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(_loadInitialConversation());
   }
 
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final maxScroll = _scrollController.position.maxScrollExtent;
+    final current = _scrollController.offset;
+    final isNear = (maxScroll - current) <= 100.0;
+    if (isNear != _isNearBottom) {
+      setState(() {
+        _isNearBottom = isNear;
+      });
+    }
+  }
+
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
     GenerationPlatformBridge.instance.setCancelHandler(null);
     final generationId = _generationId;
     if (generationId != null) {
@@ -138,12 +158,14 @@ class _ChatPageState extends State<ChatPage> {
         conversationId: conversation.id,
       );
       String? characterName;
+      String? characterAssetId;
       if (conversation.characterId != null) {
         try {
           final char = await widget.core.getCharacter(
             id: conversation.characterId!,
           );
           characterName = char?.name;
+          characterAssetId = char?.cardImageAssetId;
         } on Object {
           // ignore
         }
@@ -154,6 +176,7 @@ class _ChatPageState extends State<ChatPage> {
       setState(() {
         _conversation = conversation;
         _characterName = characterName;
+        _characterAssetId = characterAssetId;
         _messages = messages;
         _loading = false;
       });
@@ -760,12 +783,20 @@ class _ChatPageState extends State<ChatPage> {
               widget.core
                   .getCharacter(id: updated.characterId!)
                   .then((c) {
-                    if (mounted) setState(() => _characterName = c?.name);
+                    if (mounted) {
+                      setState(() {
+                        _characterName = c?.name;
+                        _characterAssetId = c?.cardImageAssetId;
+                      });
+                    }
                   })
                   .catchError((_) {}),
             );
           } else {
-            setState(() => _characterName = null);
+            setState(() {
+              _characterName = null;
+              _characterAssetId = null;
+            });
           }
         },
       ),
@@ -840,6 +871,9 @@ class _ChatPageState extends State<ChatPage> {
           },
           usageUpdated: (generationId, inputTokens, outputTokens, totalTokens) {
             _generationId = generationId;
+            _liveInputTokens = inputTokens;
+            _liveOutputTokens = outputTokens;
+            _liveTotalTokens = totalTokens;
           },
           toolStateUpdated: (generationId, toolRunId, toolName, status) {
             _generationId = generationId;
@@ -941,6 +975,10 @@ class _ChatPageState extends State<ChatPage> {
     _liveToolState = null;
     _liveError = null;
     _currentPresentation = null;
+    _liveInputTokens = null;
+    _liveOutputTokens = null;
+    _liveTotalTokens = null;
+    _isNearBottom = true;
   }
 
   void _showError(String message) {
@@ -951,9 +989,28 @@ class _ChatPageState extends State<ChatPage> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  String? _tokenUsageText() {
+    if (_liveTotalTokens != null) {
+      if (_liveInputTokens != null && _liveOutputTokens != null) {
+        return '$_liveTotalTokens tokens ($_liveInputTokens in · $_liveOutputTokens out)';
+      }
+      return '$_liveTotalTokens tokens';
+    }
+    return null;
+  }
+
+  void _quoteMessage(String text) {
+    if (text.isNotEmpty) {
+      final quoted = text.split('\n').map((line) => '> $line').join('\n');
+      _composer.text = '$quoted\n\n${_composer.text}';
+      _composerFocus.requestFocus();
+      HapticFeedback.lightImpact();
+    }
+  }
+
   void _scrollAfterLayout() {
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollController.hasClients) {
+      if (!_scrollController.hasClients || !_isNearBottom) {
         return;
       }
       _scrollController.animateTo(
@@ -962,6 +1019,17 @@ class _ChatPageState extends State<ChatPage> {
         curve: Curves.easeOut,
       );
     });
+  }
+
+  void _scrollToBottomManual() {
+    if (!_scrollController.hasClients) return;
+    setState(() => _isNearBottom = true);
+    _scrollController.animateTo(
+      _scrollController.position.maxScrollExtent,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+    HapticFeedback.selectionClick();
   }
 
   @override
@@ -1006,7 +1074,7 @@ class _ChatPageState extends State<ChatPage> {
                 value: '__prompt_preview__',
                 child: Row(
                   children: [
-                    Icon(Icons.visibility_outlined, size: 18),
+                    Icon(Icons.preview_outlined, size: 18),
                     SizedBox(width: 8),
                     Expanded(child: Text('Prompt preview')),
                   ],
@@ -1046,52 +1114,72 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ],
       ),
-      body: Column(
+      body: Stack(
         children: [
-          Expanded(
-            child: ChatTimeline(
-              scrollController: _scrollController,
-              messages: _messages,
-              loading: _loading,
-              generating: _generating,
-              liveAssistantId: _assistantMessageId,
-              liveReasoning: _liveReasoning,
-              liveText: _liveText,
-              liveToolName: _liveToolName,
-              liveToolState: _liveToolState,
-              liveError: _liveError,
-              highlightedMessageId: _highlightedMessageId,
-              onEdit: _startEditing,
-              onRegenerate: _regenerateAssistant,
-              onRetry: _retryGeneration,
-              onDelete: _deleteMessageAndSubsequent,
+          Column(
+            children: [
+              Expanded(
+                child: ChatTimeline(
+                  scrollController: _scrollController,
+                  messages: _messages,
+                  loading: _loading,
+                  generating: _generating,
+                  liveAssistantId: _assistantMessageId,
+                  liveReasoning: _liveReasoning,
+                  liveText: _liveText,
+                  liveToolName: _liveToolName,
+                  liveToolState: _liveToolState,
+                  liveError: _liveError,
+                  highlightedMessageId: _highlightedMessageId,
+                  core: widget.core,
+                  characterName: _characterName,
+                  characterAssetId: _characterAssetId,
+                  tokenUsageText: _tokenUsageText(),
+                  onQuote: _quoteMessage,
+                  onEdit: _startEditing,
+                  onRegenerate: _regenerateAssistant,
+                  onRetry: _retryGeneration,
+                  onDelete: _deleteMessageAndSubsequent,
+                ),
+              ),
+              ChatComposer(
+                composer: _composer,
+                composerFocus: _composerFocus,
+                isEditing: _editingMessageId != null,
+                isGenerating: _generating,
+                isLoading: _loading,
+                retainedAssets: _retainedAssets,
+                pendingImagePaths: _pendingImagePaths,
+                onPickImages: _pickImages,
+                onCancelEdit: _cancelEditing,
+                onSaveEditOnly: () => _submitEdit(regenerate: false),
+                onSaveEditAndRegenerate: () => _submitEdit(regenerate: true),
+                onSendMessage: _sendMessage,
+                onCancelGeneration: _cancelGeneration,
+                onRemoveRetainedAsset: (i) {
+                  setState(() {
+                    _retainedAssets.removeAt(i);
+                  });
+                },
+                onRemovePendingImage: (i) {
+                  setState(() {
+                    _pendingImagePaths.removeAt(i);
+                  });
+                },
+              ),
+            ],
+          ),
+          if (!_isNearBottom)
+            Positioned(
+              right: 16,
+              bottom: 80,
+              child: FloatingActionButton.small(
+                heroTag: 'chat_scroll_to_bottom',
+                onPressed: _scrollToBottomManual,
+                tooltip: 'Scroll to bottom',
+                child: const Icon(Icons.arrow_downward, size: 18),
+              ),
             ),
-          ),
-          ChatComposer(
-            composer: _composer,
-            composerFocus: _composerFocus,
-            isEditing: _editingMessageId != null,
-            isGenerating: _generating,
-            isLoading: _loading,
-            retainedAssets: _retainedAssets,
-            pendingImagePaths: _pendingImagePaths,
-            onPickImages: _pickImages,
-            onCancelEdit: _cancelEditing,
-            onSaveEditOnly: () => _submitEdit(regenerate: false),
-            onSaveEditAndRegenerate: () => _submitEdit(regenerate: true),
-            onSendMessage: _sendMessage,
-            onCancelGeneration: _cancelGeneration,
-            onRemoveRetainedAsset: (i) {
-              setState(() {
-                _retainedAssets.removeAt(i);
-              });
-            },
-            onRemovePendingImage: (i) {
-              setState(() {
-                _pendingImagePaths.removeAt(i);
-              });
-            },
-          ),
         ],
       ),
     );

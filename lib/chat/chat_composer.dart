@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:kevera_next/theme/glass/ke_glass_surface.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
 
@@ -186,27 +187,45 @@ class ChatComposer extends StatelessWidget {
                         horizontal: tokens.spacing.md,
                         vertical: 2,
                       ),
-                      child: TextField(
-                        controller: composer,
-                        focusNode: composerFocus,
-                        enabled: !isLoading,
-                        minLines: 1,
-                        maxLines: 5,
-                        textInputAction: TextInputAction.newline,
-                        style: tokens.typography.body.copyWith(
-                          color: colors.textPrimary,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: isEditing ? 'Edit message…' : 'Message',
-                          hintStyle: tokens.typography.body.copyWith(
-                            color: colors.textTertiary,
-                          ),
-                          border: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 8,
-                          ),
-                        ),
+                      child: ListenableBuilder(
+                        listenable: composer,
+                        builder: (context, _) {
+                          return TextField(
+                            controller: composer,
+                            focusNode: composerFocus,
+                            enabled: !isLoading,
+                            minLines: 1,
+                            maxLines: 5,
+                            textInputAction: TextInputAction.newline,
+                            style: tokens.typography.body.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: isEditing ? 'Edit message…' : 'Message',
+                              hintStyle: tokens.typography.body.copyWith(
+                                color: colors.textTertiary,
+                              ),
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 8,
+                              ),
+                              suffixIcon: composer.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.cancel, size: 16),
+                                      color: colors.textTertiary,
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      tooltip: 'Clear input',
+                                      onPressed: () {
+                                        composer.clear();
+                                        HapticFeedback.selectionClick();
+                                      },
+                                    )
+                                  : null,
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -224,10 +243,19 @@ class ChatComposer extends StatelessWidget {
                       foregroundColor: Colors.white,
                     ),
                     onPressed: isGenerating
-                        ? onCancelGeneration
+                        ? () {
+                            HapticFeedback.lightImpact();
+                            onCancelGeneration();
+                          }
                         : isEditing
-                        ? onSaveEditAndRegenerate
-                        : onSendMessage,
+                        ? () {
+                            HapticFeedback.lightImpact();
+                            onSaveEditAndRegenerate();
+                          }
+                        : () {
+                            HapticFeedback.lightImpact();
+                            onSendMessage();
+                          },
                     icon: Icon(
                       isGenerating
                           ? Icons.stop
