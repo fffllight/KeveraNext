@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use super::now_ms;
-use crate::{error::CoreError, prompt::DEFAULT_SYSTEM_PROMPT};
+use crate::{domain::MessagePart, error::CoreError, prompt::DEFAULT_SYSTEM_PROMPT};
 
 pub fn init_database(connection: &mut Connection) -> Result<(), CoreError> {
     connection.execute_batch(
@@ -19,7 +19,8 @@ pub fn init_database(connection: &mut Connection) -> Result<(), CoreError> {
                sha256 TEXT NOT NULL,
                relative_path TEXT NOT NULL,
                original_file_name TEXT,
-               created_at_ms INTEGER NOT NULL
+               created_at_ms INTEGER NOT NULL,
+               origin TEXT NOT NULL DEFAULT 'upload'
              );
              CREATE TABLE IF NOT EXISTS conversations (
                id TEXT PRIMARY KEY,
@@ -601,6 +602,81 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
          WHERE entry_kind = 'anchor' AND entry_id IN ('system', 'chat_history') AND enabled = 0",
         [],
     )?;
+
+    // Phase 18: album support — asset origin column, attachment index, hidden assets table.
+    let mut asset_stmt = connection.prepare("PRAGMA table_info(assets)")?;
+    let asset_cols = asset_stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<HashSet<String>, _>>()?;
+    drop(asset_stmt);
+
+    if !asset_cols.contains("origin") {
+        connection.execute(
+            "ALTER TABLE assets ADD COLUMN origin TEXT NOT NULL DEFAULT 'upload'",
+            [],
+        )?;
+    }
+
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS message_attachments (
+           message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+           conversation_id TEXT NOT NULL,
+           attachment_id TEXT NOT NULL,
+           part_kind TEXT NOT NULL,
+           PRIMARY KEY(message_id, attachment_id, part_kind)
+         );
+         CREATE INDEX IF NOT EXISTS idx_message_attachments_conversation
+           ON message_attachments(conversation_id);
+         CREATE INDEX IF NOT EXISTS idx_message_attachments_attachment
+           ON message_attachments(attachment_id);
+         CREATE TABLE IF NOT EXISTS album_hidden_assets (
+           asset_id TEXT PRIMARY KEY,
+           hidden_at_ms INTEGER NOT NULL
+         );",
+    )?;
+
+    // Backfill message_attachments from existing message_parts:
+    // Only inspect structured Image and File parts; ToolResult and other parts do not produce rows.
+    {
+        let tx = connection.transaction()?;
+        let mut parts_stmt = tx.prepare(
+            "SELECT mp.message_id, m.conversation_id, mp.part_json
+             FROM message_parts mp
+             JOIN messages m ON mp.message_id = m.id",
+        )?;
+        let items: Vec<(String, String, String, String)> = parts_stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })?
+            .filter_map(|res| {
+                let (msg_id, conv_id, part_json) = res.ok()?;
+                let part: MessagePart = serde_json::from_str(&part_json).ok()?;
+                match part {
+                    MessagePart::Image { attachment_id, .. } => {
+                        Some((msg_id, conv_id, attachment_id, "image".to_owned()))
+                    }
+                    MessagePart::File { attachment_id, .. } => {
+                        Some((msg_id, conv_id, attachment_id, "file".to_owned()))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        drop(parts_stmt);
+
+        for (msg_id, conv_id, att_id, part_kind) in items {
+            tx.execute(
+                "INSERT OR IGNORE INTO message_attachments(message_id, conversation_id, attachment_id, part_kind)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![msg_id, conv_id, att_id, part_kind],
+            )?;
+        }
+        tx.commit()?;
+    }
 
     Ok(())
 }

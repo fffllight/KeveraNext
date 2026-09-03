@@ -4515,3 +4515,313 @@ fn prompt_module_injection_depth_is_bounded() {
     );
     assert!(updated_too_deep.is_err());
 }
+
+#[test]
+fn album_schema_origin_column_exists_and_defaults_upload() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conn = storage.lock().unwrap();
+
+    let mut stmt = conn.prepare("PRAGMA table_info(assets)").unwrap();
+    let cols: std::collections::HashSet<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert!(
+        cols.contains("origin"),
+        "assets table should have origin column"
+    );
+
+    conn.execute(
+        "INSERT INTO assets (id, mime_type, byte_size, width, height, sha256, relative_path, created_at_ms)
+         VALUES ('test-asset', 'image/png', 100, 10, 10, 'sha', 'assets/test-asset.png', 1000)",
+        [],
+    )
+    .unwrap();
+
+    let origin: String = conn
+        .query_row(
+            "SELECT origin FROM assets WHERE id = 'test-asset'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(origin, "upload");
+}
+
+#[test]
+fn album_index_backfill_rebuilds_from_existing_parts() {
+    let directory = tempfile::tempdir().unwrap();
+    let db_path = directory.path().join("kevera.sqlite3");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        // Create baseline tables without message_attachments
+        conn.execute_batch(
+            "CREATE TABLE assets (
+                id TEXT PRIMARY KEY,
+                mime_type TEXT NOT NULL,
+                byte_size INTEGER NOT NULL,
+                width INTEGER NOT NULL,
+                height INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                relative_path TEXT NOT NULL,
+                original_file_name TEXT,
+                created_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE conversations (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                is_pinned INTEGER NOT NULL DEFAULT 0,
+                is_archived INTEGER NOT NULL DEFAULT 0,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                last_activity_at_ms INTEGER NOT NULL DEFAULT 0,
+                character_id TEXT,
+                persona_id TEXT,
+                prompt_preset_id TEXT
+            );
+            CREATE TABLE messages (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                generation_id TEXT,
+                role TEXT NOT NULL,
+                status TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                variant_group_id TEXT,
+                variant_active INTEGER NOT NULL DEFAULT 1,
+                UNIQUE(conversation_id, position)
+            );
+            CREATE TABLE message_parts (
+                message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+                part_index INTEGER NOT NULL,
+                part_json TEXT NOT NULL,
+                PRIMARY KEY(message_id, part_index)
+            );
+            CREATE TABLE characters (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                definition TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE personas (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE prompt_presets (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                system_prompt TEXT NOT NULL,
+                scenario TEXT NOT NULL,
+                example_dialogue_json TEXT NOT NULL,
+                is_default INTEGER NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE prompt_preset_modules (
+                id TEXT PRIMARY KEY,
+                preset_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                content TEXT NOT NULL,
+                enabled INTEGER NOT NULL,
+                position INTEGER NOT NULL,
+                role TEXT NOT NULL DEFAULT 'system',
+                placement INTEGER NOT NULL DEFAULT 0,
+                injection_depth INTEGER NOT NULL DEFAULT 4,
+                triggers_json TEXT NOT NULL DEFAULT '[]'
+            );
+            CREATE TABLE mcp_config (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                enabled INTEGER NOT NULL,
+                server_url TEXT NOT NULL,
+                allow_insecure_http INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE generations (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                user_message_id TEXT,
+                assistant_message_id TEXT,
+                kind TEXT NOT NULL DEFAULT 'normal',
+                provider TEXT NOT NULL,
+                status TEXT NOT NULL,
+                error_kind TEXT,
+                error_user_message TEXT,
+                error_debug_context TEXT,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE provider_continuations (
+                owner_message_id TEXT PRIMARY KEY,
+                provider TEXT NOT NULL,
+                model TEXT NOT NULL,
+                schema_version INTEGER NOT NULL,
+                payload TEXT NOT NULL
+            );
+            CREATE TABLE tool_runs (
+                id TEXT PRIMARY KEY,
+                generation_id TEXT NOT NULL,
+                call_id TEXT NOT NULL,
+                tool_name TEXT NOT NULL,
+                arguments_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                result_json TEXT,
+                created_at_ms INTEGER NOT NULL,
+                completed_at_ms INTEGER
+            );
+            INSERT INTO mcp_config(id, enabled, server_url, allow_insecure_http) VALUES (1, 0, '', 0);",
+        ).unwrap();
+
+        // Seed conversation and messages
+        conn.execute(
+            "INSERT INTO conversations(id, title, created_at_ms, updated_at_ms) VALUES ('c1', 'Conv 1', 1000, 1000)",
+            [],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO messages(id, conversation_id, role, status, position, created_at_ms)
+             VALUES ('m1', 'c1', 'user', 'complete', 0, 1000)",
+            [],
+        )
+        .unwrap();
+
+        // Image part
+        let image_json = serde_json::to_string(&MessagePart::Image {
+            attachment_id: "img-asset-1".to_owned(),
+            reference: "assets/img-asset-1.png".to_owned(),
+            mime_type: "image/png".to_owned(),
+            width: Some(100),
+            height: Some(100),
+        })
+        .unwrap();
+        // File part
+        let file_json = serde_json::to_string(&MessagePart::File {
+            attachment_id: "file-asset-1".to_owned(),
+            reference: "assets/file-asset-1.pdf".to_owned(),
+            name: "doc.pdf".to_owned(),
+            mime_type: "application/pdf".to_owned(),
+            size_bytes: 500,
+        })
+        .unwrap();
+        // ToolResult part (legacy style, no attachments)
+        let tool_result_json = serde_json::to_string(&MessagePart::ToolResult {
+            call_id: "call-1".to_owned(),
+            name: "calculator".to_owned(),
+            result: ToolResult::Success {
+                output: serde_json::json!({"result": 42}),
+            },
+        })
+        .unwrap();
+
+        conn.execute(
+            "INSERT INTO message_parts(message_id, part_index, part_json) VALUES ('m1', 0, ?1)",
+            [&image_json],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO message_parts(message_id, part_index, part_json) VALUES ('m1', 1, ?1)",
+            [&file_json],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO message_parts(message_id, part_index, part_json) VALUES ('m1', 2, ?1)",
+            [&tool_result_json],
+        )
+        .unwrap();
+    }
+
+    // Now open via Storage::open, which triggers migrate_schema
+    let storage = Storage::open(directory.path()).unwrap();
+    let conn = storage.lock().unwrap();
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT message_id, conversation_id, attachment_id, part_kind
+         FROM message_attachments ORDER BY part_kind ASC, attachment_id ASC",
+        )
+        .unwrap();
+
+    let rows: Vec<(String, String, String, String)> = stmt
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    drop(stmt);
+
+    assert_eq!(
+        rows.len(),
+        2,
+        "only image and file should produce attachments"
+    );
+    assert_eq!(
+        rows[0],
+        (
+            "m1".to_owned(),
+            "c1".to_owned(),
+            "file-asset-1".to_owned(),
+            "file".to_owned()
+        )
+    );
+    assert_eq!(
+        rows[1],
+        (
+            "m1".to_owned(),
+            "c1".to_owned(),
+            "img-asset-1".to_owned(),
+            "image".to_owned()
+        )
+    );
+
+    // Idempotent re-run
+    drop(conn);
+    drop(storage);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let conn = reopened.lock().unwrap();
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM message_attachments", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(count, 2);
+}
+
+#[test]
+fn album_hidden_assets_roundtrip() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conn = storage.lock().unwrap();
+
+    conn.execute(
+        "INSERT INTO album_hidden_assets(asset_id, hidden_at_ms) VALUES ('hidden-1', 12345)",
+        [],
+    )
+    .unwrap();
+
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM album_hidden_assets WHERE asset_id = 'hidden-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
+
+    conn.execute(
+        "DELETE FROM album_hidden_assets WHERE asset_id = 'hidden-1'",
+        [],
+    )
+    .unwrap();
+    let count_after: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM album_hidden_assets WHERE asset_id = 'hidden-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count_after, 0);
+}
