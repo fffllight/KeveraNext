@@ -341,6 +341,7 @@ void main() {
             createdAtMs: 1,
           ),
         ],
+        mutationImpact: const MutationImpactView(hasToolActivity: true),
       );
 
       await tester.pumpWidget(
@@ -464,6 +465,7 @@ class FakeKeveraCore implements KeveraCore {
       state: McpConnectionStateView.disconnected,
       toolCount: 0,
     ),
+    this.mutationImpact = const MutationImpactView(hasToolActivity: false),
     this.onEditUserMessage,
     this.onDeleteMessageAndSubsequent,
   });
@@ -472,6 +474,7 @@ class FakeKeveraCore implements KeveraCore {
   final List<MessageView> messages;
   final ProviderSummaryView providerSummaryView;
   final McpStatusView mcpStatusView;
+  final MutationImpactView mutationImpact;
   final Future<void> Function(
     String conversationId,
     String userMessageId,
@@ -494,6 +497,12 @@ class FakeKeveraCore implements KeveraCore {
 
   @override
   Future<McpStatusView> mcpStatus() async => mcpStatusView;
+
+  @override
+  Future<MutationImpactView> inspectMutationImpact({
+    required String conversationId,
+    String? fromMessageId,
+  }) async => mutationImpact;
 
   @override
   Future<void> editUserMessage({

@@ -306,12 +306,18 @@ class _ChatPageState extends State<ChatPage> {
     if (conversation == null || _generating) {
       return;
     }
+    final hasTools = await _checkToolActivity(conversation.id, null);
+    if (!mounted) {
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete conversation?'),
-        content: const Text(
-          'This will delete the conversation and all of its associated attachments.',
+        content: Text(
+          hasTools
+              ? 'This will delete the conversation and all of its associated attachments.\n\nExternal tool actions that already happened will not be undone.'
+              : 'This will delete the conversation and all of its associated attachments.',
         ),
         actions: [
           TextButton(
@@ -411,26 +417,23 @@ class _ChatPageState extends State<ChatPage> {
     _composerFocus.requestFocus();
   }
 
-  bool _hasToolsFrom(String messageId) {
-    var found = false;
-    for (final msg in _messages) {
-      if (msg.id == messageId) {
-        found = true;
-      }
-      if (found) {
-        if (msg.parts.any(
-          (p) =>
-              p.kind == MessagePartKindView.toolCall ||
-              p.kind == MessagePartKindView.toolResult,
-        )) {
-          return true;
-        }
-      }
+  Future<bool> _checkToolActivity(String conversationId, String? fromMessageId) async {
+    try {
+      final impact = await widget.core.inspectMutationImpact(
+        conversationId: conversationId,
+        fromMessageId: fromMessageId,
+      );
+      return impact.hasToolActivity;
+    } catch (_) {
+      return false;
     }
-    return false;
   }
 
-  Future<bool> _confirmToolSideEffects() async {
+  Future<bool> _confirmToolSideEffects(String conversationId, String? fromMessageId) async {
+    final hasActivity = await _checkToolActivity(conversationId, fromMessageId);
+    if (!hasActivity || !mounted) {
+      return true;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -524,11 +527,9 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
 
-    if (_hasToolsFrom(editingId)) {
-      final confirmed = await _confirmToolSideEffects();
-      if (!confirmed) {
-        return;
-      }
+    final confirmed = await _confirmToolSideEffects(conversation.id, editingId);
+    if (!confirmed || !mounted) {
+      return;
     }
 
     if (regenerate) {
@@ -585,14 +586,12 @@ class _ChatPageState extends State<ChatPage> {
     if (_generating) {
       return;
     }
-    if (_hasToolsFrom(message.id)) {
-      final confirmed = await _confirmToolSideEffects();
-      if (!confirmed) {
-        return;
-      }
-    }
     final conversation = _conversation;
     if (conversation == null) {
+      return;
+    }
+    final confirmed = await _confirmToolSideEffects(conversation.id, message.id);
+    if (!confirmed || !mounted) {
       return;
     }
     if (_editingMessageId != null) {
@@ -617,14 +616,12 @@ class _ChatPageState extends State<ChatPage> {
     if (_generating) {
       return;
     }
-    if (_hasToolsFrom(message.id)) {
-      final confirmed = await _confirmToolSideEffects();
-      if (!confirmed) {
-        return;
-      }
-    }
     final conversation = _conversation;
     if (conversation == null) {
+      return;
+    }
+    final confirmed = await _confirmToolSideEffects(conversation.id, message.id);
+    if (!confirmed || !mounted) {
       return;
     }
     if (_editingMessageId != null) {
@@ -649,7 +646,14 @@ class _ChatPageState extends State<ChatPage> {
     if (_generating) {
       return;
     }
-    final hasTools = _hasToolsFrom(message.id);
+    final conversation = _conversation;
+    if (conversation == null) {
+      return;
+    }
+    final hasTools = await _checkToolActivity(conversation.id, message.id);
+    if (!mounted) {
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -672,10 +676,6 @@ class _ChatPageState extends State<ChatPage> {
       ),
     );
     if (confirmed != true || !mounted) {
-      return;
-    }
-    final conversation = _conversation;
-    if (conversation == null) {
       return;
     }
     try {

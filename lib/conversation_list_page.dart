@@ -178,9 +178,19 @@ class _ConversationListPageState extends State<ConversationListPage> {
   }
 
   Future<void> _deleteConversation(ConversationSummaryView summary) async {
+    var hasToolActivity = false;
+    try {
+      final impact = await widget.core.inspectMutationImpact(
+        conversationId: summary.id,
+        fromMessageId: null,
+      );
+      hasToolActivity = impact.hasToolActivity;
+    } catch (_) {}
+    if (!mounted) return;
     final confirmed = await showDeleteConversationDialog(
       context,
       summary.title,
+      hasToolActivity: hasToolActivity,
     );
     if (confirmed != true || !mounted) return;
     try {
@@ -395,9 +405,19 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
   }
 
   Future<void> _deleteConversation(ConversationSummaryView summary) async {
+    var hasToolActivity = false;
+    try {
+      final impact = await widget.core.inspectMutationImpact(
+        conversationId: summary.id,
+        fromMessageId: null,
+      );
+      hasToolActivity = impact.hasToolActivity;
+    } catch (_) {}
+    if (!mounted) return;
     final confirmed = await showDeleteConversationDialog(
       context,
       summary.title,
+      hasToolActivity: hasToolActivity,
     );
     if (confirmed != true || !mounted) return;
     try {
@@ -691,13 +711,19 @@ Future<String?> showRenameConversationDialog(
   );
 }
 
-Future<bool?> showDeleteConversationDialog(BuildContext context, String title) {
+Future<bool?> showDeleteConversationDialog(
+  BuildContext context,
+  String title, {
+  bool hasToolActivity = false,
+}) {
   return showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('Delete conversation?'),
       content: Text(
-        'Are you sure you want to delete "$title"? This permanently removes messages and local attachments.\n\nExternal tool side effects are not undone.',
+        hasToolActivity
+            ? 'Are you sure you want to delete "$title"? This permanently removes messages and local attachments.\n\nExternal tool actions that already happened will not be undone.'
+            : 'Are you sure you want to delete "$title"? This permanently removes messages and local attachments.',
       ),
       actions: [
         TextButton(
