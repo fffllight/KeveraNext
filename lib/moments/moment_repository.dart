@@ -137,13 +137,21 @@ class MomentRepository {
     return core.updateMomentSettings(patchJson: patchJson);
   }
 
+  void setMomentsPresetApiKey(String? apiKey) {
+    core.setMomentsPresetApiKey(apiKey: apiKey);
+  }
+
+  void clearForegroundPresentation() {
+    GenerationPlatformBridge.instance.clearPresentation('moments-active');
+  }
+
   void _syncForegroundPresentation(List<MomentJobView> jobs) {
     final active = jobs
         .where((j) => j.state == 'queued' || j.state == 'running')
         .toList();
 
     if (active.isEmpty) {
-      GenerationPlatformBridge.instance.clearPresentation('moments-active');
+      clearForegroundPresentation();
       return;
     }
 
@@ -151,7 +159,7 @@ class MomentRepository {
     GenerationPlatformBridge.instance.updatePresentation(
       GenerationPresentation(
         version: 1,
-        generationId: 'moments-${topJob.id}',
+        generationId: 'moments-active',
         phase: GenerationPhase.generating,
         title: 'Moments (朋友圈)',
         subtitle: '${active.length} 个任务进行中',

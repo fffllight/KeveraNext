@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/moments/moment_feed_page.dart';
 import 'package:kevera_next/moments/moment_jobs_page.dart';
@@ -110,6 +111,7 @@ void main() {
     late ProviderCredentialStore credentialStore;
 
     setUp(() {
+      FlutterSecureStorage.setMockInitialValues({});
       fakeCore = _FakeMomentsCore();
       repository = MomentRepository(core: fakeCore);
       credentialStore = ProviderCredentialStore();
@@ -247,7 +249,10 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: KeveraTheme.light(),
-          home: MomentSettingsPage(repository: repository),
+          home: MomentSettingsPage(
+            repository: repository,
+            credentialStore: credentialStore,
+          ),
         ),
       );
       await tester.pumpAndSettle();

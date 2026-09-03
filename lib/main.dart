@@ -46,6 +46,14 @@ Future<void> main() async {
           );
         }
       }
+      try {
+        final momentsApiKey = await credentialStore.getMomentsApiKey();
+        if (momentsApiKey != null && momentsApiKey.isNotEmpty) {
+          await core.setMomentsPresetApiKey(apiKey: momentsApiKey);
+        }
+      } on Object {
+        // Non-fatal
+      }
     } on Object {
       // Secure-storage failure must not prevent access to local conversations.
     }

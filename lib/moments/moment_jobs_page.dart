@@ -144,8 +144,7 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                   final job = _jobs[index];
                   final isRunning =
                       job.state == 'queued' || job.state == 'running';
-                  final isFailed =
-                      job.state == 'failed' || job.state == 'partial';
+                  final isFailed = job.state == 'failed';
 
                   return KeCard(
                     padding: const EdgeInsets.all(12),

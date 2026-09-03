@@ -122,6 +122,13 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
                         setState(() {
                           _selectedCharacterId = val;
                           _selectedAudienceIds.clear();
+                          if (val != null) {
+                            _selectedAudienceIds.addAll(
+                              widget.characters
+                                  .where((c) => c.id != val)
+                                  .map((c) => c.id),
+                            );
+                          }
                         });
                       },
                     ),

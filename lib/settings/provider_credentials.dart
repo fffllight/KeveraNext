@@ -42,8 +42,22 @@ class ProviderCredentialStore {
   static const _geminiModelKey = 'gemini_model';
   static const _geminiContextWindowKey = 'gemini_context_window';
   static const _geminiResponseReserveKey = 'gemini_response_reserve';
+  static const _momentsApiKeyKey = 'moments_preset_api_key';
 
   final FlutterSecureStorage _storage;
+
+  Future<void> saveMomentsApiKey(String apiKey) {
+    if (apiKey.trim().isEmpty) {
+      return _storage.delete(key: _momentsApiKeyKey);
+    }
+    return _storage.write(key: _momentsApiKeyKey, value: apiKey.trim());
+  }
+
+  Future<String?> getMomentsApiKey() async {
+    final val = await _storage.read(key: _momentsApiKeyKey);
+    final trimmed = val?.trim();
+    return (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+  }
 
   Future<StoredProviderKind> readSelectedKind() async {
     final values = await _storage.readAll();
