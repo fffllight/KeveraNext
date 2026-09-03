@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -552086579;
+  int get rustContentHash => 1393328964;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -87,6 +87,17 @@ abstract class RustLibApi extends BaseApi {
     required String presetId,
     required String name,
     required String content,
+  });
+
+  Future<PromptPresetView> crateApiCoreKeveraCoreAddCustomPromptToPresetV2({
+    required KeveraCore that,
+    required String presetId,
+    required String name,
+    required String content,
+    required PromptModuleRoleView role,
+    required PromptModulePlacementView placement,
+    required int injectionDepth,
+    required List<String> triggers,
   });
 
   Future<void> crateApiCoreKeveraCoreApplyRestore({
@@ -128,6 +139,12 @@ abstract class RustLibApi extends BaseApi {
     required String apiKey,
     required String model,
     required bool allowInsecureHttp,
+  });
+
+  Future<void> crateApiCoreKeveraCoreConfigurePromptBudget({
+    required KeveraCore that,
+    BigInt? contextWindowTokens,
+    BigInt? responseReserveTokens,
   });
 
   Future<McpStatusView> crateApiCoreKeveraCoreConnectMcp({
@@ -350,6 +367,12 @@ abstract class RustLibApi extends BaseApi {
     required List<String> orderedIds,
   });
 
+  Future<PromptPresetView> crateApiCoreKeveraCoreReorderPromptPresetLayout({
+    required KeveraCore that,
+    required String presetId,
+    required List<PromptLayoutEntryView> orderedEntries,
+  });
+
   Stream<GenerationEvent> crateApiCoreKeveraCoreRetryGeneration({
     required KeveraCore that,
     required String conversationId,
@@ -385,6 +408,14 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore that,
     required String conversationId,
     required bool pinned,
+  });
+
+  Future<PromptPresetView> crateApiCoreKeveraCoreToggleLayoutEntry({
+    required KeveraCore that,
+    required String presetId,
+    required LayoutEntryKindView entryKind,
+    required String entryId,
+    required bool enabled,
   });
 
   Future<void> crateApiCoreKeveraCoreTruncateConversationAfter({
@@ -424,6 +455,19 @@ abstract class RustLibApi extends BaseApi {
     required String name,
     required String content,
     required bool enabled,
+  });
+
+  Future<PromptPresetView> crateApiCoreKeveraCoreUpdateCustomPromptInPresetV2({
+    required KeveraCore that,
+    required String presetId,
+    required String moduleId,
+    required String name,
+    required String content,
+    required bool enabled,
+    required PromptModuleRoleView role,
+    required PromptModulePlacementView placement,
+    required int injectionDepth,
+    required List<String> triggers,
   });
 
   Future<PersonaView> crateApiCoreKeveraCoreUpdatePersona({
@@ -505,6 +549,74 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreAddCustomPromptToPresetV2({
+    required KeveraCore that,
+    required String presetId,
+    required String name,
+    required String content,
+    required PromptModuleRoleView role,
+    required PromptModulePlacementView placement,
+    required int injectionDepth,
+    required List<String> triggers,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(presetId, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_String(content, serializer);
+          sse_encode_prompt_module_role_view(role, serializer);
+          sse_encode_prompt_module_placement_view(placement, serializer);
+          sse_encode_u_32(injectionDepth, serializer);
+          sse_encode_list_String(triggers, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 2,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreAddCustomPromptToPresetV2ConstMeta,
+        argValues: [
+          that,
+          presetId,
+          name,
+          content,
+          role,
+          placement,
+          injectionDepth,
+          triggers,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreAddCustomPromptToPresetV2ConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_add_custom_prompt_to_preset_v2",
+        argNames: [
+          "that",
+          "presetId",
+          "name",
+          "content",
+          "role",
+          "placement",
+          "injectionDepth",
+          "triggers",
+        ],
+      );
+
+  @override
   Future<void> crateApiCoreKeveraCoreApplyRestore({
     required KeveraCore that,
     required String backupPath,
@@ -521,7 +633,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 2,
+            funcId: 3,
             port: port_,
           );
         },
@@ -559,7 +671,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 4,
             port: port_,
           );
         },
@@ -598,7 +710,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 5,
             port: port_,
           );
         },
@@ -636,7 +748,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 6,
             port: port_,
           );
         },
@@ -676,7 +788,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 7,
             port: port_,
           );
         },
@@ -718,7 +830,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 8,
             port: port_,
           );
         },
@@ -762,7 +874,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 9,
             port: port_,
           );
         },
@@ -784,6 +896,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiCoreKeveraCoreConfigurePromptBudget({
+    required KeveraCore that,
+    BigInt? contextWindowTokens,
+    BigInt? responseReserveTokens,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_opt_box_autoadd_u_64(contextWindowTokens, serializer);
+          sse_encode_opt_box_autoadd_u_64(responseReserveTokens, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreConfigurePromptBudgetConstMeta,
+        argValues: [that, contextWindowTokens, responseReserveTokens],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreConfigurePromptBudgetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_configure_prompt_budget",
+        argNames: ["that", "contextWindowTokens", "responseReserveTokens"],
+      );
+
+  @override
   Future<McpStatusView> crateApiCoreKeveraCoreConnectMcp({
     required KeveraCore that,
   }) {
@@ -798,7 +950,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 11,
             port: port_,
           );
         },
@@ -838,7 +990,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 12,
             port: port_,
           );
         },
@@ -876,7 +1028,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 13,
             port: port_,
           );
         },
@@ -920,7 +1072,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 14,
             port: port_,
           );
         },
@@ -968,7 +1120,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 15,
             port: port_,
           );
         },
@@ -1006,7 +1158,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 16,
             port: port_,
           );
         },
@@ -1044,7 +1196,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 17,
             port: port_,
           );
         },
@@ -1082,7 +1234,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 18,
             port: port_,
           );
         },
@@ -1122,7 +1274,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 19,
             port: port_,
           );
         },
@@ -1163,7 +1315,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 20,
             port: port_,
           );
         },
@@ -1202,7 +1354,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 21,
             port: port_,
           );
         },
@@ -1240,7 +1392,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 22,
             port: port_,
           );
         },
@@ -1276,7 +1428,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 23,
             port: port_,
           );
         },
@@ -1314,7 +1466,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 24,
             port: port_,
           );
         },
@@ -1352,7 +1504,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1390,7 +1542,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1436,7 +1588,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 27,
             port: port_,
           );
         },
@@ -1499,7 +1651,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 26,
+              funcId: 28,
               port: port_,
             );
           },
@@ -1561,7 +1713,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1599,7 +1751,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1637,7 +1789,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1675,7 +1827,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1713,7 +1865,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1751,7 +1903,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1791,7 +1943,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 35,
             port: port_,
           );
         },
@@ -1831,7 +1983,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1867,7 +2019,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1906,7 +2058,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1942,7 +2094,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1978,7 +2130,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 40,
             port: port_,
           );
         },
@@ -2013,7 +2165,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 41,
             port: port_,
           );
         },
@@ -2051,7 +2203,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 42,
             port: port_,
           );
         },
@@ -2087,7 +2239,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 43,
             port: port_,
           );
         },
@@ -2122,7 +2274,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 42,
+            funcId: 44,
             port: port_,
           );
         },
@@ -2162,7 +2314,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 43,
+            funcId: 45,
             port: port_,
           );
         },
@@ -2198,7 +2350,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 46,
             port: port_,
           );
         },
@@ -2238,7 +2390,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 47,
             port: port_,
           );
         },
@@ -2274,7 +2426,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 48,
             port: port_,
           );
         },
@@ -2317,7 +2469,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 47,
+              funcId: 49,
               port: port_,
             );
           },
@@ -2359,7 +2511,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 50,
             port: port_,
           );
         },
@@ -2399,7 +2551,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 51,
             port: port_,
           );
         },
@@ -2419,6 +2571,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "KeveraCore_reorder_custom_prompts_in_preset",
         argNames: ["that", "presetId", "orderedIds"],
+      );
+
+  @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreReorderPromptPresetLayout({
+    required KeveraCore that,
+    required String presetId,
+    required List<PromptLayoutEntryView> orderedEntries,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(presetId, serializer);
+          sse_encode_list_prompt_layout_entry_view(orderedEntries, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 52,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreReorderPromptPresetLayoutConstMeta,
+        argValues: [that, presetId, orderedEntries],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreReorderPromptPresetLayoutConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_reorder_prompt_preset_layout",
+        argNames: ["that", "presetId", "orderedEntries"],
       );
 
   @override
@@ -2443,7 +2635,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 50,
+              funcId: 53,
               port: port_,
             );
           },
@@ -2485,7 +2677,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 51,
+            funcId: 54,
             port: port_,
           );
         },
@@ -2530,7 +2722,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 52,
+              funcId: 55,
               port: port_,
             );
           },
@@ -2572,7 +2764,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 53,
+            funcId: 56,
             port: port_,
           );
         },
@@ -2612,7 +2804,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 54,
+            funcId: 57,
             port: port_,
           );
         },
@@ -2652,7 +2844,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 55,
+            funcId: 58,
             port: port_,
           );
         },
@@ -2674,6 +2866,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreToggleLayoutEntry({
+    required KeveraCore that,
+    required String presetId,
+    required LayoutEntryKindView entryKind,
+    required String entryId,
+    required bool enabled,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(presetId, serializer);
+          sse_encode_layout_entry_kind_view(entryKind, serializer);
+          sse_encode_String(entryId, serializer);
+          sse_encode_bool(enabled, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 59,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreToggleLayoutEntryConstMeta,
+        argValues: [that, presetId, entryKind, entryId, enabled],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreToggleLayoutEntryConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_toggle_layout_entry",
+        argNames: ["that", "presetId", "entryKind", "entryId", "enabled"],
+      );
+
+  @override
   Future<void> crateApiCoreKeveraCoreTruncateConversationAfter({
     required KeveraCore that,
     required String conversationId,
@@ -2692,7 +2928,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 56,
+            funcId: 60,
             port: port_,
           );
         },
@@ -2734,7 +2970,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 57,
+            funcId: 61,
             port: port_,
           );
         },
@@ -2780,7 +3016,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 58,
+            funcId: 62,
             port: port_,
           );
         },
@@ -2838,7 +3074,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 59,
+            funcId: 63,
             port: port_,
           );
         },
@@ -2896,7 +3132,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 60,
+            funcId: 64,
             port: port_,
           );
         },
@@ -2926,6 +3162,83 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreUpdateCustomPromptInPresetV2({
+    required KeveraCore that,
+    required String presetId,
+    required String moduleId,
+    required String name,
+    required String content,
+    required bool enabled,
+    required PromptModuleRoleView role,
+    required PromptModulePlacementView placement,
+    required int injectionDepth,
+    required List<String> triggers,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(presetId, serializer);
+          sse_encode_String(moduleId, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_String(content, serializer);
+          sse_encode_bool(enabled, serializer);
+          sse_encode_prompt_module_role_view(role, serializer);
+          sse_encode_prompt_module_placement_view(placement, serializer);
+          sse_encode_u_32(injectionDepth, serializer);
+          sse_encode_list_String(triggers, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 65,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreUpdateCustomPromptInPresetV2ConstMeta,
+        argValues: [
+          that,
+          presetId,
+          moduleId,
+          name,
+          content,
+          enabled,
+          role,
+          placement,
+          injectionDepth,
+          triggers,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiCoreKeveraCoreUpdateCustomPromptInPresetV2ConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_update_custom_prompt_in_preset_v2",
+        argNames: [
+          "that",
+          "presetId",
+          "moduleId",
+          "name",
+          "content",
+          "enabled",
+          "role",
+          "placement",
+          "injectionDepth",
+          "triggers",
+        ],
+      );
+
+  @override
   Future<PersonaView> crateApiCoreKeveraCoreUpdatePersona({
     required KeveraCore that,
     required String id,
@@ -2946,7 +3259,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 61,
+            funcId: 66,
             port: port_,
           );
         },
@@ -2986,7 +3299,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 62,
+            funcId: 67,
             port: port_,
           );
         },
@@ -3022,7 +3335,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 63,
+            funcId: 68,
             port: port_,
           );
         },
@@ -3052,7 +3365,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 64,
+            funcId: 69,
             port: port_,
           );
         },
@@ -3279,14 +3592,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   CustomPromptModuleView dco_decode_custom_prompt_module_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return CustomPromptModuleView(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
       content: dco_decode_String(arr[2]),
       enabled: dco_decode_bool(arr[3]),
       order: dco_decode_u_32(arr[4]),
+      role: dco_decode_prompt_module_role_view(arr[5]),
+      placement: dco_decode_prompt_module_placement_view(arr[6]),
+      injectionDepth: dco_decode_u_32(arr[7]),
+      triggers: dco_decode_list_String(arr[8]),
     );
   }
 
@@ -3395,6 +3712,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LayoutEntryKindView dco_decode_layout_entry_kind_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return LayoutEntryKindView.values[raw as int];
+  }
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_String).toList();
@@ -3489,6 +3812,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>)
         .map(dco_decode_prompt_inspection_entry_view)
+        .toList();
+  }
+
+  @protected
+  List<PromptLayoutEntryView> dco_decode_list_prompt_layout_entry_view(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_prompt_layout_entry_view)
         .toList();
   }
 
@@ -3707,9 +4040,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PromptLayoutEntryView dco_decode_prompt_layout_entry_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return PromptLayoutEntryView(
+      entryKind: dco_decode_layout_entry_kind_view(arr[0]),
+      entryId: dco_decode_String(arr[1]),
+      position: dco_decode_i_64(arr[2]),
+      enabled: dco_decode_bool(arr[3]),
+    );
+  }
+
+  @protected
   PromptMessageRoleView dco_decode_prompt_message_role_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return PromptMessageRoleView.values[raw as int];
+  }
+
+  @protected
+  PromptModulePlacementView dco_decode_prompt_module_placement_view(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PromptModulePlacementView.values[raw as int];
+  }
+
+  @protected
+  PromptModuleRoleView dco_decode_prompt_module_role_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PromptModuleRoleView.values[raw as int];
   }
 
   @protected
@@ -3744,8 +4105,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PromptPresetView dco_decode_prompt_preset_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return PromptPresetView(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -3753,9 +4114,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       scenario: dco_decode_String(arr[3]),
       exampleDialogue: dco_decode_list_example_dialogue_turn_view(arr[4]),
       customModules: dco_decode_list_custom_prompt_module_view(arr[5]),
-      isDefault: dco_decode_bool(arr[6]),
-      createdAtMs: dco_decode_i_64(arr[7]),
-      updatedAtMs: dco_decode_i_64(arr[8]),
+      layout: dco_decode_list_prompt_layout_entry_view(arr[6]),
+      isDefault: dco_decode_bool(arr[7]),
+      createdAtMs: dco_decode_i_64(arr[8]),
+      updatedAtMs: dco_decode_i_64(arr[9]),
     );
   }
 
@@ -4092,12 +4454,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_content = sse_decode_String(deserializer);
     var var_enabled = sse_decode_bool(deserializer);
     var var_order = sse_decode_u_32(deserializer);
+    var var_role = sse_decode_prompt_module_role_view(deserializer);
+    var var_placement = sse_decode_prompt_module_placement_view(deserializer);
+    var var_injectionDepth = sse_decode_u_32(deserializer);
+    var var_triggers = sse_decode_list_String(deserializer);
     return CustomPromptModuleView(
       id: var_id,
       name: var_name,
       content: var_content,
       enabled: var_enabled,
       order: var_order,
+      role: var_role,
+      placement: var_placement,
+      injectionDepth: var_injectionDepth,
+      triggers: var_triggers,
     );
   }
 
@@ -4228,6 +4598,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getPlatformInt64();
+  }
+
+  @protected
+  LayoutEntryKindView sse_decode_layout_entry_kind_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return LayoutEntryKindView.values[inner];
   }
 
   @protected
@@ -4388,6 +4767,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <PromptInspectionEntryView>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_prompt_inspection_entry_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<PromptLayoutEntryView> sse_decode_list_prompt_layout_entry_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PromptLayoutEntryView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_prompt_layout_entry_view(deserializer));
     }
     return ans_;
   }
@@ -4694,12 +5087,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PromptLayoutEntryView sse_decode_prompt_layout_entry_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_entryKind = sse_decode_layout_entry_kind_view(deserializer);
+    var var_entryId = sse_decode_String(deserializer);
+    var var_position = sse_decode_i_64(deserializer);
+    var var_enabled = sse_decode_bool(deserializer);
+    return PromptLayoutEntryView(
+      entryKind: var_entryKind,
+      entryId: var_entryId,
+      position: var_position,
+      enabled: var_enabled,
+    );
+  }
+
+  @protected
   PromptMessageRoleView sse_decode_prompt_message_role_view(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return PromptMessageRoleView.values[inner];
+  }
+
+  @protected
+  PromptModulePlacementView sse_decode_prompt_module_placement_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PromptModulePlacementView.values[inner];
+  }
+
+  @protected
+  PromptModuleRoleView sse_decode_prompt_module_role_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PromptModuleRoleView.values[inner];
   }
 
   @protected
@@ -4751,6 +5179,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_customModules = sse_decode_list_custom_prompt_module_view(
       deserializer,
     );
+    var var_layout = sse_decode_list_prompt_layout_entry_view(deserializer);
     var var_isDefault = sse_decode_bool(deserializer);
     var var_createdAtMs = sse_decode_i_64(deserializer);
     var var_updatedAtMs = sse_decode_i_64(deserializer);
@@ -4761,6 +5190,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       scenario: var_scenario,
       exampleDialogue: var_exampleDialogue,
       customModules: var_customModules,
+      layout: var_layout,
       isDefault: var_isDefault,
       createdAtMs: var_createdAtMs,
       updatedAtMs: var_updatedAtMs,
@@ -5091,6 +5521,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.content, serializer);
     sse_encode_bool(self.enabled, serializer);
     sse_encode_u_32(self.order, serializer);
+    sse_encode_prompt_module_role_view(self.role, serializer);
+    sse_encode_prompt_module_placement_view(self.placement, serializer);
+    sse_encode_u_32(self.injectionDepth, serializer);
+    sse_encode_list_String(self.triggers, serializer);
   }
 
   @protected
@@ -5221,6 +5655,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putPlatformInt64(self);
+  }
+
+  @protected
+  void sse_encode_layout_entry_kind_view(
+    LayoutEntryKindView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -5371,6 +5814,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_prompt_inspection_entry_view(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_prompt_layout_entry_view(
+    List<PromptLayoutEntryView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_prompt_layout_entry_view(item, serializer);
     }
   }
 
@@ -5632,8 +6087,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_prompt_layout_entry_view(
+    PromptLayoutEntryView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_layout_entry_kind_view(self.entryKind, serializer);
+    sse_encode_String(self.entryId, serializer);
+    sse_encode_i_64(self.position, serializer);
+    sse_encode_bool(self.enabled, serializer);
+  }
+
+  @protected
   void sse_encode_prompt_message_role_view(
     PromptMessageRoleView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_prompt_module_placement_view(
+    PromptModulePlacementView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_prompt_module_role_view(
+    PromptModuleRoleView self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -5682,6 +6167,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       serializer,
     );
     sse_encode_list_custom_prompt_module_view(self.customModules, serializer);
+    sse_encode_list_prompt_layout_entry_view(self.layout, serializer);
     sse_encode_bool(self.isDefault, serializer);
     sse_encode_i_64(self.createdAtMs, serializer);
     sse_encode_i_64(self.updatedAtMs, serializer);
@@ -5801,6 +6287,25 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     content: content,
   );
 
+  Future<PromptPresetView> addCustomPromptToPresetV2({
+    required String presetId,
+    required String name,
+    required String content,
+    required PromptModuleRoleView role,
+    required PromptModulePlacementView placement,
+    required int injectionDepth,
+    required List<String> triggers,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreAddCustomPromptToPresetV2(
+    that: this,
+    presetId: presetId,
+    name: name,
+    content: content,
+    role: role,
+    placement: placement,
+    injectionDepth: injectionDepth,
+    triggers: triggers,
+  );
+
   Future<void> applyRestore({required String backupPath}) => RustLib
       .instance
       .api
@@ -5855,6 +6360,15 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     apiKey: apiKey,
     model: model,
     allowInsecureHttp: allowInsecureHttp,
+  );
+
+  Future<void> configurePromptBudget({
+    BigInt? contextWindowTokens,
+    BigInt? responseReserveTokens,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreConfigurePromptBudget(
+    that: this,
+    contextWindowTokens: contextWindowTokens,
+    responseReserveTokens: responseReserveTokens,
   );
 
   Future<McpStatusView> connectMcp() =>
@@ -6116,6 +6630,15 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     orderedIds: orderedIds,
   );
 
+  Future<PromptPresetView> reorderPromptPresetLayout({
+    required String presetId,
+    required List<PromptLayoutEntryView> orderedEntries,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreReorderPromptPresetLayout(
+    that: this,
+    presetId: presetId,
+    orderedEntries: orderedEntries,
+  );
+
   Stream<GenerationEvent> retryGeneration({
     required String conversationId,
     required String assistantMessageId,
@@ -6168,6 +6691,19 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     that: this,
     conversationId: conversationId,
     pinned: pinned,
+  );
+
+  Future<PromptPresetView> toggleLayoutEntry({
+    required String presetId,
+    required LayoutEntryKindView entryKind,
+    required String entryId,
+    required bool enabled,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreToggleLayoutEntry(
+    that: this,
+    presetId: presetId,
+    entryKind: entryKind,
+    entryId: entryId,
+    enabled: enabled,
   );
 
   Future<void> truncateConversationAfter({
@@ -6231,6 +6767,29 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     name: name,
     content: content,
     enabled: enabled,
+  );
+
+  Future<PromptPresetView> updateCustomPromptInPresetV2({
+    required String presetId,
+    required String moduleId,
+    required String name,
+    required String content,
+    required bool enabled,
+    required PromptModuleRoleView role,
+    required PromptModulePlacementView placement,
+    required int injectionDepth,
+    required List<String> triggers,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreUpdateCustomPromptInPresetV2(
+    that: this,
+    presetId: presetId,
+    moduleId: moduleId,
+    name: name,
+    content: content,
+    enabled: enabled,
+    role: role,
+    placement: placement,
+    injectionDepth: injectionDepth,
+    triggers: triggers,
   );
 
   Future<PersonaView> updatePersona({

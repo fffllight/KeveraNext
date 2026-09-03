@@ -7,8 +7,9 @@ use crate::{
     generation::{CoreInner, EventSink, ProviderKind, ProviderSummary},
     mcp::{McpConnectionState, McpStatus},
     prompt::{
-        Character, CustomPromptModule, ExampleDialogueRole, ExampleDialogueTurn, Persona,
-        PromptInspectionEntry, PromptPreset, PromptPresetSummary, PromptSource,
+        Character, CustomPromptModule, ExampleDialogueRole, ExampleDialogueTurn, LayoutEntryKind,
+        Persona, PromptInspectionEntry, PromptLayoutEntry, PromptModulePlacement, PromptModuleRole,
+        PromptPreset, PromptPresetSummary, PromptSource,
     },
     provider::CanonicalMessageRole,
     storage::Storage,
@@ -166,6 +167,7 @@ pub struct PromptPresetView {
     pub scenario: String,
     pub example_dialogue: Vec<ExampleDialogueTurnView>,
     pub custom_modules: Vec<CustomPromptModuleView>,
+    pub layout: Vec<PromptLayoutEntryView>,
     pub is_default: bool,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
@@ -219,6 +221,33 @@ pub struct ExampleDialogueTurnView {
     pub content: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptModuleRoleView {
+    System,
+    User,
+    Assistant,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptModulePlacementView {
+    Relative,
+    InChat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutEntryKindView {
+    Anchor,
+    Module,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptLayoutEntryView {
+    pub entry_kind: LayoutEntryKindView,
+    pub entry_id: String,
+    pub position: i64,
+    pub enabled: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CustomPromptModuleView {
     pub id: String,
@@ -226,6 +255,10 @@ pub struct CustomPromptModuleView {
     pub content: String,
     pub enabled: bool,
     pub order: u32,
+    pub role: PromptModuleRoleView,
+    pub placement: PromptModulePlacementView,
+    pub injection_depth: u32,
+    pub triggers: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -671,6 +704,128 @@ impl KeveraCore {
             .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_custom_prompt_to_preset_v2(
+        &self,
+        preset_id: String,
+        name: String,
+        content: String,
+        role: PromptModuleRoleView,
+        placement: PromptModulePlacementView,
+        injection_depth: u32,
+        triggers: Vec<String>,
+    ) -> Result<PromptPresetView, CoreError> {
+        let domain_role = match role {
+            PromptModuleRoleView::User => crate::prompt::PromptModuleRole::User,
+            PromptModuleRoleView::Assistant => crate::prompt::PromptModuleRole::Assistant,
+            PromptModuleRoleView::System => crate::prompt::PromptModuleRole::System,
+        };
+        let domain_placement = match placement {
+            PromptModulePlacementView::InChat => crate::prompt::PromptModulePlacement::InChat,
+            PromptModulePlacementView::Relative => crate::prompt::PromptModulePlacement::Relative,
+        };
+        self.inner.storage.add_custom_prompt_to_preset_v2(
+            &preset_id,
+            &name,
+            &content,
+            domain_role,
+            domain_placement,
+            injection_depth,
+            triggers,
+        )?;
+        self.inner
+            .storage
+            .get_prompt_preset(&preset_id)?
+            .map(Into::into)
+            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_custom_prompt_in_preset_v2(
+        &self,
+        preset_id: String,
+        module_id: String,
+        name: String,
+        content: String,
+        enabled: bool,
+        role: PromptModuleRoleView,
+        placement: PromptModulePlacementView,
+        injection_depth: u32,
+        triggers: Vec<String>,
+    ) -> Result<PromptPresetView, CoreError> {
+        let domain_role = match role {
+            PromptModuleRoleView::User => crate::prompt::PromptModuleRole::User,
+            PromptModuleRoleView::Assistant => crate::prompt::PromptModuleRole::Assistant,
+            PromptModuleRoleView::System => crate::prompt::PromptModuleRole::System,
+        };
+        let domain_placement = match placement {
+            PromptModulePlacementView::InChat => crate::prompt::PromptModulePlacement::InChat,
+            PromptModulePlacementView::Relative => crate::prompt::PromptModulePlacement::Relative,
+        };
+        self.inner.storage.update_custom_prompt_in_preset_v2(
+            &preset_id,
+            &module_id,
+            &name,
+            &content,
+            enabled,
+            domain_role,
+            domain_placement,
+            injection_depth,
+            triggers,
+        )?;
+        self.inner
+            .storage
+            .get_prompt_preset(&preset_id)?
+            .map(Into::into)
+            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
+    }
+
+    pub fn reorder_prompt_preset_layout(
+        &self,
+        preset_id: String,
+        ordered_entries: Vec<PromptLayoutEntryView>,
+    ) -> Result<PromptPresetView, CoreError> {
+        let domain_entries = ordered_entries
+            .into_iter()
+            .map(|e| {
+                let kind = match e.entry_kind {
+                    LayoutEntryKindView::Anchor => crate::prompt::LayoutEntryKind::Anchor,
+                    LayoutEntryKindView::Module => crate::prompt::LayoutEntryKind::Module,
+                };
+                (kind, e.entry_id)
+            })
+            .collect::<Vec<_>>();
+        self.inner
+            .storage
+            .reorder_prompt_preset_layout(&preset_id, &domain_entries)?;
+        self.inner
+            .storage
+            .get_prompt_preset(&preset_id)?
+            .map(Into::into)
+            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
+    }
+
+    pub fn toggle_layout_entry(
+        &self,
+        preset_id: String,
+        entry_kind: LayoutEntryKindView,
+        entry_id: String,
+        enabled: bool,
+    ) -> Result<PromptPresetView, CoreError> {
+        let kind = match entry_kind {
+            LayoutEntryKindView::Anchor => crate::prompt::LayoutEntryKind::Anchor,
+            LayoutEntryKindView::Module => crate::prompt::LayoutEntryKind::Module,
+        };
+        self.inner
+            .storage
+            .toggle_layout_entry(&preset_id, kind, &entry_id, enabled)?;
+        self.inner
+            .storage
+            .get_prompt_preset(&preset_id)?
+            .map(Into::into)
+            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
+    }
+
     pub fn rename_conversation(
         &self,
         conversation_id: String,
@@ -793,6 +948,15 @@ impl KeveraCore {
         model: String,
     ) -> Result<ProviderSummaryView, CoreError> {
         self.inner.configure_gemini(api_key, model).map(Into::into)
+    }
+
+    pub fn configure_prompt_budget(
+        &self,
+        context_window_tokens: Option<u64>,
+        response_reserve_tokens: Option<u64>,
+    ) -> Result<(), CoreError> {
+        self.inner
+            .configure_prompt_budget(context_window_tokens, response_reserve_tokens)
     }
 
     pub async fn mcp_status(&self) -> McpStatusView {
@@ -1112,6 +1276,45 @@ impl From<ExampleDialogueRole> for ExampleDialogueRoleView {
     }
 }
 
+impl From<PromptModuleRole> for PromptModuleRoleView {
+    fn from(value: PromptModuleRole) -> Self {
+        match value {
+            PromptModuleRole::System => Self::System,
+            PromptModuleRole::User => Self::User,
+            PromptModuleRole::Assistant => Self::Assistant,
+        }
+    }
+}
+
+impl From<PromptModulePlacement> for PromptModulePlacementView {
+    fn from(value: PromptModulePlacement) -> Self {
+        match value {
+            PromptModulePlacement::Relative => Self::Relative,
+            PromptModulePlacement::InChat => Self::InChat,
+        }
+    }
+}
+
+impl From<LayoutEntryKind> for LayoutEntryKindView {
+    fn from(value: LayoutEntryKind) -> Self {
+        match value {
+            LayoutEntryKind::Anchor => Self::Anchor,
+            LayoutEntryKind::Module => Self::Module,
+        }
+    }
+}
+
+impl From<PromptLayoutEntry> for PromptLayoutEntryView {
+    fn from(value: PromptLayoutEntry) -> Self {
+        Self {
+            entry_kind: value.entry_kind.into(),
+            entry_id: value.entry_id,
+            position: value.position,
+            enabled: value.enabled,
+        }
+    }
+}
+
 impl From<CustomPromptModule> for CustomPromptModuleView {
     fn from(value: CustomPromptModule) -> Self {
         Self {
@@ -1120,6 +1323,10 @@ impl From<CustomPromptModule> for CustomPromptModuleView {
             content: value.content,
             enabled: value.enabled,
             order: value.order,
+            role: value.role.into(),
+            placement: value.placement.into(),
+            injection_depth: value.injection_depth,
+            triggers: value.triggers,
         }
     }
 }
@@ -1245,6 +1452,7 @@ impl From<PromptPreset> for PromptPresetView {
                 })
                 .collect(),
             custom_modules: value.custom_modules.into_iter().map(Into::into).collect(),
+            layout: value.layout.into_iter().map(Into::into).collect(),
             is_default: value.is_default,
             created_at_ms: value.created_at_ms,
             updated_at_ms: value.updated_at_ms,

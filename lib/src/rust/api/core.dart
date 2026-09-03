@@ -12,7 +12,7 @@ part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `message_to_view`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
@@ -21,6 +21,16 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String presetId,
     required String name,
     required String content,
+  });
+
+  Future<PromptPresetView> addCustomPromptToPresetV2({
+    required String presetId,
+    required String name,
+    required String content,
+    required PromptModuleRoleView role,
+    required PromptModulePlacementView placement,
+    required int injectionDepth,
+    required List<String> triggers,
   });
 
   Future<void> applyRestore({required String backupPath});
@@ -47,6 +57,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String apiKey,
     required String model,
     required bool allowInsecureHttp,
+  });
+
+  Future<void> configurePromptBudget({
+    BigInt? contextWindowTokens,
+    BigInt? responseReserveTokens,
   });
 
   Future<McpStatusView> connectMcp();
@@ -195,6 +210,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<String> orderedIds,
   });
 
+  Future<PromptPresetView> reorderPromptPresetLayout({
+    required String presetId,
+    required List<PromptLayoutEntryView> orderedEntries,
+  });
+
   Stream<GenerationEvent> retryGeneration({
     required String conversationId,
     required String assistantMessageId,
@@ -218,6 +238,13 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<void> setConversationPinned({
     required String conversationId,
     required bool pinned,
+  });
+
+  Future<PromptPresetView> toggleLayoutEntry({
+    required String presetId,
+    required LayoutEntryKindView entryKind,
+    required String entryId,
+    required bool enabled,
   });
 
   Future<void> truncateConversationAfter({
@@ -252,6 +279,18 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String name,
     required String content,
     required bool enabled,
+  });
+
+  Future<PromptPresetView> updateCustomPromptInPresetV2({
+    required String presetId,
+    required String moduleId,
+    required String name,
+    required String content,
+    required bool enabled,
+    required PromptModuleRoleView role,
+    required PromptModulePlacementView placement,
+    required int injectionDepth,
+    required List<String> triggers,
   });
 
   Future<PersonaView> updatePersona({
@@ -482,6 +521,10 @@ class CustomPromptModuleView {
   final String content;
   final bool enabled;
   final int order;
+  final PromptModuleRoleView role;
+  final PromptModulePlacementView placement;
+  final int injectionDepth;
+  final List<String> triggers;
 
   const CustomPromptModuleView({
     required this.id,
@@ -489,6 +532,10 @@ class CustomPromptModuleView {
     required this.content,
     required this.enabled,
     required this.order,
+    required this.role,
+    required this.placement,
+    required this.injectionDepth,
+    required this.triggers,
   });
 
   @override
@@ -497,7 +544,11 @@ class CustomPromptModuleView {
       name.hashCode ^
       content.hashCode ^
       enabled.hashCode ^
-      order.hashCode;
+      order.hashCode ^
+      role.hashCode ^
+      placement.hashCode ^
+      injectionDepth.hashCode ^
+      triggers.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -508,7 +559,11 @@ class CustomPromptModuleView {
           name == other.name &&
           content == other.content &&
           enabled == other.enabled &&
-          order == other.order;
+          order == other.order &&
+          role == other.role &&
+          placement == other.placement &&
+          injectionDepth == other.injectionDepth &&
+          triggers == other.triggers;
 }
 
 enum ExampleDialogueRoleView { user, assistant }
@@ -595,6 +650,8 @@ sealed class GenerationEvent with _$GenerationEvent {
     required CoreError error,
   }) = GenerationEvent_Failed;
 }
+
+enum LayoutEntryKindView { anchor, module }
 
 enum McpConnectionStateView {
   disabled,
@@ -886,7 +943,42 @@ class PromptInspectionView {
           entries == other.entries;
 }
 
+class PromptLayoutEntryView {
+  final LayoutEntryKindView entryKind;
+  final String entryId;
+  final PlatformInt64 position;
+  final bool enabled;
+
+  const PromptLayoutEntryView({
+    required this.entryKind,
+    required this.entryId,
+    required this.position,
+    required this.enabled,
+  });
+
+  @override
+  int get hashCode =>
+      entryKind.hashCode ^
+      entryId.hashCode ^
+      position.hashCode ^
+      enabled.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PromptLayoutEntryView &&
+          runtimeType == other.runtimeType &&
+          entryKind == other.entryKind &&
+          entryId == other.entryId &&
+          position == other.position &&
+          enabled == other.enabled;
+}
+
 enum PromptMessageRoleView { system, user, assistant }
+
+enum PromptModulePlacementView { relative, inChat }
+
+enum PromptModuleRoleView { system, user, assistant }
 
 class PromptPresetInput {
   final String name;
@@ -954,6 +1046,7 @@ class PromptPresetView {
   final String scenario;
   final List<ExampleDialogueTurnView> exampleDialogue;
   final List<CustomPromptModuleView> customModules;
+  final List<PromptLayoutEntryView> layout;
   final bool isDefault;
   final PlatformInt64 createdAtMs;
   final PlatformInt64 updatedAtMs;
@@ -965,6 +1058,7 @@ class PromptPresetView {
     required this.scenario,
     required this.exampleDialogue,
     required this.customModules,
+    required this.layout,
     required this.isDefault,
     required this.createdAtMs,
     required this.updatedAtMs,
@@ -978,6 +1072,7 @@ class PromptPresetView {
       scenario.hashCode ^
       exampleDialogue.hashCode ^
       customModules.hashCode ^
+      layout.hashCode ^
       isDefault.hashCode ^
       createdAtMs.hashCode ^
       updatedAtMs.hashCode;
@@ -993,6 +1088,7 @@ class PromptPresetView {
           scenario == other.scenario &&
           exampleDialogue == other.exampleDialogue &&
           customModules == other.customModules &&
+          layout == other.layout &&
           isDefault == other.isDefault &&
           createdAtMs == other.createdAtMs &&
           updatedAtMs == other.updatedAtMs;

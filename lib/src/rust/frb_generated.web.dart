@@ -127,6 +127,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  LayoutEntryKindView dco_decode_layout_entry_kind_view(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
@@ -172,6 +175,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PromptInspectionEntryView> dco_decode_list_prompt_inspection_entry_view(
+    dynamic raw,
+  );
+
+  @protected
+  List<PromptLayoutEntryView> dco_decode_list_prompt_layout_entry_view(
     dynamic raw,
   );
 
@@ -249,7 +257,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PromptInspectionView dco_decode_prompt_inspection_view(dynamic raw);
 
   @protected
+  PromptLayoutEntryView dco_decode_prompt_layout_entry_view(dynamic raw);
+
+  @protected
   PromptMessageRoleView dco_decode_prompt_message_role_view(dynamic raw);
+
+  @protected
+  PromptModulePlacementView dco_decode_prompt_module_placement_view(
+    dynamic raw,
+  );
+
+  @protected
+  PromptModuleRoleView dco_decode_prompt_module_role_view(dynamic raw);
 
   @protected
   PromptPresetInput dco_decode_prompt_preset_input(dynamic raw);
@@ -405,6 +424,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
+  LayoutEntryKindView sse_decode_layout_entry_kind_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
@@ -456,6 +480,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PromptInspectionEntryView> sse_decode_list_prompt_inspection_entry_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PromptLayoutEntryView> sse_decode_list_prompt_layout_entry_view(
     SseDeserializer deserializer,
   );
 
@@ -557,7 +586,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PromptLayoutEntryView sse_decode_prompt_layout_entry_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PromptMessageRoleView sse_decode_prompt_message_role_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PromptModulePlacementView sse_decode_prompt_module_placement_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PromptModuleRoleView sse_decode_prompt_module_role_view(
     SseDeserializer deserializer,
   );
 
@@ -756,6 +800,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_layout_entry_kind_view(
+    LayoutEntryKindView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
@@ -824,6 +874,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_prompt_inspection_entry_view(
     List<PromptInspectionEntryView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prompt_layout_entry_view(
+    List<PromptLayoutEntryView> self,
     SseSerializer serializer,
   );
 
@@ -948,8 +1004,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_prompt_layout_entry_view(
+    PromptLayoutEntryView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_prompt_message_role_view(
     PromptMessageRoleView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_prompt_module_placement_view(
+    PromptModulePlacementView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_prompt_module_role_view(
+    PromptModuleRoleView self,
     SseSerializer serializer,
   );
 
