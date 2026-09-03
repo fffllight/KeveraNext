@@ -313,11 +313,24 @@ impl CoreInner {
                 let config = GeminiInteractionsConfig {
                     api_key: api_key.to_owned(),
                     model: profile.model.clone(),
+                    reasoning_effort: profile
+                        .reasoning_effort
+                        .as_deref()
+                        .and_then(ReasoningEffort::parse),
+                    allow_insecure_http: profile.allow_insecure_http,
                 };
-                let p = GeminiInteractionsProvider::new(config.clone())?;
+                let p = if profile.base_url.trim().is_empty() {
+                    GeminiInteractionsProvider::new(config.clone())?
+                } else {
+                    GeminiInteractionsProvider::new_with_base_url(
+                        config.clone(),
+                        &profile.base_url,
+                    )?
+                };
                 let s = ProviderSummary {
                     kind: ProviderKind::Gemini,
-                    base_url: None,
+                    base_url: (!profile.base_url.trim().is_empty())
+                        .then(|| profile.base_url.trim().trim_end_matches('/').to_owned()),
                     model: config.model.trim().to_owned(),
                 };
                 (Arc::new(p), s)
@@ -413,7 +426,12 @@ impl CoreInner {
         api_key: String,
         model: String,
     ) -> Result<ProviderSummary, CoreError> {
-        let config = GeminiInteractionsConfig { api_key, model };
+        let config = GeminiInteractionsConfig {
+            api_key,
+            model,
+            reasoning_effort: None,
+            allow_insecure_http: false,
+        };
         let instance = GeminiInteractionsProvider::new(config.clone())?;
         let summary = ProviderSummary {
             kind: ProviderKind::Gemini,
@@ -2380,6 +2398,8 @@ mod tests {
             GeminiInteractionsConfig {
                 api_key: "test-gemini-secret".to_owned(),
                 model: "test-gemini".to_owned(),
+                reasoning_effort: None,
+                allow_insecure_http: true,
             },
             base_url,
         )
@@ -5909,6 +5929,65 @@ mod tests {
         assert_eq!(core.provider_summary().unwrap().kind, ProviderKind::Mock);
         assert_eq!(core.storage.get_active_provider_profile_id().unwrap(), None);
         assert_eq!(core.get_prompt_budget().unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn gemini_provider_profile_custom_base_url_and_insecure_http() {
+        let (_dir, core, _conv_id) = test_core();
+
+        // 1. Insecure http without allow_insecure_http is rejected on activation
+        let row_insecure = crate::storage::provider_profiles::ProviderProfileRow {
+            id: "p-insecure".to_owned(),
+            display_name: "Insecure Gemini".to_owned(),
+            kind: "gemini".to_owned(),
+            base_url: "http://192.168.1.50:8080".to_owned(),
+            model: "gemini-2.5-flash".to_owned(),
+            allow_insecure_http: false,
+            context_window_tokens: None,
+            response_reserve_tokens: None,
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+            reasoning_effort: None,
+            use_responses_api: false,
+        };
+        core.storage.insert_provider_profile(&row_insecure).unwrap();
+
+        let err = core.activate_provider_profile("p-insecure", "secret");
+        assert!(err.is_err());
+        assert!(
+            err.unwrap_err()
+                .user_message
+                .contains("uses unencrypted HTTP")
+        );
+
+        // 2. Custom https base_url succeeds and populates summary base_url
+        let row_custom = crate::storage::provider_profiles::ProviderProfileRow {
+            id: "p-custom".to_owned(),
+            display_name: "Custom Gemini".to_owned(),
+            kind: "gemini".to_owned(),
+            base_url: "https://my-gemini-proxy.com/api".to_owned(),
+            model: "gemini-2.5-flash".to_owned(),
+            allow_insecure_http: false,
+            context_window_tokens: None,
+            response_reserve_tokens: None,
+            position: 1,
+            created_at_ms: 2000,
+            updated_at_ms: 2000,
+            reasoning_effort: Some("high".to_owned()),
+            use_responses_api: false,
+        };
+        core.storage.insert_provider_profile(&row_custom).unwrap();
+
+        let summary = core
+            .activate_provider_profile("p-custom", "secret")
+            .unwrap();
+        assert_eq!(summary.kind, ProviderKind::Gemini);
+        assert_eq!(summary.model, "gemini-2.5-flash");
+        assert_eq!(
+            summary.base_url,
+            Some("https://my-gemini-proxy.com/api".to_owned())
+        );
     }
 
     #[tokio::test]

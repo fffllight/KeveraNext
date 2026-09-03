@@ -331,12 +331,40 @@ pub(crate) async fn test_connection(
             }
             "gemini" => {
                 let client = http::build_http_client()?;
-                let endpoint = reqwest::Url::parse(
-                    "https://generativelanguage.googleapis.com/v1beta/interactions",
-                )
-                .map_err(|e| {
-                    CoreError::invalid_input(format!("Could not build Gemini endpoint: {e}"))
-                })?;
+                let base_url = base_url.trim().trim_end_matches('/');
+                let endpoint = if base_url.is_empty() {
+                    reqwest::Url::parse(
+                        "https://generativelanguage.googleapis.com/v1beta/interactions",
+                    )
+                    .map_err(|e| {
+                        CoreError::invalid_input(format!("Could not build Gemini endpoint: {e}"))
+                    })?
+                } else {
+                    let parsed_base = reqwest::Url::parse(base_url).map_err(|e| {
+                        CoreError::invalid_input(format!("Base URL is invalid: {e}"))
+                    })?;
+                    if !matches!(parsed_base.scheme(), "http" | "https")
+                        || parsed_base.host_str().is_none()
+                        || parsed_base.query().is_some()
+                        || parsed_base.fragment().is_some()
+                    {
+                        return Err(CoreError::invalid_input(
+                            "Base URL must be an HTTP(S) API root without a query or fragment.",
+                        ));
+                    }
+                    if parsed_base.scheme() == "http" && !allow_insecure_http {
+                        return Err(CoreError::invalid_input(
+                            "This endpoint uses unencrypted HTTP. Enable insecure HTTP explicitly if this is an intentional local/LAN endpoint.",
+                        ));
+                    }
+                    reqwest::Url::parse(&format!("{base_url}/v1beta/interactions")).map_err(
+                        |e| {
+                            CoreError::invalid_input(format!(
+                                "Could not build Gemini endpoint: {e}"
+                            ))
+                        },
+                    )?
+                };
 
                 let body = serde_json::json!({
                     "model": model.trim(),

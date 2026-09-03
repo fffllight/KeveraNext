@@ -9,6 +9,7 @@ use crate::{
     tool::{ToolCall, ToolResult},
 };
 
+use super::effort::{ReasoningEffort, gemini_thinking_level};
 use super::{
     CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole,
     NewProviderContinuation, Provider, ProviderEvent, ProviderFinishReason, ProviderFuture,
@@ -24,13 +25,17 @@ const CONTINUATION_SCHEMA_VERSION: u32 = 1;
 pub(crate) struct GeminiInteractionsConfig {
     pub api_key: String,
     pub model: String,
+    pub reasoning_effort: Option<ReasoningEffort>,
+    pub allow_insecure_http: bool,
 }
 
+#[derive(Debug)]
 pub(crate) struct GeminiInteractionsProvider {
     client: Client,
     endpoint: Url,
     api_key: String,
     model: String,
+    reasoning_effort: Option<ReasoningEffort>,
 }
 
 impl GeminiInteractionsProvider {
@@ -62,6 +67,11 @@ impl GeminiInteractionsProvider {
                 "Gemini API base URL must be an HTTP(S) root without a query or fragment.",
             ));
         }
+        if parsed_base.scheme() == "http" && !config.allow_insecure_http {
+            return Err(CoreError::invalid_input(
+                "This endpoint uses unencrypted HTTP. Enable insecure HTTP explicitly if this is an intentional local/LAN endpoint.",
+            ));
+        }
         let endpoint = Url::parse(&format!("{base_url}/v1beta/interactions")).map_err(|error| {
             CoreError::invalid_input(format!("Could not build Gemini endpoint: {error}"))
         })?;
@@ -70,6 +80,7 @@ impl GeminiInteractionsProvider {
             endpoint,
             api_key: api_key.to_owned(),
             model: model.to_owned(),
+            reasoning_effort: config.reasoning_effort,
         })
     }
 }
@@ -86,7 +97,7 @@ impl Provider for GeminiInteractionsProvider {
         let endpoint = self.endpoint.clone();
         let api_key = self.api_key.clone();
         let cancellation = request.cancellation.clone();
-        let prepared = match build_request(&self.model, request) {
+        let prepared = match build_request(&self.model, self.reasoning_effort, request) {
             Ok(prepared) => prepared,
             Err(error) => return Box::pin(async move { Err(error) }),
         };
@@ -150,6 +161,8 @@ struct FunctionTool {
 #[derive(Serialize, Debug)]
 struct GenerationConfig {
     thinking_summaries: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_level: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -206,6 +219,7 @@ struct ContinuationPayload {
 
 fn build_request(
     model: &str,
+    effort: Option<ReasoningEffort>,
     request: CanonicalGenerationRequest,
 ) -> Result<PreparedInteractionRequest, CoreError> {
     if let Some(c) = &request.cancellation
@@ -300,6 +314,7 @@ fn build_request(
             }
         }
     }
+    let thinking_level = gemini_thinking_level(model, effort);
     let body = InteractionRequest {
         model: model.to_owned(),
         input,
@@ -308,6 +323,7 @@ fn build_request(
         store: false,
         generation_config: GenerationConfig {
             thinking_summaries: "auto",
+            thinking_level,
         },
         tools,
     };
@@ -1105,6 +1121,7 @@ mod tests {
     fn system_messages_use_system_instruction_instead_of_user_input() {
         let body = build_request(
             "gemini-3.7-flash",
+            None,
             CanonicalGenerationRequest {
                 messages: vec![
                     text_message(
@@ -1142,6 +1159,7 @@ mod tests {
         .unwrap();
         let body = build_request(
             "gemini-3.7-flash",
+            None,
             request_with(vec![ProviderContinuation {
                 owner_message_id: "assistant-1".to_owned(),
                 provider: "gemini_interactions".to_owned(),
@@ -1258,6 +1276,7 @@ mod tests {
         .unwrap();
         let prepared = build_request(
             "gemini-test",
+            None,
             CanonicalGenerationRequest {
                 messages: vec![
                     text_message(None, CanonicalMessageRole::User, "use echo"),
@@ -1310,6 +1329,7 @@ mod tests {
     fn continuation_from_another_model_is_not_replayed() {
         let body = build_request(
             "gemini-new",
+            None,
             request_with(vec![ProviderContinuation {
                 owner_message_id: "assistant-1".to_owned(),
                 provider: "gemini_interactions".to_owned(),
@@ -1394,7 +1414,12 @@ mod tests {
         let api_key = std::env::var("KEVERA_GEMINI_TEST_API_KEY").unwrap();
         let model = std::env::var("KEVERA_GEMINI_TEST_MODEL").unwrap();
         let provider = GeminiInteractionsProvider::new_with_base_url(
-            GeminiInteractionsConfig { api_key, model },
+            GeminiInteractionsConfig {
+                api_key,
+                model,
+                reasoning_effort: None,
+                allow_insecure_http: true,
+            },
             &base_url,
         )
         .unwrap();
@@ -1494,7 +1519,7 @@ mod tests {
             cancellation: None,
         };
 
-        let prepared = build_request("gemini-2.5-flash", req).unwrap();
+        let prepared = build_request("gemini-2.5-flash", None, req).unwrap();
         let json = serde_json::to_value(prepared.body).unwrap();
         assert_eq!(json["input"].as_array().unwrap().len(), 1);
 
@@ -1559,7 +1584,7 @@ mod tests {
             cancellation: None,
         };
 
-        let err = build_request("gemini-2.5-flash", req).unwrap_err();
+        let err = build_request("gemini-2.5-flash", None, req).unwrap_err();
         assert!(
             err.user_message
                 .contains("model provider could not complete")
@@ -1586,7 +1611,97 @@ mod tests {
             asset_resolver: None,
             cancellation: None,
         };
-        let err = build_request("gemini-2.5-flash", req).unwrap_err();
+        let err = build_request("gemini-2.5-flash", None, req).unwrap_err();
         assert!(err.user_message.contains("GIF format is not supported"));
+    }
+
+    #[test]
+    fn thinking_level_wire_serialization() {
+        let make_req = || CanonicalGenerationRequest {
+            messages: vec![text_message(None, CanonicalMessageRole::User, "hi")],
+            continuations: Vec::new(),
+            tool_definitions: Vec::new(),
+            response_message_id: "resp-1".to_owned(),
+            asset_resolver: None,
+            cancellation: None,
+        };
+
+        // gemini-3-flash + High -> "high"
+        let req1 =
+            build_request("gemini-3.0-flash", Some(ReasoningEffort::High), make_req()).unwrap();
+        let json1 = serde_json::to_value(req1.body).unwrap();
+        assert_eq!(
+            json1["generation_config"]["thinking_level"].as_str(),
+            Some("high")
+        );
+        assert_eq!(
+            json1["generation_config"]["thinking_summaries"].as_str(),
+            Some("auto")
+        );
+
+        // gemini-3-flash + Off -> "minimal"
+        let req2 =
+            build_request("gemini-3.0-flash", Some(ReasoningEffort::Off), make_req()).unwrap();
+        let json2 = serde_json::to_value(req2.body).unwrap();
+        assert_eq!(
+            json2["generation_config"]["thinking_level"].as_str(),
+            Some("minimal")
+        );
+
+        // gemini-3-flash-lite + High -> clamped to "low"
+        let req3 = build_request(
+            "gemini-3-flash-lite",
+            Some(ReasoningEffort::High),
+            make_req(),
+        )
+        .unwrap();
+        let json3 = serde_json::to_value(req3.body).unwrap();
+        assert_eq!(
+            json3["generation_config"]["thinking_level"].as_str(),
+            Some("low")
+        );
+
+        // None -> thinking_level omitted
+        let req4 = build_request("gemini-3.0-flash", None, make_req()).unwrap();
+        let json4 = serde_json::to_value(req4.body).unwrap();
+        assert!(json4["generation_config"].get("thinking_level").is_none());
+
+        // gemini-2.0-flash (unsupported) -> thinking_level omitted
+        let req5 =
+            build_request("gemini-2.0-flash", Some(ReasoningEffort::High), make_req()).unwrap();
+        let json5 = serde_json::to_value(req5.body).unwrap();
+        assert!(json5["generation_config"].get("thinking_level").is_none());
+    }
+
+    #[test]
+    fn custom_base_url_and_insecure_http_validation() {
+        let config_insecure_blocked = GeminiInteractionsConfig {
+            api_key: "key".to_owned(),
+            model: "gemini-2.5-flash".to_owned(),
+            reasoning_effort: None,
+            allow_insecure_http: false,
+        };
+        let err = GeminiInteractionsProvider::new_with_base_url(
+            config_insecure_blocked,
+            "http://192.168.1.100:8080",
+        )
+        .unwrap_err();
+        assert!(err.user_message.contains("uses unencrypted HTTP"));
+
+        let config_insecure_allowed = GeminiInteractionsConfig {
+            api_key: "key".to_owned(),
+            model: "gemini-2.5-flash".to_owned(),
+            reasoning_effort: None,
+            allow_insecure_http: true,
+        };
+        let p = GeminiInteractionsProvider::new_with_base_url(
+            config_insecure_allowed,
+            "http://192.168.1.100:8080",
+        )
+        .unwrap();
+        assert_eq!(
+            p.endpoint.as_str(),
+            "http://192.168.1.100:8080/v1beta/interactions"
+        );
     }
 }

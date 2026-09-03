@@ -131,6 +131,8 @@ pub(crate) fn resolve_provider(
                 let config = GeminiInteractionsConfig {
                     api_key,
                     model: model.clone(),
+                    reasoning_effort: None,
+                    allow_insecure_http: preset.allow_insecure_http,
                 };
                 let provider = match &preset.base_url {
                     Some(url) if !url.trim().is_empty() => {
