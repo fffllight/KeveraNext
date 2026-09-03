@@ -265,20 +265,28 @@ verification is never disabled.
 ### Multi-Provider profiles and credential separation
 
 ```text
-ProviderProfile (id, display_name, kind, base_url, model, allow_insecure_http, budget, position)
+ProviderProfile (id, display_name, kind, base_url, model, allow_insecure_http, budget, reasoning_effort, use_responses_api, position)
   -> SQLite provider_profiles table
   -> active pointer in business_settings (active_provider_profile_id)
   -> API keys strictly in FlutterSecureStorage (profile.<id>.api_key)
   -> KeveraCore.activateProviderProfile(id, api_key)
-  -> atomic PromptBudget update + Provider selection
+  -> atomic PromptBudget update + Provider selection (OpenAiCompatible, OpenAiResponses, or GeminiInteractions)
 ```
 
 Provider configuration supports multiple named profiles ordered by `position`:
-- **Persistence separation**: SQLite stores profile configuration (display name, kind `openai_compatible` or `gemini`, base URL, model name, cleartext HTTP allowance, and token budgets). API keys **never enter SQLite** and are stored exclusively in platform secure storage under key `profile.<profile_id>.api_key`.
+- **Persistence separation**: SQLite stores profile configuration (display name, kind `openai_compatible` or `gemini`, base URL, model name, cleartext HTTP allowance, token budgets, `reasoning_effort`, and `use_responses_api`). API keys **never enter SQLite** and are stored exclusively in platform secure storage under key `profile.<profile_id>.api_key`.
 - **Active profile pointer**: Stored in `business_settings` under key `active_provider_profile_id`. Activating a profile atomically applies its prompt budget (`context_window_tokens`, `response_reserve_tokens`) to Core. If unset on the profile, any active prompt budget is cleared to `None`.
 - **Deletion guard**: Deleting the active provider profile is rejected with `CoreError::invalid_input("Activate another provider before deleting this one.")`.
 - **Mock provider**: Mock is not a row in `provider_profiles`; selecting Mock clears the active profile pointer.
 - **Legacy migration**: `ProviderProfileCredentialStore.migrateLegacyCredentialsIfPresent` idempotently migrates legacy single-slot credentials to profile rows and securely migrates keys without data loss.
+- **Reasoning Effort Domain & Clamping**: Profiles optionally configure `reasoning_effort` (`off | auto | minimal | low | medium | high | xhigh | max`, default `NULL = auto`). The ladder is `minimal < low < medium < high < xhigh < max`. If a model family supports a subset of the ladder, clamping searches upward first for the nearest supported level, then downward.
+  - *OpenAI family normalization*: Models like DeepSeek map `off` to `None`; Mimo-v2 maps `off` to `"none"`; Kimi-k3 and Grok map `off` to `"low"`; GPT-5.x/o1/o3/o4 and other families are mapped strictly according to their documented capabilities.
+  - *Gemini family normalization*: Configured reasoning effort is clamped and translated into `generation_config.thinking_level` (`minimal | low | medium | high`). No numerical token budget is sent.
+- **Gemini Custom Base URL**: Gemini profiles optionally accept custom base URLs for reverse proxies or enterprise gateways (`http`/`https` scheme, no query or fragment, path prefix supported). Non-HTTPS endpoints require explicit `allow_insecure_http: true`. The adapter formats the interaction endpoint as `{base_url}/v1beta/interactions`.
+- **OpenAI Responses API Adapter**: OpenAI-compatible profiles can toggle `use_responses_api` to route requests through the `/v1/responses` wire protocol instead of `/v1/chat/completions`.
+  - Serializes canonical requests to Responses API format (`instructions` for system, `function_call` for tool calls, `function_call_output` for tool results, and `reasoning: { summary: "auto", effort: ... }`).
+  - Decodes SSE event types (`response.output_item.added`, `response.text.delta`, `response.reasoning.delta`, `response.function_call_arguments.delta`, `response.output_item.done`, `response.completed`, `response.incomplete`, `response.failed`).
+  - Handles DashScope endpoint rewriting automatically when host contains `dashscope` (`/api/v2/apps/protocols/compatible-mode/v1/responses`).
 
 ### Multi-Server MCP tool backend
 

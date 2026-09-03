@@ -190,6 +190,13 @@ Phase 0-17 established the following (Phase 16 Liquid Glass UI migration of rema
     - Ephemeral MCP connection lifecycle: connection states, tool counts, and errors are in-memory; reconnection is manual-only (no startup auto-reconnect).
     - Purged hardcoded private gateway endpoints across the entire codebase and documentation.
     - Flutter UI: `ProviderProfilesPage`, `ProviderProfileEditPage`, `McpServersPage`, `McpServerEditPage`, and rewired navigation in `SettingsPage` and `ChatPage`. Deleted obsolete single-slot dialogs.
+81. Phase 22 Provider Capability Enhancements (Reasoning Effort / Gemini Custom URL / OpenAI Responses API):
+    - Reasoning effort domain & clamping: canonical 8-level effort (`off | auto | minimal | low | medium | high | xhigh | max`), ladder `minimal < low < medium < high < xhigh < max`, upward-then-downward clamping for partial support.
+    - Model family normalization: OpenAI chat/completions sends wire `reasoning_effort` with model family adaptations (DeepSeek, Mimo, Kimi, Grok, GPT-5/o-series); Gemini Interactions sends `generation_config.thinking_level: minimal|low|medium|high`.
+    - Gemini custom base URL: custom `http`/`https` endpoint resolution to `{base}/v1beta/interactions` with `allow_insecure_http` enforcement.
+    - OpenAI Responses API adapter: full `/v1/responses` provider implementation with SSE event parser (`output_item.added`, `text.delta`, `reasoning.delta`, `function_call_arguments.delta`, `output_item.done`, `completed`, `incomplete`, `failed`) and DashScope path rewriting.
+    - Storage & API: `reasoning_effort` and `use_responses_api` columns added to `provider_profiles`, exposed through FRB in `ProviderProfileView`/`ProviderProfileInput`.
+    - Flutter UI: Reasoning effort dropdown, custom Gemini base URL field, and Responses API switch in `ProviderProfileEditPage`.
 
 ## Acceptance
 

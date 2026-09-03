@@ -90,15 +90,13 @@ pub fn clamp_ladder(
     }
 
     // Search downward: largest rank < target_rank
-    let downward = supported
+    supported
         .iter()
         .copied()
         .filter_map(|e| e.ladder_rank().map(|r| (r, e)))
         .filter(|&(r, _)| r < target_rank)
         .max_by_key(|&(r, _)| r)
-        .map(|(_, e)| e);
-
-    downward
+        .map(|(_, e)| e)
 }
 
 fn has_delimited_segment(model: &str, token: &str, prefixes: &[char], suffixes: &[char]) -> bool {
@@ -131,10 +129,10 @@ fn match_gpt5_6(model: &str) -> bool {
     for prefix in ["", "/", "_", ":", "@"] {
         for flavor in ["", "-sol", "-terra", "-luna"] {
             let candidate = format!("{prefix}gpt-5.6{flavor}");
-            if let Some(rest) = model.strip_prefix(&candidate) {
-                if rest.is_empty() || rest.starts_with('.') || rest.starts_with('@') {
-                    return true;
-                }
+            if let Some(rest) = model.strip_prefix(&candidate)
+                && (rest.is_empty() || rest.starts_with('.') || rest.starts_with('@'))
+            {
+                return true;
             }
             let pattern = format!("{candidate}.");
             if model.contains(&pattern) {
@@ -150,10 +148,10 @@ fn match_gpt5_6(model: &str) -> bool {
 }
 
 fn match_model_prefix(model: &str, prefix: &str, suffixes: &[char]) -> bool {
-    if let Some(rest) = model.strip_prefix(prefix) {
-        if rest.is_empty() || rest.chars().next().is_some_and(|c| suffixes.contains(&c)) {
-            return true;
-        }
+    if let Some(rest) = model.strip_prefix(prefix)
+        && (rest.is_empty() || rest.chars().next().is_some_and(|c| suffixes.contains(&c)))
+    {
+        return true;
     }
     false
 }
@@ -538,12 +536,11 @@ fn match_gemini_3_flash_lite(m: &str) -> bool {
         if rest.starts_with("-flash-lite") {
             return true;
         }
-        if let Some(ver_rest) = rest.strip_prefix('.') {
-            if let Some(pos) = ver_rest.find("-flash-lite") {
-                if ver_rest[..pos].chars().all(|c| c.is_ascii_digit()) {
-                    return true;
-                }
-            }
+        if let Some(ver_rest) = rest.strip_prefix('.')
+            && let Some(pos) = ver_rest.find("-flash-lite")
+            && ver_rest[..pos].chars().all(|c| c.is_ascii_digit())
+        {
+            return true;
         }
     }
     false
@@ -557,12 +554,11 @@ fn match_gemini_3_flash(m: &str) -> bool {
         if rest.starts_with("-flash") {
             return true;
         }
-        if let Some(ver_rest) = rest.strip_prefix('.') {
-            if let Some(pos) = ver_rest.find("-flash") {
-                if ver_rest[..pos].chars().all(|c| c.is_ascii_digit()) {
-                    return true;
-                }
-            }
+        if let Some(ver_rest) = rest.strip_prefix('.')
+            && let Some(pos) = ver_rest.find("-flash")
+            && ver_rest[..pos].chars().all(|c| c.is_ascii_digit())
+        {
+            return true;
         }
     }
     false
@@ -576,12 +572,11 @@ fn match_gemini_3_pro(m: &str) -> bool {
         if rest.starts_with("-pro") {
             return true;
         }
-        if let Some(ver_rest) = rest.strip_prefix('.') {
-            if let Some(pos) = ver_rest.find("-pro") {
-                if ver_rest[..pos].chars().all(|c| c.is_ascii_digit()) {
-                    return true;
-                }
-            }
+        if let Some(ver_rest) = rest.strip_prefix('.')
+            && let Some(pos) = ver_rest.find("-pro")
+            && ver_rest[..pos].chars().all(|c| c.is_ascii_digit())
+        {
+            return true;
         }
     }
     false

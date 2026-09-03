@@ -517,10 +517,10 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
         }
         "response.function_call_arguments.delta" => {
             let index = json["output_index"].as_u64().unwrap_or(0);
-            if let Some(delta) = json["delta"].as_str() {
-                if let Some(pending) = state.pending_tool_calls.get_mut(&index) {
-                    pending.arguments.push_str(delta);
-                }
+            if let Some(delta) = json["delta"].as_str()
+                && let Some(pending) = state.pending_tool_calls.get_mut(&index)
+            {
+                pending.arguments.push_str(delta);
             }
         }
         "response.output_item.done" => {
