@@ -10,6 +10,8 @@ import 'package:kevera_next/theme/kevera_theme.dart';
 
 class FakeAlbumRepository implements AlbumRepository {
   List<AlbumPhotoView> photos = [];
+  List<AlbumPhotoView> favoritePhotos = [];
+  final Map<String, bool> favoriteMap = {};
 
   @override
   Future<List<AlbumBucketView>> loadBuckets({
@@ -17,10 +19,20 @@ class FakeAlbumRepository implements AlbumRepository {
   }) async => [];
 
   @override
+  Future<AlbumBucketView?> loadFavoriteBucket({
+    bool includeUploads = false,
+  }) async => null;
+
+  @override
   Future<List<AlbumPhotoView>> loadPhotos(
     String? characterId, {
     bool includeUploads = false,
   }) async => photos;
+
+  @override
+  Future<List<AlbumPhotoView>> loadFavoritePhotos({
+    bool includeUploads = false,
+  }) async => favoritePhotos;
 
   @override
   Future<Uint8List> loadPhotoBytes(String assetId) async => Uint8List(0);
@@ -30,6 +42,11 @@ class FakeAlbumRepository implements AlbumRepository {
 
   @override
   Future<void> setHidden(String assetId, bool hidden) async {}
+
+  @override
+  Future<void> setFavorite(String assetId, bool favorite) async {
+    favoriteMap[assetId] = favorite;
+  }
 
   @override
   Future<ScanReportView> scanUnmaterializedImages() async => ScanReportView(
@@ -55,6 +72,7 @@ void main() {
               width: 1024,
               height: 1024,
               byteSize: BigInt.from(2048),
+              isFavorite: true,
             ),
             AlbumPhotoView(
               assetId: 'asset-2',
@@ -65,6 +83,7 @@ void main() {
               width: 800,
               height: 600,
               byteSize: BigInt.from(1024),
+              isFavorite: false,
             ),
           ];
 
@@ -94,6 +113,8 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('AI'), findsOneWidget);
+        // asset-1 has isFavorite = true, so favorite heart icon exists
+        expect(find.byIcon(Icons.favorite), findsOneWidget);
 
         // Tap on photo tile
         await tester.tap(find.byKey(const ValueKey('photo_tile_asset-1')));
@@ -125,6 +146,55 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('该相册暂无照片'), findsOneWidget);
+    });
+
+    testWidgets('loads favorite photos in favorites bucket mode and toggles favorite via long press', (
+      tester,
+    ) async {
+      final repo = FakeAlbumRepository()
+        ..favoritePhotos = [
+          AlbumPhotoView(
+            assetId: 'fav-1',
+            conversationId: 'conv-fav',
+            messageId: 'msg-fav',
+            takenAtMs: 1700000000000,
+            origin: 'generated',
+            width: 1024,
+            height: 1024,
+            byteSize: BigInt.from(2048),
+            isFavorite: true,
+          ),
+        ];
+
+      const bucket = AlbumBucketView(
+        characterId: '__favorites__',
+        characterName: '收藏夹',
+        coverAssetId: 'fav-1',
+        photoCount: 1,
+        latestPhotoAtMs: 1700000000000,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: AlbumDetailPage(repository: repo, bucket: bucket),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('收藏夹'), findsOneWidget);
+      expect(find.byKey(const ValueKey('photo_tile_fav-1')), findsOneWidget);
+
+      // Long press on photo tile
+      await tester.longPress(find.byKey(const ValueKey('photo_tile_fav-1')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('取消收藏'), findsOneWidget);
+      await tester.tap(find.text('取消收藏'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(repo.favoriteMap['fav-1'], false);
     });
   });
 }

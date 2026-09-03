@@ -42,10 +42,15 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
 
   Future<void> _loadPhotos() async {
     try {
-      final photos = await widget.repository.loadPhotos(
-        widget.bucket.characterId,
-        includeUploads: _includeUploads,
-      );
+      final isFavorites = widget.bucket.characterId == '__favorites__';
+      final photos = isFavorites
+          ? await widget.repository.loadFavoritePhotos(
+              includeUploads: _includeUploads,
+            )
+          : await widget.repository.loadPhotos(
+              widget.bucket.characterId,
+              includeUploads: _includeUploads,
+            );
       if (!mounted) return;
       setState(() {
         _photos = photos;
@@ -95,6 +100,38 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
         return SafeArea(
           child: Wrap(
             children: [
+              ListTile(
+                leading: Icon(
+                  photo.isFavorite ? Icons.favorite : Icons.favorite_border,
+                  color: photo.isFavorite ? Colors.redAccent : null,
+                ),
+                title: Text(photo.isFavorite ? '取消收藏' : '收藏照片'),
+                onTap: () async {
+                  Navigator.of(bottomSheetContext).pop();
+                  try {
+                    await widget.repository.setFavorite(
+                      photo.assetId,
+                      !photo.isFavorite,
+                    );
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            photo.isFavorite ? '已取消收藏' : '已添加到收藏',
+                          ),
+                        ),
+                      );
+                      _loadPhotos();
+                    }
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('操作失败: $e')),
+                      );
+                    }
+                  }
+                },
+              ),
               ListTile(
                 leading: const Icon(Icons.download_outlined),
                 title: const Text('保存到相册'),
@@ -197,7 +234,13 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _photos.isEmpty
-          ? const Center(child: Text('该相册暂无照片'))
+          ? Center(
+              child: Text(
+                widget.bucket.characterId == '__favorites__'
+                    ? '暂无收藏照片'
+                    : '该相册暂无照片',
+              ),
+            )
           : GridView.builder(
               padding: EdgeInsets.fromLTRB(
                 tokens.spacing.sm,
@@ -247,6 +290,23 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                             );
                           },
                         ),
+                        if (photo.isFavorite)
+                          Positioned(
+                            top: 4,
+                            left: 4,
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withAlpha(150),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.favorite,
+                                color: Colors.redAccent,
+                                size: 12,
+                              ),
+                            ),
+                          ),
                         if (photo.origin == 'generated')
                           Positioned(
                             top: 4,

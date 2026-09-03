@@ -4,25 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_detail_page.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
-import 'package:kevera_next/rp/album/lru_cache.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
-import 'package:kevera_next/theme/ke_tokens.dart';
-import 'package:kevera_next/widgets/ke_app_bar.dart';
-import 'package:kevera_next/widgets/ke_card.dart';
-import 'package:kevera_next/widgets/ke_icon_button.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
+import 'package:kevera_next/rp/album/lru_cache.dart';
 
 class AlbumShelfPage extends StatefulWidget {
-  AlbumShelfPage({
+  const AlbumShelfPage({
     required this.repository,
     this.onNavigateToMessage,
-    DocumentPlatformBridge? documentBridge,
+    this.documentBridge,
     super.key,
-  }) : documentBridge = documentBridge ?? DocumentPlatformBridge.instance;
+  });
 
   final AlbumRepository repository;
   final void Function(String conversationId, String messageId)?
   onNavigateToMessage;
-  final DocumentPlatformBridge documentBridge;
+  final DocumentPlatformBridge? documentBridge;
 
   @override
   State<AlbumShelfPage> createState() => _AlbumShelfPageState();
@@ -30,6 +29,7 @@ class AlbumShelfPage extends StatefulWidget {
 
 class _AlbumShelfPageState extends State<AlbumShelfPage> {
   List<AlbumBucketView> _buckets = [];
+  AlbumBucketView? _favoriteBucket;
   bool _loading = true;
   bool _scanning = false;
   bool _includeUploads = false;
@@ -43,12 +43,17 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
 
   Future<void> _loadBuckets() async {
     try {
-      final buckets = await widget.repository.loadBuckets(
+      final bucketsFuture = widget.repository.loadBuckets(
         includeUploads: _includeUploads,
       );
+      final favFuture = widget.repository.loadFavoriteBucket(
+        includeUploads: _includeUploads,
+      );
+      final results = await Future.wait([bucketsFuture, favFuture]);
       if (!mounted) return;
       setState(() {
-        _buckets = buckets;
+        _buckets = results[0] as List<AlbumBucketView>;
+        _favoriteBucket = results[1] as AlbumBucketView?;
         _loading = false;
       });
     } catch (_) {
@@ -110,6 +115,18 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
     }
   }
 
+  void _openFavorites() {
+    final bucket = _favoriteBucket ??
+        const AlbumBucketView(
+          characterId: '__favorites__',
+          characterName: '收藏夹',
+          coverAssetId: '',
+          photoCount: 0,
+          latestPhotoAtMs: 0,
+        );
+    _openBucket(bucket);
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
@@ -165,6 +182,102 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                         },
                       ),
                     ],
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    tokens.spacing.md,
+                    0,
+                    tokens.spacing.md,
+                    tokens.spacing.xs,
+                  ),
+                  child: GestureDetector(
+                    key: const ValueKey('album_favorites_card'),
+                    onTap: _openFavorites,
+                    child: KeCard(
+                      padding: EdgeInsets.all(tokens.spacing.sm),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: Colors.redAccent.withAlpha(25),
+                              borderRadius: BorderRadius.circular(
+                                tokens.radii.sm,
+                              ),
+                            ),
+                            child: _favoriteBucket != null &&
+                                    _favoriteBucket!.coverAssetId.isNotEmpty
+                                ? ClipRRect(
+                                    borderRadius: BorderRadius.circular(
+                                      tokens.radii.sm,
+                                    ),
+                                    child: FutureBuilder<Uint8List?>(
+                                      future: _loadCover(
+                                        _favoriteBucket!.coverAssetId,
+                                      ),
+                                      builder: (context, snapshot) {
+                                        if (snapshot.hasData &&
+                                            snapshot.data != null) {
+                                          return Image.memory(
+                                            snapshot.data!,
+                                            cacheWidth: 150,
+                                            fit: BoxFit.cover,
+                                          );
+                                        }
+                                        return const Center(
+                                          child: Icon(
+                                            Icons.favorite,
+                                            color: Colors.redAccent,
+                                            size: 24,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  )
+                                : const Center(
+                                    child: Icon(
+                                      Icons.favorite,
+                                      color: Colors.redAccent,
+                                      size: 24,
+                                    ),
+                                  ),
+                          ),
+                          SizedBox(width: tokens.spacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '我的收藏',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: tokens.colors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _favoriteBucket != null &&
+                                          _favoriteBucket!.photoCount > 0
+                                      ? '${_favoriteBucket!.photoCount} 张照片'
+                                      : '暂无收藏照片',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: tokens.colors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right,
+                            color: tokens.colors.textTertiary,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
                 Expanded(

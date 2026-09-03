@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:kevera_next/conversations/format_time.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
@@ -123,6 +122,33 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
     }
   }
 
+  Future<void> _toggleFavoriteCurrent() async {
+    if (_photos.isEmpty) return;
+    final photo = _photos[_currentIndex];
+    final newFavorite = !photo.isFavorite;
+    try {
+      await widget.repository.setFavorite(photo.assetId, newFavorite);
+      if (!mounted) return;
+      HapticFeedback.lightImpact();
+      _showSnackBar(newFavorite ? '已添加到收藏' : '已取消收藏');
+      setState(() {
+        _photos[_currentIndex] = AlbumPhotoView(
+          assetId: photo.assetId,
+          conversationId: photo.conversationId,
+          messageId: photo.messageId,
+          takenAtMs: photo.takenAtMs,
+          origin: photo.origin,
+          width: photo.width,
+          height: photo.height,
+          byteSize: photo.byteSize,
+          isFavorite: newFavorite,
+        );
+      });
+    } catch (e) {
+      _showSnackBar('操作失败: $e');
+    }
+  }
+
   Future<void> _hideCurrentPhoto() async {
     if (_photos.isEmpty) return;
     final photo = _photos[_currentIndex];
@@ -172,6 +198,15 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
         foregroundColor: Colors.white,
         title: Text('${_currentIndex + 1} / ${_photos.length}'),
         actions: [
+          IconButton(
+            key: const ValueKey('photo_viewer_favorite_button'),
+            icon: Icon(
+              currentPhoto.isFavorite ? Icons.favorite : Icons.favorite_border,
+              color: currentPhoto.isFavorite ? Colors.redAccent : Colors.white,
+            ),
+            tooltip: currentPhoto.isFavorite ? '取消收藏' : '收藏',
+            onPressed: _toggleFavoriteCurrent,
+          ),
           if (widget.onNavigateToMessage != null)
             IconButton(
               icon: const Icon(Icons.chat_bubble_outline),
@@ -186,14 +221,32 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
             onSelected: (value) {
-              if (value == 'save') {
+              if (value == 'favorite') {
+                _toggleFavoriteCurrent();
+              } else if (value == 'save') {
                 _saveToGallery();
               } else if (value == 'hide') {
                 _hideCurrentPhoto();
               }
             },
-            itemBuilder: (context) => const [
+            itemBuilder: (context) => [
               PopupMenuItem(
+                value: 'favorite',
+                child: Row(
+                  children: [
+                    Icon(
+                      currentPhoto.isFavorite
+                          ? Icons.favorite
+                          : Icons.favorite_border,
+                      size: 20,
+                      color: currentPhoto.isFavorite ? Colors.redAccent : null,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(currentPhoto.isFavorite ? '取消收藏' : '收藏照片'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
                 value: 'save',
                 child: Row(
                   children: [
@@ -203,7 +256,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                   ],
                 ),
               ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 value: 'hide',
                 child: Row(
                   children: [

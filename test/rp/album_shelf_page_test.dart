@@ -10,6 +10,8 @@ import 'package:kevera_next/theme/kevera_theme.dart';
 
 class FakeAlbumRepository implements AlbumRepository {
   List<AlbumBucketView> buckets = [];
+  AlbumBucketView? favoriteBucket;
+  List<AlbumPhotoView> favoritePhotos = [];
   ScanReportView scanResult = ScanReportView(
     scannedMessages: BigInt.zero,
     materializedImages: BigInt.zero,
@@ -22,10 +24,20 @@ class FakeAlbumRepository implements AlbumRepository {
   }) async => buckets;
 
   @override
+  Future<AlbumBucketView?> loadFavoriteBucket({
+    bool includeUploads = false,
+  }) async => favoriteBucket;
+
+  @override
   Future<List<AlbumPhotoView>> loadPhotos(
     String? characterId, {
     bool includeUploads = false,
   }) async => [];
+
+  @override
+  Future<List<AlbumPhotoView>> loadFavoritePhotos({
+    bool includeUploads = false,
+  }) async => favoritePhotos;
 
   @override
   Future<Uint8List> loadPhotoBytes(String assetId) async => Uint8List(0);
@@ -35,6 +47,9 @@ class FakeAlbumRepository implements AlbumRepository {
 
   @override
   Future<void> setHidden(String assetId, bool hidden) async {}
+
+  @override
+  Future<void> setFavorite(String assetId, bool favorite) async {}
 
   @override
   Future<ScanReportView> scanUnmaterializedImages() async => scanResult;
@@ -92,6 +107,8 @@ void main() {
       expect(find.text('1 张照片'), findsOneWidget);
 
       // Tap on Alice's bucket
+      await tester.ensureVisible(find.text('Alice'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Alice'));
       await tester.pumpAndSettle();
 
@@ -123,5 +140,36 @@ void main() {
         expect(find.text('成功恢复 3 张生成图片'), findsOneWidget);
       },
     );
+
+    testWidgets('renders favorite card and navigates to favorites detail on tap', (
+      tester,
+    ) async {
+      final repo = FakeAlbumRepository()
+        ..favoriteBucket = const AlbumBucketView(
+          characterId: '__favorites__',
+          characterName: '收藏夹',
+          coverAssetId: 'fav-asset-1',
+          photoCount: 3,
+          latestPhotoAtMs: 1700000000000,
+        );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: Scaffold(body: AlbumShelfPage(repository: repo)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('album_favorites_card')), findsOneWidget);
+      expect(find.text('我的收藏'), findsOneWidget);
+      expect(find.text('3 张照片'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('album_favorites_card')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlbumDetailPage), findsOneWidget);
+      expect(find.text('收藏夹'), findsOneWidget);
+    });
   });
 }

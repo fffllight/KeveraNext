@@ -9,6 +9,7 @@ import 'package:kevera_next/theme/kevera_theme.dart';
 
 class FakeAlbumRepository implements AlbumRepository {
   final Set<String> hiddenAssets = {};
+  final Map<String, bool> favoriteMap = {};
 
   @override
   Future<List<AlbumBucketView>> loadBuckets({
@@ -16,8 +17,18 @@ class FakeAlbumRepository implements AlbumRepository {
   }) async => [];
 
   @override
+  Future<AlbumBucketView?> loadFavoriteBucket({
+    bool includeUploads = false,
+  }) async => null;
+
+  @override
   Future<List<AlbumPhotoView>> loadPhotos(
     String? characterId, {
+    bool includeUploads = false,
+  }) async => [];
+
+  @override
+  Future<List<AlbumPhotoView>> loadFavoritePhotos({
     bool includeUploads = false,
   }) async => [];
 
@@ -34,6 +45,11 @@ class FakeAlbumRepository implements AlbumRepository {
     } else {
       hiddenAssets.remove(assetId);
     }
+  }
+
+  @override
+  Future<void> setFavorite(String assetId, bool favorite) async {
+    favoriteMap[assetId] = favorite;
   }
 
   @override
@@ -56,6 +72,7 @@ void main() {
         width: 1024,
         height: 1024,
         byteSize: BigInt.from(2048),
+        isFavorite: false,
       ),
       AlbumPhotoView(
         assetId: 'asset-2',
@@ -66,6 +83,7 @@ void main() {
         width: 800,
         height: 600,
         byteSize: BigInt.from(1024),
+        isFavorite: true,
       ),
     ];
 
@@ -119,6 +137,38 @@ void main() {
 
       expect(navigatedConvId, 'conv-1');
       expect(navigatedMsgId, 'msg-1');
+    });
+
+    testWidgets('toggling favorite button in AppBar calls setFavorite', (
+      tester,
+    ) async {
+      final repo = FakeAlbumRepository();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: AlbumPhotoViewer(
+            repository: repo,
+            photos: photos,
+            initialIndex: 0,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initial photo (asset-1) is not favorite -> shows favorite_border
+      expect(find.byIcon(Icons.favorite_border), findsOneWidget);
+      expect(find.byIcon(Icons.favorite), findsNothing);
+
+      // Tap favorite button
+      await tester.tap(find.byKey(const ValueKey('photo_viewer_favorite_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(repo.favoriteMap['asset-1'], true);
+      expect(find.text('已添加到收藏'), findsOneWidget);
+      // Now shows favorite icon
+      expect(find.byIcon(Icons.favorite), findsOneWidget);
     });
 
     testWidgets('hiding photo invokes repository and removes photo from view', (

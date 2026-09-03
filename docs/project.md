@@ -171,7 +171,8 @@ Phase 0-17 established the following (Phase 16 Liquid Glass UI migration of rema
     - Deduplicated character album read projections (`album_buckets` and `album_photos`) ordering by earliest message appearance timestamp.
     - Backfill scanner `scan_unmaterialized_tool_images` idempotently materializing legacy base64 images into generated assets.
     - Android MediaStore platform bridge (`saveImageToGallery`) for direct gallery export.
-    - Flutter RP Library Album tab with character shelf cards, detail thumbnail grid with AI origin badges, and fullscreen swipeable photo viewer with pinch-zoom, message navigation, and hiding toggles.
+    - Flutter Discover Gallery (相册) entry with character shelf cards, dedicated Favorites (我的收藏) bucket card, detail thumbnail grid with AI and favorite badges, and fullscreen swipeable photo viewer with pinch-zoom, favorite toggling, message navigation, and hiding toggles.
+    - Favorites subsystem: `album_favorite_assets` table tracking favorited assets with timestamps; `album_favorite_bucket` and `album_favorite_photos` queries; one-tap favorite toggling in fullscreen viewer AppBar and long-press action menu.
 79. Phase 19 Moments (朋友圈) Text Domain:
     - Dedicated SQLite tables: `moments`, `moment_reactions`, `moment_jobs`, `moment_job_steps`, `moment_settings` in `rust/src/moments/storage.rs`.
     - Second generation lane: Bypasses `GenerationSession` and single-generation lock, calling `Provider` directly via one-shot completion (`complete_once`).
