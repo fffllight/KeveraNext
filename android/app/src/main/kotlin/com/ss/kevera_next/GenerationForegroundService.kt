@@ -30,11 +30,23 @@ class GenerationForegroundService : Service() {
                 if (generationId != null && (activeGenerationId == null || generationId == activeGenerationId)) {
                     GenerationPlatformChannel.instance?.dispatchCancel(generationId)
                 }
+                // The service can be (re)created just to deliver a stale cancel
+                // request from a detached notification; never leave an idle
+                // started service behind when nothing is generating.
+                if (!isForeground && activeGenerationId == null) {
+                    stopSelf()
+                }
             }
             ACTION_STOP -> {
                 val generationId = intent.getStringExtra(EXTRA_GENERATION_ID)
                 if (generationId == null || generationId == activeGenerationId) {
                     stopForegroundSafely(removeNotification = true)
+                    stopSelf()
+                } else if (!isForeground && activeGenerationId == null) {
+                    // Stale stop request for an already-finished generation: the
+                    // service was restarted solely to deliver this intent (a
+                    // stopSelf() earlier raced with the pending delivery), so
+                    // stop it again instead of leaving an idle started service.
                     stopSelf()
                 }
             }
