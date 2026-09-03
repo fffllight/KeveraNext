@@ -86,6 +86,15 @@ Conversation binding (Character? + Persona? + PromptPreset)
 
 The canonical preview inspects the exact same assembled prompt. Switching profile bindings during active generation is rejected with a busy guard. Non-target items (World Book, long-term memory, RAG, token trimming, vector search) remain excluded.
 
+## Conversation Management
+
+Conversations can be managed directly from the conversation list:
+
+- **Rename**: update conversation title without affecting activity ordering.
+- **Pin / Unpin**: pin priority chats to the top of the conversation list.
+- **Archive / Unarchive**: archive completed chats out of the main list into the Archived view.
+- **Delete**: permanently delete conversation history and associated local attachments.
+
 The provider dialog can select an OpenAI-compatible endpoint at runtime. Its
 `base_url` is the API root, for example `https://api.openai.com/v1`; Kevera
 posts to `{base_url}/chat/completions`. Multimodal requests serialize typed

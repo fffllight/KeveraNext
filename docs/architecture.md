@@ -54,6 +54,35 @@ persists the assistant parts, any required provider continuation, and terminal
 status before the terminal event is shown to Flutter. On restart, nonterminal
 generations are marked interrupted; they are never treated as still running.
 
+### Conversation Domain & Management Metadata
+
+Conversation is a long-term managed product entity owned by Rust Core and SQLite:
+
+```text
+Conversation
+├── semantic content (messages, message_parts, assets, generations, tool_runs)
+├── RP bindings (character_id, persona_id, prompt_preset_id)
+└── management metadata
+    ├── title
+    ├── is_pinned
+    ├── is_archived
+    └── last_activity_at_ms
+```
+
+- **Activity Semantics**:
+  - `last_activity_at_ms` reflects genuine conversation content activity: sending a user message, editing message history, regenerating assistant responses, or retrying.
+  - Metadata mutations (rename, pin/unpin, archive/unarchive, RP profile switching) update metadata only and never alter `last_activity_at_ms`. Old conversations do not jump to the top of the list when renamed.
+- **Pin & Archive Relationship**:
+  - Archiving a conversation sets `is_archived = true` and atomically clears `is_pinned = false`.
+  - Unarchiving sets `is_archived = false` while maintaining `is_pinned = false`.
+- **Busy Guards**:
+  - Active generation blocks `archive` and `delete` operations with `CoreErrorKind::ConversationBusy`.
+  - `rename` and `pin` operations do not mutate semantic history and are safely permitted during active generation.
+- **Read Model Projection**:
+  - Flutter consumes `ConversationSummary` read models projected directly from SQLite (`SQLite → ConversationSummary → Flutter`).
+  - Previews only include user text or final assistant text (excluding hidden reasoning, tool runs, or wire JSON). For image-only messages, `[Image]` / `[N images]` is safely synthesized.
+  - Rust applies deterministic canonical sorting (`is_pinned DESC, last_activity_at_ms DESC, created_at_ms DESC, id ASC`) and filters active vs. archived conversations at query time, avoiding any secondary Flutter-side sorting or state caches.
+
 ### Active Generation Concurrency & Global Cardinality Alignment
 
 Rust Core strictly guarantees that at most one `GenerationSession` can be active

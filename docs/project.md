@@ -73,6 +73,12 @@ Phase 0-11 establishes:
     terminal triggers, and explicit FGS teardown during `cleanUpFlutterEngine`.
 35. Flutter presentation delivery success latch and retry, and session-scoped notification permission prompt guard.
 36. Flutter composer draft preservation on edit failure and external tool side-effect warning on delete confirmation.
+37. Rust-owned conversation management metadata (`is_pinned`, `is_archived`, `last_activity_at_ms`) with idempotent SQLite migration backfilling from historical `updated_at_ms`.
+38. Strict activity semantics: `last_activity_at_ms` updates on user send, message edit, regeneration, and retry, while remaining strictly unchanged on rename, pin, archive, or RP profile updates.
+39. Pin & archive invariants: archiving a conversation atomically clears pin; unarchiving restores conversation to active list as unpinned.
+40. Concurrency busy guards: active generation blocks conversation archive and deletion with `ConversationBusy`, while allowing rename and pin operations.
+41. Single-query `ConversationSummary` read projection: retrieves joined character/persona/preset metadata, applies canonical ordering (`is_pinned DESC, last_activity_at_ms DESC, created_at_ms DESC, id ASC`), and generates safe previews (excluding reasoning, tool data, and wire JSON; safely formatting image messages).
+42. Flutter conversation management UI (`ConversationListPage`, `ArchivedConversationsPage`, and `ConversationRow`) with title-primary layout, pin badge, character subtitle, activity time formatting, context menu (pin, rename, archive, delete), and confirmation dialogs.
 
 ## Acceptance
 
@@ -105,16 +111,21 @@ The milestone is accepted when:
 - Default Prompt Preset cannot be deleted and is protected by a partial unique index;
 - duplicating a preset deep-copies its modules with new identities;
 - active generations are isolated against entity edits, and active conversations reject profile switching or deletion with `ConversationBusy`;
+- conversation metadata (`is_pinned`, `is_archived`, `last_activity_at_ms`) is Rust-owned and persisted in SQLite;
+- conversation summaries project title, character/persona names, activity time, and clean previews without reasoning;
+- main conversation list sorts pinned items first, then by activity descending, with stable tie-breaking;
+- archiving clears pin, unarchiving keeps pin cleared, and archived conversations are filtered from main list;
+- active generation blocks archive and delete with `ConversationBusy`, but permits rename and pin;
 - no legacy Kevera backend code, branching trees, candidate swiping, DAGs, or secondary Flutter domain models exist.
 
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
-Current Phase 11.1 validation passes:
-- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (128 unit tests passed);
-- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (25 widget/unit tests passed);
-- Android unit tests: `./gradlew :app:testDebugUnitTest` (155 actionable tasks executed successfully);
+Current Phase 12A validation passes:
+- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (141 unit/integration tests passed);
+- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (38 widget/unit tests passed);
+- Android unit tests: `./gradlew :app:testDebugUnitTest` (113 actionable tasks executed successfully);
 - SDK 37 debug APK build: `flutter build apk --debug`.
 
 HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.
