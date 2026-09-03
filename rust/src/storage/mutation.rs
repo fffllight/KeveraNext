@@ -289,6 +289,11 @@ impl Storage {
         Ok(started)
     }
 
+    /// Phase 17 swipe semantics: regenerating a `Complete` assistant message
+    /// keeps it as an inactive swipe variant and appends a new active variant
+    /// after the group tail (truncating any downstream messages, matching the
+    /// causal semantics of every other mutation). Terminal-failure targets are
+    /// deleted and replaced instead — a failed variant has no archival value.
     pub fn prepare_regenerate_assistant_stage_a(
         &self,
         conversation_id: &str,
@@ -299,20 +304,53 @@ impl Storage {
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
 
-        let (position, role): (i64, String) = transaction
-            .query_row(
-                "SELECT position, role FROM messages WHERE id = ?1 AND conversation_id = ?2",
-                params![assistant_message_id, conversation_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?
-            .ok_or_else(|| CoreError::invalid_input("Assistant message does not exist."))?;
+        let (position, role, status, variant_group_id): (i64, String, String, Option<String>) =
+            transaction
+                .query_row(
+                    "SELECT position, role, status, variant_group_id FROM messages
+                     WHERE id = ?1 AND conversation_id = ?2",
+                    params![assistant_message_id, conversation_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .optional()?
+                .ok_or_else(|| CoreError::invalid_input("Assistant message does not exist."))?;
 
         if role != MessageRole::Assistant.as_str() {
             return Err(CoreError::invalid_input(
                 "Only assistant messages can be regenerated.",
             ));
         }
+
+        // A failed/interrupted/cancelled target is deleted and replaced (retry
+        // semantics); a complete (or generating) target becomes a swipe variant.
+        let keep_as_variant = status != MessageStatus::Failed.as_str()
+            && status != MessageStatus::Interrupted.as_str()
+            && status != MessageStatus::Cancelled.as_str();
+
+        let variant_group_id = match variant_group_id {
+            Some(existing) => Some(existing),
+            None if keep_as_variant => Some(Uuid::new_v4().to_string()),
+            None => None,
+        };
+
+        if let Some(group) = &variant_group_id {
+            transaction.execute(
+                "UPDATE messages SET variant_group_id = ?2 WHERE id = ?1 AND variant_group_id IS NULL",
+                params![assistant_message_id, group],
+            )?;
+        }
+
+        let group_start: Option<i64> = variant_group_id
+            .as_deref()
+            .map(|group| {
+                transaction.query_row(
+                    "SELECT MIN(position) FROM messages
+                     WHERE conversation_id = ?1 AND variant_group_id = ?2",
+                    params![conversation_id, group],
+                    |row| row.get(0),
+                )
+            })
+            .transpose()?;
 
         let user_message_id: Option<String> = match transaction
             .query_row(
@@ -323,13 +361,17 @@ impl Storage {
             .optional()?
         {
             Some(id) => Some(id),
-            None => transaction
-                .query_row(
-                    "SELECT id FROM messages WHERE conversation_id = ?1 AND position = ?2 AND role = 'user'",
-                    params![conversation_id, position - 1],
-                    |row| row.get(0),
-                )
-                .optional()?,
+            None => {
+                let fallback_position = group_start.unwrap_or(position) - 1;
+                transaction
+                    .query_row(
+                        "SELECT id FROM messages
+                         WHERE conversation_id = ?1 AND position = ?2 AND role = 'user'",
+                        params![conversation_id, fallback_position],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+            }
         };
 
         let user_message_id = user_message_id.ok_or_else(|| {
@@ -353,7 +395,60 @@ impl Storage {
             |row| row.get(0),
         )?;
 
-        let asset_ids = truncate_messages_internal(&transaction, conversation_id, position, true)?;
+        // Truncation boundary: keep the whole group for swipe semantics, delete
+        // the failed target itself for retry semantics.
+        let (threshold, inclusive) = if keep_as_variant {
+            let group_tail = variant_group_id
+                .as_deref()
+                .map(|group| {
+                    transaction.query_row(
+                        "SELECT MAX(position) FROM messages
+                         WHERE conversation_id = ?1 AND variant_group_id = ?2",
+                        params![conversation_id, group],
+                        |row| row.get::<_, i64>(0),
+                    )
+                })
+                .transpose()?
+                .unwrap_or(position);
+            (group_tail, false)
+        } else {
+            (position, true)
+        };
+
+        let asset_ids =
+            truncate_messages_internal(&transaction, conversation_id, threshold, inclusive)?;
+
+        // Recompute the surviving group state after truncation.
+        let surviving_group = match &variant_group_id {
+            Some(group) => {
+                let (count, max_position): (i64, i64) = transaction.query_row(
+                    "SELECT COUNT(*), COALESCE(MAX(position), -1) FROM messages
+                     WHERE conversation_id = ?1 AND variant_group_id = ?2",
+                    params![conversation_id, group],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+                if count == 0 {
+                    None
+                } else {
+                    Some((group.clone(), max_position))
+                }
+            }
+            None => None,
+        };
+
+        let (new_group_id, new_position) = match &surviving_group {
+            Some((group, group_tail)) => {
+                // Deactivate every surviving member; the new variant is the
+                // single visible reply for this turn.
+                transaction.execute(
+                    "UPDATE messages SET variant_active = 0
+                     WHERE conversation_id = ?1 AND variant_group_id = ?2",
+                    params![conversation_id, group],
+                )?;
+                (Some(group.clone()), group_tail + 1)
+            }
+            None => (None, user_position + 1),
+        };
 
         let new_generation_id = Uuid::new_v4().to_string();
         let new_assistant_message_id = Uuid::new_v4().to_string();
@@ -364,23 +459,25 @@ impl Storage {
         )?;
         transaction.execute(
             "INSERT INTO messages(
-               id, conversation_id, generation_id, role, status, position, created_at_ms
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+               id, conversation_id, generation_id, role, status, position, created_at_ms,
+               variant_group_id, variant_active
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)",
             params![
                 new_assistant_message_id,
                 conversation_id,
                 new_generation_id,
                 MessageRole::Assistant.as_str(),
                 MessageStatus::Generating.as_str(),
-                user_position + 1,
-                now
+                new_position,
+                now,
+                new_group_id
             ],
         )?;
         transaction.execute(
             "INSERT INTO generations(
-               id, conversation_id, user_message_id, assistant_message_id,
+               id, conversation_id, user_message_id, assistant_message_id, kind,
                provider, status, created_at_ms, updated_at_ms
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+             ) VALUES (?1, ?2, ?3, ?4, 'normal', ?5, ?6, ?7, ?7)",
             params![
                 new_generation_id,
                 conversation_id,
@@ -391,6 +488,12 @@ impl Storage {
                 now
             ],
         )?;
+
+        // The archived variant is no longer part of the visible transcript and
+        // must not stay searchable.
+        if keep_as_variant {
+            super::search::delete_message_search_doc(&transaction, assistant_message_id)?;
+        }
 
         let unreferenced = prune_unreferenced_assets(&transaction, &asset_ids)?;
         transaction.execute(
@@ -408,6 +511,76 @@ impl Storage {
             assistant_message_id: new_assistant_message_id,
             user_message_id: Some(user_message_id),
         })
+    }
+
+    /// Switches the visible variant of a swipe group without touching anything
+    /// else: no truncation, no downstream mutation (SillyTavern browsing
+    /// semantics — the visible transcript is the context truth). Search docs
+    /// follow the active flag.
+    pub fn select_variant(&self, conversation_id: &str, message_id: &str) -> Result<(), CoreError> {
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+
+        let (role, group): (String, Option<String>) = transaction
+            .query_row(
+                "SELECT role, variant_group_id FROM messages
+                 WHERE id = ?1 AND conversation_id = ?2",
+                params![message_id, conversation_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::invalid_input("Message does not exist."))?;
+
+        if role != MessageRole::Assistant.as_str() {
+            return Err(CoreError::invalid_input(
+                "Only assistant messages can switch swipe variants.",
+            ));
+        }
+        let group = group
+            .ok_or_else(|| CoreError::invalid_input("Message is not part of a swipe group."))?;
+
+        let previous_active: Option<(String, String)> = transaction
+            .query_row(
+                "SELECT id, status FROM messages
+                 WHERE conversation_id = ?1 AND variant_group_id = ?2
+                   AND variant_active = 1 AND id != ?3",
+                params![conversation_id, group, message_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+
+        transaction.execute(
+            "UPDATE messages SET variant_active = 0
+             WHERE conversation_id = ?1 AND variant_group_id = ?2",
+            params![conversation_id, group],
+        )?;
+        transaction.execute(
+            "UPDATE messages SET variant_active = 1 WHERE id = ?1",
+            [message_id],
+        )?;
+
+        // Swap search visibility: the previously active variant leaves the
+        // index, the newly visible one enters it (complete messages only).
+        if let Some((previous_id, _)) = previous_active {
+            super::search::delete_message_search_doc(&transaction, &previous_id)?;
+        }
+        let new_status: String = transaction.query_row(
+            "SELECT status FROM messages WHERE id = ?1",
+            [message_id],
+            |row| row.get(0),
+        )?;
+        if new_status == MessageStatus::Complete.as_str() {
+            let parts = super::message::load_parts(&transaction, message_id)?;
+            super::search::index_completed_assistant_message_parts(
+                &transaction,
+                conversation_id,
+                message_id,
+                &parts,
+            )?;
+        }
+
+        transaction.commit()?;
+        Ok(())
     }
 
     pub fn prepare_retry_generation_stage_a(
@@ -516,6 +689,50 @@ pub(super) fn truncate_messages_internal(
 
     let sql_msg = format!("DELETE FROM messages WHERE conversation_id = ?1 AND position {op} ?2");
     transaction.execute(&sql_msg, params![conversation_id, threshold_position])?;
+
+    // Phase 17 swipe healing: a truncation can delete the active member of a
+    // partially surviving variant group. Re-activate the highest-position
+    // remaining member of every headless group so the visible transcript never
+    // loses a reply slot entirely, and restore search visibility for healed
+    // complete variants.
+    let healed: Vec<(String, String)> = {
+        let mut statement = transaction.prepare(
+            "SELECT m.id, m.status FROM messages m
+             WHERE m.conversation_id = ?1
+               AND m.variant_group_id IS NOT NULL
+               AND m.variant_active = 0
+               AND m.position = (
+                 SELECT MAX(m2.position) FROM messages m2
+                 WHERE m2.conversation_id = m.conversation_id
+                   AND m2.variant_group_id = m.variant_group_id
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM messages m3
+                 WHERE m3.conversation_id = m.conversation_id
+                   AND m3.variant_group_id = m.variant_group_id
+                   AND m3.variant_active = 1
+               )",
+        )?;
+        let rows = statement.query_map([conversation_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    for (healed_id, _) in &healed {
+        transaction.execute(
+            "UPDATE messages SET variant_active = 1 WHERE id = ?1",
+            [healed_id],
+        )?;
+    }
+    for (healed_id, healed_status) in &healed {
+        if healed_status == MessageStatus::Complete.as_str() {
+            let parts = super::message::load_parts(transaction, healed_id)?;
+            super::search::index_completed_assistant_message_parts(
+                transaction,
+                conversation_id,
+                healed_id,
+                &parts,
+            )?;
+        }
+    }
 
     Ok(candidate_asset_ids)
 }

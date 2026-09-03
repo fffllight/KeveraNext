@@ -1,5 +1,6 @@
 use std::fs;
 
+use rusqlite::params;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -2423,11 +2424,12 @@ fn phase12b_regenerate_consistency() {
         .prepare_regenerate_assistant_stage_a(&conv.id, &started.assistant_message_id, "mock")
         .unwrap();
 
-    // Old response is deleted and unsearchable
+    // Regenerate: the old response is archived as an inactive swipe variant
+    // and must no longer be searchable
     assert_eq!(
         storage.search("FIRST_UNIQUE_RESPONSE", None).unwrap().len(),
         0,
-        "Old assistant response must be removed during regenerate"
+        "Old assistant response must leave the search index during regenerate"
     );
 
     // Complete new response
@@ -2511,6 +2513,448 @@ fn phase12b_truncate_consistency() {
     // Chapter one messages still match
     assert_eq!(storage.search("intro", None).unwrap().len(), 1);
     assert_eq!(storage.search("reply", None).unwrap().len(), 1);
+}
+
+#[test]
+fn phase17_regenerate_archives_variant_and_extends_group() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Swipe Chat").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Tell a joke", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "FIRST_RESPONSE".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let regen = storage
+        .prepare_regenerate_assistant_stage_a(&conv.id, &started.assistant_message_id, "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &regen.generation_id,
+            &regen.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "SECOND_RESPONSE".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    // The old message survives as an inactive variant of the same group.
+    let (old_group, old_active, old_row_count): (Option<String>, i64, i64) = {
+        let connection = storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT variant_group_id, variant_active,
+                        (SELECT COUNT(*) FROM messages m2
+                         WHERE m2.variant_group_id = messages.variant_group_id)
+                 FROM messages WHERE id = ?1",
+                [&started.assistant_message_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap()
+    };
+    assert!(old_group.is_some(), "regenerated message joins a group");
+    assert_eq!(old_active, 0, "archived variant is inactive");
+    assert_eq!(old_row_count, 2, "group holds both variants");
+
+    // The new variant shares the group and is the visible reply.
+    let new_group: Option<String> = {
+        let connection = storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT variant_group_id FROM messages WHERE id = ?1",
+                [&regen.assistant_message_id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(new_group, old_group, "new variant joins the same group");
+
+    let visible = storage.load_messages(&conv.id).unwrap();
+    let assistant_texts: Vec<&str> = visible
+        .iter()
+        .filter(|m| m.role == MessageRole::Assistant)
+        .filter_map(|m| {
+            m.parts.iter().find_map(|p| match p {
+                MessagePart::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+        })
+        .collect();
+    assert_eq!(
+        assistant_texts,
+        vec!["SECOND_RESPONSE"],
+        "visible transcript shows only the new variant"
+    );
+
+    // Both variants are durable: the archived text is intact on disk.
+    let archived_parts =
+        super::message::load_parts(&storage.lock().unwrap(), &started.assistant_message_id)
+            .unwrap();
+    assert!(
+        archived_parts
+            .iter()
+            .any(|p| matches!(p, MessagePart::Text { text } if text == "FIRST_RESPONSE"))
+    );
+}
+
+#[test]
+fn phase17_swipe_switch_restores_variant_visibility_without_truncation() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Switch Chat").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Greetings", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "SWIPE_ONE".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let regen = storage
+        .prepare_regenerate_assistant_stage_a(&conv.id, &started.assistant_message_id, "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &regen.generation_id,
+            &regen.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "SWIPE_TWO".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    // Follow-up exchange must survive variant switching untouched.
+    let followup = storage
+        .start_generation(&conv.id, "Continue", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &followup.generation_id,
+            &followup.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "FOLLOWUP_REPLY".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    storage
+        .select_variant(&conv.id, &started.assistant_message_id)
+        .unwrap();
+
+    let visible = storage.load_messages(&conv.id).unwrap();
+    let assistant_texts: Vec<&str> = visible
+        .iter()
+        .filter(|m| m.role == MessageRole::Assistant)
+        .filter_map(|m| {
+            m.parts.iter().find_map(|p| match p {
+                MessagePart::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+        })
+        .collect();
+    assert_eq!(
+        assistant_texts,
+        vec!["SWIPE_ONE", "FOLLOWUP_REPLY"],
+        "switching restores the first variant and keeps downstream messages"
+    );
+
+    // Search visibility follows the active flag.
+    assert_eq!(storage.search("SWIPE_ONE", None).unwrap().len(), 1);
+    assert_eq!(storage.search("SWIPE_TWO", None).unwrap().len(), 0);
+
+    // Only complete assistant variants can switch; user messages and
+    // non-grouped messages are rejected.
+    let user_id = started.user_message_id.unwrap();
+    let error = storage.select_variant(&conv.id, &user_id).unwrap_err();
+    assert!(
+        error
+            .user_message
+            .contains("Only assistant messages can switch")
+    );
+
+    // Conversation row count is stable across browsing (no truncation).
+    let message_count: i64 = {
+        let connection = storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE conversation_id = ?1",
+                [&conv.id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(message_count, 5, "browsing never mutates the message log");
+}
+
+#[test]
+fn phase17_swipe_truncates_downstream_causally() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Causal Chat").unwrap();
+    let s1 = storage
+        .start_generation(&conv.id, "First turn", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "TURN_ONE_REPLY".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let s2 = storage
+        .start_generation(&conv.id, "Second turn", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s2.generation_id,
+            &s2.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "TURN_TWO_REPLY".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    // Swiping the first reply truncates the whole second exchange.
+    let regen = storage
+        .prepare_regenerate_assistant_stage_a(&conv.id, &s1.assistant_message_id, "mock")
+        .unwrap();
+
+    let message_count: i64 = {
+        let connection = storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE conversation_id = ?1",
+                [&conv.id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        message_count, 3,
+        "user message + archived variant + new variant survive"
+    );
+
+    let positions: Vec<i64> = {
+        let connection = storage.lock().unwrap();
+        let mut statement = connection
+            .prepare("SELECT position FROM messages WHERE conversation_id = ?1 ORDER BY position")
+            .unwrap();
+        statement
+            .query_map([&conv.id], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    assert_eq!(
+        positions,
+        vec![0, 1, 2],
+        "new variant appends after group tail"
+    );
+    assert_eq!(
+        storage.search("TURN_TWO_REPLY", None).unwrap().len(),
+        0,
+        "truncated downstream leaves the search index"
+    );
+    assert_eq!(
+        storage.search("Second turn", None).unwrap().len(),
+        0,
+        "truncated user message leaves the search index"
+    );
+    let _ = regen;
+}
+
+#[test]
+fn phase17_regenerate_failed_target_replaces_without_group_growth() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Retry Chat").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Hello", &[], "mock")
+        .unwrap();
+    // A directly-failed generation (no group yet) is deleted on regenerate.
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Failed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    let retry = storage
+        .prepare_regenerate_assistant_stage_a(&conv.id, &started.assistant_message_id, "mock")
+        .unwrap();
+
+    let (failed_row_exists, new_group): (i64, Option<String>) = {
+        let connection = storage.lock().unwrap();
+        let exists: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE id = ?1",
+                [&started.assistant_message_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let group: Option<String> = connection
+            .query_row(
+                "SELECT variant_group_id FROM messages WHERE id = ?1",
+                [&retry.assistant_message_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        (exists, group)
+    };
+    assert_eq!(failed_row_exists, 0, "failed message is deleted on retry");
+    assert!(
+        new_group.is_none(),
+        "fresh replacement after total failure joins no group"
+    );
+
+    // A failed swipe attempt inside an existing group keeps the group and
+    // replaces the failed variant.
+    storage
+        .finish_generation(
+            &retry.generation_id,
+            &retry.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "RECOVERED_REPLY".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let regen = storage
+        .prepare_regenerate_assistant_stage_a(&conv.id, &retry.assistant_message_id, "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &regen.generation_id,
+            &regen.assistant_message_id,
+            GenerationStatus::Failed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    let retry2 = storage
+        .prepare_regenerate_assistant_stage_a(&conv.id, &regen.assistant_message_id, "mock")
+        .unwrap();
+
+    let (group_size, failed_row_exists): (i64, i64) = {
+        let connection = storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT
+                   (SELECT COUNT(*) FROM messages WHERE variant_group_id IS NOT NULL
+                    AND conversation_id = ?2),
+                   (SELECT COUNT(*) FROM messages WHERE id = ?1)",
+                params![regen.assistant_message_id, conv.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(failed_row_exists, 0, "failed variant is deleted on retry");
+    assert_eq!(
+        group_size, 2,
+        "group keeps the completed variant and the fresh replacement"
+    );
+    let _ = retry2;
+}
+
+#[test]
+fn phase17_variant_healing_after_active_variant_deletion() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Healing Chat").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Hi", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "HEALING_ONE".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let regen = storage
+        .prepare_regenerate_assistant_stage_a(&conv.id, &started.assistant_message_id, "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &regen.generation_id,
+            &regen.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "HEALING_TWO".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    // Deleting the visible variant leaves the group headless; healing must
+    // re-activate the remaining archived variant.
+    storage
+        .delete_message_and_subsequent(&conv.id, &regen.assistant_message_id)
+        .unwrap();
+
+    let visible = storage.load_messages(&conv.id).unwrap();
+    let assistant_texts: Vec<&str> = visible
+        .iter()
+        .filter(|m| m.role == MessageRole::Assistant)
+        .filter_map(|m| {
+            m.parts.iter().find_map(|p| match p {
+                MessagePart::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+        })
+        .collect();
+    assert_eq!(
+        assistant_texts,
+        vec!["HEALING_ONE"],
+        "headless group heals to its remaining variant"
+    );
+    assert_eq!(storage.search("HEALING_ONE", None).unwrap().len(), 1);
 }
 
 #[test]
