@@ -27,6 +27,7 @@ class FakeMigrationCore implements KeveraCore {
       isActive: false,
       createdAtMs: 0,
       updatedAtMs: 0,
+      useResponsesApi: false,
     );
   }
 

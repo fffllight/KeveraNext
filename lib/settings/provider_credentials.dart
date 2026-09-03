@@ -119,6 +119,7 @@ class ProviderProfileCredentialStore {
         responseReserveTokens: (openAiWindow != null && openAiReserve != null)
             ? BigInt.from(openAiReserve)
             : null,
+        useResponsesApi: false,
       );
       final view = await core.createProviderProfile(input: input);
       openAiProfileId = view.id;
@@ -141,6 +142,7 @@ class ProviderProfileCredentialStore {
         responseReserveTokens: (geminiWindow != null && geminiReserve != null)
             ? BigInt.from(geminiReserve)
             : null,
+        useResponsesApi: false,
       );
       final view = await core.createProviderProfile(input: input);
       geminiProfileId = view.id;

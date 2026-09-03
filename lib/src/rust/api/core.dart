@@ -1441,6 +1441,8 @@ class ProviderProfileInput {
   final bool allowInsecureHttp;
   final BigInt? contextWindowTokens;
   final BigInt? responseReserveTokens;
+  final String? reasoningEffort;
+  final bool useResponsesApi;
 
   const ProviderProfileInput({
     required this.displayName,
@@ -1450,6 +1452,8 @@ class ProviderProfileInput {
     required this.allowInsecureHttp,
     this.contextWindowTokens,
     this.responseReserveTokens,
+    this.reasoningEffort,
+    required this.useResponsesApi,
   });
 
   @override
@@ -1460,7 +1464,9 @@ class ProviderProfileInput {
       model.hashCode ^
       allowInsecureHttp.hashCode ^
       contextWindowTokens.hashCode ^
-      responseReserveTokens.hashCode;
+      responseReserveTokens.hashCode ^
+      reasoningEffort.hashCode ^
+      useResponsesApi.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1473,7 +1479,9 @@ class ProviderProfileInput {
           model == other.model &&
           allowInsecureHttp == other.allowInsecureHttp &&
           contextWindowTokens == other.contextWindowTokens &&
-          responseReserveTokens == other.responseReserveTokens;
+          responseReserveTokens == other.responseReserveTokens &&
+          reasoningEffort == other.reasoningEffort &&
+          useResponsesApi == other.useResponsesApi;
 }
 
 class ProviderProfileView {
@@ -1489,6 +1497,8 @@ class ProviderProfileView {
   final PlatformInt64 position;
   final PlatformInt64 createdAtMs;
   final PlatformInt64 updatedAtMs;
+  final String? reasoningEffort;
+  final bool useResponsesApi;
 
   const ProviderProfileView({
     required this.id,
@@ -1503,6 +1513,8 @@ class ProviderProfileView {
     required this.position,
     required this.createdAtMs,
     required this.updatedAtMs,
+    this.reasoningEffort,
+    required this.useResponsesApi,
   });
 
   @override
@@ -1518,7 +1530,9 @@ class ProviderProfileView {
       isActive.hashCode ^
       position.hashCode ^
       createdAtMs.hashCode ^
-      updatedAtMs.hashCode;
+      updatedAtMs.hashCode ^
+      reasoningEffort.hashCode ^
+      useResponsesApi.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1536,7 +1550,9 @@ class ProviderProfileView {
           isActive == other.isActive &&
           position == other.position &&
           createdAtMs == other.createdAtMs &&
-          updatedAtMs == other.updatedAtMs;
+          updatedAtMs == other.updatedAtMs &&
+          reasoningEffort == other.reasoningEffort &&
+          useResponsesApi == other.useResponsesApi;
 }
 
 class ProviderSummaryView {

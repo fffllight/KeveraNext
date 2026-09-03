@@ -7054,6 +7054,8 @@ impl SseDecode for crate::api::core::ProviderProfileInput {
         let mut var_allowInsecureHttp = <bool>::sse_decode(deserializer);
         let mut var_contextWindowTokens = <Option<u64>>::sse_decode(deserializer);
         let mut var_responseReserveTokens = <Option<u64>>::sse_decode(deserializer);
+        let mut var_reasoningEffort = <Option<String>>::sse_decode(deserializer);
+        let mut var_useResponsesApi = <bool>::sse_decode(deserializer);
         return crate::api::core::ProviderProfileInput {
             display_name: var_displayName,
             kind: var_kind,
@@ -7062,6 +7064,8 @@ impl SseDecode for crate::api::core::ProviderProfileInput {
             allow_insecure_http: var_allowInsecureHttp,
             context_window_tokens: var_contextWindowTokens,
             response_reserve_tokens: var_responseReserveTokens,
+            reasoning_effort: var_reasoningEffort,
+            use_responses_api: var_useResponsesApi,
         };
     }
 }
@@ -7081,6 +7085,8 @@ impl SseDecode for crate::api::core::ProviderProfileView {
         let mut var_position = <i64>::sse_decode(deserializer);
         let mut var_createdAtMs = <i64>::sse_decode(deserializer);
         let mut var_updatedAtMs = <i64>::sse_decode(deserializer);
+        let mut var_reasoningEffort = <Option<String>>::sse_decode(deserializer);
+        let mut var_useResponsesApi = <bool>::sse_decode(deserializer);
         return crate::api::core::ProviderProfileView {
             id: var_id,
             display_name: var_displayName,
@@ -7094,6 +7100,8 @@ impl SseDecode for crate::api::core::ProviderProfileView {
             position: var_position,
             created_at_ms: var_createdAtMs,
             updated_at_ms: var_updatedAtMs,
+            reasoning_effort: var_reasoningEffort,
+            use_responses_api: var_useResponsesApi,
         };
     }
 }
@@ -9034,6 +9042,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::ProviderProfileInput {
             self.allow_insecure_http.into_into_dart().into_dart(),
             self.context_window_tokens.into_into_dart().into_dart(),
             self.response_reserve_tokens.into_into_dart().into_dart(),
+            self.reasoning_effort.into_into_dart().into_dart(),
+            self.use_responses_api.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -9065,6 +9075,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::ProviderProfileView {
             self.position.into_into_dart().into_dart(),
             self.created_at_ms.into_into_dart().into_dart(),
             self.updated_at_ms.into_into_dart().into_dart(),
+            self.reasoning_effort.into_into_dart().into_dart(),
+            self.use_responses_api.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -10424,6 +10436,8 @@ impl SseEncode for crate::api::core::ProviderProfileInput {
         <bool>::sse_encode(self.allow_insecure_http, serializer);
         <Option<u64>>::sse_encode(self.context_window_tokens, serializer);
         <Option<u64>>::sse_encode(self.response_reserve_tokens, serializer);
+        <Option<String>>::sse_encode(self.reasoning_effort, serializer);
+        <bool>::sse_encode(self.use_responses_api, serializer);
     }
 }
 
@@ -10442,6 +10456,8 @@ impl SseEncode for crate::api::core::ProviderProfileView {
         <i64>::sse_encode(self.position, serializer);
         <i64>::sse_encode(self.created_at_ms, serializer);
         <i64>::sse_encode(self.updated_at_ms, serializer);
+        <Option<String>>::sse_encode(self.reasoning_effort, serializer);
+        <bool>::sse_encode(self.use_responses_api, serializer);
     }
 }
 

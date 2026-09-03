@@ -101,6 +101,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
           _kind == ProviderKindView.openAiCompatible && _allowInsecureHttp,
       contextWindowTokens: cw != null && rr != null ? BigInt.from(cw) : null,
       responseReserveTokens: cw != null && rr != null ? BigInt.from(rr) : null,
+      useResponsesApi: false,
     );
   }
 

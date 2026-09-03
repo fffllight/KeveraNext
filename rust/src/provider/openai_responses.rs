@@ -7,13 +7,12 @@ use serde::Serialize;
 use crate::{
     error::CoreError,
     provider::effort::{ReasoningEffort, openai_normalize_effort},
-    tool::{ToolCall, ToolDefinition, ToolResult},
+    tool::{ToolCall, ToolResult},
 };
 
 use super::{
-    CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole,
-    OpenAiCompatibleConfig, Provider, ProviderEvent, ProviderFinishReason, ProviderFuture,
-    ProviderStream, TokenUsage,
+    CanonicalGenerationRequest, CanonicalMessagePart, CanonicalMessageRole, OpenAiCompatibleConfig,
+    Provider, ProviderEvent, ProviderFinishReason, ProviderFuture, ProviderStream, TokenUsage,
     http::{build_http_client, decode_http_error},
     sse::SseDecoder,
 };
@@ -699,6 +698,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{provider::CanonicalMessage, tool::ToolDefinition};
 
     fn request(
         role: CanonicalMessageRole,

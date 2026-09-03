@@ -1144,6 +1144,8 @@ impl KeveraCore {
                     position: row.position,
                     created_at_ms: row.created_at_ms,
                     updated_at_ms: row.updated_at_ms,
+                    reasoning_effort: row.reasoning_effort,
+                    use_responses_api: row.use_responses_api,
                 }
             })
             .collect())
@@ -1171,6 +1173,42 @@ impl KeveraCore {
         if input.kind == ProviderKindView::OpenAiCompatible && input.base_url.trim().is_empty() {
             return Err(CoreError::invalid_input("Base URL is required."));
         }
+        if input.kind == ProviderKindView::Gemini && !input.base_url.trim().is_empty() {
+            let base_url = input.base_url.trim().trim_end_matches('/');
+            let parsed = reqwest::Url::parse(base_url).map_err(|e| {
+                CoreError::invalid_input(format!("Gemini base URL is invalid: {e}"))
+            })?;
+            if !matches!(parsed.scheme(), "http" | "https")
+                || parsed.host_str().is_none()
+                || parsed.query().is_some()
+                || parsed.fragment().is_some()
+            {
+                return Err(CoreError::invalid_input(
+                    "Gemini base URL must be an HTTP(S) API root without a query or fragment.",
+                ));
+            }
+            if parsed.scheme() == "http" && !input.allow_insecure_http {
+                return Err(CoreError::invalid_input(
+                    "This endpoint uses unencrypted HTTP. Enable insecure HTTP explicitly if this is an intentional local/LAN endpoint.",
+                ));
+            }
+        }
+        if input.use_responses_api && input.kind != ProviderKindView::OpenAiCompatible {
+            return Err(CoreError::invalid_input(
+                "Responses API is only supported for OpenAI Compatible provider.",
+            ));
+        }
+        let reasoning_effort = match input.reasoning_effort.as_deref().map(str::trim) {
+            Some(s) if !s.is_empty() => {
+                let parsed = crate::provider::ReasoningEffort::parse(s).ok_or_else(|| {
+                    CoreError::invalid_input(format!(
+                        "Invalid reasoning effort '{s}'. Valid options: off, auto, minimal, low, medium, high, xhigh, max."
+                    ))
+                })?;
+                Some(parsed.wire_name().to_ascii_lowercase())
+            }
+            _ => None,
+        };
         match (input.context_window_tokens, input.response_reserve_tokens) {
             (Some(w), Some(r)) => {
                 crate::prompt::budget::PromptBudgetSpec {
@@ -1202,8 +1240,12 @@ impl KeveraCore {
             position,
             created_at_ms: now,
             updated_at_ms: now,
-            reasoning_effort: None,
-            use_responses_api: false,
+            reasoning_effort: reasoning_effort.clone(),
+            use_responses_api: if input.kind == ProviderKindView::OpenAiCompatible {
+                input.use_responses_api
+            } else {
+                false
+            },
         };
         self.inner.storage.insert_provider_profile(&row)?;
         let active_id = self.inner.storage.get_active_provider_profile_id()?;
@@ -1220,6 +1262,8 @@ impl KeveraCore {
             position: row.position,
             created_at_ms: row.created_at_ms,
             updated_at_ms: row.updated_at_ms,
+            reasoning_effort: row.reasoning_effort,
+            use_responses_api: row.use_responses_api,
         })
     }
 
@@ -1246,6 +1290,42 @@ impl KeveraCore {
         if input.kind == ProviderKindView::OpenAiCompatible && input.base_url.trim().is_empty() {
             return Err(CoreError::invalid_input("Base URL is required."));
         }
+        if input.kind == ProviderKindView::Gemini && !input.base_url.trim().is_empty() {
+            let base_url = input.base_url.trim().trim_end_matches('/');
+            let parsed = reqwest::Url::parse(base_url).map_err(|e| {
+                CoreError::invalid_input(format!("Gemini base URL is invalid: {e}"))
+            })?;
+            if !matches!(parsed.scheme(), "http" | "https")
+                || parsed.host_str().is_none()
+                || parsed.query().is_some()
+                || parsed.fragment().is_some()
+            {
+                return Err(CoreError::invalid_input(
+                    "Gemini base URL must be an HTTP(S) API root without a query or fragment.",
+                ));
+            }
+            if parsed.scheme() == "http" && !input.allow_insecure_http {
+                return Err(CoreError::invalid_input(
+                    "This endpoint uses unencrypted HTTP. Enable insecure HTTP explicitly if this is an intentional local/LAN endpoint.",
+                ));
+            }
+        }
+        if input.use_responses_api && input.kind != ProviderKindView::OpenAiCompatible {
+            return Err(CoreError::invalid_input(
+                "Responses API is only supported for OpenAI Compatible provider.",
+            ));
+        }
+        let reasoning_effort = match input.reasoning_effort.as_deref().map(str::trim) {
+            Some(s) if !s.is_empty() => {
+                let parsed = crate::provider::ReasoningEffort::parse(s).ok_or_else(|| {
+                    CoreError::invalid_input(format!(
+                        "Invalid reasoning effort '{s}'. Valid options: off, auto, minimal, low, medium, high, xhigh, max."
+                    ))
+                })?;
+                Some(parsed.wire_name().to_ascii_lowercase())
+            }
+            _ => None,
+        };
         match (input.context_window_tokens, input.response_reserve_tokens) {
             (Some(w), Some(r)) => {
                 crate::prompt::budget::PromptBudgetSpec {
@@ -1281,8 +1361,12 @@ impl KeveraCore {
             position: existing.position,
             created_at_ms: existing.created_at_ms,
             updated_at_ms: now,
-            reasoning_effort: None,
-            use_responses_api: false,
+            reasoning_effort,
+            use_responses_api: if input.kind == ProviderKindView::OpenAiCompatible {
+                input.use_responses_api
+            } else {
+                false
+            },
         };
         self.inner.storage.update_provider_profile(&row)?;
         let active_id = self.inner.storage.get_active_provider_profile_id()?;
@@ -1299,6 +1383,8 @@ impl KeveraCore {
             position: row.position,
             created_at_ms: row.created_at_ms,
             updated_at_ms: now,
+            reasoning_effort: row.reasoning_effort,
+            use_responses_api: row.use_responses_api,
         })
     }
 
@@ -1336,7 +1422,7 @@ impl KeveraCore {
             &input.model,
             input.allow_insecure_http,
             api_key.as_deref(),
-            false,
+            input.use_responses_api,
         )
         .await;
         ProviderTestResult {
@@ -2076,6 +2162,8 @@ pub struct ProviderProfileView {
     pub position: i64,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    pub reasoning_effort: Option<String>,
+    pub use_responses_api: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2087,6 +2175,8 @@ pub struct ProviderProfileInput {
     pub allow_insecure_http: bool,
     pub context_window_tokens: Option<u64>,
     pub response_reserve_tokens: Option<u64>,
+    pub reasoning_effort: Option<String>,
+    pub use_responses_api: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2571,5 +2661,99 @@ mod tests {
 
         let report = core.scan_unmaterialized_tool_images().unwrap();
         assert_eq!(report.materialized_images, 0);
+    }
+
+    #[test]
+    fn provider_profile_api_validation_and_fields() {
+        let temp = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
+
+        // 1. Invalid reasoning effort is rejected
+        let input_invalid_effort = ProviderProfileInput {
+            display_name: "Test".to_owned(),
+            kind: ProviderKindView::OpenAiCompatible,
+            base_url: "https://api.openai.com/v1".to_owned(),
+            model: "gpt-4o".to_owned(),
+            allow_insecure_http: false,
+            context_window_tokens: None,
+            response_reserve_tokens: None,
+            reasoning_effort: Some("hyperdrive".to_owned()),
+            use_responses_api: false,
+        };
+        let err = core
+            .create_provider_profile(input_invalid_effort)
+            .unwrap_err();
+        assert!(err.user_message.contains("Invalid reasoning effort"));
+
+        // 2. Responses API for non-OpenAI provider is rejected
+        let input_gemini_responses = ProviderProfileInput {
+            display_name: "Gemini".to_owned(),
+            kind: ProviderKindView::Gemini,
+            base_url: "".to_owned(),
+            model: "gemini-2.5-flash".to_owned(),
+            allow_insecure_http: false,
+            context_window_tokens: None,
+            response_reserve_tokens: None,
+            reasoning_effort: None,
+            use_responses_api: true,
+        };
+        let err = core
+            .create_provider_profile(input_gemini_responses)
+            .unwrap_err();
+        assert!(
+            err.user_message
+                .contains("Responses API is only supported for OpenAI")
+        );
+
+        // 3. Gemini insecure HTTP without allow_insecure_http is rejected
+        let input_gemini_insecure = ProviderProfileInput {
+            display_name: "Gemini Insecure".to_owned(),
+            kind: ProviderKindView::Gemini,
+            base_url: "http://192.168.1.10:8080".to_owned(),
+            model: "gemini-2.5-flash".to_owned(),
+            allow_insecure_http: false,
+            context_window_tokens: None,
+            response_reserve_tokens: None,
+            reasoning_effort: None,
+            use_responses_api: false,
+        };
+        let err = core
+            .create_provider_profile(input_gemini_insecure)
+            .unwrap_err();
+        assert!(err.user_message.contains("uses unencrypted HTTP"));
+
+        // 4. Valid OpenAI profile with effort and responses api succeeds
+        let input_valid_openai = ProviderProfileInput {
+            display_name: "OpenAI Responses".to_owned(),
+            kind: ProviderKindView::OpenAiCompatible,
+            base_url: "https://api.openai.com/v1".to_owned(),
+            model: "gpt-5.1".to_owned(),
+            allow_insecure_http: false,
+            context_window_tokens: None,
+            response_reserve_tokens: None,
+            reasoning_effort: Some("HIGH".to_owned()),
+            use_responses_api: true,
+        };
+        let view = core.create_provider_profile(input_valid_openai).unwrap();
+        assert_eq!(view.reasoning_effort, Some("high".to_owned()));
+        assert!(view.use_responses_api);
+
+        // 5. Update profile updates effort and responses api
+        let update_input = ProviderProfileInput {
+            display_name: "OpenAI Chat".to_owned(),
+            kind: ProviderKindView::OpenAiCompatible,
+            base_url: "https://api.openai.com/v1".to_owned(),
+            model: "gpt-5.1".to_owned(),
+            allow_insecure_http: false,
+            context_window_tokens: None,
+            response_reserve_tokens: None,
+            reasoning_effort: Some("off".to_owned()),
+            use_responses_api: false,
+        };
+        let updated = core
+            .update_provider_profile(view.id.clone(), update_input)
+            .unwrap();
+        assert_eq!(updated.reasoning_effort, Some("off".to_owned()));
+        assert!(!updated.use_responses_api);
     }
 }

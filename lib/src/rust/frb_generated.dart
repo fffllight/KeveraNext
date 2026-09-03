@@ -5848,8 +5848,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ProviderProfileInput dco_decode_provider_profile_input(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return ProviderProfileInput(
       displayName: dco_decode_String(arr[0]),
       kind: dco_decode_provider_kind_view(arr[1]),
@@ -5858,6 +5858,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       allowInsecureHttp: dco_decode_bool(arr[4]),
       contextWindowTokens: dco_decode_opt_box_autoadd_u_64(arr[5]),
       responseReserveTokens: dco_decode_opt_box_autoadd_u_64(arr[6]),
+      reasoningEffort: dco_decode_opt_String(arr[7]),
+      useResponsesApi: dco_decode_bool(arr[8]),
     );
   }
 
@@ -5865,8 +5867,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ProviderProfileView dco_decode_provider_profile_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 14)
+      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
     return ProviderProfileView(
       id: dco_decode_String(arr[0]),
       displayName: dco_decode_String(arr[1]),
@@ -5880,6 +5882,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       position: dco_decode_i_64(arr[9]),
       createdAtMs: dco_decode_i_64(arr[10]),
       updatedAtMs: dco_decode_i_64(arr[11]),
+      reasoningEffort: dco_decode_opt_String(arr[12]),
+      useResponsesApi: dco_decode_bool(arr[13]),
     );
   }
 
@@ -7505,6 +7509,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_responseReserveTokens = sse_decode_opt_box_autoadd_u_64(
       deserializer,
     );
+    var var_reasoningEffort = sse_decode_opt_String(deserializer);
+    var var_useResponsesApi = sse_decode_bool(deserializer);
     return ProviderProfileInput(
       displayName: var_displayName,
       kind: var_kind,
@@ -7513,6 +7519,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       allowInsecureHttp: var_allowInsecureHttp,
       contextWindowTokens: var_contextWindowTokens,
       responseReserveTokens: var_responseReserveTokens,
+      reasoningEffort: var_reasoningEffort,
+      useResponsesApi: var_useResponsesApi,
     );
   }
 
@@ -7535,6 +7543,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_position = sse_decode_i_64(deserializer);
     var var_createdAtMs = sse_decode_i_64(deserializer);
     var var_updatedAtMs = sse_decode_i_64(deserializer);
+    var var_reasoningEffort = sse_decode_opt_String(deserializer);
+    var var_useResponsesApi = sse_decode_bool(deserializer);
     return ProviderProfileView(
       id: var_id,
       displayName: var_displayName,
@@ -7548,6 +7558,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       position: var_position,
       createdAtMs: var_createdAtMs,
       updatedAtMs: var_updatedAtMs,
+      reasoningEffort: var_reasoningEffort,
+      useResponsesApi: var_useResponsesApi,
     );
   }
 
@@ -8994,6 +9006,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.allowInsecureHttp, serializer);
     sse_encode_opt_box_autoadd_u_64(self.contextWindowTokens, serializer);
     sse_encode_opt_box_autoadd_u_64(self.responseReserveTokens, serializer);
+    sse_encode_opt_String(self.reasoningEffort, serializer);
+    sse_encode_bool(self.useResponsesApi, serializer);
   }
 
   @protected
@@ -9014,6 +9028,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_64(self.position, serializer);
     sse_encode_i_64(self.createdAtMs, serializer);
     sse_encode_i_64(self.updatedAtMs, serializer);
+    sse_encode_opt_String(self.reasoningEffort, serializer);
+    sse_encode_bool(self.useResponsesApi, serializer);
   }
 
   @protected
