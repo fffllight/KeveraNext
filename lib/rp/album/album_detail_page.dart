@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_photo_viewer.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
+import 'package:kevera_next/rp/album/lru_cache.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
@@ -30,7 +31,8 @@ class AlbumDetailPage extends StatefulWidget {
 class _AlbumDetailPageState extends State<AlbumDetailPage> {
   List<AlbumPhotoView> _photos = [];
   bool _loading = true;
-  final Map<String, Uint8List> _thumbCache = {};
+  bool _includeUploads = false;
+  final LruCache<String, Uint8List> _thumbCache = LruCache(100);
 
   @override
   void initState() {
@@ -42,6 +44,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     try {
       final photos = await widget.repository.loadPhotos(
         widget.bucket.characterId,
+        includeUploads: _includeUploads,
       );
       if (!mounted) return;
       setState(() {
@@ -55,12 +58,13 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   }
 
   Future<Uint8List?> _loadThumbnail(String assetId) async {
-    if (_thumbCache.containsKey(assetId)) {
-      return _thumbCache[assetId];
+    final cached = _thumbCache.get(assetId);
+    if (cached != null) {
+      return cached;
     }
     try {
       final bytes = await widget.repository.loadPhotoBytes(assetId);
-      _thumbCache[assetId] = bytes;
+      _thumbCache.put(assetId, bytes);
       return bytes;
     } catch (_) {
       return null;
@@ -84,16 +88,116 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     }
   }
 
+  void _showPhotoActionMenu(AlbumPhotoView photo) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (bottomSheetContext) {
+        return SafeArea(
+          child: Wrap(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.download_outlined),
+                title: const Text('保存到相册'),
+                onTap: () async {
+                  Navigator.of(bottomSheetContext).pop();
+                  try {
+                    final asset =
+                        await widget.repository.getAsset(photo.assetId);
+                    if (asset == null) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('未找到该图片资源')),
+                        );
+                      }
+                      return;
+                    }
+                    final ext = asset.mimeType == 'image/jpeg'
+                        ? 'jpg'
+                        : asset.mimeType == 'image/webp'
+                        ? 'webp'
+                        : 'png';
+                    final filename =
+                        'kevera_${photo.assetId.substring(0, 8.clamp(0, photo.assetId.length))}.$ext';
+                    final bridge =
+                        widget.documentBridge ?? DocumentPlatformBridge.instance;
+                    final saved = await bridge.saveImageToGallery(
+                      sourcePath: asset.displayPath,
+                      filename: filename,
+                      mimeType: asset.mimeType,
+                    );
+                    if (saved && mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('已保存到相册')),
+                      );
+                    }
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('保存失败: $e')),
+                      );
+                    }
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.visibility_off_outlined),
+                title: const Text('隐藏照片'),
+                onTap: () async {
+                  Navigator.of(bottomSheetContext).pop();
+                  await widget.repository.setHidden(photo.assetId, true);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('照片已隐藏')),
+                    );
+                    _loadPhotos();
+                  }
+                },
+              ),
+              if (widget.onNavigateToMessage != null)
+                ListTile(
+                  leading: const Icon(Icons.chat_bubble_outline),
+                  title: const Text('跳转至消息'),
+                  onTap: () {
+                    Navigator.of(bottomSheetContext).pop();
+                    Navigator.of(context).pop();
+                    widget.onNavigateToMessage!(
+                      photo.conversationId,
+                      photo.messageId,
+                    );
+                  },
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
 
     return Scaffold(
-      appBar: KeAppBar(title: widget.bucket.characterName),
+      appBar: KeAppBar(
+        title: widget.bucket.characterName,
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilterChip(
+              label: const Text('包含我发送的图片', style: TextStyle(fontSize: 11)),
+              selected: _includeUploads,
+              onSelected: (val) {
+                setState(() => _includeUploads = val);
+                _loadPhotos();
+              },
+            ),
+          ),
+        ],
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _photos.isEmpty
-          ? const Center(child: Text('No photos in this album.'))
+          ? const Center(child: Text('该相册暂无照片'))
           : GridView.builder(
               padding: EdgeInsets.fromLTRB(
                 tokens.spacing.sm,
@@ -112,6 +216,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                 return GestureDetector(
                   key: ValueKey('photo_tile_${photo.assetId}'),
                   onTap: () => _openPhoto(index),
+                  onLongPress: () => _showPhotoActionMenu(photo),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(tokens.radii.sm),
                     child: Stack(
@@ -124,6 +229,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                             if (snapshot.hasData && snapshot.data != null) {
                               return Image.memory(
                                 snapshot.data!,
+                                cacheWidth: 300,
                                 fit: BoxFit.cover,
                                 errorBuilder: (_, _, _) => const Center(
                                   child: Icon(Icons.broken_image, size: 24),

@@ -8,6 +8,8 @@ import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
+import 'package:kevera_next/rp/album/lru_cache.dart';
+
 class AlbumShelfPage extends StatefulWidget {
   const AlbumShelfPage({
     required this.repository,
@@ -29,7 +31,8 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
   List<AlbumBucketView> _buckets = [];
   bool _loading = true;
   bool _scanning = false;
-  final Map<String, Uint8List> _coverCache = {};
+  bool _includeUploads = false;
+  final LruCache<String, Uint8List> _coverCache = LruCache(50);
 
   @override
   void initState() {
@@ -39,7 +42,9 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
 
   Future<void> _loadBuckets() async {
     try {
-      final buckets = await widget.repository.loadBuckets();
+      final buckets = await widget.repository.loadBuckets(
+        includeUploads: _includeUploads,
+      );
       if (!mounted) return;
       setState(() {
         _buckets = buckets;
@@ -52,12 +57,13 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
   }
 
   Future<Uint8List?> _loadCover(String coverAssetId) async {
-    if (_coverCache.containsKey(coverAssetId)) {
-      return _coverCache[coverAssetId];
+    final cached = _coverCache.get(coverAssetId);
+    if (cached != null) {
+      return cached;
     }
     try {
       final bytes = await widget.repository.loadPhotoBytes(coverAssetId);
-      _coverCache[coverAssetId] = bytes;
+      _coverCache.put(coverAssetId, bytes);
       return bytes;
     } catch (_) {
       return null;
@@ -68,22 +74,19 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
     if (_scanning) return;
     setState(() => _scanning = true);
     try {
-      final count = await widget.repository.scanUnmaterializedImages();
+      final report = await widget.repository.scanUnmaterializedImages();
       if (!mounted) return;
+      final msg = report.materializedImages > BigInt.zero
+          ? '成功恢复 ${report.materializedImages} 张生成图片'
+          : '未发现待恢复的历史图片';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            count > 0
-                ? 'Recovered $count generated photos.'
-                : 'No legacy photos found.',
-          ),
-        ),
+        SnackBar(content: Text(msg)),
       );
       await _loadBuckets();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Failed to scan: $e')));
+            .showSnackBar(SnackBar(content: Text('扫描失败: $e')));
       }
     } finally {
       if (mounted) {
@@ -126,12 +129,21 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
           child: Row(
             children: [
               Text(
-                'Albums',
+                '相册',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                   color: tokens.colors.textPrimary,
                 ),
+              ),
+              const SizedBox(width: 12),
+              FilterChip(
+                label: const Text('包含我发送的图片', style: TextStyle(fontSize: 12)),
+                selected: _includeUploads,
+                onSelected: (val) {
+                  setState(() => _includeUploads = val);
+                  _loadBuckets();
+                },
               ),
               const Spacer(),
               if (_scanning)
@@ -143,7 +155,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
               else
                 IconButton(
                   icon: const Icon(Icons.sync_outlined, size: 20),
-                  tooltip: 'Scan legacy photos',
+                  tooltip: '扫描历史图片',
                   onPressed: _scanLegacy,
                 ),
             ],
@@ -162,7 +174,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'No photos in album yet.',
+                        '相册中暂无照片',
                         style: TextStyle(
                           fontSize: 15,
                           color: tokens.colors.textSecondary,
@@ -170,7 +182,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Photos in chats will be organized here by character.',
+                        '聊天中生成的照片将按角色整理在此处',
                         style: TextStyle(
                           fontSize: 12,
                           color: tokens.colors.textSecondary.withAlpha(150),
@@ -223,6 +235,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                                             snapshot.data != null) {
                                           return Image.memory(
                                             snapshot.data!,
+                                            cacheWidth: 300,
                                             fit: BoxFit.cover,
                                             errorBuilder: (_, _, _) =>
                                                 const Center(
@@ -265,7 +278,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${bucket.photoCount} ${bucket.photoCount == 1 ? "photo" : "photos"}',
+                                    '${bucket.photoCount} 张照片',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: tokens.colors.textSecondary,

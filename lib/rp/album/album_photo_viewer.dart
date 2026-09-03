@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:kevera_next/conversations/format_time.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
+import 'package:kevera_next/rp/album/lru_cache.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 
 class AlbumPhotoViewer extends StatefulWidget {
@@ -31,7 +32,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
   late final PageController _pageController;
   late int _currentIndex;
   late List<AlbumPhotoView> _photos;
-  final Map<String, Uint8List> _bytesCache = {};
+  final LruCache<String, Uint8List> _bytesCache = LruCache(10);
 
   @override
   void initState() {
@@ -63,14 +64,15 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
   }
 
   Future<Uint8List?> _loadBytes(String assetId) async {
-    if (_bytesCache.containsKey(assetId)) {
-      return _bytesCache[assetId];
+    final cached = _bytesCache.get(assetId);
+    if (cached != null) {
+      return cached;
     }
     try {
       final bytes = await widget.repository.loadPhotoBytes(assetId);
       if (mounted) {
         setState(() {
-          _bytesCache[assetId] = bytes;
+          _bytesCache.put(assetId, bytes);
         });
       }
       return bytes;
@@ -85,7 +87,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
     try {
       final asset = await widget.repository.getAsset(photo.assetId);
       if (asset == null) {
-        _showSnackBar('Asset not found');
+        _showSnackBar('未找到该图片资源');
         return;
       }
 
@@ -104,7 +106,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
       );
 
       if (saved) {
-        _showSnackBar('Saved to gallery');
+        _showSnackBar('已保存到相册');
       } else {
         // Fallback to SAF document picker
         final docSaved = await widget.documentBridge.saveDocument(
@@ -113,11 +115,11 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
           mimeType: asset.mimeType,
         );
         if (docSaved) {
-          _showSnackBar('Saved image file');
+          _showSnackBar('图片已保存');
         }
       }
     } catch (e) {
-      _showSnackBar('Could not save image: $e');
+      _showSnackBar('保存失败: $e');
     }
   }
 
@@ -127,7 +129,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
     try {
       await widget.repository.setHidden(photo.assetId, true);
       if (!mounted) return;
-      _showSnackBar('Photo hidden');
+      _showSnackBar('照片已隐藏');
       setState(() {
         _photos.removeAt(_currentIndex);
         if (_currentIndex >= _photos.length && _photos.isNotEmpty) {
@@ -140,7 +142,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
         _preloadCurrent();
       }
     } catch (e) {
-      _showSnackBar('Could not hide photo: $e');
+      _showSnackBar('隐藏失败: $e');
     }
   }
 
@@ -156,7 +158,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
       return const Scaffold(
         backgroundColor: Colors.black,
         body: Center(
-          child: Text('No photo', style: TextStyle(color: Colors.white)),
+          child: Text('暂无照片', style: TextStyle(color: Colors.white)),
         ),
       );
     }
@@ -173,7 +175,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
           if (widget.onNavigateToMessage != null)
             IconButton(
               icon: const Icon(Icons.chat_bubble_outline),
-              tooltip: 'Go to message',
+              tooltip: '跳转至消息',
               onPressed: () {
                 widget.onNavigateToMessage!(
                   currentPhoto.conversationId,
@@ -197,7 +199,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                   children: [
                     Icon(Icons.save_alt, size: 20),
                     SizedBox(width: 8),
-                    Text('Save to Gallery'),
+                    Text('保存到相册'),
                   ],
                 ),
               ),
@@ -207,7 +209,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                   children: [
                     Icon(Icons.visibility_off_outlined, size: 20),
                     SizedBox(width: 8),
-                    Text('Hide Photo'),
+                    Text('隐藏照片'),
                   ],
                 ),
               ),
@@ -228,7 +230,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
             },
             itemBuilder: (context, index) {
               final photo = _photos[index];
-              final bytes = _bytesCache[photo.assetId];
+              final bytes = _bytesCache.get(photo.assetId);
               if (bytes == null) {
                 return FutureBuilder<Uint8List?>(
                   future: _loadBytes(photo.assetId),
@@ -267,8 +269,8 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                     ),
                     child: Text(
                       currentPhoto.origin == 'generated'
-                          ? 'Generated'
-                          : 'Upload',
+                          ? 'AI生成'
+                          : '发送图片',
                       style: const TextStyle(color: Colors.white, fontSize: 11),
                     ),
                   ),

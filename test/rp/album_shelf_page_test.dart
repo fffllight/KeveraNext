@@ -10,13 +10,20 @@ import 'package:kevera_next/theme/kevera_theme.dart';
 
 class FakeAlbumRepository implements AlbumRepository {
   List<AlbumBucketView> buckets = [];
-  int scanResult = 0;
+  ScanReportView scanResult = ScanReportView(
+    scannedMessages: BigInt.zero,
+    materializedImages: BigInt.zero,
+    failedImages: BigInt.zero,
+  );
 
   @override
-  Future<List<AlbumBucketView>> loadBuckets() async => buckets;
+  Future<List<AlbumBucketView>> loadBuckets({bool includeUploads = false}) async => buckets;
 
   @override
-  Future<List<AlbumPhotoView>> loadPhotos(String? characterId) async => [];
+  Future<List<AlbumPhotoView>> loadPhotos(
+    String? characterId, {
+    bool includeUploads = false,
+  }) async => [];
 
   @override
   Future<Uint8List> loadPhotoBytes(String assetId) async => Uint8List(0);
@@ -28,7 +35,7 @@ class FakeAlbumRepository implements AlbumRepository {
   Future<void> setHidden(String assetId, bool hidden) async {}
 
   @override
-  Future<int> scanUnmaterializedImages() async => scanResult;
+  Future<ScanReportView> scanUnmaterializedImages() async => scanResult;
 }
 
 void main() {
@@ -44,7 +51,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('No photos in album yet.'), findsOneWidget);
+      expect(find.text('相册中暂无照片'), findsOneWidget);
       expect(find.byIcon(Icons.photo_library_outlined), findsOneWidget);
     });
 
@@ -78,9 +85,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Alice'), findsOneWidget);
-      expect(find.text('5 photos'), findsOneWidget);
+      expect(find.text('5 张照片'), findsOneWidget);
       expect(find.text('Unbound'), findsOneWidget);
-      expect(find.text('1 photo'), findsOneWidget);
+      expect(find.text('1 张照片'), findsOneWidget);
 
       // Tap on Alice's bucket
       await tester.tap(find.text('Alice'));
@@ -92,7 +99,12 @@ void main() {
     testWidgets(
       'tapping scan calls scanUnmaterializedImages and shows snackbar',
       (tester) async {
-        final repo = FakeAlbumRepository()..scanResult = 3;
+        final repo = FakeAlbumRepository()
+          ..scanResult = ScanReportView(
+            scannedMessages: BigInt.from(5),
+            materializedImages: BigInt.from(3),
+            failedImages: BigInt.zero,
+          );
 
         await tester.pumpWidget(
           MaterialApp(
@@ -106,7 +118,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
-        expect(find.text('Recovered 3 generated photos.'), findsOneWidget);
+        expect(find.text('成功恢复 3 张生成图片'), findsOneWidget);
       },
     );
   });

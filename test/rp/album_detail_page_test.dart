@@ -12,10 +12,13 @@ class FakeAlbumRepository implements AlbumRepository {
   List<AlbumPhotoView> photos = [];
 
   @override
-  Future<List<AlbumBucketView>> loadBuckets() async => [];
+  Future<List<AlbumBucketView>> loadBuckets({bool includeUploads = false}) async => [];
 
   @override
-  Future<List<AlbumPhotoView>> loadPhotos(String? characterId) async => photos;
+  Future<List<AlbumPhotoView>> loadPhotos(
+    String? characterId, {
+    bool includeUploads = false,
+  }) async => photos;
 
   @override
   Future<Uint8List> loadPhotoBytes(String assetId) async => Uint8List(0);
@@ -27,7 +30,11 @@ class FakeAlbumRepository implements AlbumRepository {
   Future<void> setHidden(String assetId, bool hidden) async {}
 
   @override
-  Future<int> scanUnmaterializedImages() async => 0;
+  Future<ScanReportView> scanUnmaterializedImages() async => ScanReportView(
+    scannedMessages: BigInt.zero,
+    materializedImages: BigInt.zero,
+    failedImages: BigInt.zero,
+  );
 }
 
 void main() {
@@ -115,7 +122,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('No photos in this album.'), findsOneWidget);
+      expect(find.text('该相册暂无照片'), findsOneWidget);
     });
   });
 }
