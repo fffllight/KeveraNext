@@ -1,29 +1,9 @@
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{OptionalExtension, Transaction};
 
 use super::Storage;
 use crate::{asset::Asset, error::CoreError};
 
 impl Storage {
-    pub fn insert_asset(&self, asset: &Asset) -> Result<(), CoreError> {
-        self.lock()?.execute(
-            "INSERT OR IGNORE INTO assets(
-               id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
-                asset.id,
-                asset.mime_type,
-                asset.byte_size as i64,
-                asset.width as i64,
-                asset.height as i64,
-                asset.sha256,
-                asset.relative_path,
-                asset.original_file_name,
-                asset.created_at_ms,
-            ],
-        )?;
-        Ok(())
-    }
-
     pub fn get_asset(&self, id: &str) -> Result<Option<Asset>, CoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(
