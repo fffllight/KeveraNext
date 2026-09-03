@@ -9,6 +9,7 @@ use crate::{
     tool::{ToolCall, ToolDefinition, ToolResult},
 };
 
+use super::effort::{ReasoningEffort, openai_normalize_effort};
 use super::{
     CanonicalGenerationRequest, CanonicalMessagePart, CanonicalMessageRole, Provider,
     ProviderEvent, ProviderFinishReason, ProviderFuture, ProviderStream, TokenUsage,
@@ -22,6 +23,7 @@ pub(crate) struct OpenAiCompatibleConfig {
     pub api_key: String,
     pub model: String,
     pub allow_insecure_http: bool,
+    pub reasoning_effort: Option<ReasoningEffort>,
 }
 
 pub(crate) struct OpenAiCompatibleProvider {
@@ -29,6 +31,7 @@ pub(crate) struct OpenAiCompatibleProvider {
     endpoint: Url,
     api_key: String,
     model: String,
+    reasoning_effort: Option<ReasoningEffort>,
 }
 
 impl OpenAiCompatibleProvider {
@@ -75,6 +78,7 @@ impl OpenAiCompatibleProvider {
             endpoint,
             api_key: api_key.to_owned(),
             model: model.to_owned(),
+            reasoning_effort: config.reasoning_effort,
         })
     }
 }
@@ -85,7 +89,7 @@ impl Provider for OpenAiCompatibleProvider {
         let endpoint = self.endpoint.clone();
         let api_key = self.api_key.clone();
         let cancellation = request.cancellation.clone();
-        let body = match build_request(&self.model, request) {
+        let body = match build_request(&self.model, self.reasoning_effort, request) {
             Ok(body) => body,
             Err(error) => return Box::pin(async move { Err(error) }),
         };
@@ -121,6 +125,8 @@ struct ChatCompletionRequest {
     stream: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tools: Vec<OpenAiTool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'static str>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -185,6 +191,7 @@ struct OpenAiFunctionDefinition {
 
 fn build_request(
     model: &str,
+    effort: Option<ReasoningEffort>,
     request: CanonicalGenerationRequest,
 ) -> Result<ChatCompletionRequest, CoreError> {
     if let Some(c) = &request.cancellation
@@ -368,11 +375,13 @@ fn build_request(
         .into_iter()
         .map(openai_tool)
         .collect();
+    let reasoning_effort = openai_normalize_effort(model, effort);
     Ok(ChatCompletionRequest {
         model: model.to_owned(),
         messages,
         stream: true,
         tools,
+        reasoning_effort,
     })
 }
 
@@ -802,6 +811,7 @@ mod tests {
     fn maps_tool_definitions_and_continuation_messages() {
         let body = build_request(
             "model",
+            None,
             request(
                 CanonicalMessageRole::Assistant,
                 vec![
@@ -838,6 +848,7 @@ mod tests {
     fn omits_tools_when_no_definitions() {
         let body = build_request(
             "model",
+            None,
             request(
                 CanonicalMessageRole::User,
                 vec![CanonicalMessagePart::Text("hi".to_owned())],
@@ -1001,7 +1012,7 @@ mod tests {
         );
         req.asset_resolver = Some(resolver);
 
-        let body = build_request("gpt-4o", req).unwrap();
+        let body = build_request("gpt-4o", None, req).unwrap();
         let json = serde_json::to_value(body).unwrap();
         let messages = json["messages"].as_array().unwrap();
         assert_eq!(messages.len(), 1);
@@ -1037,7 +1048,7 @@ mod tests {
             }],
             vec![],
         );
-        let err = build_request("gpt-4o", req).unwrap_err();
+        let err = build_request("gpt-4o", None, req).unwrap_err();
         assert!(err.user_message.contains("GIF format is not supported"));
     }
 
@@ -1053,7 +1064,7 @@ mod tests {
             }],
             vec![],
         );
-        let err = build_request("gpt-4o", req).unwrap_err();
+        let err = build_request("gpt-4o", None, req).unwrap_err();
         assert!(
             err.debug_context
                 .contains("Asset resolver is not available")
@@ -1070,7 +1081,48 @@ mod tests {
             vec![],
         );
         req.cancellation = Some(token);
-        let err = build_request("gpt-4o", req).unwrap_err();
+        let err = build_request("gpt-4o", None, req).unwrap_err();
         assert_eq!(err.kind, CoreErrorKind::Cancelled);
+    }
+
+    #[test]
+    fn reasoning_effort_wire_serialization() {
+        let make_req = || {
+            request(
+                CanonicalMessageRole::User,
+                vec![CanonicalMessagePart::Text("hi".to_owned())],
+                vec![],
+            )
+        };
+
+        // effort=Some(high) + gpt-5.1 -> "high"
+        let req1 = build_request("gpt-5.1", Some(ReasoningEffort::High), make_req()).unwrap();
+        let json1 = serde_json::to_value(req1).unwrap();
+        assert_eq!(json1["reasoning_effort"], "high");
+
+        // effort=Some(off) + gpt-5.1 -> "none"
+        let req2 = build_request("gpt-5.1", Some(ReasoningEffort::Off), make_req()).unwrap();
+        let json2 = serde_json::to_value(req2).unwrap();
+        assert_eq!(json2["reasoning_effort"], "none");
+
+        // effort=Some(off) + kimi-k3 -> "low"
+        let req3 = build_request("kimi-k3", Some(ReasoningEffort::Off), make_req()).unwrap();
+        let json3 = serde_json::to_value(req3).unwrap();
+        assert_eq!(json3["reasoning_effort"], "low");
+
+        // effort=Some(off) + deepseek-chat -> None (field omitted)
+        let req4 = build_request("deepseek-chat", Some(ReasoningEffort::Off), make_req()).unwrap();
+        let json4 = serde_json::to_value(req4).unwrap();
+        assert!(json4.get("reasoning_effort").is_none());
+
+        // effort=None -> None (field omitted)
+        let req5 = build_request("gpt-5.1", None, make_req()).unwrap();
+        let json5 = serde_json::to_value(req5).unwrap();
+        assert!(json5.get("reasoning_effort").is_none());
+
+        // xhigh + unknown model -> "high"
+        let req6 = build_request("custom-llm", Some(ReasoningEffort::XHigh), make_req()).unwrap();
+        let json6 = serde_json::to_value(req6).unwrap();
+        assert_eq!(json6["reasoning_effort"], "high");
     }
 }

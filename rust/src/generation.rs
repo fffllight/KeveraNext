@@ -19,7 +19,7 @@ use crate::{
         AssetResolver, CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart,
         CanonicalMessageRole, GeminiInteractionsConfig, GeminiInteractionsProvider, MockProvider,
         NewProviderContinuation, OpenAiCompatibleConfig, OpenAiCompatibleProvider, Provider,
-        ProviderContinuation, ProviderEvent, TokenUsage,
+        ProviderContinuation, ProviderEvent, ReasoningEffort, TokenUsage,
     },
     storage::{EditUserMessageParams, Storage},
     tool::{ToolError, ToolExecution, ToolResult, ToolRunStatus, ToolRuntime},
@@ -296,6 +296,10 @@ impl CoreInner {
                     api_key: api_key.to_owned(),
                     model: profile.model.clone(),
                     allow_insecure_http: profile.allow_insecure_http,
+                    reasoning_effort: profile
+                        .reasoning_effort
+                        .as_deref()
+                        .and_then(ReasoningEffort::parse),
                 };
                 let p = OpenAiCompatibleProvider::new(config.clone())?;
                 let s = ProviderSummary {
@@ -385,6 +389,7 @@ impl CoreInner {
             api_key,
             model,
             allow_insecure_http,
+            reasoning_effort: None,
         };
         let instance = OpenAiCompatibleProvider::new(config.clone())?;
         let summary = ProviderSummary {
