@@ -82,6 +82,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PromptPresetView dco_decode_box_autoadd_prompt_preset_view(dynamic raw);
 
   @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
 
   @protected
@@ -172,6 +175,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SearchResultView> dco_decode_list_search_result_view(dynamic raw);
+
+  @protected
   McpConnectionStateView dco_decode_mcp_connection_state_view(dynamic raw);
 
   @protected
@@ -208,6 +214,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PromptPresetView? dco_decode_opt_box_autoadd_prompt_preset_view(dynamic raw);
 
   @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
 
   @protected
@@ -238,6 +247,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProviderSummaryView dco_decode_provider_summary_view(dynamic raw);
+
+  @protected
+  SearchResultSourceView dco_decode_search_result_source_view(dynamic raw);
+
+  @protected
+  SearchResultView dco_decode_search_result_view(dynamic raw);
 
   @protected
   ToolStateView dco_decode_tool_state_view(dynamic raw);
@@ -315,6 +330,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PromptPresetView sse_decode_box_autoadd_prompt_preset_view(
     SseDeserializer deserializer,
   );
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
@@ -423,6 +441,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SearchResultView> sse_decode_list_search_result_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   McpConnectionStateView sse_decode_mcp_connection_state_view(
     SseDeserializer deserializer,
   );
@@ -473,6 +496,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
@@ -513,6 +539,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProviderSummaryView sse_decode_provider_summary_view(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SearchResultSourceView sse_decode_search_result_source_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SearchResultView sse_decode_search_result_view(SseDeserializer deserializer);
 
   @protected
   ToolStateView sse_decode_tool_state_view(SseDeserializer deserializer);
@@ -609,6 +643,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     PromptPresetView self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
@@ -746,6 +783,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_search_result_view(
+    List<SearchResultView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_mcp_connection_state_view(
     McpConnectionStateView self,
     SseSerializer serializer,
@@ -809,6 +852,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
 
   @protected
@@ -859,6 +905,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_provider_summary_view(
     ProviderSummaryView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_result_source_view(
+    SearchResultSourceView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_result_view(
+    SearchResultView self,
     SseSerializer serializer,
   );
 

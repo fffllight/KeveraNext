@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1092488320;
+  int get rustContentHash => 1644867895;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -313,6 +313,12 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore that,
     required String conversationId,
     required String assistantMessageId,
+  });
+
+  Future<List<SearchResultView>> crateApiCoreKeveraCoreSearch({
+    required KeveraCore that,
+    required String query,
+    int? limit,
   });
 
   Stream<GenerationEvent> crateApiCoreKeveraCoreSendMessage({
@@ -2127,6 +2133,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<List<SearchResultView>> crateApiCoreKeveraCoreSearch({
+    required KeveraCore that,
+    required String query,
+    int? limit,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          sse_encode_opt_box_autoadd_u_32(limit, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 44,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_search_result_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreSearchConstMeta,
+        argValues: [that, query, limit],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreSearchConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_search",
+        argNames: ["that", "query", "limit"],
+      );
+
+  @override
   Stream<GenerationEvent> crateApiCoreKeveraCoreSendMessage({
     required KeveraCore that,
     required String conversationId,
@@ -2150,7 +2196,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 44,
+              funcId: 45,
               port: port_,
             );
           },
@@ -2192,7 +2238,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 46,
             port: port_,
           );
         },
@@ -2232,7 +2278,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 47,
             port: port_,
           );
         },
@@ -2272,7 +2318,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 47,
+            funcId: 48,
             port: port_,
           );
         },
@@ -2314,7 +2360,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 49,
             port: port_,
           );
         },
@@ -2358,7 +2404,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 50,
             port: port_,
           );
         },
@@ -2416,7 +2462,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 50,
+            funcId: 51,
             port: port_,
           );
         },
@@ -2466,7 +2512,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 51,
+            funcId: 52,
             port: port_,
           );
         },
@@ -2506,7 +2552,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 52,
+            funcId: 53,
             port: port_,
           );
         },
@@ -2542,7 +2588,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 53,
+            funcId: 54,
             port: port_,
           );
         },
@@ -2572,7 +2618,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 54,
+            funcId: 55,
             port: port_,
           );
         },
@@ -2701,6 +2747,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PromptPresetView dco_decode_box_autoadd_prompt_preset_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_prompt_preset_view(raw);
+  }
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
   }
 
   @protected
@@ -3002,6 +3054,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<SearchResultView> dco_decode_list_search_result_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_search_result_view).toList();
+  }
+
+  @protected
   McpConnectionStateView dco_decode_mcp_connection_state_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return McpConnectionStateView.values[raw as int];
@@ -3101,6 +3159,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PromptPresetView? dco_decode_opt_box_autoadd_prompt_preset_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_prompt_preset_view(raw);
+  }
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
   }
 
   @protected
@@ -3220,6 +3284,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       kind: dco_decode_provider_kind_view(arr[0]),
       baseUrl: dco_decode_opt_String(arr[1]),
       model: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  SearchResultSourceView dco_decode_search_result_source_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SearchResultSourceView.values[raw as int];
+  }
+
+  @protected
+  SearchResultView dco_decode_search_result_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return SearchResultView(
+      conversationId: dco_decode_String(arr[0]),
+      messageId: dco_decode_opt_String(arr[1]),
+      conversationTitle: dco_decode_String(arr[2]),
+      characterName: dco_decode_opt_String(arr[3]),
+      source: dco_decode_search_result_source_view(arr[4]),
+      snippet: dco_decode_String(arr[5]),
+      timestampMs: dco_decode_i_64(arr[6]),
+      isArchived: dco_decode_bool(arr[7]),
     );
   }
 
@@ -3384,6 +3472,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_prompt_preset_view(deserializer));
+  }
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_u_32(deserializer));
   }
 
   @protected
@@ -3802,6 +3896,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<SearchResultView> sse_decode_list_search_result_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SearchResultView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_search_result_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   McpConnectionStateView sse_decode_mcp_connection_state_view(
     SseDeserializer deserializer,
   ) {
@@ -3956,6 +4064,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_u_32(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -4104,6 +4223,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       kind: var_kind,
       baseUrl: var_baseUrl,
       model: var_model,
+    );
+  }
+
+  @protected
+  SearchResultSourceView sse_decode_search_result_source_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SearchResultSourceView.values[inner];
+  }
+
+  @protected
+  SearchResultView sse_decode_search_result_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_conversationId = sse_decode_String(deserializer);
+    var var_messageId = sse_decode_opt_String(deserializer);
+    var var_conversationTitle = sse_decode_String(deserializer);
+    var var_characterName = sse_decode_opt_String(deserializer);
+    var var_source = sse_decode_search_result_source_view(deserializer);
+    var var_snippet = sse_decode_String(deserializer);
+    var var_timestampMs = sse_decode_i_64(deserializer);
+    var var_isArchived = sse_decode_bool(deserializer);
+    return SearchResultView(
+      conversationId: var_conversationId,
+      messageId: var_messageId,
+      conversationTitle: var_conversationTitle,
+      characterName: var_characterName,
+      source: var_source,
+      snippet: var_snippet,
+      timestampMs: var_timestampMs,
+      isArchived: var_isArchived,
     );
   }
 
@@ -4283,6 +4434,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_prompt_preset_view(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self, serializer);
   }
 
   @protected
@@ -4643,6 +4800,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_search_result_view(
+    List<SearchResultView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_search_result_view(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_mcp_connection_state_view(
     McpConnectionStateView self,
     SseSerializer serializer,
@@ -4780,6 +4949,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_u_32(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -4894,6 +5073,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_provider_kind_view(self.kind, serializer);
     sse_encode_opt_String(self.baseUrl, serializer);
     sse_encode_String(self.model, serializer);
+  }
+
+  @protected
+  void sse_encode_search_result_source_view(
+    SearchResultSourceView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_search_result_view(
+    SearchResultView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.conversationId, serializer);
+    sse_encode_opt_String(self.messageId, serializer);
+    sse_encode_String(self.conversationTitle, serializer);
+    sse_encode_opt_String(self.characterName, serializer);
+    sse_encode_search_result_source_view(self.source, serializer);
+    sse_encode_String(self.snippet, serializer);
+    sse_encode_i_64(self.timestampMs, serializer);
+    sse_encode_bool(self.isArchived, serializer);
   }
 
   @protected
@@ -5230,6 +5434,13 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     conversationId: conversationId,
     assistantMessageId: assistantMessageId,
   );
+
+  Future<List<SearchResultView>> search({required String query, int? limit}) =>
+      RustLib.instance.api.crateApiCoreKeveraCoreSearch(
+        that: this,
+        query: query,
+        limit: limit,
+      );
 
   Stream<GenerationEvent> sendMessage({
     required String conversationId,

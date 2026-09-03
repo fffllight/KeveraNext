@@ -75,6 +75,52 @@ pub struct ConversationSummaryView {
     pub last_message_preview: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchResultSourceView {
+    ConversationTitle,
+    Character,
+    UserMessage,
+    AssistantMessage,
+}
+
+impl From<crate::domain::SearchResultSource> for SearchResultSourceView {
+    fn from(source: crate::domain::SearchResultSource) -> Self {
+        match source {
+            crate::domain::SearchResultSource::ConversationTitle => Self::ConversationTitle,
+            crate::domain::SearchResultSource::Character => Self::Character,
+            crate::domain::SearchResultSource::UserMessage => Self::UserMessage,
+            crate::domain::SearchResultSource::AssistantMessage => Self::AssistantMessage,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchResultView {
+    pub conversation_id: String,
+    pub message_id: Option<String>,
+    pub conversation_title: String,
+    pub character_name: Option<String>,
+    pub source: SearchResultSourceView,
+    pub snippet: String,
+    pub timestamp_ms: i64,
+    pub is_archived: bool,
+}
+
+impl From<crate::domain::SearchResult> for SearchResultView {
+    fn from(r: crate::domain::SearchResult) -> Self {
+        Self {
+            conversation_id: r.conversation_id,
+            message_id: r.message_id,
+            conversation_title: r.conversation_title,
+            character_name: r.character_name,
+            source: r.source.into(),
+            snippet: r.snippet,
+            timestamp_ms: r.timestamp_ms,
+            is_archived: r.is_archived,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CharacterView {
     pub id: String,
@@ -589,6 +635,17 @@ impl KeveraCore {
     ) -> Result<Vec<ConversationSummaryView>, CoreError> {
         self.inner
             .list_conversation_summaries(archived)
+            .map(|items| items.into_iter().map(Into::into).collect())
+    }
+
+    pub fn search(
+        &self,
+        query: String,
+        limit: Option<u32>,
+    ) -> Result<Vec<SearchResultView>, CoreError> {
+        self.inner
+            .storage
+            .search(&query, limit)
             .map(|items| items.into_iter().map(Into::into).collect())
     }
 
