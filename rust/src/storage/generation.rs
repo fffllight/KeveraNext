@@ -16,7 +16,7 @@ pub struct StartedGeneration {
 }
 
 impl Storage {
-    pub fn load_provider_continuations(
+    pub(crate) fn load_provider_continuations(
         &self,
         conversation_id: &str,
         provider: &str,
@@ -186,7 +186,7 @@ impl Storage {
         )
     }
 
-    pub fn finish_generation_with_continuation(
+    pub(crate) fn finish_generation_with_continuation(
         &self,
         generation_id: &str,
         assistant_message_id: &str,
