@@ -265,4 +265,98 @@ mod tests {
         assert!(content["data"].get("avatar").is_none());
         assert!(content["data"].get("fav").is_none());
     }
+
+    #[test]
+    fn export_edited_definition_roundtrips_into_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+
+        let imported =
+            import_character_card(&storage, V3_RAW.as_bytes(), CardFileFormat::Json).unwrap();
+
+        // Simulate the RP library "Edit Character" flow: the user rewrites the
+        // definition blob (which no longer matches the import-time segments).
+        storage
+            .update_character(
+                &imported.character_id,
+                "Sera",
+                "A completely rewritten guard description",
+            )
+            .unwrap();
+
+        let export_path = dir.path().join("edited.json");
+        export_character_card(
+            &storage,
+            &imported.character_id,
+            CardFileFormat::Json,
+            &export_path,
+        )
+        .unwrap();
+
+        let content: serde_json::Value =
+            serde_json::from_slice(&fs::read(&export_path).unwrap()).unwrap();
+        // The edited definition must survive the export (segment structure
+        // was destroyed by the edit, so the blob lands in description).
+        assert_eq!(
+            content["data"]["description"],
+            serde_json::json!("A completely rewritten guard description")
+        );
+        assert_eq!(content["data"]["personality"], serde_json::json!(""));
+        assert_eq!(content["data"]["scenario"], serde_json::json!(""));
+        // Re-importing the export yields the edited definition verbatim.
+        let reimported = import_character_card(
+            &storage,
+            &fs::read(&export_path).unwrap(),
+            CardFileFormat::Json,
+        )
+        .unwrap();
+        let character = storage
+            .get_character(&reimported.character_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            character.definition,
+            "A completely rewritten guard description"
+        );
+    }
+
+    #[test]
+    fn export_segment_edited_definition_maps_per_segment() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+
+        let imported =
+            import_character_card(&storage, V3_RAW.as_bytes(), CardFileFormat::Json).unwrap();
+
+        // The user edits the definition while preserving the three-segment
+        // structure: per-segment mapping keeps the segment boundaries.
+        storage
+            .update_character(
+                &imported.character_id,
+                "Sera",
+                "New guard post\n\n---\n\nbrave\n\n---\n\nnight shift",
+            )
+            .unwrap();
+
+        let export_path = dir.path().join("segments.json");
+        export_character_card(
+            &storage,
+            &imported.character_id,
+            CardFileFormat::Json,
+            &export_path,
+        )
+        .unwrap();
+
+        let content: serde_json::Value =
+            serde_json::from_slice(&fs::read(&export_path).unwrap()).unwrap();
+        assert_eq!(
+            content["data"]["description"],
+            serde_json::json!("New guard post")
+        );
+        assert_eq!(content["data"]["personality"], serde_json::json!("brave"));
+        assert_eq!(
+            content["data"]["scenario"],
+            serde_json::json!("night shift")
+        );
+    }
 }
