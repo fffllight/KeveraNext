@@ -7,7 +7,6 @@ use uuid::Uuid;
 use super::*;
 use crate::{
     domain::{GenerationStatus, MessagePart, MessageRole, MessageStatus, SearchResultSource},
-    mcp::McpConfig,
     prompt::ExampleDialogueTurn,
     provider::ProviderContinuation,
     tool::{ToolCall, ToolResult, ToolRunStatus},
@@ -193,28 +192,30 @@ fn reopening_marks_requested_and_running_tool_runs_interrupted() {
 }
 
 #[test]
-fn mcp_config_survives_reopen_without_transport_state() {
+fn mcp_servers_survive_reopen_without_transport_state() {
     let directory = tempfile::tempdir().unwrap();
     {
         let storage = Storage::open(directory.path()).unwrap();
-        assert_eq!(storage.load_mcp_config().unwrap(), McpConfig::default());
+        assert!(storage.list_mcp_servers().unwrap().is_empty());
         storage
-            .save_mcp_config(&McpConfig {
-                enabled: true,
+            .insert_mcp_server(&crate::storage::mcp_servers::McpServerRow {
+                id: "mcp-reopen".to_owned(),
+                display_name: "Reopen MCP".to_owned(),
                 server_url: "http://10.0.2.2:8000/mcp".to_owned(),
                 allow_insecure_http: true,
+                enabled: true,
+                position: 0,
+                created_at_ms: 1000,
+                updated_at_ms: 1000,
             })
             .unwrap();
     }
     let reopened = Storage::open(directory.path()).unwrap();
-    assert_eq!(
-        reopened.load_mcp_config().unwrap(),
-        McpConfig {
-            enabled: true,
-            server_url: "http://10.0.2.2:8000/mcp".to_owned(),
-            allow_insecure_http: true,
-        }
-    );
+    let servers = reopened.list_mcp_servers().unwrap();
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0].server_url, "http://10.0.2.2:8000/mcp");
+    assert!(servers[0].enabled);
+    assert!(servers[0].allow_insecure_http);
 }
 
 #[test]
@@ -4050,9 +4051,17 @@ async fn phase12c2_full_backup_roundtrip_restores_all_state_and_assets() {
         .unwrap();
 
     // Configure MCP
-    core.configure_mcp(true, "https://example.com/mcp".to_owned(), false)
-        .await
-        .unwrap();
+    let mcp_srv = crate::storage::mcp_servers::McpServerRow {
+        id: "mcp-test".to_owned(),
+        display_name: "Example MCP".to_owned(),
+        server_url: "https://example.com/mcp".to_owned(),
+        allow_insecure_http: false,
+        enabled: true,
+        position: 0,
+        created_at_ms: 1000,
+        updated_at_ms: 1000,
+    };
+    core.storage.insert_mcp_server(&mcp_srv).unwrap();
 
     // 2. Prepare full backup
     let prepared_backup = core.prepare_full_backup().unwrap();
@@ -4138,9 +4147,13 @@ async fn phase12c2_full_backup_roundtrip_restores_all_state_and_assets() {
         .unwrap();
     assert_eq!(restored_preset.name, "Fantasy RP");
 
-    let restored_mcp = core.mcp_status().await;
-    assert!(restored_mcp.config.enabled);
-    assert_eq!(restored_mcp.config.server_url, "https://example.com/mcp");
+    let restored_mcp_servers = core.storage.list_mcp_servers().unwrap();
+    assert_eq!(restored_mcp_servers.len(), 1);
+    assert!(restored_mcp_servers[0].enabled);
+    assert_eq!(
+        restored_mcp_servers[0].server_url,
+        "https://example.com/mcp"
+    );
 
     // Verify restored asset file exists and is readable
     let restored_asset_file = core
@@ -5446,7 +5459,12 @@ fn album_origin_filtering_separates_generated_and_uploaded_photos() {
         .import_asset_from_bytes(SAMPLE_PNG, Some("upload.png".to_owned()))
         .unwrap();
     let session_upload = storage
-        .start_generation(&conv.id, "upload", std::slice::from_ref(&upload_asset), "mock")
+        .start_generation(
+            &conv.id,
+            "upload",
+            std::slice::from_ref(&upload_asset),
+            "mock",
+        )
         .unwrap();
     storage
         .finish_generation(
@@ -5510,4 +5528,231 @@ fn album_origin_filtering_separates_generated_and_uploaded_photos() {
     let buckets_all = storage.album_buckets(true).unwrap();
     assert_eq!(buckets_all.len(), 1);
     assert_eq!(buckets_all[0].photo_count, 2);
+}
+
+#[test]
+fn provider_profile_crud_and_position_roundtrip() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let initial = storage.list_provider_profiles().unwrap();
+    assert!(initial.is_empty());
+
+    let pos0 = storage.next_provider_profile_position().unwrap();
+    assert_eq!(pos0, 0);
+
+    let profile1 = super::provider_profiles::ProviderProfileRow {
+        id: "p1".to_owned(),
+        display_name: "Profile 1".to_owned(),
+        kind: "openai_compatible".to_owned(),
+        base_url: "https://api.openai.com/v1".to_owned(),
+        model: "gpt-4o".to_owned(),
+        allow_insecure_http: false,
+        context_window_tokens: Some(128000),
+        response_reserve_tokens: Some(4096),
+        position: pos0,
+        created_at_ms: 1000,
+        updated_at_ms: 1000,
+    };
+    storage.insert_provider_profile(&profile1).unwrap();
+
+    let fetched = storage.get_provider_profile("p1").unwrap().unwrap();
+    assert_eq!(fetched, profile1);
+
+    let pos1 = storage.next_provider_profile_position().unwrap();
+    assert_eq!(pos1, 1);
+
+    let mut updated = profile1.clone();
+    updated.display_name = "Profile 1 Updated".to_owned();
+    updated.model = "gpt-4o-mini".to_owned();
+    updated.allow_insecure_http = true;
+    updated.context_window_tokens = None;
+    updated.response_reserve_tokens = None;
+    storage.update_provider_profile(&updated).unwrap();
+
+    let fetched_updated = storage.get_provider_profile("p1").unwrap().unwrap();
+    assert_eq!(fetched_updated.display_name, "Profile 1 Updated");
+    assert_eq!(fetched_updated.model, "gpt-4o-mini");
+    assert!(fetched_updated.allow_insecure_http);
+    assert_eq!(fetched_updated.context_window_tokens, None);
+    assert_eq!(fetched_updated.response_reserve_tokens, None);
+
+    // Active pointer operations
+    assert_eq!(storage.get_active_provider_profile_id().unwrap(), None);
+    storage.set_active_provider_profile_id("p1").unwrap();
+    assert_eq!(
+        storage.get_active_provider_profile_id().unwrap(),
+        Some("p1".to_owned())
+    );
+    storage.clear_active_provider_profile_id().unwrap();
+    assert_eq!(storage.get_active_provider_profile_id().unwrap(), None);
+
+    // Delete non-existent silently succeeds
+    storage.delete_provider_profile("non-existent").unwrap();
+
+    // Delete existing
+    storage.delete_provider_profile("p1").unwrap();
+    assert!(storage.get_provider_profile("p1").unwrap().is_none());
+    assert!(storage.list_provider_profiles().unwrap().is_empty());
+}
+
+#[test]
+fn provider_profile_check_constraint_rejects_mock() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let mock_profile = super::provider_profiles::ProviderProfileRow {
+        id: "p-mock".to_owned(),
+        display_name: "Mock Profile".to_owned(),
+        kind: "mock".to_owned(),
+        base_url: "".to_owned(),
+        model: "mock".to_owned(),
+        allow_insecure_http: false,
+        context_window_tokens: None,
+        response_reserve_tokens: None,
+        position: 0,
+        created_at_ms: 1000,
+        updated_at_ms: 1000,
+    };
+    let result = storage.insert_provider_profile(&mock_profile);
+    assert!(result.is_err());
+}
+
+#[test]
+fn mcp_servers_crud_and_position_roundtrip() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let initial = storage.list_mcp_servers().unwrap();
+    assert!(initial.is_empty());
+
+    let pos0 = storage.next_mcp_server_position().unwrap();
+    assert_eq!(pos0, 0);
+
+    let server1 = super::mcp_servers::McpServerRow {
+        id: "m1".to_owned(),
+        display_name: "My Server".to_owned(),
+        server_url: "https://mcp.example.com/sse".to_owned(),
+        allow_insecure_http: false,
+        enabled: true,
+        position: pos0,
+        created_at_ms: 2000,
+        updated_at_ms: 2000,
+    };
+    storage.insert_mcp_server(&server1).unwrap();
+
+    let fetched = storage.get_mcp_server("m1").unwrap().unwrap();
+    assert_eq!(fetched, server1);
+
+    let pos1 = storage.next_mcp_server_position().unwrap();
+    assert_eq!(pos1, 1);
+
+    let mut updated = server1.clone();
+    updated.display_name = "Renamed Server".to_owned();
+    updated.enabled = false;
+    storage.update_mcp_server(&updated).unwrap();
+
+    let fetched_updated = storage.get_mcp_server("m1").unwrap().unwrap();
+    assert_eq!(fetched_updated.display_name, "Renamed Server");
+    assert!(!fetched_updated.enabled);
+
+    // Delete
+    storage.delete_mcp_server("non-existent").unwrap();
+    storage.delete_mcp_server("m1").unwrap();
+    assert!(storage.get_mcp_server("m1").unwrap().is_none());
+    assert!(storage.list_mcp_servers().unwrap().is_empty());
+}
+
+#[test]
+fn mcp_config_migration_scenarios() {
+    // Case 1: enabled = 1 with non-empty URL -> migrated to mcp_servers and mcp_config dropped
+    {
+        let directory = tempfile::tempdir().unwrap();
+        let db_path = directory.path().join("kevera.sqlite3");
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            conn.execute(
+                "CREATE TABLE mcp_config (
+                    id INTEGER PRIMARY KEY CHECK(id = 1),
+                    enabled INTEGER NOT NULL,
+                    server_url TEXT NOT NULL,
+                    allow_insecure_http INTEGER NOT NULL DEFAULT 0
+                )",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO mcp_config(id, enabled, server_url, allow_insecure_http)
+                 VALUES (1, 1, 'https://test.mcp/sse', 1)",
+                [],
+            )
+            .unwrap();
+        }
+
+        let storage = Storage::open(directory.path()).unwrap();
+        let servers = storage.list_mcp_servers().unwrap();
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].display_name, "Migrated server");
+        assert_eq!(servers[0].server_url, "https://test.mcp/sse");
+        assert!(servers[0].allow_insecure_http);
+        assert!(servers[0].enabled);
+
+        // Verify mcp_config table is dropped
+        let conn = storage.lock().unwrap();
+        let mcp_config_exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='mcp_config')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!mcp_config_exists);
+    }
+
+    // Case 2: enabled = 0 -> only dropped, not migrated
+    {
+        let directory = tempfile::tempdir().unwrap();
+        let db_path = directory.path().join("kevera.sqlite3");
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            conn.execute(
+                "CREATE TABLE mcp_config (
+                    id INTEGER PRIMARY KEY CHECK(id = 1),
+                    enabled INTEGER NOT NULL,
+                    server_url TEXT NOT NULL,
+                    allow_insecure_http INTEGER NOT NULL DEFAULT 0
+                )",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO mcp_config(id, enabled, server_url, allow_insecure_http)
+                 VALUES (1, 0, 'https://disabled.mcp', 0)",
+                [],
+            )
+            .unwrap();
+        }
+
+        let storage = Storage::open(directory.path()).unwrap();
+        let servers = storage.list_mcp_servers().unwrap();
+        assert!(servers.is_empty());
+
+        let conn = storage.lock().unwrap();
+        let mcp_config_exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='mcp_config')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!mcp_config_exists);
+    }
+
+    // Case 3: no mcp_config table -> runs idempotently without error
+    {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let servers = storage.list_mcp_servers().unwrap();
+        assert!(servers.is_empty());
+    }
 }

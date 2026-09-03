@@ -3,9 +3,11 @@ pub mod asset;
 pub mod backup;
 pub mod conversation;
 pub mod generation;
+pub mod mcp_servers;
 pub mod message;
 pub mod mutation;
 pub mod prompt_library;
+pub mod provider_profiles;
 pub mod schema;
 pub mod search;
 pub mod tool;
@@ -106,6 +108,101 @@ impl Storage {
     pub fn fail_next_terminal_write(&self) {
         self.fail_terminal_write
             .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub(crate) fn list_provider_profiles(
+        &self,
+    ) -> Result<Vec<provider_profiles::ProviderProfileRow>, CoreError> {
+        let conn = self.lock()?;
+        provider_profiles::list_provider_profiles(&conn)
+    }
+
+    pub(crate) fn get_provider_profile(
+        &self,
+        id: &str,
+    ) -> Result<Option<provider_profiles::ProviderProfileRow>, CoreError> {
+        let conn = self.lock()?;
+        provider_profiles::get_provider_profile(&conn, id)
+    }
+
+    pub(crate) fn insert_provider_profile(
+        &self,
+        row: &provider_profiles::ProviderProfileRow,
+    ) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        provider_profiles::insert_provider_profile(&conn, row)
+    }
+
+    pub(crate) fn update_provider_profile(
+        &self,
+        row: &provider_profiles::ProviderProfileRow,
+    ) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        provider_profiles::update_provider_profile(&conn, row)
+    }
+
+    pub(crate) fn delete_provider_profile(&self, id: &str) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        provider_profiles::delete_provider_profile(&conn, id)
+    }
+
+    pub(crate) fn next_provider_profile_position(&self) -> Result<i64, CoreError> {
+        let conn = self.lock()?;
+        provider_profiles::next_provider_profile_position(&conn)
+    }
+
+    pub(crate) fn get_active_provider_profile_id(&self) -> Result<Option<String>, CoreError> {
+        let conn = self.lock()?;
+        provider_profiles::get_active_provider_profile_id(&conn)
+    }
+
+    pub(crate) fn set_active_provider_profile_id(&self, id: &str) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        provider_profiles::set_active_provider_profile_id(&conn, id)
+    }
+
+    pub(crate) fn clear_active_provider_profile_id(&self) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        provider_profiles::clear_active_provider_profile_id(&conn)
+    }
+
+    pub(crate) fn list_mcp_servers(&self) -> Result<Vec<mcp_servers::McpServerRow>, CoreError> {
+        let conn = self.lock()?;
+        mcp_servers::list_mcp_servers(&conn)
+    }
+
+    pub(crate) fn get_mcp_server(
+        &self,
+        id: &str,
+    ) -> Result<Option<mcp_servers::McpServerRow>, CoreError> {
+        let conn = self.lock()?;
+        mcp_servers::get_mcp_server(&conn, id)
+    }
+
+    pub(crate) fn insert_mcp_server(
+        &self,
+        row: &mcp_servers::McpServerRow,
+    ) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        mcp_servers::insert_mcp_server(&conn, row)
+    }
+
+    pub(crate) fn update_mcp_server(
+        &self,
+        row: &mcp_servers::McpServerRow,
+    ) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        mcp_servers::update_mcp_server(&conn, row)
+    }
+
+    pub(crate) fn delete_mcp_server(&self, id: &str) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        mcp_servers::delete_mcp_server(&conn, id)
+    }
+
+    pub(crate) fn next_mcp_server_position(&self) -> Result<i64, CoreError> {
+        let conn = self.lock()?;
+        mcp_servers::next_mcp_server_position(&conn)
     }
 }
 

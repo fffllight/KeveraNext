@@ -83,15 +83,7 @@ pub fn init_database(connection: &mut Connection) -> Result<(), CoreError> {
                result_json TEXT,
                created_at_ms INTEGER NOT NULL,
                completed_at_ms INTEGER
-             );
-             CREATE TABLE IF NOT EXISTS mcp_config (
-               id INTEGER PRIMARY KEY CHECK(id = 1),
-               enabled INTEGER NOT NULL,
-               server_url TEXT NOT NULL,
-               allow_insecure_http INTEGER NOT NULL DEFAULT 0
-             );
-             INSERT OR IGNORE INTO mcp_config(id, enabled, server_url, allow_insecure_http)
-             VALUES (1, 0, '', 0);",
+             );",
     )?;
 
     migrate_schema(connection)?;
@@ -186,19 +178,6 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
          ON conversations(is_archived, is_pinned, last_activity_at_ms DESC, created_at_ms DESC, id ASC)",
         [],
     )?;
-
-    let mut mcp_stmt = connection.prepare("PRAGMA table_info(mcp_config)")?;
-    let mcp_cols = mcp_stmt
-        .query_map([], |row| row.get::<_, String>(1))?
-        .collect::<Result<HashSet<String>, _>>()?;
-    drop(mcp_stmt);
-
-    if !mcp_cols.contains("allow_insecure_http") {
-        connection.execute(
-            "ALTER TABLE mcp_config ADD COLUMN allow_insecure_http INTEGER NOT NULL DEFAULT 0",
-            [],
-        )?;
-    }
 
     // Phase 17: swipe variant bookkeeping on messages (probe-style idempotent ALTERs).
     let mut msg_stmt = connection.prepare("PRAGMA table_info(messages)")?;
@@ -730,12 +709,79 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
          );
          CREATE INDEX IF NOT EXISTS idx_moment_job_steps_due
            ON moment_job_steps(state, not_before_ms ASC);
-         CREATE TABLE IF NOT EXISTS business_settings (
-           key TEXT PRIMARY KEY,
-           value_json TEXT NOT NULL,
-           updated_at_ms INTEGER NOT NULL
-         );",
+          CREATE TABLE IF NOT EXISTS business_settings (
+            key TEXT PRIMARY KEY,
+            value_json TEXT NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS provider_profiles (
+            id TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('openai_compatible','gemini')),
+            base_url TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL DEFAULT '',
+            allow_insecure_http INTEGER NOT NULL DEFAULT 0,
+            context_window_tokens INTEGER,
+            response_reserve_tokens INTEGER,
+            position INTEGER NOT NULL DEFAULT 0,
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS mcp_servers (
+            id TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            server_url TEXT NOT NULL,
+            allow_insecure_http INTEGER NOT NULL DEFAULT 0,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            position INTEGER NOT NULL DEFAULT 0,
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+          );",
     )?;
+
+    let mut mcp_stmt = connection.prepare("PRAGMA table_info(mcp_config)")?;
+    let mcp_exists = mcp_stmt.exists([])?;
+    drop(mcp_stmt);
+
+    if mcp_exists {
+        let mut col_stmt = connection.prepare("PRAGMA table_info(mcp_config)")?;
+        let mcp_cols = col_stmt
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<Result<HashSet<String>, _>>()?;
+        drop(col_stmt);
+
+        let query = if mcp_cols.contains("allow_insecure_http") {
+            "SELECT enabled, server_url, allow_insecure_http FROM mcp_config WHERE id = 1"
+        } else {
+            "SELECT enabled, server_url, 0 FROM mcp_config WHERE id = 1"
+        };
+        let row_opt: Option<(i64, String, i64)> = connection
+            .query_row(query, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .optional()?;
+
+        if let Some((enabled, server_url, allow_insecure_http)) = row_opt {
+            let trimmed_url = server_url.trim();
+            if enabled == 1 && !trimmed_url.is_empty() {
+                let now = now_ms()?;
+                let new_id = Uuid::new_v4().to_string();
+                connection.execute(
+                    "INSERT INTO mcp_servers(id, display_name, server_url, allow_insecure_http, enabled, position, created_at_ms, updated_at_ms)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![
+                        new_id,
+                        "Migrated server",
+                        trimmed_url,
+                        allow_insecure_http,
+                        1,
+                        0,
+                        now,
+                        now
+                    ],
+                )?;
+            }
+        }
+        connection.execute("DROP TABLE mcp_config", [])?;
+    }
 
     Ok(())
 }

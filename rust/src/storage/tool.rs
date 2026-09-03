@@ -1,7 +1,7 @@
 use rusqlite::{OptionalExtension, params};
 
 use super::Storage;
-use crate::{error::CoreError, mcp::McpConfig};
+use crate::error::CoreError;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MutationImpact {
@@ -9,34 +9,6 @@ pub struct MutationImpact {
 }
 
 impl Storage {
-    pub(crate) fn load_mcp_config(&self) -> Result<McpConfig, CoreError> {
-        self.lock()?
-            .query_row(
-                "SELECT enabled, server_url, allow_insecure_http FROM mcp_config WHERE id = 1",
-                [],
-                |row| {
-                    Ok(McpConfig {
-                        enabled: row.get::<_, i64>(0)? != 0,
-                        server_url: row.get(1)?,
-                        allow_insecure_http: row.get::<_, i64>(2)? != 0,
-                    })
-                },
-            )
-            .map_err(Into::into)
-    }
-
-    pub(crate) fn save_mcp_config(&self, config: &McpConfig) -> Result<(), CoreError> {
-        self.lock()?.execute(
-            "UPDATE mcp_config SET enabled = ?1, server_url = ?2, allow_insecure_http = ?3 WHERE id = 1",
-            params![
-                i64::from(config.enabled),
-                config.server_url,
-                i64::from(config.allow_insecure_http)
-            ],
-        )?;
-        Ok(())
-    }
-
     pub fn inspect_mutation_impact(
         &self,
         conversation_id: &str,
