@@ -9,6 +9,7 @@ import 'package:kevera_next/chat/chat_timeline.dart';
 import 'package:kevera_next/chat/conversation_export_dialog.dart';
 import 'package:kevera_next/chat/frame_event_coalescer.dart';
 import 'package:kevera_next/chat/generation_presentation.dart';
+import 'package:kevera_next/chat/swipe_variant_info.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/rp/conversation_profile_dialog.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
@@ -71,6 +72,8 @@ class _ChatPageState extends State<ChatPage> {
   BigInt? _liveOutputTokens;
   BigInt? _liveTotalTokens;
   bool _isNearBottom = true;
+  bool _impersonating = false;
+  Map<String, SwipeVariantInfo> _swipeInfo = const {};
   final List<String> _pendingImagePaths = [];
   String? _editingMessageId;
   List<RetainedAsset> _retainedAssets = [];
@@ -531,6 +534,149 @@ class _ChatPageState extends State<ChatPage> {
     _subscribeToGeneration(events, projectionEpoch);
   }
 
+  Future<void> _continueGeneration(MessageView message) async {
+    if (_generating) {
+      return;
+    }
+    final conversation = _conversation;
+    if (conversation == null) {
+      return;
+    }
+    if (message.status != MessageStatusView.complete) {
+      return;
+    }
+    if (_editingMessageId != null) {
+      _cancelEditing();
+    }
+    final projectionEpoch = ++_projectionEpoch;
+    unawaited(
+      GenerationPlatformBridge.instance.requestNotificationPermission(),
+    );
+    setState(() {
+      _generating = true;
+      _clearLiveProjection();
+    });
+    final events = widget.core.continueGeneration(
+      conversationId: conversation.id,
+      assistantMessageId: message.id,
+    );
+    _subscribeToGeneration(events, projectionEpoch);
+  }
+
+  Future<void> _impersonate() async {
+    if (_generating) {
+      return;
+    }
+    final conversation = _conversation;
+    if (conversation == null) {
+      return;
+    }
+    if (_editingMessageId != null) {
+      _cancelEditing();
+    }
+    final draft = StringBuffer();
+    setState(() {
+      _generating = true;
+      _impersonating = true;
+      _clearLiveProjection();
+    });
+    final Stream<GenerationEvent> events;
+    try {
+      events = widget.core.impersonateNextUserMessage(
+        conversationId: conversation.id,
+      );
+    } on Object catch (error) {
+      setState(() {
+        _generating = false;
+        _impersonating = false;
+      });
+      _showError(
+        error is CoreError ? error.userMessage : 'Could not draft a message.',
+      );
+      return;
+    }
+    _generationSubscription?.cancel();
+    _generationSubscription = events.listen(
+      (event) {
+        if (!mounted) {
+          return;
+        }
+        event.when(
+          started: (generationId, _) {
+            setState(() {
+              _generationId = generationId;
+            });
+          },
+          textDelta: (_, _, delta) {
+            draft.write(delta);
+            _composer.text = draft.toString();
+          },
+          reasoningDelta: (_, _, _) {},
+          usageUpdated: (_, _, _, _) {},
+          toolStateUpdated: (_, _, _, _) {},
+          completed: (_, _) => _finishImpersonate(),
+          cancelled: (_, _) => _finishImpersonate(),
+          failed: (_, _, error) {
+            _finishImpersonate();
+            _showError(error.userMessage);
+          },
+        );
+      },
+      onDone: () {
+        _finishImpersonate();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!mounted) {
+          return;
+        }
+        _finishImpersonate();
+        _showError(
+          error is CoreError ? error.userMessage : 'Draft generation failed.',
+        );
+      },
+    );
+  }
+
+  void _finishImpersonate() {
+    if (!mounted || !_impersonating) {
+      return;
+    }
+    setState(() {
+      _generating = false;
+      _impersonating = false;
+      _generationId = null;
+      _assistantMessageId = null;
+    });
+  }
+
+  Future<void> _selectVariant(String messageId) async {
+    if (_generating) {
+      return;
+    }
+    final conversation = _conversation;
+    if (conversation == null) {
+      return;
+    }
+    try {
+      await widget.core.selectVariant(
+        conversationId: conversation.id,
+        messageId: messageId,
+      );
+    } on Object catch (error) {
+      _showError(
+        error is CoreError ? error.userMessage : 'Could not switch variant.',
+      );
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    await _reloadMessages(
+      clearTerminalProjection: false,
+      projectionEpoch: _projectionEpoch,
+    );
+  }
+
   Future<void> _deleteMessageAndSubsequent(MessageView message) async {
     if (_generating) {
       return;
@@ -926,14 +1072,29 @@ class _ChatPageState extends State<ChatPage> {
       final messages = await widget.core.loadMessages(
         conversationId: conversation.id,
       );
+      final swipeGroups = await widget.core.listSwipeGroups(
+        conversationId: conversation.id,
+      );
       if (!mounted ||
           _conversation?.id != conversation.id ||
           projectionEpoch != _projectionEpoch ||
           reloadRevision != _reloadRevision) {
         return;
       }
+      final swipeInfo = <String, SwipeVariantInfo>{};
+      for (final group in swipeGroups) {
+        final activeIndex = group.variants.indexWhere((v) => v.isActive);
+        if (activeIndex == -1) {
+          continue;
+        }
+        swipeInfo[group.variants[activeIndex].id] = SwipeVariantInfo(
+          index: activeIndex,
+          variantIds: [for (final variant in group.variants) variant.id],
+        );
+      }
       setState(() {
         _messages = messages;
+        _swipeInfo = swipeInfo;
         if (clearTerminalProjection) {
           _generationId = null;
           _assistantMessageId = null;
@@ -1140,6 +1301,9 @@ class _ChatPageState extends State<ChatPage> {
                   onRegenerate: _regenerateAssistant,
                   onRetry: _retryGeneration,
                   onDelete: _deleteMessageAndSubsequent,
+                  onContinue: _continueGeneration,
+                  variantInfoByMessage: _swipeInfo,
+                  onSelectVariant: _selectVariant,
                 ),
               ),
               ChatComposer(
@@ -1156,6 +1320,7 @@ class _ChatPageState extends State<ChatPage> {
                 onSaveEditAndRegenerate: () => _submitEdit(regenerate: true),
                 onSendMessage: _sendMessage,
                 onCancelGeneration: _cancelGeneration,
+                onImpersonate: _impersonate,
                 onRemoveRetainedAsset: (i) {
                   setState(() {
                     _retainedAssets.removeAt(i);
@@ -1180,8 +1345,7 @@ class _ChatPageState extends State<ChatPage> {
                 child: const Icon(Icons.arrow_downward, size: 18),
               ),
             ),
-        ],
-      ),
+        ],      ),
     );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:kevera_next/chat/swipe_variant_info.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/chat/widgets/ke_markdown.dart';
 import 'package:kevera_next/chat/widgets/reasoning_drawer.dart';
@@ -20,6 +21,9 @@ class MessageBubbleForTesting extends StatelessWidget {
     this.onRetry,
     this.onDelete,
     this.onQuote,
+    this.onContinue,
+    this.variantInfo,
+    this.onSelectVariant,
     super.key,
   });
 
@@ -31,6 +35,9 @@ class MessageBubbleForTesting extends StatelessWidget {
   final VoidCallback? onRetry;
   final VoidCallback? onDelete;
   final ValueChanged<String>? onQuote;
+  final VoidCallback? onContinue;
+  final SwipeVariantInfo? variantInfo;
+  final ValueChanged<String>? onSelectVariant;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +56,9 @@ class MessageBubbleForTesting extends StatelessWidget {
       onRetry: onRetry,
       onDelete: onDelete,
       onQuote: onQuote,
+      onContinue: onContinue,
+      variantInfo: variantInfo,
+      onSelectVariant: onSelectVariant,
     );
   }
 }
@@ -69,6 +79,9 @@ class MessageBubble extends StatelessWidget {
     this.onRetry,
     this.onDelete,
     this.onQuote,
+    this.onContinue,
+    this.variantInfo,
+    this.onSelectVariant,
     this.isHighlighted = false,
     this.core,
     this.characterName,
@@ -91,6 +104,9 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onRetry;
   final VoidCallback? onDelete;
   final ValueChanged<String>? onQuote;
+  final VoidCallback? onContinue;
+  final SwipeVariantInfo? variantInfo;
+  final ValueChanged<String>? onSelectVariant;
   final bool isHighlighted;
   final KeveraCore? core;
   final String? characterName;
@@ -118,6 +134,7 @@ class MessageBubble extends StatelessWidget {
     } else {
       if (message.status == MessageStatusView.complete) {
         return onRegenerate != null ||
+            onContinue != null ||
             onDelete != null ||
             _extractText().isNotEmpty;
       } else {
@@ -194,6 +211,18 @@ class MessageBubble extends StatelessWidget {
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       onRegenerate?.call();
+                    },
+                  ),
+                if (!isUser &&
+                    isLastAssistantMessage &&
+                    message.status == MessageStatusView.complete &&
+                    onContinue != null)
+                  ListTile(
+                    leading: const Icon(Icons.more_time_outlined),
+                    title: const Text('Continue'),
+                    onTap: () {
+                      Navigator.of(bottomSheetContext).pop();
+                      onContinue?.call();
                     },
                   ),
                 if (!isUser &&
@@ -284,6 +313,40 @@ class MessageBubble extends StatelessWidget {
             onPressed: actionsEnabled ? onRetry : null,
             icon: const Icon(Icons.replay, size: 14),
             label: const Text('Retry'),
+          ),
+        ),
+      if (!isUser &&
+          variantInfo != null &&
+          variantInfo!.count > 1 &&
+          onSelectVariant != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Previous variant',
+                visualDensity: VisualDensity.compact,
+                onPressed: (actionsEnabled && variantInfo!.previous != null)
+                    ? () => onSelectVariant!(variantInfo!.previous!)
+                    : null,
+                icon: const Icon(Icons.chevron_left, size: 18),
+              ),
+              Text(
+                '${variantInfo!.index + 1}/${variantInfo!.count}',
+                style: tokens.typography.caption.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Next variant',
+                visualDensity: VisualDensity.compact,
+                onPressed: (actionsEnabled && variantInfo!.next != null)
+                    ? () => onSelectVariant!(variantInfo!.next!)
+                    : null,
+                icon: const Icon(Icons.chevron_right, size: 18),
+              ),
+            ],
           ),
         ),
     ];

@@ -190,6 +190,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SearchResultView> dco_decode_list_search_result_view(dynamic raw);
 
   @protected
+  List<SwipeGroupView> dco_decode_list_swipe_group_view(dynamic raw);
+
+  @protected
+  List<SwipeVariantView> dco_decode_list_swipe_variant_view(dynamic raw);
+
+  @protected
   McpConnectionStateView dco_decode_mcp_connection_state_view(dynamic raw);
 
   @protected
@@ -233,9 +239,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
-
-  @protected
-  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
   PersonaView dco_decode_persona_view(dynamic raw);
@@ -288,6 +291,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchResultView dco_decode_search_result_view(dynamic raw);
+
+  @protected
+  SwipeGroupView dco_decode_swipe_group_view(dynamic raw);
+
+  @protected
+  SwipeVariantView dco_decode_swipe_variant_view(dynamic raw);
 
   @protected
   ToolStateView dco_decode_tool_state_view(dynamic raw);
@@ -497,6 +506,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SwipeGroupView> sse_decode_list_swipe_group_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SwipeVariantView> sse_decode_list_swipe_variant_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   McpConnectionStateView sse_decode_mcp_connection_state_view(
     SseDeserializer deserializer,
   );
@@ -556,9 +575,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
-
-  @protected
-  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   PersonaView sse_decode_persona_view(SseDeserializer deserializer);
@@ -631,6 +647,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchResultView sse_decode_search_result_view(SseDeserializer deserializer);
+
+  @protected
+  SwipeGroupView sse_decode_swipe_group_view(SseDeserializer deserializer);
+
+  @protected
+  SwipeVariantView sse_decode_swipe_variant_view(SseDeserializer deserializer);
 
   @protected
   ToolStateView sse_decode_tool_state_view(SseDeserializer deserializer);
@@ -894,6 +916,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_swipe_group_view(
+    List<SwipeGroupView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_swipe_variant_view(
+    List<SwipeVariantView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_mcp_connection_state_view(
     McpConnectionStateView self,
     SseSerializer serializer,
@@ -967,12 +1001,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_opt_list_prim_u_8_strict(
-    Uint8List? self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_persona_view(PersonaView self, SseSerializer serializer);
@@ -1064,6 +1092,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_search_result_view(
     SearchResultView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_swipe_group_view(
+    SwipeGroupView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_swipe_variant_view(
+    SwipeVariantView self,
     SseSerializer serializer,
   );
 

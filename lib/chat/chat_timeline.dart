@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/message_bubble.dart';
+import 'package:kevera_next/chat/swipe_variant_info.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
@@ -24,6 +25,9 @@ class ChatTimeline extends StatelessWidget {
     this.characterName,
     this.characterAssetId,
     this.tokenUsageText,
+    this.onContinue,
+    this.variantInfoByMessage = const {},
+    this.onSelectVariant,
     this.highlightedMessageId,
     super.key,
   });
@@ -48,6 +52,9 @@ class ChatTimeline extends StatelessWidget {
   final String? characterName;
   final String? characterAssetId;
   final String? tokenUsageText;
+  final ValueChanged<MessageView>? onContinue;
+  final Map<String, SwipeVariantInfo> variantInfoByMessage;
+  final ValueChanged<String>? onSelectVariant;
 
   int? _findLastAssistantIndex() {
     for (int i = messages.length - 1; i >= 0; i--) {
@@ -118,6 +125,12 @@ class ChatTimeline extends StatelessWidget {
               : null,
           onDelete: () => onDelete(message),
           onQuote: onQuote,
+          onContinue:
+              message.role == MessageRoleView.assistant && onContinue != null
+              ? () => onContinue!(message)
+              : null,
+          variantInfo: variantInfoByMessage[message.id],
+          onSelectVariant: onSelectVariant,
         );
       },
     );

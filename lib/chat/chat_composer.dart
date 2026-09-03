@@ -29,6 +29,7 @@ class ChatComposer extends StatelessWidget {
     required this.onCancelGeneration,
     required this.onRemoveRetainedAsset,
     required this.onRemovePendingImage,
+    this.onImpersonate,
     super.key,
   });
 
@@ -45,6 +46,7 @@ class ChatComposer extends StatelessWidget {
   final VoidCallback onSaveEditAndRegenerate;
   final VoidCallback onSendMessage;
   final VoidCallback onCancelGeneration;
+  final VoidCallback? onImpersonate;
   final ValueChanged<int> onRemoveRetainedAsset;
   final ValueChanged<int> onRemovePendingImage;
 
@@ -173,6 +175,19 @@ class ChatComposer extends StatelessWidget {
                     ),
                   ),
                   SizedBox(width: tokens.spacing.xs),
+                  if (!isEditing && onImpersonate != null) ...[
+                    IconButton(
+                      tooltip: 'Draft my next message',
+                      onPressed: isGenerating || isLoading
+                          ? null
+                          : onImpersonate,
+                      icon: Icon(
+                        Icons.auto_fix_high_outlined,
+                        color: colors.accent,
+                      ),
+                    ),
+                    SizedBox(width: tokens.spacing.xs),
+                  ],
                   Expanded(
                     child: Container(
                       decoration: BoxDecoration(

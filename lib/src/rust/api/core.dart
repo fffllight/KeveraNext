@@ -12,7 +12,7 @@ part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `message_to_view`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
@@ -65,6 +65,13 @@ abstract class KeveraCore implements RustOpaqueInterface {
   });
 
   Future<McpStatusView> connectMcp();
+
+  /// Phase 17 continue: extends the visible tail assistant message; the
+  /// continuation text is appended to the original on completion.
+  Stream<GenerationEvent> continueGeneration({
+    required String conversationId,
+    required String assistantMessageId,
+  });
 
   Future<CharacterView> createCharacter({
     required String name,
@@ -145,6 +152,16 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<PromptPresetView?> getPromptPreset({required String id});
 
+  /// Phase 17 impersonate: streams a draft of the user's next message
+  /// (events carry no message id; the draft is a composer-side artifact and
+  /// is never persisted).
+  Stream<GenerationEvent> impersonateNextUserMessage({
+    required String conversationId,
+  });
+
+  /// Imports a character card from raw JSON or PNG bytes. The container
+  /// format is detected from the PNG magic bytes, so callers do not need to
+  /// know (or guess from file extensions) which format they are holding.
   Future<CharacterView> importCharacterCard({required List<int> bytes});
 
   Future<MutationImpactView> inspectMutationImpact({
@@ -163,6 +180,12 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<List<PersonaView>> listPersonas();
 
   Future<List<PromptPresetSummaryView>> listPromptPresets();
+
+  /// Phase 17: lists every swipe group of the conversation (all variants,
+  /// visible and archived) so the UI can render variant navigation.
+  Future<List<SwipeGroupView>> listSwipeGroups({
+    required String conversationId,
+  });
 
   Future<List<MessageView>> loadMessages({required String conversationId});
 
@@ -216,6 +239,12 @@ abstract class KeveraCore implements RustOpaqueInterface {
   });
 
   Future<List<SearchResultView>> search({required String query, int? limit});
+
+  /// Phase 17 swipe browsing: switches the visible variant of a swipe group.
+  Future<void> selectVariant({
+    required String conversationId,
+    required String messageId,
+  });
 
   Stream<GenerationEvent> sendMessage({
     required String conversationId,
@@ -1167,6 +1196,54 @@ class SearchResultView {
           snippet == other.snippet &&
           timestampMs == other.timestampMs &&
           isArchived == other.isArchived;
+}
+
+/// Phase 17: all swipe variants of one reply slot, ordered oldest first.
+class SwipeGroupView {
+  final String groupId;
+  final List<SwipeVariantView> variants;
+
+  const SwipeGroupView({required this.groupId, required this.variants});
+
+  @override
+  int get hashCode => groupId.hashCode ^ variants.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SwipeGroupView &&
+          runtimeType == other.runtimeType &&
+          groupId == other.groupId &&
+          variants == other.variants;
+}
+
+/// Phase 17: one swipe variant (visible or archived) of a reply slot.
+class SwipeVariantView {
+  final String id;
+  final bool isActive;
+  final MessageStatusView status;
+  final PlatformInt64 createdAtMs;
+
+  const SwipeVariantView({
+    required this.id,
+    required this.isActive,
+    required this.status,
+    required this.createdAtMs,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ isActive.hashCode ^ status.hashCode ^ createdAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SwipeVariantView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          isActive == other.isActive &&
+          status == other.status &&
+          createdAtMs == other.createdAtMs;
 }
 
 enum ToolStateView { running, completed, failed }
