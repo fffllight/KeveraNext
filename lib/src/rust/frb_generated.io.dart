@@ -56,6 +56,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  AlbumBucketView dco_decode_album_bucket_view(dynamic raw);
+
+  @protected
+  AlbumPhotoView dco_decode_album_photo_view(dynamic raw);
+
+  @protected
   AssetView dco_decode_asset_view(dynamic raw);
 
   @protected
@@ -129,6 +135,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<AlbumBucketView> dco_decode_list_album_bucket_view(dynamic raw);
+
+  @protected
+  List<AlbumPhotoView> dco_decode_list_album_photo_view(dynamic raw);
 
   @protected
   List<CharacterView> dco_decode_list_character_view(dynamic raw);
@@ -346,6 +358,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  AlbumBucketView sse_decode_album_bucket_view(SseDeserializer deserializer);
+
+  @protected
+  AlbumPhotoView sse_decode_album_photo_view(SseDeserializer deserializer);
+
+  @protected
   AssetView sse_decode_asset_view(SseDeserializer deserializer);
 
   @protected
@@ -437,6 +455,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<AlbumBucketView> sse_decode_list_album_bucket_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<AlbumPhotoView> sse_decode_list_album_photo_view(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<CharacterView> sse_decode_list_character_view(
@@ -709,6 +737,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_album_bucket_view(
+    AlbumBucketView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_album_photo_view(
+    AlbumPhotoView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_asset_view(AssetView self, SseSerializer serializer);
 
   @protected
@@ -827,6 +867,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_album_bucket_view(
+    List<AlbumBucketView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_album_photo_view(
+    List<AlbumPhotoView> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_character_view(

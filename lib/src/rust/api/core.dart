@@ -12,7 +12,7 @@ part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `message_to_view`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
@@ -32,6 +32,10 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required int injectionDepth,
     required List<String> triggers,
   });
+
+  Future<List<AlbumBucketView>> albumBuckets();
+
+  Future<List<AlbumPhotoView>> albumPhotos({String? characterId});
 
   Future<void> applyRestore({required String backupPath});
 
@@ -199,6 +203,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     enableDebugTools: enableDebugTools,
   );
 
+  Future<Uint8List> openAlbumAsset({required String assetId});
+
   Future<PreparedExportView> prepareConversationExport({
     required String conversationId,
     required ExportFormatView format,
@@ -238,6 +244,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String assistantMessageId,
   });
 
+  Future<int> scanUnmaterializedToolImages();
+
   Future<List<SearchResultView>> search({required String query, int? limit});
 
   /// Phase 17 swipe browsing: switches the visible variant of a swipe group.
@@ -250,6 +258,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String conversationId,
     required String text,
     required List<String> imagePaths,
+  });
+
+  Future<void> setAlbumAssetHidden({
+    required String assetId,
+    required bool hidden,
   });
 
   Future<void> setCharacterImageAssetId({required String id, String? assetId});
@@ -329,6 +342,88 @@ abstract class KeveraCore implements RustOpaqueInterface {
   });
 
   Future<ProviderSummaryView> useMockProvider();
+}
+
+class AlbumBucketView {
+  final String? characterId;
+  final String characterName;
+  final String coverAssetId;
+  final int photoCount;
+  final PlatformInt64 latestPhotoAtMs;
+
+  const AlbumBucketView({
+    this.characterId,
+    required this.characterName,
+    required this.coverAssetId,
+    required this.photoCount,
+    required this.latestPhotoAtMs,
+  });
+
+  @override
+  int get hashCode =>
+      characterId.hashCode ^
+      characterName.hashCode ^
+      coverAssetId.hashCode ^
+      photoCount.hashCode ^
+      latestPhotoAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AlbumBucketView &&
+          runtimeType == other.runtimeType &&
+          characterId == other.characterId &&
+          characterName == other.characterName &&
+          coverAssetId == other.coverAssetId &&
+          photoCount == other.photoCount &&
+          latestPhotoAtMs == other.latestPhotoAtMs;
+}
+
+class AlbumPhotoView {
+  final String assetId;
+  final String conversationId;
+  final String messageId;
+  final PlatformInt64 takenAtMs;
+  final String origin;
+  final int width;
+  final int height;
+  final BigInt byteSize;
+
+  const AlbumPhotoView({
+    required this.assetId,
+    required this.conversationId,
+    required this.messageId,
+    required this.takenAtMs,
+    required this.origin,
+    required this.width,
+    required this.height,
+    required this.byteSize,
+  });
+
+  @override
+  int get hashCode =>
+      assetId.hashCode ^
+      conversationId.hashCode ^
+      messageId.hashCode ^
+      takenAtMs.hashCode ^
+      origin.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      byteSize.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AlbumPhotoView &&
+          runtimeType == other.runtimeType &&
+          assetId == other.assetId &&
+          conversationId == other.conversationId &&
+          messageId == other.messageId &&
+          takenAtMs == other.takenAtMs &&
+          origin == other.origin &&
+          width == other.width &&
+          height == other.height &&
+          byteSize == other.byteSize;
 }
 
 class AssetView {

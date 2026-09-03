@@ -297,6 +297,27 @@ pub struct PromptInspectionView {
     pub entries: Vec<PromptInspectionEntryView>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlbumBucketView {
+    pub character_id: Option<String>,
+    pub character_name: String,
+    pub cover_asset_id: String,
+    pub photo_count: u32,
+    pub latest_photo_at_ms: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlbumPhotoView {
+    pub asset_id: String,
+    pub conversation_id: String,
+    pub message_id: String,
+    pub taken_at_ms: i64,
+    pub origin: String,
+    pub width: u32,
+    pub height: u32,
+    pub byte_size: u64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolStateView {
     Running,
@@ -919,6 +940,35 @@ impl KeveraCore {
         }
     }
 
+    // --- Album APIs ---
+    pub fn album_buckets(&self) -> Result<Vec<AlbumBucketView>, CoreError> {
+        let buckets = self.inner.storage.album_buckets()?;
+        Ok(buckets.into_iter().map(Into::into).collect())
+    }
+
+    pub fn album_photos(
+        &self,
+        character_id: Option<String>,
+    ) -> Result<Vec<AlbumPhotoView>, CoreError> {
+        let photos = self.inner.storage.album_photos(character_id.as_deref())?;
+        Ok(photos.into_iter().map(Into::into).collect())
+    }
+
+    pub fn set_album_asset_hidden(&self, asset_id: String, hidden: bool) -> Result<(), CoreError> {
+        self.inner.storage.set_album_asset_hidden(&asset_id, hidden)
+    }
+
+    pub fn open_album_asset(&self, asset_id: String) -> Result<Vec<u8>, CoreError> {
+        let path = self.inner.storage.resolve_asset_file(&asset_id)?;
+        std::fs::read(&path)
+            .map_err(|e| CoreError::internal(format!("Failed to read asset {asset_id}: {e}")))
+    }
+
+    pub fn scan_unmaterialized_tool_images(&self) -> Result<u32, CoreError> {
+        let count = self.inner.storage.scan_unmaterialized_tool_images()?;
+        Ok(count as u32)
+    }
+
     pub fn inspect_mutation_impact(
         &self,
         conversation_id: String,
@@ -1477,6 +1527,33 @@ impl From<ConversationSummary> for ConversationSummaryView {
     }
 }
 
+impl From<crate::storage::album::AlbumBucket> for AlbumBucketView {
+    fn from(bucket: crate::storage::album::AlbumBucket) -> Self {
+        Self {
+            character_id: bucket.character_id,
+            character_name: bucket.character_name,
+            cover_asset_id: bucket.cover_asset_id,
+            photo_count: bucket.photo_count,
+            latest_photo_at_ms: bucket.latest_photo_at_ms,
+        }
+    }
+}
+
+impl From<crate::storage::album::AlbumPhoto> for AlbumPhotoView {
+    fn from(photo: crate::storage::album::AlbumPhoto) -> Self {
+        Self {
+            asset_id: photo.asset_id,
+            conversation_id: photo.conversation_id,
+            message_id: photo.message_id,
+            taken_at_ms: photo.taken_at_ms,
+            origin: photo.origin,
+            width: photo.width,
+            height: photo.height,
+            byte_size: photo.byte_size,
+        }
+    }
+}
+
 impl From<Character> for CharacterView {
     fn from(value: Character) -> Self {
         Self {
@@ -1670,5 +1747,25 @@ impl MessagePartView {
             name: None,
             asset_id: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn album_api_roundtrip_and_photo_loader() {
+        let temp = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
+
+        let buckets = core.album_buckets().unwrap();
+        assert!(buckets.is_empty());
+
+        let photos = core.album_photos(None).unwrap();
+        assert!(photos.is_empty());
+
+        let count = core.scan_unmaterialized_tool_images().unwrap();
+        assert_eq!(count, 0);
     }
 }
