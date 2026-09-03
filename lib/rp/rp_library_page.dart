@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/prompt_settings_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -633,18 +634,11 @@ class _RpLibraryPageState extends State<RpLibraryPage>
           onTap: () => _editCharacter(character),
           child: Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: tokens.colors.accent.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.face_outlined,
-                  color: tokens.colors.accent,
-                  size: 24,
-                ),
+              CharacterAvatar(
+                core: widget.core,
+                assetId: character.cardImageAssetId,
+                name: character.name,
+                size: 44,
               ),
               SizedBox(width: tokens.spacing.md),
               Expanded(
