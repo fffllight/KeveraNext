@@ -2,11 +2,16 @@ use std::collections::HashSet;
 
 use crate::{
     card::{parse::parse_card, png_text},
-    error::CoreError,
+    error::{CoreError, CoreErrorKind},
     storage::Storage,
 };
 
 pub const MAX_CARD_PAYLOAD_BYTES: usize = 10 * 1024 * 1024; // 10 MiB
+
+/// Separator used to join (description, personality, scenario) into the
+/// single-domain `definition` field at import time, and to split it back into
+/// segments at export time (see `merge.rs`).
+pub const DEFINITION_SEPARATOR: &str = "\n\n---\n\n";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CardFileFormat {
@@ -46,7 +51,7 @@ pub fn assemble_definition(description: &str, personality: &str, scenario: &str)
     if !scenario.trim().is_empty() {
         parts.push(scenario.trim());
     }
-    parts.join("\n\n---\n\n")
+    parts.join(DEFINITION_SEPARATOR)
 }
 
 fn resolve_unique_name(storage: &Storage, base_name: &str) -> Result<String, CoreError> {
@@ -90,7 +95,21 @@ pub fn import_character_card(
             let asset_name = format!("{}.png", sanitize_name(&data.name));
             let asset_id = match storage.import_asset_from_bytes(bytes, Some(asset_name)) {
                 Ok(asset) => Some(asset.id),
-                Err(_) => None,
+                // A structurally valid card chunk may still embed an image
+                // that cannot be stored as an asset (corrupt pixels, zero
+                // dimensions, unknown format). The card itself remains
+                // importable; the UI reports the missing card image.
+                Err(error) if error.kind == CoreErrorKind::InvalidInput => {
+                    tracing::warn!(
+                        target: "card::import",
+                        error = %error,
+                        "card image could not be stored as an asset"
+                    );
+                    None
+                }
+                // Storage or system failures must fail the import instead of
+                // silently dropping the card image.
+                Err(error) => return Err(error),
             };
             (data, "png", asset_id)
         }
@@ -228,5 +247,34 @@ mod tests {
         let json = r#"{"name":"  Alice / Bob \\ Charlie  ","description":"Clean"}"#;
         let res = import_character_card(&storage, json.as_bytes(), CardFileFormat::Json).unwrap();
         assert_eq!(res.name, "Alice _ Bob _ Charlie");
+    }
+
+    #[test]
+    fn import_png_tolerates_unusable_card_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+
+        let card_json = br#"{"name":"NoImg","description":"d"}"#;
+        let mut png =
+            png_text::write_card_chunk(png_text::MINIMAL_PNG, "chara", card_json).unwrap();
+        // Zero out the IHDR width while keeping the chunk CRC valid, so the
+        // card chunk still parses but the embedded image cannot be stored as
+        // an asset (zero dimensions are rejected by the asset store).
+        png[16..20].copy_from_slice(&0u32.to_be_bytes());
+        let crc = png_text::crc32(&png[12..29]);
+        png[29..33].copy_from_slice(&crc.to_be_bytes());
+
+        let res = import_character_card(&storage, &png, CardFileFormat::Png).unwrap();
+        let character = storage.get_character(&res.character_id).unwrap().unwrap();
+        assert_eq!(character.name, "NoImg");
+        assert!(character.first_message.is_none());
+        // The unusable image is dropped, but everything else imports.
+        assert_eq!(character.card_image_asset_id, None);
+        let raw = storage
+            .get_character_card_raw(&res.character_id)
+            .unwrap()
+            .unwrap();
+        let raw_val: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(raw_val["name"], serde_json::json!("NoImg"));
     }
 }
