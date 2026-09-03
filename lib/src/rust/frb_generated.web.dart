@@ -115,6 +115,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ExampleDialogueTurnView dco_decode_example_dialogue_turn_view(dynamic raw);
 
   @protected
+  ExportFormatView dco_decode_export_format_view(dynamic raw);
+
+  @protected
   GenerationEvent dco_decode_generation_event(dynamic raw);
 
   @protected
@@ -224,6 +227,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonaView dco_decode_persona_view(dynamic raw);
+
+  @protected
+  PreparedBackupView dco_decode_prepared_backup_view(dynamic raw);
+
+  @protected
+  PreparedExportView dco_decode_prepared_export_view(dynamic raw);
 
   @protected
   PromptInspectionEntryView dco_decode_prompt_inspection_entry_view(
@@ -378,6 +387,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ExportFormatView sse_decode_export_format_view(SseDeserializer deserializer);
+
+  @protected
   GenerationEvent sse_decode_generation_event(SseDeserializer deserializer);
 
   @protected
@@ -511,6 +523,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonaView sse_decode_persona_view(SseDeserializer deserializer);
+
+  @protected
+  PreparedBackupView sse_decode_prepared_backup_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PreparedExportView sse_decode_prepared_export_view(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PromptInspectionEntryView sse_decode_prompt_inspection_entry_view(
@@ -704,6 +726,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_export_format_view(
+    ExportFormatView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_generation_event(
     GenerationEvent self,
     SseSerializer serializer,
@@ -873,6 +901,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_persona_view(PersonaView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_prepared_backup_view(
+    PreparedBackupView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_prepared_export_view(
+    PreparedExportView self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_prompt_inspection_entry_view(
