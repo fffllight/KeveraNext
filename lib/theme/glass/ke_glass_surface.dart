@@ -1,0 +1,136 @@
+import 'package:flutter/material.dart';
+
+import '../tokens/ke_tokens.dart';
+import 'ke_liquid_glass_filter.dart';
+
+/// The 8 whitelisted semantic roles for Liquid Glass material.
+enum KeGlassRole {
+  navigation,
+  tabBar,
+  composer,
+  sheet,
+  popover,
+  contextMenu,
+  shortInteractionControls,
+  overlayClear,
+}
+
+/// Semantic Liquid Glass surface component.
+class KeGlassSurface extends StatelessWidget {
+  const KeGlassSurface({
+    super.key,
+    required this.role,
+    required this.child,
+    this.border,
+  });
+
+  final KeGlassRole role;
+  final Widget child;
+  final BoxBorder? border;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+    final isDark = tokens.colors.isDark;
+    final spec = _resolveSpec(role, tokens, isDark);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: spec.resolvedBorderRadius,
+        border:
+            border ?? Border.all(color: tokens.colors.separator, width: 0.5),
+        boxShadow: [
+          BoxShadow(
+            color: isDark ? const Color(0x33000000) : const Color(0x0F000000),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: KeveraLiquidGlassFilter(spec: spec, child: child),
+    );
+  }
+
+  static KeveraLiquidGlassSpec _resolveSpec(
+    KeGlassRole role,
+    KeTokens tokens,
+    bool isDark,
+  ) {
+    final radii = tokens.radii;
+    final colors = tokens.colors;
+
+    final defaultHighlightAlpha = isDark ? 0.32 : 0.48;
+
+    switch (role) {
+      case KeGlassRole.navigation:
+        return KeveraLiquidGlassSpec(
+          blurSigma: 16,
+          radius: radii.navigation,
+          refractionHeight: 12,
+          refractionAmount: 8,
+          tint: colors.glassFill,
+          highlightAlpha: defaultHighlightAlpha * 0.9,
+          saturation: 1.12,
+        );
+      case KeGlassRole.tabBar:
+        return KeveraLiquidGlassSpec(
+          blurSigma: 14,
+          radius: radii.navigation,
+          refractionHeight: 14,
+          refractionAmount: 10,
+          tint: colors.glassFill,
+          highlightAlpha: defaultHighlightAlpha,
+          saturation: 1.15,
+        );
+      case KeGlassRole.composer:
+        return KeveraLiquidGlassSpec(
+          blurSigma: 14,
+          radius: radii.sheet,
+          refractionHeight: 14,
+          refractionAmount: 10,
+          tint: colors.glassFill,
+          highlightAlpha: defaultHighlightAlpha,
+          saturation: 1.14,
+        );
+      case KeGlassRole.sheet:
+        return KeveraLiquidGlassSpec(
+          blurSigma: 20,
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(radii.sheet),
+          ),
+          refractionHeight: 12,
+          refractionAmount: 6,
+          tint: colors.surfaceTransient,
+          highlightAlpha: defaultHighlightAlpha * 0.8,
+        );
+      case KeGlassRole.popover:
+      case KeGlassRole.contextMenu:
+        return KeveraLiquidGlassSpec(
+          blurSigma: 14,
+          radius: radii.group,
+          refractionHeight: 12,
+          refractionAmount: 8,
+          tint: colors.surfaceTransient,
+          highlightAlpha: defaultHighlightAlpha,
+        );
+      case KeGlassRole.shortInteractionControls:
+        return KeveraLiquidGlassSpec(
+          blurSigma: 10,
+          radius: radii.control,
+          refractionHeight: 10,
+          refractionAmount: 8,
+          tint: colors.glassFill,
+          highlightAlpha: defaultHighlightAlpha * 1.1,
+        );
+      case KeGlassRole.overlayClear:
+        return KeveraLiquidGlassSpec(
+          blurSigma: 8,
+          radius: radii.control,
+          refractionHeight: 8,
+          refractionAmount: 6,
+          tint: colors.glassFill.withValues(alpha: 0.5),
+          highlightAlpha: defaultHighlightAlpha * 0.7,
+        );
+    }
+  }
+}
