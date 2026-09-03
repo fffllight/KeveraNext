@@ -9,6 +9,8 @@ class StoredProviderConfig {
     required this.apiKey,
     required this.model,
     this.allowInsecureHttp = false,
+    this.contextWindowTokens,
+    this.responseReserveTokens,
   });
 
   final StoredProviderKind kind;
@@ -16,6 +18,8 @@ class StoredProviderConfig {
   final String apiKey;
   final String model;
   final bool allowInsecureHttp;
+  final int? contextWindowTokens;
+  final int? responseReserveTokens;
 }
 
 class ProviderCredentialStore {
@@ -32,8 +36,12 @@ class ProviderCredentialStore {
   static const _openAiModelKey = 'openai_compatible_model';
   static const _openAiAllowInsecureHttpKey =
       'openai_compatible_allow_insecure_http';
+  static const _openAiContextWindowKey = 'openai_compatible_context_window';
+  static const _openAiResponseReserveKey = 'openai_compatible_response_reserve';
   static const _geminiApiKeyKey = 'gemini_api_key';
   static const _geminiModelKey = 'gemini_model';
+  static const _geminiContextWindowKey = 'gemini_context_window';
+  static const _geminiResponseReserveKey = 'gemini_response_reserve';
 
   final FlutterSecureStorage _storage;
 
@@ -68,9 +76,41 @@ class ProviderCredentialStore {
           key: _openAiAllowInsecureHttpKey,
           value: config.allowInsecureHttp ? 'true' : 'false',
         );
+        if (config.contextWindowTokens != null) {
+          await _storage.write(
+            key: _openAiContextWindowKey,
+            value: config.contextWindowTokens.toString(),
+          );
+        } else {
+          await _storage.delete(key: _openAiContextWindowKey);
+        }
+        if (config.responseReserveTokens != null) {
+          await _storage.write(
+            key: _openAiResponseReserveKey,
+            value: config.responseReserveTokens.toString(),
+          );
+        } else {
+          await _storage.delete(key: _openAiResponseReserveKey);
+        }
       case StoredProviderKind.gemini:
         await _storage.write(key: _geminiApiKeyKey, value: config.apiKey);
         await _storage.write(key: _geminiModelKey, value: config.model);
+        if (config.contextWindowTokens != null) {
+          await _storage.write(
+            key: _geminiContextWindowKey,
+            value: config.contextWindowTokens.toString(),
+          );
+        } else {
+          await _storage.delete(key: _geminiContextWindowKey);
+        }
+        if (config.responseReserveTokens != null) {
+          await _storage.write(
+            key: _geminiResponseReserveKey,
+            value: config.responseReserveTokens.toString(),
+          );
+        } else {
+          await _storage.delete(key: _geminiResponseReserveKey);
+        }
       case StoredProviderKind.mock:
         break;
     }
@@ -89,12 +129,20 @@ class ProviderCredentialStore {
       return null;
     }
     final allowInsecureHttp = values[_openAiAllowInsecureHttpKey] == 'true';
+    final contextWindowTokens = int.tryParse(
+      values[_openAiContextWindowKey] ?? '',
+    );
+    final responseReserveTokens = int.tryParse(
+      values[_openAiResponseReserveKey] ?? '',
+    );
     return StoredProviderConfig(
       kind: StoredProviderKind.openAiCompatible,
       baseUrl: baseUrl,
       apiKey: apiKey,
       model: model,
       allowInsecureHttp: allowInsecureHttp,
+      contextWindowTokens: contextWindowTokens,
+      responseReserveTokens: responseReserveTokens,
     );
   }
 
@@ -104,12 +152,20 @@ class ProviderCredentialStore {
     if (apiKey.isEmpty || model.isEmpty) {
       return null;
     }
+    final contextWindowTokens = int.tryParse(
+      values[_geminiContextWindowKey] ?? '',
+    );
+    final responseReserveTokens = int.tryParse(
+      values[_geminiResponseReserveKey] ?? '',
+    );
     return StoredProviderConfig(
       kind: StoredProviderKind.gemini,
       baseUrl: '',
       apiKey: apiKey,
       model: model,
       allowInsecureHttp: false,
+      contextWindowTokens: contextWindowTokens,
+      responseReserveTokens: responseReserveTokens,
     );
   }
 

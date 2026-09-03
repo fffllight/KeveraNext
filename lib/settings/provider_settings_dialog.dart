@@ -9,6 +9,8 @@ class ProviderSettingsInput {
     required this.apiKey,
     required this.model,
     this.allowInsecureHttp = false,
+    this.contextWindowTokens,
+    this.responseReserveTokens,
   });
 
   final ProviderKindView kind;
@@ -16,6 +18,8 @@ class ProviderSettingsInput {
   final String apiKey;
   final String model;
   final bool allowInsecureHttp;
+  final int? contextWindowTokens;
+  final int? responseReserveTokens;
 }
 
 class ProviderSettingsDialog extends StatefulWidget {
@@ -39,12 +43,15 @@ class _ProviderSettingsDialogState extends State<ProviderSettingsDialog> {
   late final TextEditingController _baseUrl;
   late final TextEditingController _apiKey;
   late final TextEditingController _model;
+  late final TextEditingController _contextWindowTokens;
+  late final TextEditingController _responseReserveTokens;
   bool _allowInsecureHttp = false;
 
   @override
   void initState() {
     super.initState();
     _kind = widget.current.kind;
+    final stored = _storedForKind;
     _baseUrl = TextEditingController(
       text:
           widget.current.baseUrl ??
@@ -59,6 +66,12 @@ class _ProviderSettingsDialogState extends State<ProviderSettingsDialog> {
         ProviderKindView.mock => ProviderCredentialStore.defaultOpenAiModel,
       },
     );
+    _contextWindowTokens = TextEditingController(
+      text: stored?.contextWindowTokens?.toString() ?? '',
+    );
+    _responseReserveTokens = TextEditingController(
+      text: stored?.responseReserveTokens?.toString() ?? '',
+    );
     _allowInsecureHttp = widget.storedOpenAi?.allowInsecureHttp ?? false;
   }
 
@@ -67,6 +80,8 @@ class _ProviderSettingsDialogState extends State<ProviderSettingsDialog> {
     _baseUrl.dispose();
     _apiKey.dispose();
     _model.dispose();
+    _contextWindowTokens.dispose();
+    _responseReserveTokens.dispose();
     super.dispose();
   }
 
@@ -75,6 +90,29 @@ class _ProviderSettingsDialogState extends State<ProviderSettingsDialog> {
     ProviderKindView.gemini => widget.storedGemini,
     ProviderKindView.mock => null,
   };
+
+  int? get _parsedContextWindow {
+    final text = _contextWindowTokens.text.trim();
+    return text.isEmpty ? null : int.tryParse(text);
+  }
+
+  int? get _parsedResponseReserve {
+    final text = _responseReserveTokens.text.trim();
+    return text.isEmpty ? null : int.tryParse(text);
+  }
+
+  bool get _isBudgetValid {
+    final window = _parsedContextWindow;
+    final reserve = _parsedResponseReserve;
+    if (window == null && reserve == null) {
+      return _contextWindowTokens.text.trim().isEmpty &&
+          _responseReserveTokens.text.trim().isEmpty;
+    }
+    if (window == null || reserve == null) {
+      return false;
+    }
+    return window > 0 && reserve > 0 && reserve < window;
+  }
 
   bool get _canSave {
     if (_kind == ProviderKindView.mock) {
@@ -85,7 +123,8 @@ class _ProviderSettingsDialogState extends State<ProviderSettingsDialog> {
         _baseUrl.text.trim().isNotEmpty;
     return endpointReady &&
         (_apiKey.text.trim().isNotEmpty || _storedForKind != null) &&
-        _model.text.trim().isNotEmpty;
+        _model.text.trim().isNotEmpty &&
+        _isBudgetValid;
   }
 
   void _selectKind(ProviderKindView kind) {
@@ -106,6 +145,9 @@ class _ProviderSettingsDialogState extends State<ProviderSettingsDialog> {
         _model.text =
             stored?.model ?? ProviderCredentialStore.defaultGeminiModel;
       }
+      _contextWindowTokens.text = stored?.contextWindowTokens?.toString() ?? '';
+      _responseReserveTokens.text =
+          stored?.responseReserveTokens?.toString() ?? '';
     });
   }
 
@@ -193,6 +235,42 @@ class _ProviderSettingsDialogState extends State<ProviderSettingsDialog> {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _contextWindowTokens,
+                  keyboardType: TextInputType.number,
+                  autocorrect: false,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Context window tokens (optional)',
+                    hintText: 'e.g. 128000 (blank = unlimited)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _responseReserveTokens,
+                  keyboardType: TextInputType.number,
+                  autocorrect: false,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Response reserve tokens (optional)',
+                    hintText: 'e.g. 4096',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (!_isBudgetValid &&
+                    (_contextWindowTokens.text.trim().isNotEmpty ||
+                        _responseReserveTokens.text.trim().isNotEmpty)) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Both tokens must be positive integers and reserve must be less than context window.',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Text(
                   _kind == ProviderKindView.gemini
@@ -220,6 +298,8 @@ class _ProviderSettingsDialogState extends State<ProviderSettingsDialog> {
                     apiKey: _apiKey.text.trim(),
                     model: _model.text.trim(),
                     allowInsecureHttp: _allowInsecureHttp,
+                    contextWindowTokens: _parsedContextWindow,
+                    responseReserveTokens: _parsedResponseReserve,
                   ),
                 )
               : null,

@@ -67,4 +67,22 @@ void main() {
       );
     },
   );
+
+  test('persists and restores prompt budget tokens for provider', () async {
+    final store = ProviderCredentialStore();
+    await store.write(
+      const StoredProviderConfig(
+        kind: StoredProviderKind.openAiCompatible,
+        baseUrl: 'https://openai.example/v1',
+        apiKey: 'test-key',
+        model: 'test-model',
+        contextWindowTokens: 128000,
+        responseReserveTokens: 4096,
+      ),
+    );
+
+    final config = await store.read(StoredProviderKind.openAiCompatible);
+    expect(config?.contextWindowTokens, 128000);
+    expect(config?.responseReserveTokens, 4096);
+  });
 }

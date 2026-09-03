@@ -636,6 +636,14 @@ class _ChatPageState extends State<ChatPage> {
         case ProviderKindView.gemini:
           await widget.core.configureGemini(apiKey: apiKey, model: input.model);
       }
+      await widget.core.configurePromptBudget(
+        contextWindowTokens: input.contextWindowTokens != null
+            ? BigInt.from(input.contextWindowTokens!)
+            : null,
+        responseReserveTokens: input.responseReserveTokens != null
+            ? BigInt.from(input.responseReserveTokens!)
+            : null,
+      );
       if (input.kind == ProviderKindView.mock) {
         await widget.credentialStore.select(StoredProviderKind.mock);
       } else {
@@ -648,6 +656,8 @@ class _ChatPageState extends State<ChatPage> {
             apiKey: apiKey,
             model: input.model,
             allowInsecureHttp: input.allowInsecureHttp,
+            contextWindowTokens: input.contextWindowTokens,
+            responseReserveTokens: input.responseReserveTokens,
           ),
         );
       }

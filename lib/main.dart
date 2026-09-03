@@ -38,6 +38,13 @@ Future<void> main() async {
           case StoredProviderKind.mock:
             break;
         }
+        if (saved.contextWindowTokens != null &&
+            saved.responseReserveTokens != null) {
+          await core.configurePromptBudget(
+            contextWindowTokens: BigInt.from(saved.contextWindowTokens!),
+            responseReserveTokens: BigInt.from(saved.responseReserveTokens!),
+          );
+        }
       }
     } on Object {
       // Secure-storage failure must not prevent access to local conversations.
