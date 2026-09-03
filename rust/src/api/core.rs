@@ -13,7 +13,84 @@ use crate::{
     },
     provider::CanonicalMessageRole,
     storage::Storage,
+    moments::{
+        domain::MomentPost,
+        queue::MomentRunner,
+        settings::{BanterLevel, MomentSettings, ProviderPreset},
+    },
 };
+pub use crate::moments::domain::{
+    MomentAuthorView, MomentJobStepView, MomentJobView, MomentPostView, MomentReactionView,
+    MomentWatchEvent,
+};
+use rusqlite::OptionalExtension;
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ProviderPresetView {
+    pub kind: String,
+    pub base_url: Option<String>,
+    pub api_key: String,
+    pub model: String,
+}
+
+impl From<ProviderPreset> for ProviderPresetView {
+    fn from(p: ProviderPreset) -> Self {
+        Self {
+            kind: p.kind,
+            base_url: p.base_url,
+            api_key: p.api_key,
+            model: p.model,
+        }
+    }
+}
+
+impl From<ProviderPresetView> for ProviderPreset {
+    fn from(p: ProviderPresetView) -> Self {
+        Self {
+            kind: p.kind,
+            base_url: p.base_url,
+            api_key: p.api_key,
+            model: p.model,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MomentSettingsView {
+    pub model_preset: Option<ProviderPresetView>,
+    pub post_prompt: String,
+    pub comment_prompt: String,
+    pub reply_prompt: String,
+    pub outreach_prompt: String,
+    pub auto_reply: bool,
+    pub stagger_enabled: bool,
+    pub pull_to_post: bool,
+    pub banter_level: String,
+    pub concurrency: u32,
+    pub user_display_name: String,
+}
+
+impl From<MomentSettings> for MomentSettingsView {
+    fn from(s: MomentSettings) -> Self {
+        Self {
+            model_preset: s.model_preset.map(Into::into),
+            post_prompt: s.post_prompt,
+            comment_prompt: s.comment_prompt,
+            reply_prompt: s.reply_prompt,
+            outreach_prompt: s.outreach_prompt,
+            auto_reply: s.auto_reply,
+            stagger_enabled: s.stagger_enabled,
+            pull_to_post: s.pull_to_post,
+            banter_level: match s.banter_level {
+                BanterLevel::Off => "off".to_owned(),
+                BanterLevel::Normal => "normal".to_owned(),
+                BanterLevel::Lively => "lively".to_owned(),
+            },
+            concurrency: s.concurrency,
+            user_display_name: s.user_display_name,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageRoleView {
@@ -384,6 +461,7 @@ impl EventSink for FrbEventSink {
 #[flutter_rust_bridge::frb(opaque)]
 pub struct KeveraCore {
     inner: Arc<CoreInner>,
+    moment_runner: Arc<MomentRunner>,
 }
 
 impl KeveraCore {
@@ -392,11 +470,15 @@ impl KeveraCore {
         if path.as_os_str().is_empty() {
             return Err(CoreError::invalid_input("Data directory cannot be empty."));
         }
+        let inner = Arc::new(CoreInner::new_with_debug_tools(
+            Storage::open(path)?,
+            enable_debug_tools,
+        )?);
+        let moment_runner = Arc::new(MomentRunner::new(Arc::clone(&inner)));
+        moment_runner.start();
         Ok(Self {
-            inner: Arc::new(CoreInner::new_with_debug_tools(
-                Storage::open(path)?,
-                enable_debug_tools,
-            )?),
+            inner,
+            moment_runner,
         })
     }
 
@@ -1247,6 +1329,324 @@ impl KeveraCore {
 
     pub fn cleanup_prepared_file(&self, local_path: String) -> Result<(), CoreError> {
         self.inner.cleanup_prepared_file(&local_path)
+    }
+
+    pub fn moment_feed(&self) -> Result<Vec<MomentPostView>, CoreError> {
+        let conn = self.inner.storage.lock()?;
+        let settings = crate::moments::storage::load_settings(&conn)?;
+        crate::moments::storage::get_feed(&conn, &settings.user_display_name)
+    }
+
+    pub fn watch_moments(&self, sink: StreamSink<MomentWatchEvent>) -> Result<(), CoreError> {
+        let (initial_rev, mut rx) = crate::moments::storage::subscribe_watch();
+        let _ = sink.add(MomentWatchEvent { revision: initial_rev });
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                while let Ok(event) = rx.recv().await {
+                    if sink.add(event).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        Ok(())
+    }
+
+    pub fn compose_user_moment(&self, body: String) -> Result<MomentPostView, CoreError> {
+        let trimmed = body.trim();
+        if trimmed.is_empty() {
+            return Err(CoreError::invalid_input("Moment body cannot be empty."));
+        }
+        let now = crate::storage::now_ms()?;
+        let post = MomentPost {
+            id: uuid::Uuid::new_v4().to_string(),
+            author_character_id: None,
+            created_at_ms: now,
+            body: trimmed.to_owned(),
+            image_prompt: None,
+            model: None,
+            prompt_version: "moment-v1".to_owned(),
+        };
+        let conn = self.inner.storage.lock()?;
+        crate::moments::storage::insert_post(&conn, &post)?;
+        let settings = crate::moments::storage::load_settings(&conn)?;
+        Ok(MomentPostView {
+            id: post.id,
+            author: MomentAuthorView::User {
+                name: settings.user_display_name,
+            },
+            created_at_ms: post.created_at_ms,
+            body: post.body,
+            image_prompt: None,
+            model: None,
+            prompt_version: post.prompt_version,
+            likes: Vec::new(),
+            user_liked: false,
+            comments: Vec::new(),
+        })
+    }
+
+    pub fn create_moment_post_job(
+        &self,
+        character_id: String,
+        audience_ids: Vec<String>,
+    ) -> Result<String, CoreError> {
+        let conn = self.inner.storage.lock()?;
+        let settings = crate::moments::storage::load_settings(&conn)?;
+        let (_, model) = crate::moments::engine::resolve_provider(
+            &self.inner,
+            settings.model_preset.as_ref(),
+        )?;
+        let job_id = crate::moments::queue::enqueue_post_job(
+            &conn,
+            &character_id,
+            &audience_ids,
+            &settings,
+            &model,
+        )?;
+        self.moment_runner.notify();
+        Ok(job_id)
+    }
+
+    pub fn invite_moment_reactions(
+        &self,
+        moment_id: String,
+        audience_ids: Vec<String>,
+    ) -> Result<String, CoreError> {
+        let conn = self.inner.storage.lock()?;
+        let settings = crate::moments::storage::load_settings(&conn)?;
+        let (_, model) = crate::moments::engine::resolve_provider(
+            &self.inner,
+            settings.model_preset.as_ref(),
+        )?;
+        let job_id = crate::moments::queue::enqueue_reactions_job(
+            &conn,
+            &moment_id,
+            &audience_ids,
+            &settings,
+            &model,
+        )?;
+        self.moment_runner.notify();
+        Ok(job_id)
+    }
+
+    pub fn add_user_moment_comment(
+        &self,
+        moment_id: String,
+        body: String,
+        reply_to_id: Option<String>,
+    ) -> Result<MomentReactionView, CoreError> {
+        let trimmed = body.trim();
+        if trimmed.is_empty() {
+            return Err(CoreError::invalid_input("Comment body cannot be empty."));
+        }
+        let now = crate::storage::now_ms()?;
+        let rx_id = uuid::Uuid::new_v4().to_string();
+        let reaction = crate::moments::domain::MomentReaction {
+            id: rx_id.clone(),
+            moment_id: moment_id.clone(),
+            author_character_id: None,
+            kind: "comment".to_owned(),
+            body: trimmed.to_owned(),
+            reply_to_id: reply_to_id.clone(),
+            created_at_ms: now,
+        };
+
+        let conn = self.inner.storage.lock()?;
+        crate::moments::storage::insert_reaction(&conn, &reaction)?;
+        let settings = crate::moments::storage::load_settings(&conn)?;
+
+        if settings.auto_reply {
+            if let Ok((_, model)) = crate::moments::engine::resolve_provider(
+                &self.inner,
+                settings.model_preset.as_ref(),
+            ) {
+                let _ = crate::moments::queue::enqueue_replies_job(
+                    &conn,
+                    &moment_id,
+                    &rx_id,
+                    reply_to_id.as_deref(),
+                    &settings,
+                    &model,
+                );
+                self.moment_runner.notify();
+            }
+        }
+
+        let reply_to_author_name = if let Some(target_id) = &reply_to_id {
+            let author_char_id: Option<Option<String>> = conn
+                .query_row(
+                    "SELECT author_character_id FROM moment_reactions WHERE id = ?1",
+                    [target_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            match author_char_id {
+                Some(Some(cid)) => conn
+                    .query_row(
+                        "SELECT name FROM characters WHERE id = ?1",
+                        [cid],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .or_else(|| Some("(已删除)".to_owned())),
+                Some(None) => Some(settings.user_display_name.clone()),
+                None => None,
+            }
+        } else {
+            None
+        };
+
+        Ok(MomentReactionView {
+            id: rx_id,
+            moment_id,
+            author: MomentAuthorView::User {
+                name: settings.user_display_name,
+            },
+            kind: "comment".to_owned(),
+            body: trimmed.to_owned(),
+            reply_to_id,
+            reply_to_author_name,
+            created_at_ms: now,
+        })
+    }
+
+    pub fn toggle_user_moment_like(&self, moment_id: String) -> Result<bool, CoreError> {
+        let conn = self.inner.storage.lock()?;
+        crate::moments::storage::toggle_user_like(&conn, &moment_id)
+    }
+
+    pub fn regenerate_moment_reaction(&self, reaction_id: String) -> Result<String, CoreError> {
+        let conn = self.inner.storage.lock()?;
+        let settings = crate::moments::storage::load_settings(&conn)?;
+        let (_, model) = crate::moments::engine::resolve_provider(
+            &self.inner,
+            settings.model_preset.as_ref(),
+        )?;
+        let job_id = crate::moments::queue::enqueue_regenerate_job(
+            &conn,
+            &reaction_id,
+            &settings,
+            &model,
+        )?;
+        self.moment_runner.notify();
+        Ok(job_id)
+    }
+
+    pub fn start_moment_banter(&self, moment_id: String) -> Result<String, CoreError> {
+        let conn = self.inner.storage.lock()?;
+        let settings = crate::moments::storage::load_settings(&conn)?;
+        let (_, model) = crate::moments::engine::resolve_provider(
+            &self.inner,
+            settings.model_preset.as_ref(),
+        )?;
+        let job_id = crate::moments::queue::enqueue_banter_job(
+            &conn,
+            &moment_id,
+            &settings,
+            &model,
+        )?;
+        self.moment_runner.notify();
+        Ok(job_id)
+    }
+
+    pub fn start_moment_outreach(
+        &self,
+        moment_id: String,
+        character_id: String,
+    ) -> Result<String, CoreError> {
+        let conn = self.inner.storage.lock()?;
+        let settings = crate::moments::storage::load_settings(&conn)?;
+        let (_, model) = crate::moments::engine::resolve_provider(
+            &self.inner,
+            settings.model_preset.as_ref(),
+        )?;
+        let job_id = crate::moments::queue::enqueue_outreach_job(
+            &conn,
+            &moment_id,
+            &character_id,
+            &settings,
+            &model,
+        )?;
+        self.moment_runner.notify();
+        Ok(job_id)
+    }
+
+    pub fn cancel_moment_job(&self, job_id: String) -> Result<bool, CoreError> {
+        self.moment_runner.cancel(&job_id)
+    }
+
+    pub fn retry_moment_job(&self, job_id: String) -> Result<bool, CoreError> {
+        self.moment_runner.retry(&job_id)
+    }
+
+    pub fn list_moment_jobs(&self) -> Result<Vec<MomentJobView>, CoreError> {
+        let conn = self.inner.storage.lock()?;
+        let settings = crate::moments::storage::load_settings(&conn)?;
+        crate::moments::queue::list_jobs(&conn, &settings.user_display_name)
+    }
+
+    pub fn get_moment_settings(&self) -> Result<MomentSettingsView, CoreError> {
+        let conn = self.inner.storage.lock()?;
+        let settings = crate::moments::storage::load_settings(&conn)?;
+        Ok(settings.into())
+    }
+
+    pub fn update_moment_settings(
+        &self,
+        patch_json: String,
+    ) -> Result<MomentSettingsView, CoreError> {
+        let conn = self.inner.storage.lock()?;
+        let mut settings = crate::moments::storage::load_settings(&conn)?;
+
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&patch_json) {
+            if let Some(name) = val.get("user_display_name").and_then(|v| v.as_str()) {
+                settings.user_display_name = name.to_owned();
+            }
+            if let Some(c) = val.get("concurrency").and_then(|v| v.as_u64()) {
+                settings.concurrency = c as u32;
+            }
+            if let Some(b) = val.get("auto_reply").and_then(|v| v.as_bool()) {
+                settings.auto_reply = b;
+            }
+            if let Some(b) = val.get("stagger_enabled").and_then(|v| v.as_bool()) {
+                settings.stagger_enabled = b;
+            }
+            if let Some(b) = val.get("pull_to_post").and_then(|v| v.as_bool()) {
+                settings.pull_to_post = b;
+            }
+            if let Some(s) = val.get("post_prompt").and_then(|v| v.as_str()) {
+                settings.post_prompt = s.to_owned();
+            }
+            if let Some(s) = val.get("comment_prompt").and_then(|v| v.as_str()) {
+                settings.comment_prompt = s.to_owned();
+            }
+            if let Some(s) = val.get("reply_prompt").and_then(|v| v.as_str()) {
+                settings.reply_prompt = s.to_owned();
+            }
+            if let Some(s) = val.get("outreach_prompt").and_then(|v| v.as_str()) {
+                settings.outreach_prompt = s.to_owned();
+            }
+            if let Some(lvl) = val.get("banter_level").and_then(|v| v.as_str()) {
+                settings.banter_level = match lvl {
+                    "off" => BanterLevel::Off,
+                    "lively" => BanterLevel::Lively,
+                    _ => BanterLevel::Normal,
+                };
+            }
+            if let Some(preset_val) = val.get("model_preset") {
+                if preset_val.is_null() {
+                    settings.model_preset = None;
+                } else if let Ok(preset) =
+                    serde_json::from_value::<ProviderPreset>(preset_val.clone())
+                {
+                    settings.model_preset = Some(preset);
+                }
+            }
+        }
+
+        crate::moments::storage::save_settings(&conn, &settings)?;
+        Ok(settings.into())
     }
 }
 

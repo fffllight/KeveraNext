@@ -13,6 +13,7 @@ import 'dart:convert';
 
 import 'error.dart';
 import 'frb_generated.dart';
+import 'moments/domain.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_web.dart';
 
@@ -55,6 +56,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<MomentWatchEvent> dco_decode_StreamSink_moment_watch_event_Sse(
+    dynamic raw,
+  );
+
+  @protected
   String dco_decode_String(dynamic raw);
 
   @protected
@@ -79,6 +85,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CoreError dco_decode_box_autoadd_core_error(dynamic raw);
 
   @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
   PersonaView dco_decode_box_autoadd_persona_view(dynamic raw);
 
   @protected
@@ -86,6 +95,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PromptPresetView dco_decode_box_autoadd_prompt_preset_view(dynamic raw);
+
+  @protected
+  ProviderPresetView dco_decode_box_autoadd_provider_preset_view(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -177,6 +189,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MessageView> dco_decode_list_message_view(dynamic raw);
 
   @protected
+  List<MomentAuthorView> dco_decode_list_moment_author_view(dynamic raw);
+
+  @protected
+  List<MomentJobStepView> dco_decode_list_moment_job_step_view(dynamic raw);
+
+  @protected
+  List<MomentJobView> dco_decode_list_moment_job_view(dynamic raw);
+
+  @protected
+  List<MomentPostView> dco_decode_list_moment_post_view(dynamic raw);
+
+  @protected
+  List<MomentReactionView> dco_decode_list_moment_reaction_view(dynamic raw);
+
+  @protected
   List<PersonaView> dco_decode_list_persona_view(dynamic raw);
 
   @protected
@@ -231,6 +258,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MessageView dco_decode_message_view(dynamic raw);
 
   @protected
+  MomentAuthorView dco_decode_moment_author_view(dynamic raw);
+
+  @protected
+  MomentJobStepView dco_decode_moment_job_step_view(dynamic raw);
+
+  @protected
+  MomentJobView dco_decode_moment_job_view(dynamic raw);
+
+  @protected
+  MomentPostView dco_decode_moment_post_view(dynamic raw);
+
+  @protected
+  MomentReactionView dco_decode_moment_reaction_view(dynamic raw);
+
+  @protected
+  MomentSettingsView dco_decode_moment_settings_view(dynamic raw);
+
+  @protected
+  MomentWatchEvent dco_decode_moment_watch_event(dynamic raw);
+
+  @protected
   MutationImpactView dco_decode_mutation_impact_view(dynamic raw);
 
   @protected
@@ -243,10 +291,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CharacterView? dco_decode_opt_box_autoadd_character_view(dynamic raw);
 
   @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
   PersonaView? dco_decode_opt_box_autoadd_persona_view(dynamic raw);
 
   @protected
   PromptPresetView? dco_decode_opt_box_autoadd_prompt_preset_view(dynamic raw);
+
+  @protected
+  ProviderPresetView? dco_decode_opt_box_autoadd_provider_preset_view(
+    dynamic raw,
+  );
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -296,6 +352,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProviderKindView dco_decode_provider_kind_view(dynamic raw);
+
+  @protected
+  ProviderPresetView dco_decode_provider_preset_view(dynamic raw);
 
   @protected
   ProviderSummaryView dco_decode_provider_summary_view(dynamic raw);
@@ -357,6 +416,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<MomentWatchEvent> sse_decode_StreamSink_moment_watch_event_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
@@ -383,6 +447,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CoreError sse_decode_box_autoadd_core_error(SseDeserializer deserializer);
 
   @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
   PersonaView sse_decode_box_autoadd_persona_view(SseDeserializer deserializer);
 
   @protected
@@ -392,6 +459,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PromptPresetView sse_decode_box_autoadd_prompt_preset_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProviderPresetView sse_decode_box_autoadd_provider_preset_view(
     SseDeserializer deserializer,
   );
 
@@ -507,6 +579,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MessageView> sse_decode_list_message_view(SseDeserializer deserializer);
 
   @protected
+  List<MomentAuthorView> sse_decode_list_moment_author_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MomentJobStepView> sse_decode_list_moment_job_step_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MomentJobView> sse_decode_list_moment_job_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MomentPostView> sse_decode_list_moment_post_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MomentReactionView> sse_decode_list_moment_reaction_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<PersonaView> sse_decode_list_persona_view(SseDeserializer deserializer);
 
   @protected
@@ -573,6 +670,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MessageView sse_decode_message_view(SseDeserializer deserializer);
 
   @protected
+  MomentAuthorView sse_decode_moment_author_view(SseDeserializer deserializer);
+
+  @protected
+  MomentJobStepView sse_decode_moment_job_step_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MomentJobView sse_decode_moment_job_view(SseDeserializer deserializer);
+
+  @protected
+  MomentPostView sse_decode_moment_post_view(SseDeserializer deserializer);
+
+  @protected
+  MomentReactionView sse_decode_moment_reaction_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MomentSettingsView sse_decode_moment_settings_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MomentWatchEvent sse_decode_moment_watch_event(SseDeserializer deserializer);
+
+  @protected
   MutationImpactView sse_decode_mutation_impact_view(
     SseDeserializer deserializer,
   );
@@ -591,12 +715,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
   PersonaView? sse_decode_opt_box_autoadd_persona_view(
     SseDeserializer deserializer,
   );
 
   @protected
   PromptPresetView? sse_decode_opt_box_autoadd_prompt_preset_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProviderPresetView? sse_decode_opt_box_autoadd_provider_preset_view(
     SseDeserializer deserializer,
   );
 
@@ -664,6 +796,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProviderKindView sse_decode_provider_kind_view(SseDeserializer deserializer);
+
+  @protected
+  ProviderPresetView sse_decode_provider_preset_view(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ProviderSummaryView sse_decode_provider_summary_view(
@@ -736,6 +873,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_moment_watch_event_Sse(
+    RustStreamSink<MomentWatchEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
@@ -775,6 +918,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_persona_view(
     PersonaView self,
     SseSerializer serializer,
@@ -789,6 +938,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_prompt_preset_view(
     PromptPresetView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_provider_preset_view(
+    ProviderPresetView self,
     SseSerializer serializer,
   );
 
@@ -931,6 +1086,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_moment_author_view(
+    List<MomentAuthorView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_moment_job_step_view(
+    List<MomentJobStepView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_moment_job_view(
+    List<MomentJobView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_moment_post_view(
+    List<MomentPostView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_moment_reaction_view(
+    List<MomentReactionView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_persona_view(
     List<PersonaView> self,
     SseSerializer serializer,
@@ -1018,6 +1203,45 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_message_view(MessageView self, SseSerializer serializer);
 
   @protected
+  void sse_encode_moment_author_view(
+    MomentAuthorView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_moment_job_step_view(
+    MomentJobStepView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_moment_job_view(MomentJobView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_moment_post_view(
+    MomentPostView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_moment_reaction_view(
+    MomentReactionView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_moment_settings_view(
+    MomentSettingsView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_moment_watch_event(
+    MomentWatchEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_mutation_impact_view(
     MutationImpactView self,
     SseSerializer serializer,
@@ -1039,6 +1263,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_persona_view(
     PersonaView? self,
     SseSerializer serializer,
@@ -1047,6 +1277,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_prompt_preset_view(
     PromptPresetView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_provider_preset_view(
+    ProviderPresetView? self,
     SseSerializer serializer,
   );
 
@@ -1128,6 +1364,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_provider_kind_view(
     ProviderKindView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_provider_preset_view(
+    ProviderPresetView self,
     SseSerializer serializer,
   );
 

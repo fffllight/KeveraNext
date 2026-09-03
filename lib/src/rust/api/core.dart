@@ -5,6 +5,7 @@
 
 import '../error.dart';
 import '../frb_generated.dart';
+import '../moments/domain.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
@@ -12,7 +13,7 @@ part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `message_to_view`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
@@ -33,6 +34,12 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<String> triggers,
   });
 
+  Future<MomentReactionView> addUserMomentComment({
+    required String momentId,
+    required String body,
+    String? replyToId,
+  });
+
   Future<List<AlbumBucketView>> albumBuckets();
 
   Future<List<AlbumPhotoView>> albumPhotos({String? characterId});
@@ -43,7 +50,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<bool> cancelGeneration({required String generationId});
 
+  Future<bool> cancelMomentJob({required String jobId});
+
   Future<void> cleanupPreparedFile({required String localPath});
+
+  Future<MomentPostView> composeUserMoment({required String body});
 
   Future<ProviderSummaryView> configureGemini({
     required String apiKey,
@@ -89,6 +100,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     String? characterId,
     String? personaId,
     String? promptPresetId,
+  });
+
+  Future<String> createMomentPostJob({
+    required String characterId,
+    required List<String> audienceIds,
   });
 
   Future<PersonaView> createPersona({
@@ -152,6 +168,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<CharacterView?> getCharacter({required String id});
 
+  Future<MomentSettingsView> getMomentSettings();
+
   Future<PersonaView?> getPersona({required String id});
 
   Future<PromptPresetView?> getPromptPreset({required String id});
@@ -173,6 +191,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     String? fromMessageId,
   });
 
+  Future<String> inviteMomentReactions({
+    required String momentId,
+    required List<String> audienceIds,
+  });
+
   Future<List<CharacterView>> listCharacters();
 
   Future<List<ConversationSummaryView>> listConversationSummaries({
@@ -180,6 +203,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
   });
 
   Future<List<ConversationView>> listConversations();
+
+  Future<List<MomentJobView>> listMomentJobs();
 
   Future<List<PersonaView>> listPersonas();
 
@@ -194,6 +219,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<List<MessageView>> loadMessages({required String conversationId});
 
   Future<McpStatusView> mcpStatus();
+
+  Future<List<MomentPostView>> momentFeed();
 
   static Future<KeveraCore> open({
     required String dataDirectory,
@@ -224,6 +251,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String assistantMessageId,
   });
 
+  Future<String> regenerateMomentReaction({required String reactionId});
+
   Future<void> renameConversation({
     required String conversationId,
     required String title,
@@ -243,6 +272,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String conversationId,
     required String assistantMessageId,
   });
+
+  Future<bool> retryMomentJob({required String jobId});
 
   Future<int> scanUnmaterializedToolImages();
 
@@ -277,12 +308,21 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required bool pinned,
   });
 
+  Future<String> startMomentBanter({required String momentId});
+
+  Future<String> startMomentOutreach({
+    required String momentId,
+    required String characterId,
+  });
+
   Future<PromptPresetView> toggleLayoutEntry({
     required String presetId,
     required LayoutEntryKindView entryKind,
     required String entryId,
     required bool enabled,
   });
+
+  Future<bool> toggleUserMomentLike({required String momentId});
 
   Future<void> truncateConversationAfter({
     required String conversationId,
@@ -330,6 +370,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<String> triggers,
   });
 
+  Future<MomentSettingsView> updateMomentSettings({required String patchJson});
+
   Future<PersonaView> updatePersona({
     required String id,
     required String name,
@@ -342,6 +384,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
   });
 
   Future<ProviderSummaryView> useMockProvider();
+
+  Stream<MomentWatchEvent> watchMoments();
 }
 
 class AlbumBucketView {
@@ -917,6 +961,65 @@ class MessageView {
           createdAtMs == other.createdAtMs;
 }
 
+class MomentSettingsView {
+  final ProviderPresetView? modelPreset;
+  final String postPrompt;
+  final String commentPrompt;
+  final String replyPrompt;
+  final String outreachPrompt;
+  final bool autoReply;
+  final bool staggerEnabled;
+  final bool pullToPost;
+  final String banterLevel;
+  final int concurrency;
+  final String userDisplayName;
+
+  const MomentSettingsView({
+    this.modelPreset,
+    required this.postPrompt,
+    required this.commentPrompt,
+    required this.replyPrompt,
+    required this.outreachPrompt,
+    required this.autoReply,
+    required this.staggerEnabled,
+    required this.pullToPost,
+    required this.banterLevel,
+    required this.concurrency,
+    required this.userDisplayName,
+  });
+
+  @override
+  int get hashCode =>
+      modelPreset.hashCode ^
+      postPrompt.hashCode ^
+      commentPrompt.hashCode ^
+      replyPrompt.hashCode ^
+      outreachPrompt.hashCode ^
+      autoReply.hashCode ^
+      staggerEnabled.hashCode ^
+      pullToPost.hashCode ^
+      banterLevel.hashCode ^
+      concurrency.hashCode ^
+      userDisplayName.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MomentSettingsView &&
+          runtimeType == other.runtimeType &&
+          modelPreset == other.modelPreset &&
+          postPrompt == other.postPrompt &&
+          commentPrompt == other.commentPrompt &&
+          replyPrompt == other.replyPrompt &&
+          outreachPrompt == other.outreachPrompt &&
+          autoReply == other.autoReply &&
+          staggerEnabled == other.staggerEnabled &&
+          pullToPost == other.pullToPost &&
+          banterLevel == other.banterLevel &&
+          concurrency == other.concurrency &&
+          userDisplayName == other.userDisplayName;
+}
+
 class MutationImpactView {
   final bool hasToolActivity;
 
@@ -1214,6 +1317,34 @@ class PromptPresetView {
 }
 
 enum ProviderKindView { mock, openAiCompatible, gemini }
+
+class ProviderPresetView {
+  final String kind;
+  final String? baseUrl;
+  final String apiKey;
+  final String model;
+
+  const ProviderPresetView({
+    required this.kind,
+    this.baseUrl,
+    required this.apiKey,
+    required this.model,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^ baseUrl.hashCode ^ apiKey.hashCode ^ model.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProviderPresetView &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          baseUrl == other.baseUrl &&
+          apiKey == other.apiKey &&
+          model == other.model;
+}
 
 class ProviderSummaryView {
   final ProviderKindView kind;

@@ -907,9 +907,11 @@ impl MomentRunner {
 
     pub fn start(self: &Arc<Self>) {
         let this = Arc::clone(self);
-        tokio::spawn(async move {
-            this.run_loop().await;
-        });
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                this.run_loop().await;
+            });
+        }
     }
 
     pub fn stop(&self) {
