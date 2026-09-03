@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:kevera_next/conversation_list_page.dart';
 import 'package:kevera_next/conversation_profile_dialog.dart';
+import 'package:kevera_next/document_platform_bridge.dart';
 import 'package:kevera_next/frame_event_coalescer.dart';
 import 'package:kevera_next/generation_platform_bridge.dart';
 import 'package:kevera_next/generation_presentation.dart';
@@ -920,6 +921,95 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _exportConversation() async {
+    final conversation = _conversation;
+    if (conversation == null) return;
+
+    final format = await showDialog<ExportFormatView>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Export conversation'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () =>
+                Navigator.of(context).pop(ExportFormatView.markdown),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.description_outlined),
+                  SizedBox(width: 12),
+                  Text('Markdown (.md)'),
+                ],
+              ),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop(ExportFormatView.json),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.data_object_outlined),
+                  SizedBox(width: 12),
+                  Text('JSON (.json)'),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (format == null || !mounted) return;
+
+    PreparedExportView? prepared;
+    try {
+      prepared = await widget.core.prepareConversationExport(
+        conversationId: conversation.id,
+        format: format,
+      );
+
+      final saved = await DocumentPlatformBridge.instance.saveDocument(
+        sourcePath: prepared.localPath,
+        suggestedName: prepared.suggestedFilename,
+        mimeType: prepared.mimeType,
+      );
+
+      if (saved && mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Conversation exported')));
+      }
+    } on CoreError catch (e) {
+      if (!mounted) return;
+      if (e.kind == CoreErrorKind.conversationBusy) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('A generation is running. Stop it before exporting.'),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not export conversation: ${e.userMessage}'),
+          ),
+        );
+      }
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not export conversation: $e')),
+      );
+    } finally {
+      if (prepared != null) {
+        unawaited(
+          widget.core.cleanupPreparedFile(localPath: prepared.localPath),
+        );
+      }
+    }
+  }
+
   Future<void> _showConversationProfile() async {
     final conversation = _conversation;
     if (conversation == null) {
@@ -1206,6 +1296,28 @@ class _ChatPageState extends State<ChatPage> {
               ],
             ],
             icon: const Icon(Icons.chat_bubble_outline),
+          ),
+          PopupMenuButton<String>(
+            enabled: !_generating && !_loading && _conversation != null,
+            tooltip: 'More options',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (value) {
+              if (value == '__export__') {
+                unawaited(_exportConversation());
+              }
+            },
+            itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: '__export__',
+                child: Row(
+                  children: [
+                    Icon(Icons.ios_share, size: 18),
+                    SizedBox(width: 8),
+                    Text('Export'),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
