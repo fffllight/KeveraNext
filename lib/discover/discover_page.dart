@@ -1,0 +1,75 @@
+import 'package:flutter/material.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
+class DiscoverPage extends StatelessWidget {
+  const DiscoverPage({super.key});
+
+  void _showComingSoon(BuildContext context, String feature) {
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$feature will be available in a future update.'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: const KeAppBar(
+        title: 'Discover',
+        automaticallyImplyLeading: false,
+      ),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          0,
+          MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12,
+          0,
+          tokens.sizes.tabHeight + 32,
+        ),
+        children: [
+          KeListGroup(
+            header: 'Social & Media',
+            children: [
+              KeListRow(
+                leading: Icon(
+                  Icons.bubble_chart_outlined,
+                  color: tokens.colors.accent,
+                ),
+                title: 'Moments (朋友圈)',
+                subtitle: 'Character updates and shared stories',
+                trailing: Text(
+                  'Coming soon',
+                  style: tokens.typography.caption.copyWith(
+                    color: tokens.colors.textTertiary,
+                  ),
+                ),
+                onTap: () => _showComingSoon(context, 'Moments (朋友圈)'),
+              ),
+              KeListRow(
+                leading: Icon(
+                  Icons.photo_library_outlined,
+                  color: tokens.colors.accent,
+                ),
+                title: 'Gallery (相册)',
+                subtitle: 'Character visual assets & generated images',
+                trailing: Text(
+                  'Coming soon',
+                  style: tokens.typography.caption.copyWith(
+                    color: tokens.colors.textTertiary,
+                  ),
+                ),
+                onTap: () => _showComingSoon(context, 'Gallery (相册)'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

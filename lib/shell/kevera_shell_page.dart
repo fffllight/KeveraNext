@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:kevera_next/conversations/conversation_list_page.dart';
+import 'package:kevera_next/discover/discover_page.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
-import 'package:kevera_next/search/local_search_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/settings_page.dart';
 import 'package:kevera_next/shell/ke_tab_bar.dart';
@@ -38,10 +38,7 @@ class _KeveraShellPageState extends State<KeveraShellPage> {
             credentialStore: widget.credentialStore,
           ),
           RpLibraryPage(core: widget.core),
-          LocalSearchPage(
-            core: widget.core,
-            credentialStore: widget.credentialStore,
-          ),
+          const DiscoverPage(),
           SettingsPage(
             core: widget.core,
             credentialStore: widget.credentialStore,
@@ -62,9 +59,9 @@ class _KeveraShellPageState extends State<KeveraShellPage> {
             selectedIcon: Icons.auto_stories,
           ),
           KeTabItem(
-            label: 'Search',
-            icon: Icons.search_outlined,
-            selectedIcon: Icons.search,
+            label: 'Discover',
+            icon: Icons.explore_outlined,
+            selectedIcon: Icons.explore,
           ),
           KeTabItem(
             label: 'Settings',
