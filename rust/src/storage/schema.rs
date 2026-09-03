@@ -41,6 +41,8 @@ pub fn init_database(connection: &mut Connection) -> Result<(), CoreError> {
                status TEXT NOT NULL,
                position INTEGER NOT NULL,
                created_at_ms INTEGER NOT NULL,
+               variant_group_id TEXT,
+               variant_active INTEGER NOT NULL DEFAULT 1,
                UNIQUE(conversation_id, position)
              );
              CREATE TABLE IF NOT EXISTS message_parts (
@@ -52,8 +54,9 @@ pub fn init_database(connection: &mut Connection) -> Result<(), CoreError> {
              CREATE TABLE IF NOT EXISTS generations (
                id TEXT PRIMARY KEY,
                conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-               user_message_id TEXT NOT NULL REFERENCES messages(id),
-               assistant_message_id TEXT NOT NULL REFERENCES messages(id),
+               user_message_id TEXT REFERENCES messages(id),
+               assistant_message_id TEXT REFERENCES messages(id),
+               kind TEXT NOT NULL DEFAULT 'normal',
                provider TEXT NOT NULL,
                status TEXT NOT NULL,
                error_kind TEXT,
@@ -194,6 +197,79 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
             "ALTER TABLE mcp_config ADD COLUMN allow_insecure_http INTEGER NOT NULL DEFAULT 0",
             [],
         )?;
+    }
+
+    // Phase 17: swipe variant bookkeeping on messages (probe-style idempotent ALTERs).
+    let mut msg_stmt = connection.prepare("PRAGMA table_info(messages)")?;
+    let msg_cols = msg_stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<HashSet<String>, _>>()?;
+    drop(msg_stmt);
+
+    if !msg_cols.contains("variant_group_id") {
+        connection.execute(
+            "ALTER TABLE messages ADD COLUMN variant_group_id TEXT NULL",
+            [],
+        )?;
+    }
+    if !msg_cols.contains("variant_active") {
+        connection.execute(
+            "ALTER TABLE messages ADD COLUMN variant_active INTEGER NOT NULL DEFAULT 1",
+            [],
+        )?;
+    }
+
+    // Phase 17: generation kinds (normal / continue / impersonate) with nullable
+    // user/assistant message references. The NOT NULL + FK constraints cannot be
+    // relaxed via ALTER, so legacy tables are rebuilt once (detected by a missing
+    // `kind` column). FK enforcement is toggled outside a transaction around the
+    // rebuild; tool_runs rows keep their generation_id values across the rename.
+    let mut gen_stmt = connection.prepare("PRAGMA table_info(generations)")?;
+    let gen_cols = gen_stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<HashSet<String>, _>>()?;
+    drop(gen_stmt);
+
+    if !gen_cols.contains("kind") {
+        connection.execute_batch("PRAGMA foreign_keys = OFF;")?;
+        let mut rebuild = || -> Result<(), CoreError> {
+            let tx = connection.transaction()?;
+            tx.execute(
+                "CREATE TABLE generations_phase17 (
+                   id TEXT PRIMARY KEY,
+                   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                   user_message_id TEXT REFERENCES messages(id),
+                   assistant_message_id TEXT REFERENCES messages(id),
+                   kind TEXT NOT NULL DEFAULT 'normal',
+                   provider TEXT NOT NULL,
+                   status TEXT NOT NULL,
+                   error_kind TEXT,
+                   error_user_message TEXT,
+                   error_debug_context TEXT,
+                   created_at_ms INTEGER NOT NULL,
+                   updated_at_ms INTEGER NOT NULL
+                 )",
+                [],
+            )?;
+            tx.execute(
+                "INSERT INTO generations_phase17(
+                   id, conversation_id, user_message_id, assistant_message_id, kind,
+                   provider, status, error_kind, error_user_message, error_debug_context,
+                   created_at_ms, updated_at_ms
+                 )
+                 SELECT id, conversation_id, user_message_id, assistant_message_id, 'normal',
+                        provider, status, error_kind, error_user_message, error_debug_context,
+                        created_at_ms, updated_at_ms
+                 FROM generations",
+                [],
+            )?;
+            tx.execute("DROP TABLE generations", [])?;
+            tx.execute("ALTER TABLE generations_phase17 RENAME TO generations", [])?;
+            tx.commit()?;
+            Ok(())
+        };
+        rebuild()?;
+        connection.execute_batch("PRAGMA foreign_keys = ON;")?;
     }
 
     let mut char_stmt = connection.prepare("PRAGMA table_info(characters)")?;

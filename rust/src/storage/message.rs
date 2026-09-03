@@ -7,12 +7,15 @@ use crate::{
 };
 
 impl Storage {
+    /// Loads the visible transcript: all messages with inactive swipe variants
+    /// filtered out (`variant_group_id IS NULL OR variant_active = 1`).
     pub fn load_messages(&self, conversation_id: &str) -> Result<Vec<Message>, CoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(
             "SELECT id, generation_id, role, status, created_at_ms
              FROM messages
              WHERE conversation_id = ?1
+               AND (variant_group_id IS NULL OR variant_active = 1)
              ORDER BY position ASC",
         )?;
         let rows = statement.query_map([conversation_id], |row| {

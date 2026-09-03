@@ -83,7 +83,7 @@
 | 变体建模 | 同组多 assistant 消息行（独立 parts/续体/工具/搜索生命周期） | message 行内 JSON variants 数组 | 消息行内嵌=所有生命周期消费者都要改；独立行零成本继承 durable generation 全套语义 |
 | 浏览切换 | 不截断，可见转录=上下文真相 | 切换时截断下游 | ST 同构；截断式切换毁存档且不可逆 |
 | 新 swipe 生成 | 截断组尾之后（因果一致） | 保留下游 | 与既有 edit/regenerate 因果语义一致；变体文本本就未参与下游生成的因果链 |
-| impersonate 无消息行 | `assistant_message_id=''` sentinel | NULL+重建 generations 表 / draft 消息行 | SQLite 改约束须重建表（FK 套路风险大）；draft 行污染消息管线；空串+kind 感知分支+测试锚定，改动最小 |
+| impersonate 无消息行 | `generations` 重建：`user_message_id`/`assistant_message_id` 放宽为 NULL + `kind` 列 | 空串 sentinel / draft 消息行 | 原表两列 `NOT NULL REFERENCES messages(id)`，且 backup 恢复跑 `foreign_key_check`——空串违反 FK；draft 行污染全部消息消费者；SQLite 重建表一次性迁移（列探测幂等，FK off→copy→drop→rename→FK on）最干净 |
 | continue 失败回滚 | status 回 complete、不写 Error part | 按普通失败写 Error | 流式期间 parts 不动→原文完好，Error part 会覆盖原文；错误信息在 generation 行+事件已足够 |
 | continue 指令形态 | 合成 user 指令作为 current turn | 纯 assistant 尾续写（无指令） | 合成指令复用既有 current-turn 管线（布局/trigger/预算全覆盖）；纯尾续写在部分模型上会开新话题而非接续 |
 | swipe 的 kind | normal（变体记账在 messages 层） | 独立 'swipe' kind | 生成行为与 regenerate 完全同构，无需第三条管线 |

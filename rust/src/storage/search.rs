@@ -451,10 +451,13 @@ pub(crate) fn rebuild_search_index_in_tx(tx: &Transaction<'_>) -> Result<(), Cor
         }
     }
 
-    // 2. Backfill messages
+    // 2. Backfill messages (visible transcript only; inactive swipe variants
+    //    are not searchable)
     {
         let mut stmt = tx.prepare(
-            "SELECT id, conversation_id, role, status FROM messages ORDER BY position ASC",
+            "SELECT id, conversation_id, role, status FROM messages
+             WHERE variant_group_id IS NULL OR variant_active = 1
+             ORDER BY position ASC",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((

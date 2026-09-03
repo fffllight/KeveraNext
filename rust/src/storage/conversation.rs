@@ -216,7 +216,10 @@ impl Storage {
              LEFT JOIN personas p ON p.id = c.persona_id
              LEFT JOIN prompt_presets pr ON pr.id = c.prompt_preset_id
              LEFT JOIN messages lm ON lm.id = (
-                 SELECT id FROM messages WHERE conversation_id = c.id ORDER BY position DESC LIMIT 1
+                 SELECT id FROM messages
+                 WHERE conversation_id = c.id
+                   AND (variant_group_id IS NULL OR variant_active = 1)
+                 ORDER BY position DESC LIMIT 1
              )
              WHERE c.is_archived = ?1
              ORDER BY c.is_pinned DESC, c.last_activity_at_ms DESC, c.created_at_ms DESC, c.id ASC",
@@ -457,6 +460,7 @@ impl Storage {
             "SELECT id, generation_id, role, status, created_at_ms
              FROM messages
              WHERE conversation_id = ?1
+               AND (variant_group_id IS NULL OR variant_active = 1)
              ORDER BY position ASC",
         )?;
         let msg_rows = msg_stmt.query_map([conversation_id], |row| {

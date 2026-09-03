@@ -28,6 +28,7 @@ impl Storage {
              FROM provider_continuations pc
              JOIN messages m ON m.id = pc.owner_message_id
              WHERE m.conversation_id = ?1 AND pc.provider = ?2
+               AND (m.variant_group_id IS NULL OR m.variant_active = 1)
              ORDER BY m.position ASC",
         )?;
         let rows = statement.query_map(params![conversation_id, provider], |row| {
