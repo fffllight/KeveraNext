@@ -266,6 +266,7 @@ impl Storage {
             Some(StartedGeneration {
                 generation_id: new_generation_id,
                 assistant_message_id,
+                user_message_id: Some(user_message_id.to_owned()),
             })
         } else {
             transaction.execute(
@@ -405,6 +406,7 @@ impl Storage {
         Ok(StartedGeneration {
             generation_id: new_generation_id,
             assistant_message_id: new_assistant_message_id,
+            user_message_id: Some(user_message_id),
         })
     }
 

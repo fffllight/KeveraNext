@@ -13,6 +13,7 @@ use crate::{
 pub struct StartedGeneration {
     pub generation_id: String,
     pub assistant_message_id: String,
+    pub user_message_id: Option<String>,
 }
 
 impl Storage {
@@ -165,6 +166,7 @@ impl Storage {
         Ok(StartedGeneration {
             generation_id,
             assistant_message_id,
+            user_message_id: Some(user_message_id),
         })
     }
 

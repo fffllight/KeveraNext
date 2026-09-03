@@ -52,6 +52,7 @@ pub struct CoreInner {
     mcp_client: McpClient,
     provider: Mutex<ActiveProvider>,
     generation_state: Mutex<GenerationState>,
+    prompt_budget: Mutex<Option<crate::prompt::budget::PromptBudgetSpec>>,
 }
 
 struct GenerationState {
@@ -155,7 +156,46 @@ impl CoreInner {
                 tool_runtime_mutation_active: false,
                 storage_degraded: None,
             }),
+            prompt_budget: Mutex::new(None),
         })
+    }
+
+    pub fn configure_prompt_budget(
+        &self,
+        context_window_tokens: Option<u64>,
+        response_reserve_tokens: Option<u64>,
+    ) -> Result<(), CoreError> {
+        let spec = match (context_window_tokens, response_reserve_tokens) {
+            (Some(window), Some(reserve)) => {
+                let spec = crate::prompt::budget::PromptBudgetSpec {
+                    context_window_tokens: window,
+                    response_reserve_tokens: reserve,
+                };
+                spec.validate()?;
+                Some(spec)
+            }
+            (None, None) => None,
+            _ => {
+                return Err(CoreError::invalid_input(
+                    "Both context window and response reserve must be set together, or both unset.",
+                ));
+            }
+        };
+        let mut guard = self
+            .prompt_budget
+            .lock()
+            .map_err(|_| CoreError::internal("prompt budget lock poisoned"))?;
+        *guard = spec;
+        Ok(())
+    }
+
+    pub fn get_prompt_budget(
+        &self,
+    ) -> Result<Option<crate::prompt::budget::PromptBudgetSpec>, CoreError> {
+        self.prompt_budget
+            .lock()
+            .map(|guard| *guard)
+            .map_err(|_| CoreError::internal("prompt budget lock poisoned"))
     }
 
     pub fn provider_summary(&self) -> Result<ProviderSummary, CoreError> {
@@ -355,6 +395,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "normal",
         )
     }
 
@@ -476,6 +517,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "edit_regenerate",
         )
     }
 
@@ -511,6 +553,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "regenerate",
         )
     }
 
@@ -546,6 +589,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "regenerate",
         )
     }
 
@@ -579,14 +623,21 @@ impl CoreInner {
         provider_model: String,
         sink: Arc<dyn EventSink>,
         reservation: ConversationReservation,
+        generation_kind: &'static str,
     ) -> Result<String, CoreError> {
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
+        let user_message_id = started.user_message_id.clone();
         let prepared = (|| {
             let continuations = self
                 .storage
                 .load_provider_continuations(&conversation_id, provider_name)?;
-            let prompt = self.assemble_prompt(&conversation_id, "", None)?;
+            let prompt = self.assemble_prompt(
+                &conversation_id,
+                "",
+                user_message_id.as_deref(),
+                generation_kind,
+            )?;
             Ok::<_, CoreError>((continuations, prompt))
         })();
         let (continuations, prompt) = match prepared {
@@ -697,7 +748,7 @@ impl CoreInner {
         conversation_id: &str,
         current_user_input: &str,
     ) -> Result<Vec<PromptInspectionEntry>, CoreError> {
-        self.assemble_prompt(conversation_id, current_user_input.trim(), None)
+        self.assemble_prompt(conversation_id, current_user_input.trim(), None, "normal")
             .map(|assembly| assembly.inspection)
     }
 
@@ -716,17 +767,134 @@ impl CoreInner {
         conversation_id: &str,
         current_user_input: &str,
         current_user_message_id: Option<&str>,
+        _generation_kind: &str,
     ) -> Result<PromptAssembly, CoreError> {
         let configuration = self.storage.resolve_prompt_configuration(conversation_id)?;
         let messages = self.storage.load_messages(conversation_id)?;
-        let projected = ContextProjection::project(messages, current_user_message_id)?;
-        Ok(PromptAssembler::assemble(
-            &configuration,
-            projected,
-            current_user_input,
-        ))
+        let projected = ContextProjection::project(messages, None)?;
+        let budget = self.get_prompt_budget()?;
+
+        match budget {
+            None => Ok(PromptAssembler::assemble(
+                &configuration,
+                projected,
+                current_user_input,
+            )),
+            Some(spec) => {
+                let (mandatory_tokens, history_messages, current_turn_msg) =
+                    calculate_mandatory_and_split_history(
+                        &configuration,
+                        projected.messages,
+                        current_user_input,
+                        current_user_message_id,
+                    );
+                let total_needed = spec
+                    .response_reserve_tokens
+                    .saturating_add(mandatory_tokens);
+                if spec.context_window_tokens < total_needed {
+                    return Err(CoreError::prompt_budget_exceeded(format!(
+                        "Context window {} < mandatory {} + reserve {}",
+                        spec.context_window_tokens, mandatory_tokens, spec.response_reserve_tokens
+                    )));
+                }
+                let remaining = spec.context_window_tokens - total_needed;
+                let budgeted = crate::prompt::budget::select_history_within_budget(
+                    &history_messages,
+                    remaining,
+                );
+                let mut final_messages = budgeted.kept;
+                if let Some(current_msg) = current_turn_msg {
+                    final_messages.push(current_msg);
+                }
+                Ok(PromptAssembler::assemble(
+                    &configuration,
+                    crate::context_projection::ProjectedConversation {
+                        messages: final_messages,
+                    },
+                    current_user_input,
+                ))
+            }
+        }
+    }
+}
+
+fn calculate_mandatory_and_split_history(
+    configuration: &crate::prompt::PromptConfiguration,
+    messages: Vec<crate::provider::CanonicalMessage>,
+    current_user_input: &str,
+    current_user_message_id: Option<&str>,
+) -> (
+    u64,
+    Vec<crate::provider::CanonicalMessage>,
+    Option<crate::provider::CanonicalMessage>,
+) {
+    use crate::prompt::estimator::{
+        estimate_canonical_message_tokens, estimate_plain_block_tokens, estimate_text_tokens,
+    };
+
+    let mut mandatory = 0u64;
+
+    mandatory += estimate_plain_block_tokens(&configuration.system_prompt);
+
+    if let Some(character) = &configuration.character {
+        mandatory += estimate_plain_block_tokens(&character.definition);
     }
 
+    if let Some(persona) = &configuration.persona {
+        mandatory += estimate_plain_block_tokens(&persona.content);
+    }
+
+    mandatory += estimate_plain_block_tokens(&configuration.scenario);
+
+    for module in &configuration.custom_modules {
+        if module.enabled {
+            mandatory += estimate_plain_block_tokens(&module.content);
+        }
+    }
+
+    for turn in &configuration.example_dialogue {
+        if !turn.content.trim().is_empty() {
+            mandatory += estimate_text_tokens(&turn.content)
+                + crate::prompt::estimator::MESSAGE_OVERHEAD_TOKENS;
+        }
+    }
+
+    if !current_user_input.trim().is_empty() {
+        mandatory += estimate_text_tokens(current_user_input.trim())
+            + crate::prompt::estimator::MESSAGE_OVERHEAD_TOKENS;
+        (mandatory, messages, None)
+    } else {
+        let mut history = messages;
+        let current_msg = if let Some(target_id) = current_user_message_id {
+            if let Some(pos) = history
+                .iter()
+                .position(|m| m.source_message_id.as_deref() == Some(target_id))
+            {
+                Some(history.remove(pos))
+            } else if history.last().map(|m| m.role)
+                == Some(crate::provider::CanonicalMessageRole::User)
+            {
+                history.pop()
+            } else {
+                None
+            }
+        } else if history.last().map(|m| m.role)
+            == Some(crate::provider::CanonicalMessageRole::User)
+        {
+            history.pop()
+        } else {
+            None
+        };
+
+        if let Some(ref msg) = current_msg {
+            mandatory += estimate_canonical_message_tokens(msg);
+        }
+
+        (mandatory, history, current_msg)
+    }
+}
+
+impl CoreInner {
     pub fn update_conversation_profile(
         &self,
         conversation_id: &str,
@@ -1944,7 +2112,7 @@ mod tests {
             .unwrap();
 
         let assembly = core
-            .assemble_prompt(&conversation_id, "current user", None)
+            .assemble_prompt(&conversation_id, "current user", None, "normal")
             .unwrap();
         let rendered = assembly
             .inspection
@@ -1972,7 +2140,7 @@ mod tests {
     fn provider_switch_does_not_change_prompt_assembly() {
         let (_directory, core, conversation_id) = test_core();
         let mock = core
-            .assemble_prompt(&conversation_id, "same input", None)
+            .assemble_prompt(&conversation_id, "same input", None, "normal")
             .unwrap()
             .messages;
         core.configure_open_ai_compatible(
@@ -1983,13 +2151,13 @@ mod tests {
         )
         .unwrap();
         let openai = core
-            .assemble_prompt(&conversation_id, "same input", None)
+            .assemble_prompt(&conversation_id, "same input", None, "normal")
             .unwrap()
             .messages;
         core.configure_gemini("test-secret".to_owned(), "gemini-model".to_owned())
             .unwrap();
         let gemini = core
-            .assemble_prompt(&conversation_id, "same input", None)
+            .assemble_prompt(&conversation_id, "same input", None, "normal")
             .unwrap()
             .messages;
 
@@ -5012,5 +5180,72 @@ mod tests {
             .configure_mcp(true, "http://example.com/mcp".to_owned(), true)
             .await;
         assert!(ok_mcp.is_ok());
+    }
+
+    #[tokio::test]
+    async fn prompt_budget_configuration_and_truncation_in_generation() {
+        let (_directory, core, conversation_id) = test_core();
+
+        // 1. Validation tests
+        assert!(core.configure_prompt_budget(Some(0), Some(10)).is_err());
+        assert!(core.configure_prompt_budget(Some(100), Some(100)).is_err());
+        assert!(core.configure_prompt_budget(Some(100), Some(200)).is_err());
+        assert!(core.configure_prompt_budget(Some(100), None).is_err());
+
+        // 2. Generation without budget sends all history
+        let s1 = core
+            .storage
+            .start_generation(&conversation_id, "msg1", &[], "mock")
+            .unwrap();
+        core.storage
+            .finish_generation(
+                &s1.generation_id,
+                &s1.assistant_message_id,
+                GenerationStatus::Completed,
+                &[MessagePart::Text {
+                    text: "reply1".to_owned(),
+                }],
+                None,
+            )
+            .unwrap();
+
+        let _s2 = core
+            .storage
+            .start_generation(&conversation_id, "msg2", &[], "mock")
+            .unwrap();
+
+        let full_assembly = core
+            .assemble_prompt(&conversation_id, "", None, "normal")
+            .unwrap();
+        let full_count = full_assembly.messages.len();
+
+        // 3. Configure a tight budget that truncates oldest message
+        let sys_tokens =
+            crate::prompt::estimator::estimate_plain_block_tokens("You are a helpful assistant.");
+        let cur_tokens = crate::prompt::estimator::estimate_text_tokens("msg2") + 4;
+        let mandatory = sys_tokens + cur_tokens;
+
+        core.configure_prompt_budget(Some(mandatory + 10 + 2), Some(10))
+            .unwrap();
+        let truncated_assembly = core
+            .assemble_prompt(&conversation_id, "", None, "normal")
+            .unwrap();
+        assert!(truncated_assembly.messages.len() < full_count);
+
+        // 4. Over-budget mandatory fails generation
+        core.configure_prompt_budget(Some(mandatory + 10 - 1), Some(10))
+            .unwrap();
+        let err = core.assemble_prompt(&conversation_id, "", None, "normal");
+        assert!(err.is_err());
+        let err = err.unwrap_err();
+        assert_eq!(err.kind, CoreErrorKind::InvalidInput);
+        assert!(err.user_message.contains("超出上下文预算"));
+
+        // 5. Unset budget restores full history
+        core.configure_prompt_budget(None, None).unwrap();
+        let restored_assembly = core
+            .assemble_prompt(&conversation_id, "", None, "normal")
+            .unwrap();
+        assert_eq!(restored_assembly.messages.len(), full_count);
     }
 }
