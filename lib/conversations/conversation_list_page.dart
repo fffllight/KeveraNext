@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/chat_page.dart';
-import 'package:kevera_next/conversations/archived_conversations_page.dart';
-import 'package:kevera_next/conversations/backup_restore_dialogs.dart';
 import 'package:kevera_next/conversations/conversation_dialogs.dart';
 import 'package:kevera_next/conversations/conversation_row.dart';
 import 'package:kevera_next/search/local_search_page.dart';
@@ -90,20 +88,6 @@ class _ConversationListPageState extends State<ConversationListPage> {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => LocalSearchPage(
-          core: widget.core,
-          credentialStore: widget.credentialStore,
-        ),
-      ),
-    );
-    if (mounted) {
-      await _loadSummaries();
-    }
-  }
-
-  Future<void> _openArchived() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ArchivedConversationsPage(
           core: widget.core,
           credentialStore: widget.credentialStore,
         ),
@@ -220,68 +204,13 @@ class _ConversationListPageState extends State<ConversationListPage> {
             icon: const Icon(Icons.search),
           ),
           IconButton(
-            tooltip: 'Archived chats',
-            onPressed: _openArchived,
-            icon: const Icon(Icons.archive_outlined),
-          ),
-          PopupMenuButton<String>(
-            tooltip: 'Backup and restore',
-            icon: const Icon(Icons.settings_backup_restore_outlined),
-            onSelected: (value) {
-              if (value == '__backup__') {
-                unawaited(
-                  handleBackupDialog(
-                    context: context,
-                    core: widget.core,
-                    onMessage: _showSnackbar,
-                  ),
-                );
-              } else if (value == '__restore__') {
-                unawaited(
-                  handleRestoreDialog(
-                    context: context,
-                    core: widget.core,
-                    onRestored: _loadSummaries,
-                    onMessage: _showSnackbar,
-                    documentBridge: widget.documentBridge,
-                  ),
-                );
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: '__backup__',
-                child: Row(
-                  children: [
-                    Icon(Icons.backup_outlined, size: 18),
-                    SizedBox(width: 8),
-                    Text('Backup'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: '__restore__',
-                child: Row(
-                  children: [
-                    Icon(Icons.restore_outlined, size: 18),
-                    SizedBox(width: 8),
-                    Text('Restore'),
-                  ],
-                ),
-              ),
-            ],
+            tooltip: 'New chat',
+            onPressed: _createNewChat,
+            icon: const Icon(Icons.add),
           ),
         ],
       ),
       body: _buildBody(theme, tokens),
-      floatingActionButton: Padding(
-        padding: EdgeInsets.only(bottom: tokens.sizes.tabHeight + 12),
-        child: FloatingActionButton(
-          tooltip: 'New chat',
-          onPressed: _createNewChat,
-          child: const Icon(Icons.add),
-        ),
-      ),
     );
   }
 

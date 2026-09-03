@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/conversations/archived_conversations_page.dart';
 import 'package:kevera_next/conversations/backup_restore_dialogs.dart';
+import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/display_settings_page.dart';
 import 'package:kevera_next/settings/mcp_servers_page.dart';
@@ -18,11 +19,13 @@ class SettingsPage extends StatefulWidget {
     required this.core,
     required this.credentialStore,
     this.displaySettings,
+    this.documentBridge,
   });
 
   final KeveraCore core;
   final ProviderProfileCredentialStore credentialStore;
   final DisplaySettingsController? displaySettings;
+  final DocumentPlatformBridge? documentBridge;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -202,6 +205,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       if (mounted) setState(() {});
                     },
                     onMessage: (msg) => _showSnackbar(context, msg),
+                    documentBridge: widget.documentBridge,
                   ),
                 ),
               ),

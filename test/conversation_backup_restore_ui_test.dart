@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/conversations/conversation_list_page.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/settings/settings_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
 
 /// Records import-copy deletions without touching the real file system;
 /// [openDocument] is answered from [onOpenDocument] instead of the channel.
@@ -33,6 +35,7 @@ class FakeBackupRestoreKeveraCore implements KeveraCore {
   final bool busy;
 
   bool prepareFullBackupCalled = false;
+  bool createConversationCalled = false;
   String? lastRestoredBackupPath;
   String? lastCleanedUpPath;
 
@@ -40,6 +43,27 @@ class FakeBackupRestoreKeveraCore implements KeveraCore {
   Future<List<ConversationSummaryView>> listConversationSummaries({
     required bool archived,
   }) async => summaries;
+
+  @override
+  Future<ConversationView> createConversation({required String title}) async {
+    createConversationCalled = true;
+    return ConversationView(
+      id: 'new-conv',
+      title: title,
+      createdAtMs: 100,
+      updatedAtMs: 100,
+      lastActivityAtMs: 100,
+      isArchived: false,
+      isPinned: false,
+      promptPresetId: 'preset-1',
+    );
+  }
+
+  @override
+  Future<List<ProviderProfileView>> listProviderProfiles() async => [];
+
+  @override
+  Future<List<McpServerView>> listMcpServers() async => [];
 
   @override
   Future<PreparedBackupView> prepareFullBackup() async {
@@ -99,7 +123,7 @@ void main() {
   });
 
   testWidgets(
-    'ConversationListPage displays More Options with Backup and Restore options',
+    'ConversationListPage appBar only has search and new chat actions and no FAB',
     (tester) async {
       final core = FakeBackupRestoreKeveraCore(
         summaries: [
@@ -118,6 +142,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          theme: KeveraTheme.light(),
           home: ConversationListPage(
             core: core,
             credentialStore: ProviderCredentialStore(),
@@ -126,14 +151,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final moreButton = find.byTooltip('Backup and restore');
-      expect(moreButton, findsOneWidget);
+      // Top right only has Search and New chat
+      expect(find.byTooltip('Search'), findsOneWidget);
+      expect(find.byTooltip('New chat'), findsOneWidget);
+      expect(find.byTooltip('Archived chats'), findsNothing);
+      expect(find.byTooltip('Backup and restore'), findsNothing);
 
-      await tester.tap(moreButton);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Backup'), findsOneWidget);
-      expect(find.text('Restore'), findsOneWidget);
+      // Bottom right has no FAB
+      expect(find.byType(FloatingActionButton), findsNothing);
     },
   );
 
@@ -178,7 +203,8 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: ConversationListPage(
+          theme: KeveraTheme.light(),
+          home: SettingsPage(
             core: core,
             credentialStore: ProviderCredentialStore(),
           ),
@@ -186,14 +212,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Backup and restore'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Backup'));
+      await tester.tap(find.text('Backup Kevera'));
       await tester.pumpAndSettle();
 
       // Expect Backup Kevera explanation dialog
-      expect(find.text('Backup Kevera'), findsOneWidget);
+      expect(find.text('Backup Kevera'), findsNWidgets(2));
       expect(
         find.textContaining(
           'API keys and secure credentials are not included.',
@@ -247,7 +270,8 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: ConversationListPage(
+          theme: KeveraTheme.light(),
+          home: SettingsPage(
             core: core,
             credentialStore: ProviderCredentialStore(),
             documentBridge: bridge,
@@ -256,12 +280,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Old Story'), findsOneWidget);
-
-      await tester.tap(find.byTooltip('Backup and restore'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Restore'));
+      await tester.tap(find.text('Restore Kevera'));
       await tester.pumpAndSettle();
 
       // Expect Restore Backup warning dialog
@@ -293,9 +312,6 @@ void main() {
         ),
         findsOneWidget,
       );
-      // Reloaded state
-      expect(find.text('Restored Tale'), findsOneWidget);
-      expect(find.text('Old Story'), findsNothing);
     },
   );
 
@@ -320,7 +336,8 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: ConversationListPage(
+        theme: KeveraTheme.light(),
+        home: SettingsPage(
           core: core,
           credentialStore: ProviderCredentialStore(),
         ),
@@ -329,9 +346,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Try Backup while busy
-    await tester.tap(find.byTooltip('Backup and restore'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Backup'));
+    await tester.tap(find.text('Backup Kevera'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Backup'));
     await tester.pumpAndSettle();
