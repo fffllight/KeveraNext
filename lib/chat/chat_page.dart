@@ -1345,7 +1345,8 @@ class _ChatPageState extends State<ChatPage> {
                 child: const Icon(Icons.arrow_downward, size: 18),
               ),
             ),
-        ],      ),
+        ],
+      ),
     );
   }
 }

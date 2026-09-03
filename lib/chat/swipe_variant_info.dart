@@ -16,5 +16,6 @@ class SwipeVariantInfo {
 
   String? get previous => index > 0 ? variantIds[index - 1] : null;
 
-  String? get next => index + 1 < variantIds.length ? variantIds[index + 1] : null;
+  String? get next =>
+      index + 1 < variantIds.length ? variantIds[index + 1] : null;
 }
