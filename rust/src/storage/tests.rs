@@ -5663,11 +5663,15 @@ fn provider_profile_crud_and_position_roundtrip() {
         position: pos0,
         created_at_ms: 1000,
         updated_at_ms: 1000,
+        reasoning_effort: Some("high".to_owned()),
+        use_responses_api: true,
     };
     storage.insert_provider_profile(&profile1).unwrap();
 
     let fetched = storage.get_provider_profile("p1").unwrap().unwrap();
     assert_eq!(fetched, profile1);
+    assert_eq!(fetched.reasoning_effort.as_deref(), Some("high"));
+    assert!(fetched.use_responses_api);
 
     let pos1 = storage.next_provider_profile_position().unwrap();
     assert_eq!(pos1, 1);
@@ -5678,6 +5682,8 @@ fn provider_profile_crud_and_position_roundtrip() {
     updated.allow_insecure_http = true;
     updated.context_window_tokens = None;
     updated.response_reserve_tokens = None;
+    updated.reasoning_effort = None;
+    updated.use_responses_api = false;
     storage.update_provider_profile(&updated).unwrap();
 
     let fetched_updated = storage.get_provider_profile("p1").unwrap().unwrap();
@@ -5686,6 +5692,8 @@ fn provider_profile_crud_and_position_roundtrip() {
     assert!(fetched_updated.allow_insecure_http);
     assert_eq!(fetched_updated.context_window_tokens, None);
     assert_eq!(fetched_updated.response_reserve_tokens, None);
+    assert_eq!(fetched_updated.reasoning_effort, None);
+    assert!(!fetched_updated.use_responses_api);
 
     // Active pointer operations
     assert_eq!(storage.get_active_provider_profile_id().unwrap(), None);
@@ -5723,9 +5731,54 @@ fn provider_profile_check_constraint_rejects_mock() {
         position: 0,
         created_at_ms: 1000,
         updated_at_ms: 1000,
+        reasoning_effort: None,
+        use_responses_api: false,
     };
     let result = storage.insert_provider_profile(&mock_profile);
     assert!(result.is_err());
+}
+
+#[test]
+fn provider_profile_migration_idempotent_and_defaults() {
+    let directory = tempfile::tempdir().unwrap();
+    let db_path = directory.path().join("kevera.sqlite3");
+
+    // Create legacy table without reasoning_effort and use_responses_api
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE provider_profiles (
+               id TEXT PRIMARY KEY,
+               display_name TEXT NOT NULL,
+               kind TEXT NOT NULL CHECK(kind IN ('openai_compatible','gemini')),
+               base_url TEXT NOT NULL DEFAULT '',
+               model TEXT NOT NULL DEFAULT '',
+               allow_insecure_http INTEGER NOT NULL DEFAULT 0,
+               context_window_tokens INTEGER,
+               response_reserve_tokens INTEGER,
+               position INTEGER NOT NULL DEFAULT 0,
+               created_at_ms INTEGER NOT NULL,
+               updated_at_ms INTEGER NOT NULL
+             );
+             INSERT INTO provider_profiles (
+               id, display_name, kind, base_url, model, allow_insecure_http,
+               position, created_at_ms, updated_at_ms
+             ) VALUES ('legacy-1', 'Legacy OpenAI', 'openai_compatible', 'https://api.openai.com/v1', 'gpt-4o', 0, 0, 100, 100);",
+        ).unwrap();
+    }
+
+    // Opening Storage runs migrate_schema
+    let storage = Storage::open(directory.path()).unwrap();
+    let legacy = storage.get_provider_profile("legacy-1").unwrap().unwrap();
+    assert_eq!(legacy.reasoning_effort, None);
+    assert!(!legacy.use_responses_api);
+
+    // Opening again runs migrate_schema a second time idempotently
+    drop(storage);
+    let storage2 = Storage::open(directory.path()).unwrap();
+    let legacy2 = storage2.get_provider_profile("legacy-1").unwrap().unwrap();
+    assert_eq!(legacy2.reasoning_effort, None);
+    assert!(!legacy2.use_responses_api);
 }
 
 #[test]

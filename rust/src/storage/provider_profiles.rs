@@ -18,6 +18,8 @@ pub(crate) struct ProviderProfileRow {
     pub position: i64,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    pub reasoning_effort: Option<String>,
+    pub use_responses_api: bool,
 }
 
 pub(crate) fn list_provider_profiles(
@@ -26,7 +28,7 @@ pub(crate) fn list_provider_profiles(
     let mut stmt = conn.prepare(
         "SELECT id, display_name, kind, base_url, model, allow_insecure_http,
                 context_window_tokens, response_reserve_tokens, position,
-                created_at_ms, updated_at_ms
+                created_at_ms, updated_at_ms, reasoning_effort, use_responses_api
          FROM provider_profiles
          ORDER BY position ASC, created_at_ms ASC",
     )?;
@@ -47,6 +49,8 @@ pub(crate) fn list_provider_profiles(
                 position: row.get(8)?,
                 created_at_ms: row.get(9)?,
                 updated_at_ms: row.get(10)?,
+                reasoning_effort: row.get(11)?,
+                use_responses_api: row.get::<_, i64>(12)? != 0,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -61,7 +65,7 @@ pub(crate) fn get_provider_profile(
     let mut stmt = conn.prepare(
         "SELECT id, display_name, kind, base_url, model, allow_insecure_http,
                 context_window_tokens, response_reserve_tokens, position,
-                created_at_ms, updated_at_ms
+                created_at_ms, updated_at_ms, reasoning_effort, use_responses_api
          FROM provider_profiles
          WHERE id = ?1",
     )?;
@@ -82,6 +86,8 @@ pub(crate) fn get_provider_profile(
                 position: row.get(8)?,
                 created_at_ms: row.get(9)?,
                 updated_at_ms: row.get(10)?,
+                reasoning_effort: row.get(11)?,
+                use_responses_api: row.get::<_, i64>(12)? != 0,
             })
         })
         .optional()?;
@@ -97,8 +103,8 @@ pub(crate) fn insert_provider_profile(
         "INSERT INTO provider_profiles(
            id, display_name, kind, base_url, model, allow_insecure_http,
            context_window_tokens, response_reserve_tokens, position,
-           created_at_ms, updated_at_ms
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+           created_at_ms, updated_at_ms, reasoning_effort, use_responses_api
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             row.id,
             row.display_name,
@@ -111,6 +117,8 @@ pub(crate) fn insert_provider_profile(
             row.position,
             row.created_at_ms,
             row.updated_at_ms,
+            row.reasoning_effort,
+            i64::from(row.use_responses_api),
         ],
     )?;
     Ok(())
@@ -131,8 +139,10 @@ pub(crate) fn update_provider_profile(
              context_window_tokens = ?6,
              response_reserve_tokens = ?7,
              position = ?8,
-             updated_at_ms = ?9
-         WHERE id = ?10",
+             updated_at_ms = ?9,
+             reasoning_effort = ?10,
+             use_responses_api = ?11
+         WHERE id = ?12",
         params![
             row.display_name,
             row.kind,
@@ -143,6 +153,8 @@ pub(crate) fn update_provider_profile(
             row.response_reserve_tokens.map(|v| v as i64),
             row.position,
             now,
+            row.reasoning_effort,
+            i64::from(row.use_responses_api),
             row.id,
         ],
     )?;

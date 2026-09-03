@@ -731,7 +731,9 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
             response_reserve_tokens INTEGER,
             position INTEGER NOT NULL DEFAULT 0,
             created_at_ms INTEGER NOT NULL,
-            updated_at_ms INTEGER NOT NULL
+            updated_at_ms INTEGER NOT NULL,
+            reasoning_effort TEXT NULL,
+            use_responses_api INTEGER NOT NULL DEFAULT 0
           );
           CREATE TABLE IF NOT EXISTS mcp_servers (
             id TEXT PRIMARY KEY,
@@ -744,6 +746,25 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
             updated_at_ms INTEGER NOT NULL
           );",
     )?;
+
+    let mut profile_stmt = connection.prepare("PRAGMA table_info(provider_profiles)")?;
+    let profile_cols = profile_stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<HashSet<String>, _>>()?;
+    drop(profile_stmt);
+
+    if !profile_cols.contains("reasoning_effort") {
+        connection.execute(
+            "ALTER TABLE provider_profiles ADD COLUMN reasoning_effort TEXT NULL",
+            [],
+        )?;
+    }
+    if !profile_cols.contains("use_responses_api") {
+        connection.execute(
+            "ALTER TABLE provider_profiles ADD COLUMN use_responses_api INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
 
     let mut mcp_stmt = connection.prepare("PRAGMA table_info(mcp_config)")?;
     let mcp_exists = mcp_stmt.exists([])?;

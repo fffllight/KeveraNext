@@ -5818,6 +5818,8 @@ mod tests {
             position: 0,
             created_at_ms: 1000,
             updated_at_ms: 1000,
+            reasoning_effort: None,
+            use_responses_api: false,
         };
         core.storage.insert_provider_profile(&row1).unwrap();
 
@@ -5834,6 +5836,8 @@ mod tests {
             position: 1,
             created_at_ms: 2000,
             updated_at_ms: 2000,
+            reasoning_effort: None,
+            use_responses_api: false,
         };
         core.storage.insert_provider_profile(&row2).unwrap();
 

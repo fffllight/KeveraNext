@@ -1202,6 +1202,8 @@ impl KeveraCore {
             position,
             created_at_ms: now,
             updated_at_ms: now,
+            reasoning_effort: None,
+            use_responses_api: false,
         };
         self.inner.storage.insert_provider_profile(&row)?;
         let active_id = self.inner.storage.get_active_provider_profile_id()?;
@@ -1279,6 +1281,8 @@ impl KeveraCore {
             position: existing.position,
             created_at_ms: existing.created_at_ms,
             updated_at_ms: now,
+            reasoning_effort: None,
+            use_responses_api: false,
         };
         self.inner.storage.update_provider_profile(&row)?;
         let active_id = self.inner.storage.get_active_provider_profile_id()?;
