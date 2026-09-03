@@ -320,7 +320,15 @@ class _ChatPageState extends State<ChatPage> {
     if (conversation == null || _generating) {
       return;
     }
-    final hasTools = await _checkToolActivity(conversation.id, null);
+    final bool hasTools;
+    try {
+      hasTools = await _checkToolActivity(conversation.id, null);
+    } on Object catch (error) {
+      _showError(
+        error is CoreError ? error.userMessage : 'Could not verify external tool activity. The conversation was not deleted.',
+      );
+      return;
+    }
     if (!mounted) {
       return;
     }
@@ -435,22 +443,26 @@ class _ChatPageState extends State<ChatPage> {
     String conversationId,
     String? fromMessageId,
   ) async {
-    try {
-      final impact = await widget.core.inspectMutationImpact(
-        conversationId: conversationId,
-        fromMessageId: fromMessageId,
-      );
-      return impact.hasToolActivity;
-    } catch (_) {
-      return false;
-    }
+    final impact = await widget.core.inspectMutationImpact(
+      conversationId: conversationId,
+      fromMessageId: fromMessageId,
+    );
+    return impact.hasToolActivity;
   }
 
   Future<bool> _confirmToolSideEffects(
     String conversationId,
     String? fromMessageId,
   ) async {
-    final hasActivity = await _checkToolActivity(conversationId, fromMessageId);
+    final bool hasActivity;
+    try {
+      hasActivity = await _checkToolActivity(conversationId, fromMessageId);
+    } on Object catch (error) {
+      _showError(
+        error is CoreError ? error.userMessage : 'Could not verify external tool activity. The change was not applied.',
+      );
+      return false;
+    }
     if (!hasActivity || !mounted) {
       return true;
     }
@@ -492,6 +504,12 @@ class _ChatPageState extends State<ChatPage> {
         }
         final pending = _pendingSubmission;
         _pendingSubmission = null;
+        final generationId = _generationId;
+        if (generationId != null) {
+          unawaited(
+            GenerationPlatformBridge.instance.clearPresentation(generationId),
+          );
+        }
         setState(() {
           _generating = false;
           _liveError = error is CoreError
@@ -693,7 +711,15 @@ class _ChatPageState extends State<ChatPage> {
     if (conversation == null) {
       return;
     }
-    final hasTools = await _checkToolActivity(conversation.id, message.id);
+    final bool hasTools;
+    try {
+      hasTools = await _checkToolActivity(conversation.id, message.id);
+    } on Object catch (error) {
+      _showError(
+        error is CoreError ? error.userMessage : 'Could not verify external tool activity. The message was not deleted.',
+      );
+      return;
+    }
     if (!mounted) {
       return;
     }

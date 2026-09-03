@@ -4,16 +4,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/conversation_list_page.dart';
 import 'package:kevera_next/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/error.dart';
 
 class FakeManagementKeveraCore implements KeveraCore {
   FakeManagementKeveraCore({
     List<ConversationSummaryView>? activeSummaries,
     List<ConversationSummaryView>? archivedSummaries,
+    this.inspectMutationImpactError,
   }) : activeSummaries = activeSummaries ?? [],
        archivedSummaries = archivedSummaries ?? [];
 
   List<ConversationSummaryView> activeSummaries;
   List<ConversationSummaryView> archivedSummaries;
+  Object? inspectMutationImpactError;
 
   String? lastRenamedId;
   String? lastRenamedTitle;
@@ -145,6 +148,17 @@ class FakeManagementKeveraCore implements KeveraCore {
     lastDeletedId = conversationId;
     activeSummaries.removeWhere((s) => s.id == conversationId);
     archivedSummaries.removeWhere((s) => s.id == conversationId);
+  }
+
+  @override
+  Future<MutationImpactView> inspectMutationImpact({
+    required String conversationId,
+    String? fromMessageId,
+  }) async {
+    if (inspectMutationImpactError != null) {
+      throw inspectMutationImpactError!;
+    }
+    return const MutationImpactView(hasToolActivity: false);
   }
 
   @override
@@ -449,4 +463,57 @@ void main() {
     expect(core.lastDeletedId, 'c-delete');
     expect(find.text('Doomed Conversation'), findsNothing);
   });
+
+  testWidgets(
+    'Delete conversation aborts when inspectMutationImpact throws and shows snackbar error',
+    (tester) async {
+      final core = FakeManagementKeveraCore(
+        activeSummaries: [
+          const ConversationSummaryView(
+            id: 'c-delete',
+            title: 'Doomed Conversation',
+            isPinned: false,
+            isArchived: false,
+            createdAtMs: 1000,
+            lastActivityAtMs: 2000,
+            promptPresetId: 'p-1',
+            promptPresetName: 'Default',
+          ),
+        ],
+        inspectMutationImpactError: const CoreError(
+          kind: CoreErrorKind.storage,
+          userMessage: 'Failed to inspect tool activity in conversation',
+          debugContext: 'storage failure',
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ConversationListPage(
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+
+      // Dialog must NOT be shown
+      expect(find.text('Delete conversation?'), findsNothing);
+      // Error snackbar must be shown
+      expect(
+        find.textContaining(
+          'Could not verify tool activity: Failed to inspect tool activity in conversation',
+        ),
+        findsOneWidget,
+      );
+      expect(core.lastDeletedId, isNull);
+      expect(find.text('Doomed Conversation'), findsOneWidget);
+    },
+  );
 }

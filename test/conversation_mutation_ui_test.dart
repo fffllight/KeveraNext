@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/generation_platform_bridge.dart';
 import 'package:kevera_next/main.dart';
 import 'package:kevera_next/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -449,6 +453,230 @@ void main() {
       );
     },
   );
+
+  testWidgets('Mutation impact query failure aborts delete and shows error', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var deleteCalled = false;
+    final core = FakeKeveraCore(
+      conversations: [
+        const ConversationView(
+          id: 'conv-1',
+          title: 'Chat 1',
+          isPinned: false,
+          isArchived: false,
+          createdAtMs: 0,
+          updatedAtMs: 0,
+          lastActivityAtMs: 0,
+          promptPresetId: 'preset-1',
+        ),
+      ],
+      messages: [
+        const MessageView(
+          id: 'msg-u1',
+          conversationId: 'conv-1',
+          role: MessageRoleView.user,
+          status: MessageStatusView.complete,
+          parts: [
+            MessagePartView(
+              kind: MessagePartKindView.text,
+              text: 'User message',
+            ),
+          ],
+          createdAtMs: 0,
+        ),
+      ],
+      inspectMutationImpactError: const CoreError(
+        kind: CoreErrorKind.storage,
+        userMessage: 'Database error reading tool runs',
+        debugContext: 'db error',
+      ),
+      onDeleteMessageAndSubsequent: (convId, msgId) async {
+        deleteCalled = true;
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatPage(core: core, credentialStore: ProviderCredentialStore()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Tap delete on user message
+    await tester.tap(find.byIcon(Icons.delete_outline).first);
+    await tester.pumpAndSettle();
+
+    // Deletion dialog must NOT be shown
+    expect(find.text('Delete from here?'), findsNothing);
+    // Error snackbar must be shown
+    expect(find.text('Database error reading tool runs'), findsOneWidget);
+    expect(deleteCalled, isFalse);
+  });
+
+  testWidgets(
+    'Mutation impact query failure aborts edit save and shows error',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      var editCalled = false;
+      final core = FakeKeveraCore(
+        conversations: [
+          const ConversationView(
+            id: 'conv-1',
+            title: 'Chat 1',
+            isPinned: false,
+            isArchived: false,
+            createdAtMs: 0,
+            updatedAtMs: 0,
+            lastActivityAtMs: 0,
+            promptPresetId: 'preset-1',
+          ),
+        ],
+        messages: [
+          const MessageView(
+            id: 'msg-u1',
+            conversationId: 'conv-1',
+            role: MessageRoleView.user,
+            status: MessageStatusView.complete,
+            parts: [
+              MessagePartView(
+                kind: MessagePartKindView.text,
+                text: 'Initial draft',
+              ),
+            ],
+            createdAtMs: 0,
+          ),
+        ],
+        inspectMutationImpactError: const CoreError(
+          kind: CoreErrorKind.storage,
+          userMessage: 'Failed to inspect tools',
+          debugContext: 'storage',
+        ),
+        onEditUserMessage: (convId, msgId, text) async {
+          editCalled = true;
+        },
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatPage(
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap edit
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Editing message'), findsOneWidget);
+
+      // Tap "Save only"
+      await tester.tap(find.text('Save only'));
+      await tester.pumpAndSettle();
+
+      // Error shown, still in editing mode, edit was not performed
+      expect(find.text('Failed to inspect tools'), findsOneWidget);
+      expect(find.text('Editing message'), findsOneWidget);
+      expect(editCalled, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Stream error clears platform presentation if generationId was active',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final channelCalls = <MethodCall>[];
+      const channel = MethodChannel('kevera/platform/generation_presentation');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            channelCalls.add(call);
+            return null;
+          });
+
+      GenerationPlatformBridge.instance.resetForTesting();
+
+      final controller = StreamController<GenerationEvent>();
+      final core = FakeKeveraCore(
+        conversations: [
+          const ConversationView(
+            id: 'conv-1',
+            title: 'Chat 1',
+            isPinned: false,
+            isArchived: false,
+            createdAtMs: 0,
+            updatedAtMs: 0,
+            lastActivityAtMs: 0,
+            promptPresetId: 'preset-1',
+          ),
+        ],
+        messages: [
+          const MessageView(
+            id: 'asst-1',
+            conversationId: 'conv-1',
+            role: MessageRoleView.assistant,
+            status: MessageStatusView.generating,
+            parts: [],
+            createdAtMs: 1,
+          ),
+        ],
+        onSendMessage: (convId, text, paths) => controller.stream,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatPage(
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Enter text and send
+      await tester.enterText(find.byType(TextField), 'Hello');
+      await tester.tap(find.byIcon(Icons.arrow_upward));
+      await tester.pump();
+
+      // Emit Started
+      controller.add(
+        const GenerationEvent.started(
+          generationId: 'gen-error-1',
+          assistantMessageId: 'asst-1',
+        ),
+      );
+      await tester.pump();
+
+      // Now emit Stream error
+      controller.addError(
+        const CoreError(
+          kind: CoreErrorKind.storage,
+          userMessage: 'Terminal persistence failed',
+          debugContext: 'storage degraded',
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      // Should show error in UI
+      expect(find.text('Terminal persistence failed'), findsOneWidget);
+
+      // Verify clearPresentation was invoked for gen-error-1
+      final clearCalls = channelCalls
+          .where((c) => c.method == 'clearPresentation')
+          .toList();
+      expect(clearCalls, isNotEmpty);
+      expect(clearCalls.last.arguments, {'generationId': 'gen-error-1'});
+
+      await controller.close();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      GenerationPlatformBridge.instance.resetForTesting();
+    },
+  );
 }
 
 class FakeKeveraCore implements KeveraCore {
@@ -467,8 +695,10 @@ class FakeKeveraCore implements KeveraCore {
       allowInsecureHttp: false,
     ),
     this.mutationImpact = const MutationImpactView(hasToolActivity: false),
+    this.inspectMutationImpactError,
     this.onEditUserMessage,
     this.onDeleteMessageAndSubsequent,
+    this.onSendMessage,
   });
 
   final List<ConversationView> conversations;
@@ -476,6 +706,7 @@ class FakeKeveraCore implements KeveraCore {
   final ProviderSummaryView providerSummaryView;
   final McpStatusView mcpStatusView;
   final MutationImpactView mutationImpact;
+  final Object? inspectMutationImpactError;
   final Future<void> Function(
     String conversationId,
     String userMessageId,
@@ -484,6 +715,12 @@ class FakeKeveraCore implements KeveraCore {
   onEditUserMessage;
   final Future<void> Function(String conversationId, String messageId)?
   onDeleteMessageAndSubsequent;
+  final Stream<GenerationEvent> Function(
+    String conversationId,
+    String text,
+    List<String> imagePaths,
+  )?
+  onSendMessage;
 
   @override
   Future<List<ConversationView>> listConversations() async => conversations;
@@ -503,7 +740,24 @@ class FakeKeveraCore implements KeveraCore {
   Future<MutationImpactView> inspectMutationImpact({
     required String conversationId,
     String? fromMessageId,
-  }) async => mutationImpact;
+  }) async {
+    if (inspectMutationImpactError != null) {
+      throw inspectMutationImpactError!;
+    }
+    return mutationImpact;
+  }
+
+  @override
+  Stream<GenerationEvent> sendMessage({
+    required String conversationId,
+    required String text,
+    required List<String> imagePaths,
+  }) {
+    if (onSendMessage != null) {
+      return onSendMessage!(conversationId, text, imagePaths);
+    }
+    return const Stream.empty();
+  }
 
   @override
   Future<void> editUserMessage({
@@ -527,6 +781,14 @@ class FakeKeveraCore implements KeveraCore {
       await onDeleteMessageAndSubsequent!(conversationId, messageId);
     }
   }
+
+  @override
+  Future<bool> cancelGeneration({required String generationId}) async => true;
+
+  @override
+  Future<bool> cancelConversationGeneration({
+    required String conversationId,
+  }) async => true;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

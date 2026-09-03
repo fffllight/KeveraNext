@@ -178,14 +178,21 @@ class _ConversationListPageState extends State<ConversationListPage> {
   }
 
   Future<void> _deleteConversation(ConversationSummaryView summary) async {
-    var hasToolActivity = false;
+    final bool hasToolActivity;
     try {
       final impact = await widget.core.inspectMutationImpact(
         conversationId: summary.id,
         fromMessageId: null,
       );
       hasToolActivity = impact.hasToolActivity;
-    } catch (_) {}
+    } on Object catch (e) {
+      _showSnackbar(
+        e is CoreError
+            ? 'Could not verify tool activity: ${e.userMessage}'
+            : 'Could not verify tool activity: $e',
+      );
+      return;
+    }
     if (!mounted) return;
     final confirmed = await showDeleteConversationDialog(
       context,
@@ -405,14 +412,21 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
   }
 
   Future<void> _deleteConversation(ConversationSummaryView summary) async {
-    var hasToolActivity = false;
+    final bool hasToolActivity;
     try {
       final impact = await widget.core.inspectMutationImpact(
         conversationId: summary.id,
         fromMessageId: null,
       );
       hasToolActivity = impact.hasToolActivity;
-    } catch (_) {}
+    } on Object catch (e) {
+      _showSnackbar(
+        e is CoreError
+            ? 'Could not verify tool activity: ${e.userMessage}'
+            : 'Could not verify tool activity: $e',
+      );
+      return;
+    }
     if (!mounted) return;
     final confirmed = await showDeleteConversationDialog(
       context,
