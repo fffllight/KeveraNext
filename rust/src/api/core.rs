@@ -1,7 +1,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use crate::{
-    domain::{Conversation, Message, MessagePart, MessageRole, MessageStatus},
+    domain::{Conversation, ConversationSummary, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
     frb_generated::StreamSink,
     generation::{CoreInner, EventSink, ProviderKind, ProviderSummary},
@@ -48,11 +48,31 @@ pub enum MessagePartKindView {
 pub struct ConversationView {
     pub id: String,
     pub title: String,
+    pub is_pinned: bool,
+    pub is_archived: bool,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    pub last_activity_at_ms: i64,
     pub character_id: Option<String>,
     pub persona_id: Option<String>,
     pub prompt_preset_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConversationSummaryView {
+    pub id: String,
+    pub title: String,
+    pub is_pinned: bool,
+    pub is_archived: bool,
+    pub created_at_ms: i64,
+    pub last_activity_at_ms: i64,
+    pub character_id: Option<String>,
+    pub character_name: Option<String>,
+    pub persona_id: Option<String>,
+    pub persona_name: Option<String>,
+    pub prompt_preset_id: String,
+    pub prompt_preset_name: String,
+    pub last_message_preview: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -527,6 +547,31 @@ impl KeveraCore {
             .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
     }
 
+    pub fn rename_conversation(
+        &self,
+        conversation_id: String,
+        title: String,
+    ) -> Result<(), CoreError> {
+        self.inner.rename_conversation(&conversation_id, &title)
+    }
+
+    pub fn set_conversation_pinned(
+        &self,
+        conversation_id: String,
+        pinned: bool,
+    ) -> Result<(), CoreError> {
+        self.inner.set_conversation_pinned(&conversation_id, pinned)
+    }
+
+    pub fn set_conversation_archived(
+        &self,
+        conversation_id: String,
+        archived: bool,
+    ) -> Result<(), CoreError> {
+        self.inner
+            .set_conversation_archived(&conversation_id, archived)
+    }
+
     pub fn delete_conversation(&self, conversation_id: String) -> Result<(), CoreError> {
         self.inner.delete_conversation(&conversation_id)
     }
@@ -535,6 +580,15 @@ impl KeveraCore {
         self.inner
             .storage
             .list_conversations()
+            .map(|items| items.into_iter().map(Into::into).collect())
+    }
+
+    pub fn list_conversation_summaries(
+        &self,
+        archived: bool,
+    ) -> Result<Vec<ConversationSummaryView>, CoreError> {
+        self.inner
+            .list_conversation_summaries(archived)
             .map(|items| items.into_iter().map(Into::into).collect())
     }
 
@@ -886,11 +940,34 @@ impl From<Conversation> for ConversationView {
         Self {
             id: value.id,
             title: value.title,
+            is_pinned: value.is_pinned,
+            is_archived: value.is_archived,
             created_at_ms: value.created_at_ms,
             updated_at_ms: value.updated_at_ms,
+            last_activity_at_ms: value.last_activity_at_ms,
             character_id: value.character_id,
             persona_id: value.persona_id,
             prompt_preset_id: value.prompt_preset_id,
+        }
+    }
+}
+
+impl From<ConversationSummary> for ConversationSummaryView {
+    fn from(value: ConversationSummary) -> Self {
+        Self {
+            id: value.id,
+            title: value.title,
+            is_pinned: value.is_pinned,
+            is_archived: value.is_archived,
+            created_at_ms: value.created_at_ms,
+            last_activity_at_ms: value.last_activity_at_ms,
+            character_id: value.character_id,
+            character_name: value.character_name,
+            persona_id: value.persona_id,
+            persona_name: value.persona_name,
+            prompt_preset_id: value.prompt_preset_id,
+            prompt_preset_name: value.prompt_preset_name,
+            last_message_preview: value.last_message_preview,
         }
     }
 }

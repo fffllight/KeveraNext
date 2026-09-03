@@ -86,6 +86,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CharacterView dco_decode_character_view(dynamic raw);
 
   @protected
+  ConversationSummaryView dco_decode_conversation_summary_view(dynamic raw);
+
+  @protected
   ConversationView dco_decode_conversation_view(dynamic raw);
 
   @protected
@@ -120,6 +123,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CharacterView> dco_decode_list_character_view(dynamic raw);
+
+  @protected
+  List<ConversationSummaryView> dco_decode_list_conversation_summary_view(
+    dynamic raw,
+  );
 
   @protected
   List<ConversationView> dco_decode_list_conversation_view(dynamic raw);
@@ -313,6 +321,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CharacterView sse_decode_character_view(SseDeserializer deserializer);
 
   @protected
+  ConversationSummaryView sse_decode_conversation_summary_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ConversationView sse_decode_conversation_view(SseDeserializer deserializer);
 
   @protected
@@ -355,6 +368,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CharacterView> sse_decode_list_character_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ConversationSummaryView> sse_decode_list_conversation_summary_view(
     SseDeserializer deserializer,
   );
 
@@ -597,6 +615,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_character_view(CharacterView self, SseSerializer serializer);
 
   @protected
+  void sse_encode_conversation_summary_view(
+    ConversationSummaryView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_conversation_view(
     ConversationView self,
     SseSerializer serializer,
@@ -650,6 +674,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_character_view(
     List<CharacterView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_conversation_summary_view(
+    List<ConversationSummaryView> self,
     SseSerializer serializer,
   );
 

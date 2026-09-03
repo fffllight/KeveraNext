@@ -12,7 +12,7 @@ part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `message_to_view`, `text`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
@@ -122,6 +122,10 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<List<CharacterView>> listCharacters();
 
+  Future<List<ConversationSummaryView>> listConversationSummaries({
+    required bool archived,
+  });
+
   Future<List<ConversationView>> listConversations();
 
   Future<List<PersonaView>> listPersonas();
@@ -152,6 +156,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String assistantMessageId,
   });
 
+  Future<void> renameConversation({
+    required String conversationId,
+    required String title,
+  });
+
   Future<PromptPresetView> reorderCustomPromptsInPreset({
     required String presetId,
     required List<String> orderedIds,
@@ -166,6 +175,16 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String conversationId,
     required String text,
     required List<String> imagePaths,
+  });
+
+  Future<void> setConversationArchived({
+    required String conversationId,
+    required bool archived,
+  });
+
+  Future<void> setConversationPinned({
+    required String conversationId,
+    required bool pinned,
   });
 
   Future<void> truncateConversationAfter({
@@ -282,11 +301,81 @@ class CharacterView {
           updatedAtMs == other.updatedAtMs;
 }
 
+class ConversationSummaryView {
+  final String id;
+  final String title;
+  final bool isPinned;
+  final bool isArchived;
+  final PlatformInt64 createdAtMs;
+  final PlatformInt64 lastActivityAtMs;
+  final String? characterId;
+  final String? characterName;
+  final String? personaId;
+  final String? personaName;
+  final String promptPresetId;
+  final String promptPresetName;
+  final String? lastMessagePreview;
+
+  const ConversationSummaryView({
+    required this.id,
+    required this.title,
+    required this.isPinned,
+    required this.isArchived,
+    required this.createdAtMs,
+    required this.lastActivityAtMs,
+    this.characterId,
+    this.characterName,
+    this.personaId,
+    this.personaName,
+    required this.promptPresetId,
+    required this.promptPresetName,
+    this.lastMessagePreview,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      title.hashCode ^
+      isPinned.hashCode ^
+      isArchived.hashCode ^
+      createdAtMs.hashCode ^
+      lastActivityAtMs.hashCode ^
+      characterId.hashCode ^
+      characterName.hashCode ^
+      personaId.hashCode ^
+      personaName.hashCode ^
+      promptPresetId.hashCode ^
+      promptPresetName.hashCode ^
+      lastMessagePreview.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ConversationSummaryView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          title == other.title &&
+          isPinned == other.isPinned &&
+          isArchived == other.isArchived &&
+          createdAtMs == other.createdAtMs &&
+          lastActivityAtMs == other.lastActivityAtMs &&
+          characterId == other.characterId &&
+          characterName == other.characterName &&
+          personaId == other.personaId &&
+          personaName == other.personaName &&
+          promptPresetId == other.promptPresetId &&
+          promptPresetName == other.promptPresetName &&
+          lastMessagePreview == other.lastMessagePreview;
+}
+
 class ConversationView {
   final String id;
   final String title;
+  final bool isPinned;
+  final bool isArchived;
   final PlatformInt64 createdAtMs;
   final PlatformInt64 updatedAtMs;
+  final PlatformInt64 lastActivityAtMs;
   final String? characterId;
   final String? personaId;
   final String promptPresetId;
@@ -294,8 +383,11 @@ class ConversationView {
   const ConversationView({
     required this.id,
     required this.title,
+    required this.isPinned,
+    required this.isArchived,
     required this.createdAtMs,
     required this.updatedAtMs,
+    required this.lastActivityAtMs,
     this.characterId,
     this.personaId,
     required this.promptPresetId,
@@ -305,8 +397,11 @@ class ConversationView {
   int get hashCode =>
       id.hashCode ^
       title.hashCode ^
+      isPinned.hashCode ^
+      isArchived.hashCode ^
       createdAtMs.hashCode ^
       updatedAtMs.hashCode ^
+      lastActivityAtMs.hashCode ^
       characterId.hashCode ^
       personaId.hashCode ^
       promptPresetId.hashCode;
@@ -318,8 +413,11 @@ class ConversationView {
           runtimeType == other.runtimeType &&
           id == other.id &&
           title == other.title &&
+          isPinned == other.isPinned &&
+          isArchived == other.isArchived &&
           createdAtMs == other.createdAtMs &&
           updatedAtMs == other.updatedAtMs &&
+          lastActivityAtMs == other.lastActivityAtMs &&
           characterId == other.characterId &&
           personaId == other.personaId &&
           promptPresetId == other.promptPresetId;
