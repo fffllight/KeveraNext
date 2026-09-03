@@ -92,6 +92,18 @@ Phase 0-11 establishes:
 53. Foreground service cleanup and stream error presentation clearing: `GenerationForegroundService.teardown(context)` directly cancels notification and stops service on `MainActivity` FlutterEngine teardown; generation stream errors explicitly invoke `clearPresentation` to prevent orphaned background FGS notifications.
 54. Insecure HTTP validation and configuration: Rust Core enforces HTTPS endpoints by default for OpenAI-compatible providers and MCP servers, requiring explicit `allow_insecure_http` opt-in with security warnings in UI settings; cleartext security is enforced by Rust endpoint validation rather than the Android Manifest flag.
 55. Cleaned legacy bridge API: Removed unused standalone `import_asset` API in favor of unified `sendMessage` asset ingestion.
+56. Flutter Application Shell consolidation: Modular feature packages (`lib/app/`,
+    `lib/chat/`, `lib/conversations/`, `lib/platform/`, `lib/rp/`, `lib/search/`,
+    `lib/settings/`), shrinking `main.dart` from 2,216 lines to a 58-line bootstrap entry point.
+57. Chat AppBar consolidation: Replaced cluttered multi-button actions with a clean title,
+    optional Character context subtitle, and a single consolidated overflow menu (`Icons.more_vert`)
+    providing access to `Conversation profile`, `Prompt preview`, `Export`, `Provider settings`,
+    and `MCP tools`.
+58. Message Bubble context action consolidation: Persistent action icon buttons removed from
+    normal bubbles; replaced with long-press and a subtle compact overflow button (`Icons.more_horiz`)
+    opening a standard `showModalBottomSheet` for `Edit message`, `Delete from here`, `Regenerate`,
+    and `Delete response` (tail assistant turn); terminal non-complete messages (`failed`,
+    `interrupted`, `cancelled`) retain an immediate direct `[ Retry ]` button.
 
 ## Acceptance
 
@@ -130,17 +142,20 @@ The milestone is accepted when:
 - terminal generation SQLite write failures place Core into degraded state rejecting future sessions until restart;
 - destructive mutations and deletions query persisted tool activity and abort if the verification query fails;
 - presentation updates to Android FGS follow single-flight dispatch with retry, and stream errors clear active FGS notifications;
-- provider and MCP endpoints reject unencrypted HTTP unless explicitly opted into via configuration.
+- provider and MCP endpoints reject unencrypted HTTP unless explicitly opted into via configuration;
+- Flutter application shell is organized into modular feature packages without monolithic files;
+- Chat AppBar uses a single consolidated overflow menu with character context subtitle;
+- Chat message mutations use bottom sheet context menus while preserving direct Retry buttons.
 
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
-Current Phase 11.3 validation passes:
-- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (159 passed, 0 failed, 1 ignored);
-- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (47 widget/unit tests passed);
+Current Phase 13 validation passes:
+- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (173 passed, 0 failed, 1 ignored);
+- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (58 widget/unit tests passed);
 - Android unit tests: `./gradlew :app:testDebugUnitTest` (113 actionable tasks executed successfully);
-- SDK 37 debug APK build: `flutter build apk --debug`;
+- Android arm64 release APK build: `flutter build apk --release --target-platform android-arm64 --split-per-abi` (30.3MB APK built successfully);
 - Manual acceptance on `ke_api37` (Android 17, SDK 37) emulator: this round verified via automated regression suites; emulator interactive test pending.
 
 HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.

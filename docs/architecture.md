@@ -495,6 +495,39 @@ Key invariants:
 - **Platform Presentation Lifecycle Integrity**: Presentation snapshots are delivered via single-flight FIFO dispatch with retry on transient platform failure. When a generation stream fails after start, `clearPresentation` is invoked explicitly to guarantee no ghost FGS notifications persist.
 - **Explicit Insecure HTTP Opt-In**: Local and testing HTTP endpoints require explicit opt-in in provider and MCP settings. Plain HTTP is rejected at the Rust transport layer regardless of platform manifest configuration.
 
+## Application Shell & Chat UI Structure
+
+Phase 13 consolidates the Flutter Application Shell and Chat interaction architecture into clear, decoupled, feature-packaged layers while strictly preserving Rust as the sole source of durable business truth:
+
+```text
+lib/
+├── app/                  Bootstrap & error presentation (KeveraApp, AppErrorView)
+├── chat/                 Chat page coordinator, timeline, composer, bubble, export
+├── conversations/        Conversation list, archived list, row, management dialogs
+├── platform/             Android/HyperOS bridges (SAF document bridge, FGS presentation)
+├── rp/                   RP Library, character/persona/preset editors, profile dialogs
+├── search/               Local full-text search page & result item jump handlers
+└── settings/             Provider credentials, endpoint settings, MCP dialogs
+```
+
+Key invariants:
+- **Zero Global State Frameworks**: No Riverpod, Bloc, Cubit, Redux, MobX, or GetX. Page state is driven by ephemeral Flutter state coordinators reading from and writing to `KeveraCore`.
+- **Chat Timeline Unidirectional Flow**:
+  - `ChatPage` coordinates generation events, session lifecycle, and composer drafts.
+  - `ChatTimeline` manages scroll anchoring and passes immutable message models and callbacks down to `MessageBubble`.
+  - `ChatComposer` encapsulates text input, pending multimodal images, and editing mode banners.
+- **Message Bubble Interaction Model**:
+  - Normal message bubbles do not render intrusive rows of action icon buttons.
+  - Long press or tapping the subtle compact overflow button (`Icons.more_horiz`) opens a standard `showModalBottomSheet`.
+  - User messages offer `Edit message` and `Delete from here`.
+  - Completed assistant messages offer `Regenerate`, and either `Delete response` (tail assistant turn) or `Delete from here`.
+  - Failed, interrupted, or cancelled assistant messages display a direct, prominent `[ Retry ]` button.
+  - During active generation (`actionsEnabled = false`), mutation actions are disabled.
+- **AppBar Overflow Menu Consolidation**:
+  - Replaces individual IconButtons with conversation title, bound character subtitle, and a single `PopupMenuButton` (`More options`).
+  - Provides unified access to `Conversation profile`, `Prompt preview`, `Export`, `Provider settings`, and `MCP tools`.
+  - Global RP management belongs to `RpLibraryPage` accessible from the conversation list drawer/app shell.
+
 ## Current boundary
 
-Phase 11.3 and Phase 12 complete conversation management, local full-text search with synchronous SQLite transaction consistency, and core runtime integrity hardening. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
+Phase 13 completes the Application Shell and Chat UI consolidation. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
