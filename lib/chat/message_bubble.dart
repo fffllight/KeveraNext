@@ -1,7 +1,10 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/chat/widgets/reasoning_drawer.dart';
+import 'package:kevera_next/chat/widgets/tool_run_card.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/theme/tokens/ke_tokens.dart';
 
 @visibleForTesting
 class MessageBubbleForTesting extends StatelessWidget {
@@ -94,12 +97,22 @@ class MessageBubble extends StatelessWidget {
 
   void _showActionMenu(BuildContext context) {
     if (!actionsEnabled) return;
+    final tokens = context.keTokens;
     final isUser = message.role == MessageRoleView.user;
+
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      backgroundColor: tokens.colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(tokens.radii.sheet),
+        ),
+      ),
       builder: (bottomSheetContext) {
+        final bsTokens = bottomSheetContext.keTokens;
         final theme = Theme.of(bottomSheetContext);
+
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -143,7 +156,7 @@ class MessageBubble extends StatelessWidget {
                   ListTile(
                     leading: Icon(
                       Icons.delete_outline,
-                      color: theme.colorScheme.error,
+                      color: bsTokens.colors.danger,
                     ),
                     title: Text(
                       !isUser && isLastAssistantMessage
@@ -166,6 +179,10 @@ class MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+    final colors = tokens.colors;
+    final isDark = colors.isDark;
+
     final isUser = message.role == MessageRoleView.user;
     final isLive = message.id == liveAssistantId;
     final isRetryable =
@@ -178,26 +195,29 @@ class MessageBubble extends StatelessWidget {
     final parts = <Widget>[
       for (final part in message.parts) _buildPart(context, part),
       if (isLive && liveReasoning.isNotEmpty)
-        _ReasoningPart(text: liveReasoning),
+        ReasoningDrawer(text: liveReasoning, isLive: true),
       if (isLive && liveToolName != null && liveToolState != null)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Text(
-            'Using $liveToolName…',
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(fontStyle: FontStyle.italic),
-          ),
+        ToolRunCard(name: liveToolName!, isLive: true),
+      if (isLive && liveText.isNotEmpty)
+        SelectableText(
+          liveText,
+          style: tokens.typography.body.copyWith(color: colors.textPrimary),
         ),
-      if (isLive && liveText.isNotEmpty) SelectableText(liveText),
       if (isLive && liveError != null) _ErrorPart(text: liveError!),
       if (isLive &&
           liveReasoning.isEmpty &&
           liveText.isEmpty &&
           liveToolName == null)
-        const SizedBox(
-          width: 18,
-          height: 18,
-          child: CircularProgressIndicator(strokeWidth: 2),
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: tokens.spacing.xs),
+          child: SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              valueColor: AlwaysStoppedAnimation<Color>(colors.accent),
+            ),
+          ),
         ),
       if (isRetryable && onRetry != null)
         Padding(
@@ -215,10 +235,23 @@ class MessageBubble extends StatelessWidget {
         ),
     ];
 
-    final theme = Theme.of(context);
     final bubbleColor = isUser
-        ? theme.colorScheme.primaryContainer
-        : theme.colorScheme.surfaceContainerHighest;
+        ? (isDark ? const Color(0xFF1E3A5F) : const Color(0xFFE3F0FC))
+        : (isDark ? const Color(0xFF1E2227) : const Color(0xFFF1F3F5));
+
+    final borderRadius = isUser
+        ? BorderRadius.only(
+            topLeft: Radius.circular(tokens.radii.card),
+            topRight: Radius.circular(tokens.radii.card),
+            bottomLeft: Radius.circular(tokens.radii.card),
+            bottomRight: Radius.circular(tokens.radii.xs),
+          )
+        : BorderRadius.only(
+            topLeft: Radius.circular(tokens.radii.card),
+            topRight: Radius.circular(tokens.radii.card),
+            bottomLeft: Radius.circular(tokens.radii.xs),
+            bottomRight: Radius.circular(tokens.radii.card),
+          );
 
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
@@ -231,16 +264,31 @@ class MessageBubble extends StatelessWidget {
             ? () => _showActionMenu(context)
             : null,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
+          duration: tokens.motion.durationFast,
           constraints: const BoxConstraints(maxWidth: 560),
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          margin: EdgeInsets.only(bottom: tokens.spacing.md),
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.spacing.lg,
+            vertical: tokens.spacing.md,
+          ),
           decoration: BoxDecoration(
             color: bubbleColor,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: borderRadius,
             border: isHighlighted
-                ? Border.all(color: theme.colorScheme.primary, width: 2)
-                : null,
+                ? Border.all(color: colors.accent, width: 2)
+                : Border.all(
+                    color: colors.separator.withValues(alpha: 0.25),
+                    width: 0.5,
+                  ),
+            boxShadow: [
+              BoxShadow(
+                color: isDark
+                    ? const Color(0x1F000000)
+                    : const Color(0x08000000),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -257,12 +305,7 @@ class MessageBubble extends StatelessWidget {
                       minHeight: 20,
                     ),
                     iconSize: 16,
-                    icon: Icon(
-                      Icons.more_horiz,
-                      color: theme.colorScheme.onSurfaceVariant.withValues(
-                        alpha: 0.6,
-                      ),
-                    ),
+                    icon: Icon(Icons.more_horiz, color: colors.textTertiary),
                     tooltip: 'Message actions',
                     onPressed: actionsEnabled
                         ? () => _showActionMenu(context)
@@ -277,30 +320,62 @@ class MessageBubble extends StatelessWidget {
   }
 
   Widget _buildPart(BuildContext context, MessagePartView part) {
+    final tokens = context.keTokens;
+
     return switch (part.kind) {
-      MessagePartKindView.text => SelectableText(part.text ?? ''),
+      MessagePartKindView.text => SelectableText(
+        part.text ?? '',
+        style: tokens.typography.body.copyWith(
+          color: tokens.colors.textPrimary,
+        ),
+      ),
       MessagePartKindView.nativeReasoning ||
-      MessagePartKindView.taggedDraft => _ReasoningPart(text: part.text ?? ''),
+      MessagePartKindView.taggedDraft => ReasoningDrawer(text: part.text ?? ''),
       MessagePartKindView.error => _ErrorPart(text: part.text ?? 'Error'),
       MessagePartKindView.image => _buildImagePart(context, part),
-      MessagePartKindView.file || MessagePartKindView.reference => Text(
-        part.name ?? part.reference ?? 'Attachment',
-        style: Theme.of(context).textTheme.bodySmall,
+      MessagePartKindView.file || MessagePartKindView.reference => Container(
+        padding: EdgeInsets.all(tokens.spacing.sm),
+        margin: EdgeInsets.only(bottom: tokens.spacing.sm),
+        decoration: BoxDecoration(
+          color: tokens.colors.surface,
+          borderRadius: BorderRadius.circular(tokens.radii.control),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.insert_drive_file_outlined,
+              size: 16,
+              color: tokens.colors.accent,
+            ),
+            SizedBox(width: tokens.spacing.xs),
+            Text(
+              part.name ?? part.reference ?? 'Attachment',
+              style: tokens.typography.caption.copyWith(
+                color: tokens.colors.textPrimary,
+              ),
+            ),
+          ],
+        ),
       ),
-      MessagePartKindView.toolCall || MessagePartKindView.toolResult => Text(
-        part.name ?? 'Tool',
-        style: Theme.of(context).textTheme.bodySmall,
+      MessagePartKindView.toolCall ||
+      MessagePartKindView.toolResult => ToolRunCard(
+        name: part.name ?? 'Tool',
+        parameters: part.reference,
+        result: part.text,
       ),
     };
   }
 
   Widget _buildImagePart(BuildContext context, MessagePartView part) {
     final ref = part.reference;
+    final tokens = context.keTokens;
+
     if (ref != null && File(ref).existsSync()) {
       return Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: EdgeInsets.only(bottom: tokens.spacing.sm),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(tokens.radii.control),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 320, maxHeight: 320),
             child: Image.file(
@@ -321,49 +396,29 @@ class _ImageUnavailablePart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+    final colors = tokens.colors;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      margin: const EdgeInsets.only(bottom: 8),
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.spacing.md,
+        vertical: tokens.spacing.sm,
+      ),
+      margin: EdgeInsets.only(bottom: tokens.spacing.sm),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.errorContainer
-            .withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(8),
+        color: colors.danger.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(tokens.radii.control),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.broken_image_outlined,
-            size: 18,
-            color: Theme.of(context).colorScheme.error,
-          ),
-          const SizedBox(width: 6),
+          Icon(Icons.broken_image_outlined, size: 18, color: colors.danger),
+          SizedBox(width: tokens.spacing.xs),
           Text(
             'Image unavailable',
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: Theme.of(context).colorScheme.error),
+            style: tokens.typography.caption.copyWith(color: colors.danger),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ReasoningPart extends StatelessWidget {
-  const _ReasoningPart({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-          fontStyle: FontStyle.italic,
-        ),
       ),
     );
   }
