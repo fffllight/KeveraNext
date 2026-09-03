@@ -360,6 +360,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProviderSummaryView dco_decode_provider_summary_view(dynamic raw);
 
   @protected
+  ScanReportView dco_decode_scan_report_view(dynamic raw);
+
+  @protected
   SearchResultSourceView dco_decode_search_result_source_view(dynamic raw);
 
   @protected
@@ -806,6 +809,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProviderSummaryView sse_decode_provider_summary_view(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ScanReportView sse_decode_scan_report_view(SseDeserializer deserializer);
 
   @protected
   SearchResultSourceView sse_decode_search_result_source_view(
@@ -1376,6 +1382,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_provider_summary_view(
     ProviderSummaryView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_scan_report_view(
+    ScanReportView self,
     SseSerializer serializer,
   );
 

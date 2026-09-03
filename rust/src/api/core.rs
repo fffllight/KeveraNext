@@ -31,6 +31,7 @@ pub struct ProviderPresetView {
     pub base_url: Option<String>,
     pub api_key: String,
     pub model: String,
+    pub allow_insecure_http: bool,
 }
 
 impl From<ProviderPreset> for ProviderPresetView {
@@ -40,6 +41,7 @@ impl From<ProviderPreset> for ProviderPresetView {
             base_url: p.base_url,
             api_key: p.api_key,
             model: p.model,
+            allow_insecure_http: p.allow_insecure_http,
         }
     }
 }
@@ -51,6 +53,24 @@ impl From<ProviderPresetView> for ProviderPreset {
             base_url: p.base_url,
             api_key: p.api_key,
             model: p.model,
+            allow_insecure_http: p.allow_insecure_http,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ScanReportView {
+    pub scanned_messages: usize,
+    pub materialized_images: usize,
+    pub failed_images: usize,
+}
+
+impl From<crate::storage::album::ScanReport> for ScanReportView {
+    fn from(r: crate::storage::album::ScanReport) -> Self {
+        Self {
+            scanned_messages: r.scanned_messages,
+            materialized_images: r.materialized_images,
+            failed_images: r.failed_images,
         }
     }
 }
@@ -1023,16 +1043,20 @@ impl KeveraCore {
     }
 
     // --- Album APIs ---
-    pub fn album_buckets(&self) -> Result<Vec<AlbumBucketView>, CoreError> {
-        let buckets = self.inner.storage.album_buckets()?;
+    pub fn album_buckets(&self, include_uploads: bool) -> Result<Vec<AlbumBucketView>, CoreError> {
+        let buckets = self.inner.storage.album_buckets(include_uploads)?;
         Ok(buckets.into_iter().map(Into::into).collect())
     }
 
     pub fn album_photos(
         &self,
         character_id: Option<String>,
+        include_uploads: bool,
     ) -> Result<Vec<AlbumPhotoView>, CoreError> {
-        let photos = self.inner.storage.album_photos(character_id.as_deref())?;
+        let photos = self
+            .inner
+            .storage
+            .album_photos(character_id.as_deref(), include_uploads)?;
         Ok(photos.into_iter().map(Into::into).collect())
     }
 
@@ -1046,9 +1070,9 @@ impl KeveraCore {
             .map_err(|e| CoreError::internal(format!("Failed to read asset {asset_id}: {e}")))
     }
 
-    pub fn scan_unmaterialized_tool_images(&self) -> Result<u32, CoreError> {
-        let count = self.inner.storage.scan_unmaterialized_tool_images()?;
-        Ok(count as u32)
+    pub fn scan_unmaterialized_tool_images(&self) -> Result<ScanReportView, CoreError> {
+        let report = self.inner.storage.scan_unmaterialized_tool_images()?;
+        Ok(report.into())
     }
 
     pub fn inspect_mutation_impact(
@@ -1342,15 +1366,13 @@ impl KeveraCore {
         let _ = sink.add(MomentWatchEvent {
             revision: initial_rev,
         });
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move {
-                while let Ok(event) = rx.recv().await {
-                    if sink.add(event).is_err() {
-                        break;
-                    }
+        self.inner.async_handle().spawn(async move {
+            while let Ok(event) = rx.recv().await {
+                if sink.add(event).is_err() {
+                    break;
                 }
-            });
-        }
+            }
+        });
         Ok(())
     }
 
@@ -1570,8 +1592,19 @@ impl KeveraCore {
 
     pub fn get_moment_settings(&self) -> Result<MomentSettingsView, CoreError> {
         let conn = self.inner.storage.lock()?;
-        let settings = crate::moments::storage::load_settings(&conn)?;
+        let mut settings = crate::moments::storage::load_settings(&conn)?;
+        if let Some(preset) = &mut settings.model_preset {
+            if preset.api_key.is_empty() {
+                if let Some(key) = self.inner.moments_preset_api_key() {
+                    preset.api_key = key;
+                }
+            }
+        }
         Ok(settings.into())
+    }
+
+    pub fn set_moments_preset_api_key(&self, api_key: Option<String>) {
+        self.inner.set_moments_preset_api_key(api_key);
     }
 
     pub fn update_moment_settings(
@@ -1619,9 +1652,14 @@ impl KeveraCore {
             if let Some(preset_val) = val.get("model_preset") {
                 if preset_val.is_null() {
                     settings.model_preset = None;
+                    self.inner.set_moments_preset_api_key(None);
                 } else if let Ok(preset) =
                     serde_json::from_value::<ProviderPreset>(preset_val.clone())
                 {
+                    if !preset.api_key.is_empty() {
+                        self.inner
+                            .set_moments_preset_api_key(Some(preset.api_key.clone()));
+                    }
                     settings.model_preset = Some(preset);
                 }
             }
@@ -1629,6 +1667,12 @@ impl KeveraCore {
 
         crate::moments::storage::save_settings(&conn, &settings)?;
         Ok(settings.into())
+    }
+}
+
+impl Drop for KeveraCore {
+    fn drop(&mut self) {
+        self.moment_runner.stop();
     }
 }
 
@@ -2141,13 +2185,13 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let core = KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
 
-        let buckets = core.album_buckets().unwrap();
+        let buckets = core.album_buckets(false).unwrap();
         assert!(buckets.is_empty());
 
-        let photos = core.album_photos(None).unwrap();
+        let photos = core.album_photos(None, false).unwrap();
         assert!(photos.is_empty());
 
-        let count = core.scan_unmaterialized_tool_images().unwrap();
-        assert_eq!(count, 0);
+        let report = core.scan_unmaterialized_tool_images().unwrap();
+        assert_eq!(report.materialized_images, 0);
     }
 }

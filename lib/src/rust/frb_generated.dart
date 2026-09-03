@@ -71,7 +71,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -770389785;
+  int get rustContentHash => 120559804;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -110,11 +110,13 @@ abstract class RustLibApi extends BaseApi {
 
   Future<List<AlbumBucketView>> crateApiCoreKeveraCoreAlbumBuckets({
     required KeveraCore that,
+    required bool includeUploads,
   });
 
   Future<List<AlbumPhotoView>> crateApiCoreKeveraCoreAlbumPhotos({
     required KeveraCore that,
     String? characterId,
+    required bool includeUploads,
   });
 
   Future<void> crateApiCoreKeveraCoreApplyRestore({
@@ -455,7 +457,7 @@ abstract class RustLibApi extends BaseApi {
     required String jobId,
   });
 
-  Future<int> crateApiCoreKeveraCoreScanUnmaterializedToolImages({
+  Future<ScanReportView> crateApiCoreKeveraCoreScanUnmaterializedToolImages({
     required KeveraCore that,
   });
 
@@ -500,6 +502,11 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore that,
     required String conversationId,
     required bool pinned,
+  });
+
+  Future<void> crateApiCoreKeveraCoreSetMomentsPresetApiKey({
+    required KeveraCore that,
+    String? apiKey,
   });
 
   Future<String> crateApiCoreKeveraCoreStartMomentBanter({
@@ -778,6 +785,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<List<AlbumBucketView>> crateApiCoreKeveraCoreAlbumBuckets({
     required KeveraCore that,
+    required bool includeUploads,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -787,6 +795,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
+          sse_encode_bool(includeUploads, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -799,7 +808,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreAlbumBucketsConstMeta,
-        argValues: [that],
+        argValues: [that, includeUploads],
         apiImpl: this,
       ),
     );
@@ -808,13 +817,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreAlbumBucketsConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_album_buckets",
-        argNames: ["that"],
+        argNames: ["that", "includeUploads"],
       );
 
   @override
   Future<List<AlbumPhotoView>> crateApiCoreKeveraCoreAlbumPhotos({
     required KeveraCore that,
     String? characterId,
+    required bool includeUploads,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -825,6 +835,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_opt_String(characterId, serializer);
+          sse_encode_bool(includeUploads, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -837,7 +848,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreAlbumPhotosConstMeta,
-        argValues: [that, characterId],
+        argValues: [that, characterId, includeUploads],
         apiImpl: this,
       ),
     );
@@ -846,7 +857,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreAlbumPhotosConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_album_photos",
-        argNames: ["that", "characterId"],
+        argNames: ["that", "characterId", "includeUploads"],
       );
 
   @override
@@ -3357,7 +3368,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<int> crateApiCoreKeveraCoreScanUnmaterializedToolImages({
+  Future<ScanReportView> crateApiCoreKeveraCoreScanUnmaterializedToolImages({
     required KeveraCore that,
   }) {
     return handler.executeNormal(
@@ -3376,7 +3387,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_u_32,
+          decodeSuccessData: sse_decode_scan_report_view,
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreScanUnmaterializedToolImagesConstMeta,
@@ -3681,6 +3692,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiCoreKeveraCoreSetMomentsPresetApiKey({
+    required KeveraCore that,
+    String? apiKey,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_opt_String(apiKey, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 77,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreSetMomentsPresetApiKeyConstMeta,
+        argValues: [that, apiKey],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreSetMomentsPresetApiKeyConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_set_moments_preset_api_key",
+        argNames: ["that", "apiKey"],
+      );
+
+  @override
   Future<String> crateApiCoreKeveraCoreStartMomentBanter({
     required KeveraCore that,
     required String momentId,
@@ -3697,7 +3746,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 77,
+            funcId: 78,
             port: port_,
           );
         },
@@ -3737,7 +3786,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 78,
+            funcId: 79,
             port: port_,
           );
         },
@@ -3781,7 +3830,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 79,
+            funcId: 80,
             port: port_,
           );
         },
@@ -3819,7 +3868,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 80,
+            funcId: 81,
             port: port_,
           );
         },
@@ -3859,7 +3908,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 81,
+            funcId: 82,
             port: port_,
           );
         },
@@ -3901,7 +3950,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 82,
+            funcId: 83,
             port: port_,
           );
         },
@@ -3947,7 +3996,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 83,
+            funcId: 84,
             port: port_,
           );
         },
@@ -4005,7 +4054,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 84,
+            funcId: 85,
             port: port_,
           );
         },
@@ -4063,7 +4112,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 85,
+            funcId: 86,
             port: port_,
           );
         },
@@ -4125,7 +4174,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 86,
+            funcId: 87,
             port: port_,
           );
         },
@@ -4186,7 +4235,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 87,
+            funcId: 88,
             port: port_,
           );
         },
@@ -4228,7 +4277,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 88,
+            funcId: 89,
             port: port_,
           );
         },
@@ -4268,7 +4317,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 89,
+            funcId: 90,
             port: port_,
           );
         },
@@ -4304,7 +4353,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 90,
+            funcId: 91,
             port: port_,
           );
         },
@@ -4343,7 +4392,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 91,
+              funcId: 92,
               port: port_,
             );
           },
@@ -4375,7 +4424,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 92,
+            funcId: 93,
             port: port_,
           );
         },
@@ -5381,13 +5430,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ProviderPresetView dco_decode_provider_preset_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return ProviderPresetView(
       kind: dco_decode_String(arr[0]),
       baseUrl: dco_decode_opt_String(arr[1]),
       apiKey: dco_decode_String(arr[2]),
       model: dco_decode_String(arr[3]),
+      allowInsecureHttp: dco_decode_bool(arr[4]),
     );
   }
 
@@ -5401,6 +5451,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       kind: dco_decode_provider_kind_view(arr[0]),
       baseUrl: dco_decode_opt_String(arr[1]),
       model: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  ScanReportView dco_decode_scan_report_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return ScanReportView(
+      scannedMessages: dco_decode_usize(arr[0]),
+      materializedImages: dco_decode_usize(arr[1]),
+      failedImages: dco_decode_usize(arr[2]),
     );
   }
 
@@ -6871,11 +6934,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_baseUrl = sse_decode_opt_String(deserializer);
     var var_apiKey = sse_decode_String(deserializer);
     var var_model = sse_decode_String(deserializer);
+    var var_allowInsecureHttp = sse_decode_bool(deserializer);
     return ProviderPresetView(
       kind: var_kind,
       baseUrl: var_baseUrl,
       apiKey: var_apiKey,
       model: var_model,
+      allowInsecureHttp: var_allowInsecureHttp,
     );
   }
 
@@ -6891,6 +6956,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       kind: var_kind,
       baseUrl: var_baseUrl,
       model: var_model,
+    );
+  }
+
+  @protected
+  ScanReportView sse_decode_scan_report_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_scannedMessages = sse_decode_usize(deserializer);
+    var var_materializedImages = sse_decode_usize(deserializer);
+    var var_failedImages = sse_decode_usize(deserializer);
+    return ScanReportView(
+      scannedMessages: var_scannedMessages,
+      materializedImages: var_materializedImages,
+      failedImages: var_failedImages,
     );
   }
 
@@ -8196,6 +8274,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.baseUrl, serializer);
     sse_encode_String(self.apiKey, serializer);
     sse_encode_String(self.model, serializer);
+    sse_encode_bool(self.allowInsecureHttp, serializer);
   }
 
   @protected
@@ -8207,6 +8286,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_provider_kind_view(self.kind, serializer);
     sse_encode_opt_String(self.baseUrl, serializer);
     sse_encode_String(self.model, serializer);
+  }
+
+  @protected
+  void sse_encode_scan_report_view(
+    ScanReportView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(self.scannedMessages, serializer);
+    sse_encode_usize(self.materializedImages, serializer);
+    sse_encode_usize(self.failedImages, serializer);
   }
 
   @protected
@@ -8355,13 +8445,20 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     replyToId: replyToId,
   );
 
-  Future<List<AlbumBucketView>> albumBuckets() =>
-      RustLib.instance.api.crateApiCoreKeveraCoreAlbumBuckets(that: this);
+  Future<List<AlbumBucketView>> albumBuckets({required bool includeUploads}) =>
+      RustLib.instance.api.crateApiCoreKeveraCoreAlbumBuckets(
+        that: this,
+        includeUploads: includeUploads,
+      );
 
-  Future<List<AlbumPhotoView>> albumPhotos({String? characterId}) => RustLib
-      .instance
-      .api
-      .crateApiCoreKeveraCoreAlbumPhotos(that: this, characterId: characterId);
+  Future<List<AlbumPhotoView>> albumPhotos({
+    String? characterId,
+    required bool includeUploads,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreAlbumPhotos(
+    that: this,
+    characterId: characterId,
+    includeUploads: includeUploads,
+  );
 
   Future<void> applyRestore({required String backupPath}) => RustLib
       .instance
@@ -8779,7 +8876,7 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
   Future<bool> retryMomentJob({required String jobId}) => RustLib.instance.api
       .crateApiCoreKeveraCoreRetryMomentJob(that: this, jobId: jobId);
 
-  Future<int> scanUnmaterializedToolImages() => RustLib.instance.api
+  Future<ScanReportView> scanUnmaterializedToolImages() => RustLib.instance.api
       .crateApiCoreKeveraCoreScanUnmaterializedToolImages(that: this);
 
   Future<List<SearchResultView>> search({required String query, int? limit}) =>
@@ -8845,6 +8942,9 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     conversationId: conversationId,
     pinned: pinned,
   );
+
+  Future<void> setMomentsPresetApiKey({String? apiKey}) => RustLib.instance.api
+      .crateApiCoreKeveraCoreSetMomentsPresetApiKey(that: this, apiKey: apiKey);
 
   Future<String> startMomentBanter({required String momentId}) => RustLib
       .instance
