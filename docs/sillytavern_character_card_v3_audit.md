@@ -577,6 +577,22 @@ Import 支持表：
 无损的唯一原因。Kevera 若只存解析后的 domain 字段，round-trip 必然
 丢未知字段——这正是 §21 Strategy B 的动机。
 
+### 16.1 Kevera Phase 14 实测差异（2026-09-03 实现验证）
+
+Phase 14 落地后与 ST 行为的实测差异（测试证据：
+`rust/src/card/` 全套 + `test/character_card_interop_ui_test.dart`）：
+
+| # | 行为 | ST | Kevera | 动机 |
+| --- | --- | --- | --- | --- |
+| 1 | 同名导入 | **覆盖**旧卡文件 | **拷贝**（`_2`/`_3` 后缀递增） | 私有库静默覆盖用户数据风险大（计划风险表） |
+| 2 | PNG 图片 | Jimp 必然重编码（字节不保真，外来 tEXt 丢失） | **原字节存储**（AssetStore），导出双 chunk 基于原图 | round-trip 优于 ST（§14 差异化） |
+| 3 | `chara`/`ccv3` 双 chunk | 写入（`chara`=内部原样含 V1 镜像；`ccv3`=改 spec 头） | 写入（`chara`=merge 结果降级 v2 信封；`ccv3`=同 merge 结果 v3 信封） | 对齐 ST 的互操作惯例；merge 语义按 §21 B |
+| 4 | raw 保存形态 | JSON 字符串原样 | `serde_json::Value` 再序列化（**key 排序规整化**、数字格式规范化，语义等价字节不同） | 存储层统一；深度逐字节保真不在范围 |
+| 5 | definition 编辑导出 | description/personality/scenario 各自独立编辑 | 段感知合并：未编辑原样保留 / 段数匹配逐段回写 / 结构重构整块进 description | 域模型是单 definition（§19），禁止歧义反向拆分 |
+| 6 | `creation_date`（unix 秒） | 不读不写（私有 `create_date` ISO） | **不换算**：domain `created_at` = 导入时刻，raw 原值随卡 round-trip | 导入时刻即 Kevera 实体创建语义 |
+| 7 | `example_blocks` | 解析并消费（few-shot） | 解析但**暂无消费方**（Phase 15 marker 系统接入） | 计划 Should 项，解析器先行 |
+| 8 | 导入图片不可用 | （Jimp 失败则整卡导入失败） | **容忍**：卡导入成功、无卡图、UI 提示；仅存储/系统错误才失败 | 卡数据与卡图解耦 |
+
 ---
 
 ## 17. Security Considerations
