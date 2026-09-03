@@ -1,10 +1,11 @@
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
 use super::{Storage, asset::prune_unreferenced_assets, now_ms};
 use crate::{
     domain::{Conversation, ConversationSummary, MessagePart, MessageStatus},
     error::CoreError,
+    export::{ConversationExport, build_export_projection, sanitize_filename},
 };
 
 impl Storage {
@@ -416,6 +417,166 @@ impl Storage {
         }
 
         Ok(())
+    }
+
+    pub fn get_conversation_export_projection(
+        &self,
+        conversation_id: &str,
+    ) -> Result<ConversationExport, CoreError> {
+        let connection = self.lock()?;
+        let mut conv_stmt = connection.prepare(
+            "SELECT
+                c.title,
+                c.created_at_ms,
+                ch.name,
+                p.name,
+                COALESCE(pr.name, 'Default')
+             FROM conversations c
+             LEFT JOIN characters ch ON ch.id = c.character_id
+             LEFT JOIN personas p ON p.id = c.persona_id
+             LEFT JOIN prompt_presets pr ON pr.id = c.prompt_preset_id
+             WHERE c.id = ?1",
+        )?;
+        let conv_row = conv_stmt
+            .query_row([conversation_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                ))
+            })
+            .optional()?;
+        drop(conv_stmt);
+
+        let (title, created_at_ms, character_name, persona_name, prompt_preset_name) =
+            conv_row.ok_or_else(|| CoreError::not_found("Conversation not found."))?;
+
+        let mut msg_stmt = connection.prepare(
+            "SELECT id, generation_id, role, status, created_at_ms
+             FROM messages
+             WHERE conversation_id = ?1
+             ORDER BY position ASC",
+        )?;
+        let msg_rows = msg_stmt.query_map([conversation_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        })?;
+        let records = msg_rows.collect::<Result<Vec<_>, _>>()?;
+        drop(msg_stmt);
+
+        let mut messages = Vec::with_capacity(records.len());
+        let mut asset_ids = Vec::new();
+
+        for (id, generation_id, role, status, msg_created_at_ms) in records {
+            let role = crate::domain::MessageRole::parse(&role)
+                .ok_or_else(|| CoreError::storage(format!("unknown message role for {id}")))?;
+            let status = crate::domain::MessageStatus::parse(&status)
+                .ok_or_else(|| CoreError::storage(format!("unknown message status for {id}")))?;
+            let parts = super::message::load_parts(&connection, &id)?;
+
+            for part in &parts {
+                if let MessagePart::Image { attachment_id, .. } = part {
+                    asset_ids.push(attachment_id.clone());
+                }
+            }
+
+            messages.push(crate::domain::Message {
+                parts,
+                id,
+                conversation_id: conversation_id.to_owned(),
+                generation_id,
+                role,
+                status,
+                created_at_ms: msg_created_at_ms,
+            });
+        }
+
+        let mut asset_metadata_map = std::collections::HashMap::new();
+        if !asset_ids.is_empty() {
+            let mut img_counter = 0;
+            for asset_id in &asset_ids {
+                if asset_metadata_map.contains_key(asset_id) {
+                    continue;
+                }
+                let mut asset_stmt = connection.prepare(
+                    "SELECT original_file_name, mime_type, width, height FROM assets WHERE id = ?1",
+                )?;
+                let asset_row = asset_stmt
+                    .query_row([asset_id], |row| {
+                        Ok((
+                            row.get::<_, Option<String>>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, i64>(2)?,
+                            row.get::<_, i64>(3)?,
+                        ))
+                    })
+                    .optional()?;
+                if let Some((orig_name, mime, width, height)) = asset_row {
+                    let display_name =
+                        safe_image_display_name(orig_name.as_deref(), &mime, img_counter);
+                    img_counter += 1;
+                    asset_metadata_map.insert(
+                        asset_id.clone(),
+                        crate::export::ExportAssetMeta {
+                            display_name,
+                            mime_type: mime,
+                            width: Some(width as u32),
+                            height: Some(height as u32),
+                        },
+                    );
+                }
+            }
+        }
+
+        let exported_at = now_ms()?;
+        let header = crate::export::ExportConversationHeader {
+            title,
+            character_name,
+            persona_name,
+            prompt_preset_name,
+            created_at_ms,
+        };
+
+        Ok(build_export_projection(
+            header,
+            exported_at,
+            messages,
+            &asset_metadata_map,
+        ))
+    }
+}
+
+fn safe_image_display_name(orig_name: Option<&str>, mime_type: &str, index: usize) -> String {
+    if let Some(orig) = orig_name {
+        let trimmed = orig.trim();
+        if !trimmed.is_empty() {
+            let file_name = std::path::Path::new(trimmed)
+                .file_name()
+                .and_then(|f| f.to_str())
+                .unwrap_or(trimmed);
+            let sanitized = sanitize_filename(file_name);
+            if !sanitized.is_empty() && sanitized != "conversation" {
+                return sanitized;
+            }
+        }
+    }
+    let ext = match mime_type {
+        "image/png" => "png",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        _ => "jpg",
+    };
+    if index == 0 {
+        format!("image.{ext}")
+    } else {
+        format!("image-{}.{ext}", index + 1)
     }
 }
 

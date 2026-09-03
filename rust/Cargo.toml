@@ -14,7 +14,7 @@ imagesize = { version = "0.15.0", default-features = false, features = ["jpeg", 
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls", "stream"] }
 rmcp = { version = "3.2.0", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
 rustls = "0.23.43"
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.40.2", features = ["bundled", "backup"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 sha2 = "0.10.8"
@@ -23,6 +23,7 @@ tokio-util = "0.7.19"
 tracing = "0.1.44"
 uuid = { version = "1.26.0", features = ["v4"] }
 webpki-roots = "1.0.9"
+zip = { version = "2.2.2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 axum = "0.8.8"

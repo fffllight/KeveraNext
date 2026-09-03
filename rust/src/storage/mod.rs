@@ -1,4 +1,5 @@
 pub mod asset;
+pub mod backup;
 pub mod conversation;
 pub mod generation;
 pub mod message;

@@ -866,6 +866,114 @@ impl CoreInner {
         self.storage
             .inspect_mutation_impact(conversation_id, from_message_id)
     }
+
+    pub fn prepare_conversation_export(
+        &self,
+        conversation_id: &str,
+        format: crate::export::ExportFormat,
+    ) -> Result<crate::export::PreparedExport, CoreError> {
+        self.ensure_conversation_not_busy(conversation_id)?;
+        let export = self
+            .storage
+            .get_conversation_export_projection(conversation_id)?;
+        crate::export::prepare_export_file(self.storage.root_dir(), &export, format)
+    }
+
+    pub fn ensure_system_not_busy(&self) -> Result<(), CoreError> {
+        let state = self
+            .generation_state
+            .lock()
+            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+        if let Some(error) = &state.storage_degraded {
+            return Err(error.clone());
+        }
+        if state.active_conversation_id.is_some()
+            || !state.sessions.is_empty()
+            || state.tool_runtime_mutation_active
+        {
+            return Err(CoreError::conversation_busy());
+        }
+        Ok(())
+    }
+
+    pub fn prepare_full_backup(&self) -> Result<crate::backup::PreparedBackup, CoreError> {
+        self.ensure_system_not_busy()?;
+
+        let created_at_ms = crate::storage::now_ms()?;
+        let tmp_dir = self.storage.root_dir().join("tmp").join("backups");
+        std::fs::create_dir_all(&tmp_dir)?;
+
+        let backup_id = uuid::Uuid::new_v4().to_string();
+        let snapshot_db_path = tmp_dir.join(format!("{backup_id}_snapshot.sqlite"));
+        let zip_filename = format!("Kevera-{created_at_ms}.kevera-backup");
+        let dest_zip_path = tmp_dir.join(format!("{backup_id}_{zip_filename}"));
+
+        self.storage.create_database_snapshot(&snapshot_db_path)?;
+        let assets = self.storage.list_all_canonical_assets()?;
+
+        let manifest_res = crate::backup::create_backup_archive(
+            &snapshot_db_path,
+            &assets,
+            self.storage.root_dir(),
+            &dest_zip_path,
+            created_at_ms,
+            1,
+        );
+
+        let _ = std::fs::remove_file(&snapshot_db_path);
+
+        manifest_res?;
+
+        Ok(crate::backup::PreparedBackup {
+            local_path: dest_zip_path.to_string_lossy().to_string(),
+            suggested_filename: zip_filename,
+            mime_type: "application/octet-stream".to_owned(),
+        })
+    }
+
+    pub fn apply_restore(&self, backup_archive_path: &str) -> Result<(), CoreError> {
+        self.ensure_system_not_busy()?;
+
+        let archive_path = std::path::Path::new(backup_archive_path);
+        if !archive_path.exists() {
+            return Err(CoreError::invalid_input(format!(
+                "Backup archive not found: {backup_archive_path}"
+            )));
+        }
+
+        let staging_base = self.storage.root_dir().join("tmp").join("restore_staging");
+        let staging_id = uuid::Uuid::new_v4().to_string();
+        let staging_dir = staging_base.join(&staging_id);
+        std::fs::create_dir_all(&staging_dir)?;
+
+        struct StagingGuard<'a>(&'a std::path::Path);
+        impl Drop for StagingGuard<'_> {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(self.0);
+            }
+        }
+        let _guard = StagingGuard(&staging_dir);
+
+        let manifest = crate::backup::extract_and_validate_staging(archive_path, &staging_dir)?;
+
+        let staged_db_path = staging_dir.join(&manifest.database.path);
+        crate::backup::validate_staged_database(&staged_db_path, &manifest.assets)?;
+
+        self.ensure_system_not_busy()?;
+
+        self.storage.apply_restore(&staging_dir, &manifest)?;
+
+        Ok(())
+    }
+
+    pub fn cleanup_prepared_file(&self, local_path: &str) -> Result<(), CoreError> {
+        let path = std::path::Path::new(local_path);
+        let root = self.storage.root_dir().join("tmp");
+        if path.starts_with(&root) && path.is_file() {
+            let _ = std::fs::remove_file(path);
+        }
+        Ok(())
+    }
 }
 
 fn core_tool_error(error: ToolError) -> CoreError {

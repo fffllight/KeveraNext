@@ -2489,3 +2489,715 @@ fn phase12b_query_syntax_resilience_and_limits() {
     let capped = storage.search("Keyword", Some(3)).unwrap();
     assert_eq!(capped.len(), 3, "Results must be capped to requested limit");
 }
+
+#[tokio::test]
+async fn phase12c1_conversation_export_metadata_and_messages() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+
+    let char_view = storage
+        .create_character("Alice In Wonderland", "A curious girl")
+        .unwrap();
+    let persona_view = storage
+        .create_persona("Explorer", "Loves adventuring")
+        .unwrap();
+    let preset_view = storage
+        .create_prompt_preset(
+            "Adventure Preset",
+            "System instruction",
+            "In the forest",
+            &[],
+        )
+        .unwrap();
+
+    let conv = storage
+        .create_conversation_with_profile(
+            "Rabbit Hole Adventure",
+            Some(&char_view.id),
+            Some(&persona_view.id),
+            Some(&preset_view.id),
+        )
+        .unwrap();
+
+    let s1 = storage
+        .start_generation(&conv.id, "Hello Alice, what do you see?", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "I see a white rabbit with a pocket watch!".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let export = storage
+        .get_conversation_export_projection(&conv.id)
+        .unwrap();
+    assert_eq!(export.format, "kevera-conversation");
+    assert_eq!(export.version, 1);
+    assert_eq!(export.conversation.title, "Rabbit Hole Adventure");
+    assert_eq!(
+        export.conversation.character_name.as_deref(),
+        Some("Alice In Wonderland")
+    );
+    assert_eq!(
+        export.conversation.persona_name.as_deref(),
+        Some("Explorer")
+    );
+    assert_eq!(
+        export.conversation.prompt_preset_name.as_deref(),
+        Some("Adventure Preset")
+    );
+    assert_eq!(export.conversation.messages.len(), 2);
+    assert_eq!(export.conversation.messages[0].role, "user");
+    assert_eq!(export.conversation.messages[1].role, "assistant");
+
+    let md = crate::export::render_markdown(&export);
+    assert!(md.contains("# Rabbit Hole Adventure"));
+    assert!(md.contains("Character: Alice In Wonderland"));
+    assert!(md.contains("Persona: Explorer"));
+    assert!(md.contains("Preset: Adventure Preset"));
+    assert!(md.contains("## You"));
+    assert!(md.contains("Hello Alice, what do you see?"));
+    assert!(md.contains("## Alice In Wonderland"));
+    assert!(md.contains("I see a white rabbit with a pocket watch!"));
+
+    let json_str = crate::export::render_json(&export).unwrap();
+    assert!(json_str.contains("\"format\": \"kevera-conversation\""));
+    assert!(json_str.contains("\"version\": 1"));
+    assert!(json_str.contains("\"title\": \"Rabbit Hole Adventure\""));
+}
+
+#[tokio::test]
+async fn phase12c1_conversation_export_strict_privacy_boundary() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+
+    let reasoning_nonce = "NONCE_REASONING_78234190";
+    let draft_nonce = "NONCE_DRAFT_84920183";
+    let tool_arg_nonce = "NONCE_TOOL_ARG_1192834";
+    let tool_res_nonce = "NONCE_TOOL_RES_9928341";
+    let continuation_nonce = "NONCE_CONTINUATION_4482910";
+    let sys_prompt_nonce = "NONCE_SYS_PROMPT_5561029";
+    let char_def_nonce = "NONCE_CHAR_DEF_6672819";
+    let persona_content_nonce = "NONCE_PERSONA_CONTENT_7783920";
+
+    let char_view = storage
+        .create_character("Privacy Char", char_def_nonce)
+        .unwrap();
+    let persona_view = storage
+        .create_persona("Privacy Persona", persona_content_nonce)
+        .unwrap();
+    let preset_view = storage
+        .create_prompt_preset("Privacy Preset", sys_prompt_nonce, "Secret scenario", &[])
+        .unwrap();
+
+    let conv = storage
+        .create_conversation_with_profile(
+            "Privacy Test Conversation",
+            Some(&char_view.id),
+            Some(&persona_view.id),
+            Some(&preset_view.id),
+        )
+        .unwrap();
+
+    let s = storage
+        .start_generation(&conv.id, "User visible question", &[], "mock")
+        .unwrap();
+
+    let assistant_parts = vec![
+        MessagePart::NativeReasoning {
+            text: reasoning_nonce.to_owned(),
+        },
+        MessagePart::TaggedDraft {
+            text: draft_nonce.to_owned(),
+        },
+        MessagePart::ToolCall {
+            call: crate::tool::ToolCall {
+                id: "call_1".to_owned(),
+                name: "test_tool".to_owned(),
+                arguments: serde_json::json!({ "secret": tool_arg_nonce }),
+            },
+        },
+        MessagePart::ToolResult {
+            call_id: "call_1".to_owned(),
+            name: "test_tool".to_owned(),
+            result: crate::tool::ToolResult::Success {
+                output: serde_json::json!({ "secret_result": tool_res_nonce }),
+            },
+        },
+        MessagePart::Text {
+            text: "Assistant final visible text".to_owned(),
+        },
+    ];
+
+    let continuation = crate::provider::ProviderContinuation {
+        owner_message_id: s.assistant_message_id.clone(),
+        provider: "gemini".to_owned(),
+        model: "gemini-2.5".to_owned(),
+        schema_version: 1,
+        payload: continuation_nonce.to_owned(),
+    };
+
+    storage
+        .finish_generation_with_continuation(
+            &s.generation_id,
+            &s.assistant_message_id,
+            GenerationStatus::Completed,
+            &assistant_parts,
+            None,
+            Some(&continuation),
+        )
+        .unwrap();
+
+    let export = storage
+        .get_conversation_export_projection(&conv.id)
+        .unwrap();
+    let md = crate::export::render_markdown(&export);
+    let json_str = crate::export::render_json(&export).unwrap();
+
+    for output in [&md, &json_str] {
+        assert!(
+            !output.contains(reasoning_nonce),
+            "Reasoning must not appear in export"
+        );
+        assert!(
+            !output.contains(draft_nonce),
+            "Draft must not appear in export"
+        );
+        assert!(
+            !output.contains(tool_arg_nonce),
+            "Tool args must not appear in export"
+        );
+        assert!(
+            !output.contains(tool_res_nonce),
+            "Tool results must not appear in export"
+        );
+        assert!(
+            !output.contains(continuation_nonce),
+            "Continuation must not appear in export"
+        );
+        assert!(
+            !output.contains(sys_prompt_nonce),
+            "System prompt must not appear in export"
+        );
+        assert!(
+            !output.contains(char_def_nonce),
+            "Character definition must not appear in export"
+        );
+        assert!(
+            !output.contains(persona_content_nonce),
+            "Persona content must not appear in export"
+        );
+        assert!(
+            !output.contains("Secret scenario"),
+            "Scenario must not appear in export"
+        );
+
+        assert!(
+            output.contains("Privacy Char"),
+            "Character name should appear in export"
+        );
+        assert!(
+            output.contains("Privacy Persona"),
+            "Persona name should appear in export"
+        );
+        assert!(
+            output.contains("Privacy Preset"),
+            "Preset name should appear in export"
+        );
+        assert!(
+            output.contains("User visible question"),
+            "User text must appear"
+        );
+        assert!(
+            output.contains("Assistant final visible text"),
+            "Final assistant text must appear"
+        );
+    }
+}
+
+#[tokio::test]
+async fn phase12c1_conversation_export_partial_assistant_omitted() {
+    use crate::export::ExportMessagePart;
+
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+
+    let conv = storage.create_conversation("Partial Conv").unwrap();
+
+    // 1. Failed generation
+    let s_failed = storage
+        .start_generation(&conv.id, "Question 1", &[], "mock")
+        .unwrap();
+    let failed_err = CoreError::provider("Generation failed due to network");
+    storage
+        .finish_generation(
+            &s_failed.generation_id,
+            &s_failed.assistant_message_id,
+            GenerationStatus::Failed,
+            &[MessagePart::Text {
+                text: "Partial text that should not appear".to_owned(),
+            }],
+            Some(&failed_err),
+        )
+        .unwrap();
+
+    // 2. Interrupted generation
+    let s_interrupted = storage
+        .start_generation(&conv.id, "Question 2", &[], "mock")
+        .unwrap();
+    let interrupted_err = CoreError::provider("Generation was interrupted by restart");
+    storage
+        .finish_generation(
+            &s_interrupted.generation_id,
+            &s_interrupted.assistant_message_id,
+            GenerationStatus::Interrupted,
+            &[MessagePart::Text {
+                text: "Another partial text that should not appear".to_owned(),
+            }],
+            Some(&interrupted_err),
+        )
+        .unwrap();
+
+    // 3. Complete generation
+    let s_complete = storage
+        .start_generation(&conv.id, "Question 3", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s_complete.generation_id,
+            &s_complete.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "Valid complete answer 3".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let export = storage
+        .get_conversation_export_projection(&conv.id)
+        .unwrap();
+    let md = crate::export::render_markdown(&export);
+    let json_str = crate::export::render_json(&export).unwrap();
+
+    for output in [&md, &json_str] {
+        assert!(!output.contains("Partial text that should not appear"));
+        assert!(!output.contains("Another partial text that should not appear"));
+        assert!(!output.contains("Generation failed due to network"));
+        assert!(!output.contains("Generation was interrupted"));
+        assert!(output.contains("Question 1"));
+        assert!(output.contains("Question 2"));
+        assert!(output.contains("Question 3"));
+        assert!(output.contains("Valid complete answer 3"));
+    }
+
+    // Assistant messages: only Question 3's complete answer is present
+    let assistant_msgs: Vec<_> = export
+        .conversation
+        .messages
+        .iter()
+        .filter(|m| m.role == "assistant")
+        .collect();
+    assert_eq!(assistant_msgs.len(), 1);
+    if let ExportMessagePart::Text { text } = &assistant_msgs[0].parts[0] {
+        assert_eq!(text, "Valid complete answer 3");
+    } else {
+        panic!("Expected text part");
+    }
+}
+
+#[tokio::test]
+async fn phase12c1_conversation_export_read_only_and_archived() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+
+    let conv = storage.create_conversation("Archived Readonly").unwrap();
+    let _initial_activity = conv.last_activity_at_ms;
+    let _initial_updated = conv.updated_at_ms;
+
+    // Archive it
+    storage.set_conversation_archived(&conv.id, true).unwrap();
+    let conv_archived = storage
+        .list_conversation_summaries(true)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == conv.id)
+        .unwrap();
+    assert!(conv_archived.is_archived);
+
+    // Export archived conversation
+    let export = storage
+        .get_conversation_export_projection(&conv.id)
+        .unwrap();
+    assert_eq!(export.conversation.title, "Archived Readonly");
+
+    // Check that activity timestamp was not modified by export
+    let conv_after = storage
+        .list_conversation_summaries(true)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == conv.id)
+        .unwrap();
+    assert_eq!(
+        conv_after.last_activity_at_ms,
+        conv_archived.last_activity_at_ms
+    );
+}
+
+#[tokio::test]
+async fn phase12c1_conversation_export_busy_guard_and_file_lifecycle() {
+    use crate::generation::CoreInner;
+
+    let temp = tempfile::tempdir().unwrap();
+    let core = std::sync::Arc::new(
+        CoreInner::new_with_debug_tools(Storage::open(temp.path()).unwrap(), false).unwrap(),
+    );
+
+    let conv = core.storage.create_conversation("Busy Chat").unwrap();
+
+    // Prepare export when idle: succeeds
+    let prepared = core
+        .prepare_conversation_export(&conv.id, crate::export::ExportFormat::Markdown)
+        .unwrap();
+    assert!(std::path::Path::new(&prepared.local_path).is_file());
+    assert_eq!(prepared.suggested_filename, "Busy Chat.md");
+    assert_eq!(prepared.mime_type, "text/markdown");
+
+    // Cleanup prepared file
+    core.cleanup_prepared_file(&prepared.local_path).unwrap();
+    assert!(!std::path::Path::new(&prepared.local_path).exists());
+
+    // Now simulate active generation on conv
+    let reservation = core.reserve_conversation(&conv.id).unwrap();
+
+    // While busy, prepare_conversation_export must return ConversationBusy
+    let busy_err = core
+        .prepare_conversation_export(&conv.id, crate::export::ExportFormat::Json)
+        .unwrap_err();
+    assert_eq!(busy_err.kind, crate::error::CoreErrorKind::ConversationBusy);
+
+    drop(reservation);
+
+    // Idle again: export succeeds
+    let prepared_json = core
+        .prepare_conversation_export(&conv.id, crate::export::ExportFormat::Json)
+        .unwrap();
+    assert!(std::path::Path::new(&prepared_json.local_path).is_file());
+    assert_eq!(prepared_json.suggested_filename, "Busy Chat.json");
+    assert_eq!(prepared_json.mime_type, "application/json");
+
+    core.cleanup_prepared_file(&prepared_json.local_path)
+        .unwrap();
+    assert!(!std::path::Path::new(&prepared_json.local_path).exists());
+}
+
+#[tokio::test]
+async fn phase12c2_full_backup_roundtrip_restores_all_state_and_assets() {
+    use crate::generation::CoreInner;
+
+    let temp = tempfile::tempdir().unwrap();
+    let core = std::sync::Arc::new(
+        CoreInner::new_with_debug_tools(Storage::open(temp.path()).unwrap(), false).unwrap(),
+    );
+
+    // 1. Setup conversation, character, persona, preset
+    let char_view = core
+        .storage
+        .create_character("Alice", "Adventurer in wonderland")
+        .unwrap();
+    let persona_view = core
+        .storage
+        .create_persona("Traveler", "Curious explorer")
+        .unwrap();
+    let preset_view = core
+        .storage
+        .create_prompt_preset("Fantasy RP", "You are an AI narrator", "Forest", &[])
+        .unwrap();
+
+    let conv = core.storage.create_conversation("Adventure Tale").unwrap();
+    core.storage
+        .update_conversation_profile(
+            &conv.id,
+            Some(&char_view.id),
+            Some(&persona_view.id),
+            &preset_view.id,
+        )
+        .unwrap();
+
+    // Store an image asset
+    let test_png: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    let img_path = temp.path().join("test_sample.png");
+    std::fs::write(&img_path, test_png).unwrap();
+
+    let stored_asset = core
+        .storage
+        .asset_store()
+        .import_file(&img_path, Some("sample.png".to_owned()))
+        .unwrap();
+    {
+        let conn = core.storage.lock().unwrap();
+        conn.execute(
+            "INSERT INTO assets (id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            rusqlite::params![
+                stored_asset.id,
+                stored_asset.mime_type,
+                stored_asset.byte_size as i64,
+                stored_asset.width as i64,
+                stored_asset.height as i64,
+                stored_asset.sha256,
+                stored_asset.relative_path,
+                stored_asset.original_file_name,
+                stored_asset.created_at_ms,
+            ],
+        )
+        .unwrap();
+    }
+
+    // Add user and assistant messages
+    let s = core
+        .storage
+        .start_generation(
+            &conv.id,
+            "Look at this magic crystal",
+            std::slice::from_ref(&stored_asset),
+            "mock",
+        )
+        .unwrap();
+    core.storage
+        .finish_generation(
+            &s.generation_id,
+            &s.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "The crystal shines with ancient blue light.".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    // Configure MCP
+    core.configure_mcp(true, "https://example.com/mcp".to_owned(), false)
+        .await
+        .unwrap();
+
+    // 2. Prepare full backup
+    let prepared_backup = core.prepare_full_backup().unwrap();
+    assert!(
+        prepared_backup
+            .suggested_filename
+            .ends_with(".kevera-backup")
+    );
+    assert!(std::path::Path::new(&prepared_backup.local_path).is_file());
+
+    // Verify ZIP archive contents and manifest
+    {
+        let file = std::fs::File::open(&prepared_backup.local_path).unwrap();
+        let mut zip = zip::ZipArchive::new(file).unwrap();
+        let mut entry_names = Vec::new();
+        for i in 0..zip.len() {
+            entry_names.push(zip.by_index(i).unwrap().name().to_owned());
+        }
+        assert!(entry_names.contains(&"manifest.json".to_owned()));
+        assert!(entry_names.contains(&"database.sqlite".to_owned()));
+        assert!(entry_names.iter().any(|n| n.starts_with("assets/")));
+
+        let mut manifest_entry = zip.by_name("manifest.json").unwrap();
+        let mut manifest_str = String::new();
+        std::io::Read::read_to_string(&mut manifest_entry, &mut manifest_str).unwrap();
+        let manifest: crate::backup::BackupManifest = serde_json::from_str(&manifest_str).unwrap();
+        assert_eq!(manifest.format, "kevera-backup");
+        assert_eq!(manifest.format_version, 1);
+        assert!(!manifest.secrets_included);
+        assert_eq!(manifest.assets.len(), 1);
+        assert_eq!(manifest.assets[0].asset_id, stored_asset.id);
+    }
+
+    // 3. Mutate live state (delete conversation, alter character, delete preset)
+    core.storage.delete_conversation(&conv.id).unwrap();
+    assert!(
+        core.storage
+            .list_conversations()
+            .unwrap()
+            .into_iter()
+            .all(|c| c.id != conv.id)
+    );
+    core.storage.delete_prompt_preset(&preset_view.id).unwrap();
+    core.storage
+        .update_character(&char_view.id, "Alice Updated", "Different")
+        .unwrap();
+
+    // 4. Restore from backup
+    core.apply_restore(&prepared_backup.local_path).unwrap();
+
+    // 5. Verify restored state
+    let restored_conv = core
+        .storage
+        .list_conversations()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == conv.id)
+        .expect("Conversation must be restored");
+    assert_eq!(restored_conv.title, "Adventure Tale");
+    assert_eq!(
+        restored_conv.character_id.as_deref(),
+        Some(char_view.id.as_str())
+    );
+    assert_eq!(
+        restored_conv.persona_id.as_deref(),
+        Some(persona_view.id.as_str())
+    );
+    assert_eq!(restored_conv.prompt_preset_id, preset_view.id);
+
+    let restored_messages = core.storage.load_messages(&conv.id).unwrap();
+    assert_eq!(restored_messages.len(), 2);
+    assert_eq!(restored_messages[0].role, MessageRole::User);
+    assert_eq!(restored_messages[1].role, MessageRole::Assistant);
+
+    let restored_char = core.storage.get_character(&char_view.id).unwrap().unwrap();
+    assert_eq!(restored_char.name, "Alice");
+    assert_eq!(restored_char.definition, "Adventurer in wonderland");
+
+    let restored_preset = core
+        .storage
+        .get_prompt_preset(&preset_view.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored_preset.name, "Fantasy RP");
+
+    let restored_mcp = core.mcp_status().await;
+    assert!(restored_mcp.config.enabled);
+    assert_eq!(restored_mcp.config.server_url, "https://example.com/mcp");
+
+    // Verify restored asset file exists and is readable
+    let restored_asset_file = core
+        .storage
+        .asset_store()
+        .resolve_path(&stored_asset.relative_path)
+        .unwrap();
+    assert!(restored_asset_file.is_file());
+
+    // Verify FTS search works on restored conversation messages
+    let search_hits = core.storage.search("crystal", None).unwrap();
+    assert!(
+        !search_hits.is_empty(),
+        "Restored content must be indexed in FTS5"
+    );
+
+    // Clean up prepared backup file
+    core.cleanup_prepared_file(&prepared_backup.local_path)
+        .unwrap();
+    assert!(!std::path::Path::new(&prepared_backup.local_path).exists());
+}
+
+#[tokio::test]
+async fn phase12c2_restore_fails_cleanly_on_tampered_asset_and_leaves_live_untouched() {
+    use crate::generation::CoreInner;
+    use zip::write::SimpleFileOptions;
+
+    let temp = tempfile::tempdir().unwrap();
+    let core = std::sync::Arc::new(
+        CoreInner::new_with_debug_tools(Storage::open(temp.path()).unwrap(), false).unwrap(),
+    );
+
+    let conv = core.storage.create_conversation("Safe Chat").unwrap();
+
+    // Create an invalid zip containing a manifest with mismatched hash
+    let fake_zip_path = temp.path().join("tampered.kevera-backup");
+    {
+        let file = std::fs::File::create(&fake_zip_path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let options = SimpleFileOptions::default();
+
+        let manifest = crate::backup::BackupManifest {
+            format: "kevera-backup".to_owned(),
+            format_version: 1,
+            created_at_ms: 1000,
+            source_schema_version: 1,
+            database: crate::backup::BackupDatabaseMeta {
+                path: "database.sqlite".to_owned(),
+                size_bytes: 100,
+                sha256: "deadbeef0000".to_owned(), // Mismatched!
+            },
+            assets: vec![],
+            secrets_included: false,
+        };
+
+        zip.start_file("manifest.json", options).unwrap();
+        std::io::Write::write_all(&mut zip, &serde_json::to_vec(&manifest).unwrap()).unwrap();
+        zip.start_file("database.sqlite", options).unwrap();
+        std::io::Write::write_all(&mut zip, b"not 100 bytes and wrong hash").unwrap();
+        zip.finish().unwrap();
+    }
+
+    // Attempt restore: must fail
+    let err = core
+        .apply_restore(&fake_zip_path.to_string_lossy())
+        .unwrap_err();
+    assert_eq!(err.kind, crate::error::CoreErrorKind::InvalidInput);
+
+    // Live state MUST be completely untouched
+    let live_conv = core
+        .storage
+        .list_conversations()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == conv.id);
+    assert!(live_conv.is_some());
+    assert_eq!(live_conv.unwrap().title, "Safe Chat");
+}
+
+#[tokio::test]
+async fn phase12c2_backup_and_restore_blocked_when_busy() {
+    use crate::generation::CoreInner;
+
+    let temp = tempfile::tempdir().unwrap();
+    let core = std::sync::Arc::new(
+        CoreInner::new_with_debug_tools(Storage::open(temp.path()).unwrap(), false).unwrap(),
+    );
+
+    let conv = core
+        .storage
+        .create_conversation("Active Busy Chat")
+        .unwrap();
+    let prepared_idle_backup = core.prepare_full_backup().unwrap();
+
+    // Simulate active generation
+    let reservation = core.reserve_conversation(&conv.id).unwrap();
+
+    // Backup blocked
+    let backup_err = core.prepare_full_backup().unwrap_err();
+    assert_eq!(
+        backup_err.kind,
+        crate::error::CoreErrorKind::ConversationBusy
+    );
+
+    // Restore blocked
+    let restore_err = core
+        .apply_restore(&prepared_idle_backup.local_path)
+        .unwrap_err();
+    assert_eq!(
+        restore_err.kind,
+        crate::error::CoreErrorKind::ConversationBusy
+    );
+
+    drop(reservation);
+
+    // Idle again: restore succeeds
+    core.apply_restore(&prepared_idle_backup.local_path)
+        .unwrap();
+    core.cleanup_prepared_file(&prepared_idle_backup.local_path)
+        .unwrap();
+}

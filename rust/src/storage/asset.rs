@@ -32,6 +32,35 @@ impl Storage {
         }
     }
 
+    pub fn list_all_canonical_assets(&self) -> Result<Vec<Asset>, CoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms
+             FROM assets ORDER BY created_at_ms ASC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            let byte_size: i64 = row.get(2)?;
+            let width: i64 = row.get(3)?;
+            let height: i64 = row.get(4)?;
+            Ok(Asset {
+                id: row.get(0)?,
+                mime_type: row.get(1)?,
+                byte_size: byte_size as u64,
+                width: width as u32,
+                height: height as u32,
+                sha256: row.get(5)?,
+                relative_path: row.get(6)?,
+                original_file_name: row.get(7)?,
+                created_at_ms: row.get(8)?,
+            })
+        })?;
+        let mut assets = Vec::new();
+        for asset in rows {
+            assets.push(asset?);
+        }
+        Ok(assets)
+    }
+
     pub fn resolve_asset_file(&self, asset_id: &str) -> Result<std::path::PathBuf, CoreError> {
         use crate::provider::AssetResolver;
         self.resolve_asset(asset_id).map(|(_, path)| path)

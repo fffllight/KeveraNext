@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::now_ms;
 use crate::{error::CoreError, prompt::DEFAULT_SYSTEM_PROMPT};
 
-pub(super) fn init_database(connection: &mut Connection) -> Result<(), CoreError> {
+pub fn init_database(connection: &mut Connection) -> Result<(), CoreError> {
     connection.execute_batch(
         "PRAGMA foreign_keys = ON;
              PRAGMA journal_mode = WAL;

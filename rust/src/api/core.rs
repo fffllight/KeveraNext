@@ -862,6 +862,77 @@ impl KeveraCore {
     ) -> Result<bool, CoreError> {
         self.inner.cancel_conversation_generation(&conversation_id)
     }
+
+    pub fn prepare_conversation_export(
+        &self,
+        conversation_id: String,
+        format: ExportFormatView,
+    ) -> Result<PreparedExportView, CoreError> {
+        self.inner
+            .prepare_conversation_export(&conversation_id, format.into())
+            .map(Into::into)
+    }
+
+    pub fn prepare_full_backup(&self) -> Result<PreparedBackupView, CoreError> {
+        self.inner.prepare_full_backup().map(Into::into)
+    }
+
+    pub fn apply_restore(&self, backup_path: String) -> Result<(), CoreError> {
+        self.inner.apply_restore(&backup_path)
+    }
+
+    pub fn cleanup_prepared_file(&self, local_path: String) -> Result<(), CoreError> {
+        self.inner.cleanup_prepared_file(&local_path)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportFormatView {
+    Markdown,
+    Json,
+}
+
+impl From<ExportFormatView> for crate::export::ExportFormat {
+    fn from(view: ExportFormatView) -> Self {
+        match view {
+            ExportFormatView::Markdown => Self::Markdown,
+            ExportFormatView::Json => Self::Json,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreparedExportView {
+    pub local_path: String,
+    pub suggested_filename: String,
+    pub mime_type: String,
+}
+
+impl From<crate::export::PreparedExport> for PreparedExportView {
+    fn from(e: crate::export::PreparedExport) -> Self {
+        Self {
+            local_path: e.local_path,
+            suggested_filename: e.suggested_filename,
+            mime_type: e.mime_type,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreparedBackupView {
+    pub local_path: String,
+    pub suggested_filename: String,
+    pub mime_type: String,
+}
+
+impl From<crate::backup::PreparedBackup> for PreparedBackupView {
+    fn from(b: crate::backup::PreparedBackup) -> Self {
+        Self {
+            local_path: b.local_path,
+            suggested_filename: b.suggested_filename,
+            mime_type: b.mime_type,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
