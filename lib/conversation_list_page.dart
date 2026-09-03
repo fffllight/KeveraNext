@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/local_search_page.dart';
 import 'package:kevera_next/main.dart';
 import 'package:kevera_next/provider_credentials.dart';
 import 'package:kevera_next/rp_library_page.dart';
@@ -103,6 +104,20 @@ class _ConversationListPageState extends State<ConversationListPage> {
     }
   }
 
+  Future<void> _openSearch() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LocalSearchPage(
+          core: widget.core,
+          credentialStore: widget.credentialStore,
+        ),
+      ),
+    );
+    if (mounted) {
+      await _loadSummaries();
+    }
+  }
+
   Future<void> _openArchived() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -197,6 +212,11 @@ class _ConversationListPageState extends State<ConversationListPage> {
       appBar: AppBar(
         title: const Text('Chats'),
         actions: [
+          IconButton(
+            tooltip: 'Search',
+            onPressed: _openSearch,
+            icon: const Icon(Icons.search),
+          ),
           IconButton(
             tooltip: 'Archived chats',
             onPressed: _openArchived,
