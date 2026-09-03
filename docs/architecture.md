@@ -425,13 +425,36 @@ Stage B: Fresh GenerationSession Lifecycle (if regenerating)
 ```
 
 Key invariants:
-- **Strict linear history**: No branching trees, alternate swipes, candidate swiping, or conversation DAGs.
+- **Strictly linear visible transcript**: The transcript rendered, exported, searched, and sent to providers is a strictly linear history — no branching trees, no conversation DAGs. (Phase 17 swipe variants see below: archived variants exist in storage but exactly one variant per reply slot is visible.)
 - **Causal truncation**: Modifying or deleting turn `k` permanently truncates turns `k+1..n` and deletes all downstream generations, tool runs, and continuations.
 - **Continuation invalidation**: Truncating an assistant message invalidates its Gemini session signature; editing an earlier turn purges all downstream signatures.
 - **No external tool rollback**: Database `ToolRun` records for deleted turns are deleted, but real-world external tool side effects are never rolled back or compensated. A warning modal prompts users before mutating history that executed external tools.
 - **Atomic asset retention & pruning**: Retained assets stay in SQLite; unreferenced image files on disk are cleanly removed only after transaction commit.
 - **Busy guard**: Mutations requested while a generation is active on the same conversation are rejected with a structured `CoreErrorKind::ConversationBusy` error.
 - **User edit & assistant regenerate**: Users can edit text and add/remove image attachments with "Save & Regenerate" or "Save only". Assistant messages offer "Regenerate" when complete and "Retry" when failed/interrupted/cancelled.
+
+## Generation interactions (swipe / continue / impersonate)
+
+Phase 17 extends the durable generation session model with three interaction kinds on branch `phase17-generation-interactions`:
+
+```text
+Swipe group (messages table)                generations.kind
+  variant_group_id (shared per slot)          'normal'    — default turn generation & swipes
+  variant_active (exactly one per group)      'continue'  — appends text to the tail message
+      ↓                                        'impersonate' — headless draft, no message rows
+  visible transcript = linear truth
+```
+
+Key invariants:
+- **Variant rows, not embedded JSON**: every swipe variant is a full assistant message row, so parts, provider continuations, tool runs, generation history, and search documents inherit their existing durable lifecycle with zero new code paths.
+- **Exactly one visible variant per slot**: reads (message loading, summaries, export, continuation loading, search backfill) filter `variant_group_id IS NULL OR variant_active = 1`; the visible transcript stays the single context truth.
+- **Regenerate = archive + append**: a complete target becomes an inactive variant and the new reply appends after the group tail, causally truncating downstream messages; failed/interrupted targets keep delete-and-replace retry semantics.
+- **Browsing never truncates**: `select_variant` flips visibility flags (and search docs) atomically; message row count and downstream history are untouched.
+- **Headless group healing**: any truncation that deletes the active member of a partially surviving group re-activates the highest-position remaining variant and restores its search document, inside the same transaction.
+- **Continue appends, failure rolls back**: completion appends text parts after the original ones (search re-indexed over the merged parts); failed/interrupted continuations leave the original text and `complete` status untouched — error state lives on the generation row.
+- **Impersonate owns no message rows**: `kind='impersonate'` generations have nullable user/assistant references; the draft streams into the composer via events carrying no message id and is never persisted (dropped on restart by design).
+- **Synthetic current-turn instructions**: continue/impersonate prompts are delivered through the same current-user-turn pipeline as authored input — layout ordering, module trigger matching, and token budget accounting apply unchanged.
+- **Recovery is kind-aware**: startup and backup-restore recovery mark nonterminal generations interrupted without clobbering continue target text or expecting message rows for impersonate drafts.
 
 ## Local full-text search
 
@@ -592,4 +615,4 @@ Key invariants:
 
 ## Current boundary
 
-Phase 16 (Liquid Glass UI refresh) is in progress: the design system foundation (tokens, glass, ui_kit), the 4-tab floating shell, chat surfaces, conversation list, and the settings tab are migrated; the RP library pages, local search, archived list, and feature dialogs still present the pre-Phase-16 styling and are queued for migration. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
+Phase 17 (generation interactions) is complete on branch `phase17-generation-interactions`: swipe variants, continue, and impersonate are wired through storage, core, FRB, and the chat surface with full regression gates. Phase 16 (Liquid Glass UI refresh) foundation is merged; migration of the remaining surfaces (`lib/rp/`, local search, archived list, feature dialogs) is queued. Anthropic is a reserved provider extension point. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.

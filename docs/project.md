@@ -4,7 +4,7 @@ Repository: <https://github.com/fffllight/KeveraNext>
 
 ## Current milestone
 
-Phase 0-15 established the following (Phase 16 Liquid Glass UI refresh is in progress; its completed items are appended as entries 66-71):
+Phase 0-17 established the following (Phase 16 Liquid Glass UI migration of remaining surfaces is queued; Phase 17 generation interactions land on branch `phase17-generation-interactions`):
 
 1. Android-only Flutter app targeting SDK 37 on HyperOS 4.
 2. Rust canonical conversation/message domain, attachment domain, and SQLite storage.
@@ -140,6 +140,29 @@ Phase 0-15 established the following (Phase 16 Liquid Glass UI refresh is in pro
     (`test/ke_tab_bar_test.dart`).
 71. `SettingsPage` rebuilt as a stateless shell tab body (Model Provider, MCP Tools, Archived Chats,
     Backup/Restore, About), and `ConversationRow` restyled on `KeListRow` tokens.
+72. Swipe variant persistence: `messages.variant_group_id` / `variant_active` columns with
+    visible-transcript filtering across message loading, conversation summaries, export, provider
+    continuation loading, and search backfill; `generations` rebuilt with a `kind` column
+    (normal / continue / impersonate) and nullable user/assistant message references.
+73. Swipe semantics: regenerating a complete assistant reply archives it as an inactive variant and
+    appends a new active variant after the group tail (causally truncating downstream messages);
+    failed/interrupted targets keep delete-and-replace retry semantics; `select_variant` browses
+    variants without truncation and truncation primitives heal headless variant groups (search
+    visibility follows the active flag).
+74. Continue generations: `prepare_continue_assistant_stage_a` attaches a `kind='continue'`
+    generation to the visible conversation tail; completion appends text parts to the original
+    message (search re-indexed), failures and startup/restore recovery leave the original text
+    untouched.
+75. Impersonate generations: headless `kind='impersonate'` rows (no message rows); the drafted
+    user message streams into the composer draft via FRB events carrying no message id and is
+    never persisted.
+76. Core generation entries `continue_generation` / `impersonate_next_user_message` /
+    `select_variant` with synthetic current-turn instructions flowing through the existing
+    layout/trigger/budget pipeline; FRB surface `KeveraCore.continueGeneration` /
+    `impersonateNextUserMessage` / `selectVariant` / `listSwipeGroups`.
+77. Chat UI wiring: Continue action on the completed conversation tail, `i/n` variant switcher row
+    on swipe-group bubbles, impersonate (draft-my-next-message) composer action with live draft
+    streaming and cancellation.
 
 ## Acceptance
 
@@ -200,6 +223,16 @@ Phase 16 (Liquid Glass UI refresh) additionally requires:
 - migrated pages keep their existing `flutter_rust_bridge` read/write paths — the migration restyles widgets only and introduces no new state source;
 - `flutter analyze` and `flutter test` remain green across the migration.
 
+Phase 17 (generation interactions) additionally requires:
+- regenerating a complete assistant reply archives the old text as an inactive swipe variant (durable, restorable) instead of deleting it;
+- browsing variants switches visibility only — no truncation, no message row count change, search visibility follows the active flag;
+- new swipe generations truncate downstream messages (causal consistency with every other mutation);
+- continue appends text to the tail message on success and rolls back to the untouched original on failure or interrupted recovery;
+- impersonate drafts never persist message rows (headless generations) and stream into the composer draft only;
+- synthetic instruction turns participate in prompt layout ordering, trigger matching, and budget accounting exactly like user-authored current turns;
+- startup and backup-restore recovery handle all three generation kinds without clobbering continue target text;
+- swipe browsing and mutations are blocked while a generation is active (`ConversationBusy`).
+
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
@@ -224,6 +257,17 @@ Current Phase 16 status (foundation complete, migration in progress):
 - Real-device Liquid Glass / ARR validation on HyperOS 4 remains pending (see below).
 
 HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.
+
+Current Phase 17 validation passes (branch `phase17-generation-interactions`):
+- Rust regression gates: `cargo fmt --check`, `cargo test -p kevera_core` (251 passed, 0 failed, 1 ignored),
+  `cargo clippy -p kevera_core --all-targets --all-features -- -D warnings` — all green after FRB codegen regeneration;
+- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib test`
+  (no issues), `flutter test` (75 tests passed);
+- Phase 17 suites: 9 storage tests (variant archiving, browsing, causal truncation, failure replacement,
+  healing, continue append/rollback/guards/recovery, headless impersonate) + 3 core integration tests
+  (mock-provider continue append, headless draft streaming, variant switching with busy guard);
+- Provider scope confirmed: OpenAI-compatible (both endpoint shapes) and Gemini Interactions (v1beta family)
+  are the primary adapters; Anthropic remains a reserved `Provider` trait extension point, not implemented.
 
 ## 外部项目参考策略
 
