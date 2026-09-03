@@ -220,6 +220,12 @@ impl Storage {
             [user_message_id],
         )?;
         insert_parts(&transaction, user_message_id, &new_parts)?;
+        super::search::index_user_message_parts(
+            &transaction,
+            conversation_id,
+            user_message_id,
+            &new_parts,
+        )?;
 
         let started = if regenerate {
             let new_generation_id = Uuid::new_v4().to_string();
@@ -498,6 +504,13 @@ pub(super) fn truncate_messages_internal(
          )"
     );
     transaction.execute(&sql_pc, params![conversation_id, threshold_position])?;
+
+    super::search::delete_messages_search_docs_internal(
+        transaction,
+        conversation_id,
+        threshold_position,
+        inclusive,
+    )?;
 
     let sql_msg = format!("DELETE FROM messages WHERE conversation_id = ?1 AND position {op} ?2");
     transaction.execute(&sql_msg, params![conversation_id, threshold_position])?;

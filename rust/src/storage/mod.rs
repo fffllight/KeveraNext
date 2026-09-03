@@ -5,6 +5,7 @@ pub mod message;
 pub mod mutation;
 pub mod prompt_library;
 pub mod schema;
+pub mod search;
 pub mod tool;
 
 #[cfg(test)]

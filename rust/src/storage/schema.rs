@@ -353,5 +353,27 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
         [&canonical_default_id],
     )?;
 
+    let has_search_docs: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_documents')",
+        [],
+        |row| row.get(0),
+    )?;
+
+    if !has_search_docs {
+        connection.execute_batch(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS search_documents USING fts5(
+                document_id UNINDEXED,
+                conversation_id UNINDEXED,
+                message_id UNINDEXED,
+                source UNINDEXED,
+                content,
+                tokenize = 'unicode61'
+             );",
+        )?;
+        let tx = connection.transaction()?;
+        super::search::rebuild_search_index_in_tx(&tx)?;
+        tx.commit()?;
+    }
+
     Ok(())
 }

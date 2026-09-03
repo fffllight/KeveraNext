@@ -171,3 +171,44 @@ impl GenerationStatus {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SearchResultSource {
+    ConversationTitle,
+    Character,
+    UserMessage,
+    AssistantMessage,
+}
+
+impl SearchResultSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ConversationTitle => "conversation_title",
+            Self::Character => "character",
+            Self::UserMessage => "user_message",
+            Self::AssistantMessage => "assistant_message",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "conversation_title" => Some(Self::ConversationTitle),
+            "character" => Some(Self::Character),
+            "user_message" => Some(Self::UserMessage),
+            "assistant_message" => Some(Self::AssistantMessage),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchResult {
+    pub conversation_id: String,
+    pub message_id: Option<String>,
+    pub conversation_title: String,
+    pub character_name: Option<String>,
+    pub source: SearchResultSource,
+    pub snippet: String,
+    pub timestamp_ms: i64,
+    pub is_archived: bool,
+}

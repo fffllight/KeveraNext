@@ -122,6 +122,12 @@ impl Storage {
             });
         }
         insert_parts(&transaction, &user_message_id, &user_parts)?;
+        super::search::index_user_message_parts(
+            &transaction,
+            conversation_id,
+            &user_message_id,
+            &user_parts,
+        )?;
         transaction.execute(
             "INSERT INTO messages(
                id, conversation_id, generation_id, role, status, position, created_at_ms
@@ -203,6 +209,11 @@ impl Storage {
         let now = now_ms()?;
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
+        let conversation_id: String = transaction.query_row(
+            "SELECT conversation_id FROM messages WHERE id = ?1",
+            [assistant_message_id],
+            |row| row.get(0),
+        )?;
         transaction.execute(
             "DELETE FROM message_parts WHERE message_id = ?1",
             [assistant_message_id],
@@ -212,6 +223,16 @@ impl Storage {
             "UPDATE messages SET status = ?2 WHERE id = ?1",
             params![assistant_message_id, message_status.as_str()],
         )?;
+        if status == GenerationStatus::Completed {
+            super::search::index_completed_assistant_message_parts(
+                &transaction,
+                &conversation_id,
+                assistant_message_id,
+                parts,
+            )?;
+        } else {
+            super::search::delete_message_search_doc(&transaction, assistant_message_id)?;
+        }
         transaction.execute(
             "DELETE FROM provider_continuations WHERE owner_message_id = ?1",
             [assistant_message_id],
@@ -253,6 +274,7 @@ impl Storage {
             ],
         )?;
         transaction.commit()?;
+
         Ok(())
     }
 

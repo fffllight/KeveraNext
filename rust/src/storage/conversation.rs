@@ -77,7 +77,11 @@ impl Storage {
             persona_id: persona_id.map(str::to_owned),
             prompt_preset_id: preset_id,
         };
-        connection.execute(
+        drop(connection);
+
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        tx.execute(
             "INSERT INTO conversations(id, title, is_pinned, is_archived, created_at_ms, updated_at_ms, last_activity_at_ms, character_id, persona_id, prompt_preset_id)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
@@ -93,6 +97,8 @@ impl Storage {
                 conversation.prompt_preset_id,
             ],
         )?;
+        super::search::index_conversation_title(&tx, &conversation.id, &conversation.title)?;
+        tx.commit()?;
         Ok(conversation)
     }
 
@@ -133,14 +139,17 @@ impl Storage {
             ));
         }
         let now = now_ms()?;
-        let connection = self.lock()?;
-        let updated = connection.execute(
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        let updated = tx.execute(
             "UPDATE conversations SET title = ?2, updated_at_ms = ?3 WHERE id = ?1",
             params![conversation_id, title, now],
         )?;
         if updated == 0 {
             return Err(CoreError::not_found("Conversation not found."));
         }
+        super::search::index_conversation_title(&tx, conversation_id, title)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -396,6 +405,8 @@ impl Storage {
         if deleted == 0 {
             return Err(CoreError::invalid_input("Conversation does not exist."));
         }
+
+        super::search::delete_conversation_search_docs(&transaction, conversation_id)?;
 
         let unreferenced_paths = prune_unreferenced_assets(&transaction, &asset_ids)?;
         transaction.commit()?;

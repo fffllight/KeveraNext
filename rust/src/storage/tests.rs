@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::{
-    domain::{GenerationStatus, MessagePart, MessageRole, MessageStatus},
+    domain::{GenerationStatus, MessagePart, MessageRole, MessageStatus, SearchResultSource},
     mcp::McpConfig,
     prompt::ExampleDialogueTurn,
     provider::ProviderContinuation,
@@ -1816,4 +1816,674 @@ fn phase12a_persistence_across_restart() {
     assert_eq!(summaries[0].title, "Renamed Persistent");
     assert!(summaries[0].is_pinned);
     assert!(!summaries[0].is_archived);
+}
+
+// ==========================================
+// Phase 12B: Local Full-Text Search Tests
+// ==========================================
+
+#[test]
+fn phase12b_fts5_probe_and_table_exists() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conn = storage.lock().unwrap();
+
+    let mut stmt = conn.prepare("PRAGMA compile_options;").unwrap();
+    let opts: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert!(
+        opts.iter().any(|o| o == "ENABLE_FTS5"),
+        "SQLite must be compiled with ENABLE_FTS5"
+    );
+
+    let has_search_docs: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_documents')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(has_search_docs, "search_documents virtual table must exist");
+}
+
+#[test]
+fn phase12b_title_search_and_rename_consistency() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Dragon Tavern").unwrap();
+    let results = storage.search("Dragon", None).unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].conversation_id, conv.id);
+    assert_eq!(results[0].source, SearchResultSource::ConversationTitle);
+    assert_eq!(results[0].conversation_title, "Dragon Tavern");
+
+    // Rename
+    storage
+        .rename_conversation(&conv.id, "Moon Tavern")
+        .unwrap();
+
+    let old_results = storage.search("Dragon", None).unwrap();
+    assert_eq!(old_results.len(), 0, "Old title must no longer match");
+
+    let new_results = storage.search("Moon", None).unwrap();
+    assert_eq!(new_results.len(), 1, "New title must match");
+    assert_eq!(new_results[0].conversation_id, conv.id);
+    assert_eq!(new_results[0].conversation_title, "Moon Tavern");
+}
+
+#[test]
+fn phase12b_user_and_assistant_search_and_privacy_boundaries() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Bakery Order").unwrap();
+
+    let started = storage
+        .start_generation(&conv.id, "Order croissant and espresso", &[], "mock")
+        .unwrap();
+
+    // Verify user message is immediately searchable before generation completes
+    let user_hits = storage.search("croissant", None).unwrap();
+    assert_eq!(user_hits.len(), 1);
+    assert_eq!(user_hits[0].source, SearchResultSource::UserMessage);
+    assert!(user_hits[0].message_id.is_some());
+
+    // Complete generation with text and private elements
+    let parts = vec![
+        MessagePart::NativeReasoning {
+            text: "TOP_SECRET_REASONING_PLAN".to_owned(),
+        },
+        MessagePart::TaggedDraft {
+            text: "SECRET_DRAFT_SCRATCHPAD".to_owned(),
+        },
+        MessagePart::ToolCall {
+            call: ToolCall {
+                id: "c1".to_owned(),
+                name: "order_item".to_owned(),
+                arguments: json!({"item": "SECRET_TOOL_ARG"}),
+            },
+        },
+        MessagePart::ToolResult {
+            call_id: "c1".to_owned(),
+            name: "order_item".to_owned(),
+            result: ToolResult::Success {
+                output: json!({"status": "SECRET_TOOL_RESULT"}),
+            },
+        },
+        MessagePart::Error {
+            kind: "internal".to_owned(),
+            message: "SECRET_ERROR_MESSAGE".to_owned(),
+        },
+        MessagePart::Text {
+            text: "Here is your fresh pastry and drink.".to_owned(),
+        },
+    ];
+
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &parts,
+            None,
+        )
+        .unwrap();
+
+    // 1. Assistant text is searchable
+    let assistant_hits = storage.search("pastry", None).unwrap();
+    assert_eq!(assistant_hits.len(), 1);
+    assert_eq!(
+        assistant_hits[0].source,
+        SearchResultSource::AssistantMessage
+    );
+
+    // 2. Hard Privacy Exclusions: ALL private elements MUST return 0 results
+    assert_eq!(
+        storage
+            .search("TOP_SECRET_REASONING_PLAN", None)
+            .unwrap()
+            .len(),
+        0,
+        "Native reasoning must NOT be searchable"
+    );
+    assert_eq!(
+        storage
+            .search("SECRET_DRAFT_SCRATCHPAD", None)
+            .unwrap()
+            .len(),
+        0,
+        "Tagged draft must NOT be searchable"
+    );
+    assert_eq!(
+        storage.search("SECRET_TOOL_ARG", None).unwrap().len(),
+        0,
+        "Tool call arguments must NOT be searchable"
+    );
+    assert_eq!(
+        storage.search("SECRET_TOOL_RESULT", None).unwrap().len(),
+        0,
+        "Tool result must NOT be searchable"
+    );
+    assert_eq!(
+        storage.search("SECRET_ERROR_MESSAGE", None).unwrap().len(),
+        0,
+        "Error part must NOT be searchable"
+    );
+}
+
+#[test]
+fn phase12b_failed_or_incomplete_assistant_not_indexed() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Weather Inquiry").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Check sunny weather", &[], "mock")
+        .unwrap();
+
+    // Fail generation with some partial text
+    let partial_parts = vec![MessagePart::Text {
+        text: "Incomplete partial response".to_owned(),
+    }];
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Failed,
+            &partial_parts,
+            None,
+        )
+        .unwrap();
+
+    // User message is searchable
+    let user_hits = storage.search("sunny", None).unwrap();
+    assert_eq!(user_hits.len(), 1);
+
+    // Partial/failed assistant text is NOT indexed
+    let partial_hits = storage.search("Incomplete", None).unwrap();
+    assert_eq!(
+        partial_hits.len(),
+        0,
+        "Failed generation text must not be indexed"
+    );
+}
+
+#[test]
+fn phase12b_character_search_and_rename_consistency() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let alice = storage
+        .create_character("Alice", "A curious adventurer")
+        .unwrap();
+    let bob = storage
+        .create_character("Bob", "A cautious engineer")
+        .unwrap();
+
+    let conv_a = storage
+        .create_conversation_with_profile("Tea Party", Some(&alice.id), None, None)
+        .unwrap();
+    let conv_b = storage
+        .create_conversation_with_profile("Tech Review", Some(&bob.id), None, None)
+        .unwrap();
+
+    // Search character names
+    let alice_hits = storage.search("Alice", None).unwrap();
+    assert_eq!(alice_hits.len(), 1);
+    assert_eq!(alice_hits[0].conversation_id, conv_a.id);
+    assert_eq!(alice_hits[0].source, SearchResultSource::Character);
+    assert_eq!(alice_hits[0].character_name.as_deref(), Some("Alice"));
+
+    let bob_hits = storage.search("Bob", None).unwrap();
+    assert_eq!(bob_hits.len(), 1);
+    assert_eq!(bob_hits[0].conversation_id, conv_b.id);
+
+    // Rename Alice -> Luna
+    storage
+        .update_character(&alice.id, "Luna", "A celestial explorer")
+        .unwrap();
+
+    let old_hits = storage.search("Alice", None).unwrap();
+    assert_eq!(old_hits.len(), 0, "Old character name must not match");
+
+    let new_hits = storage.search("Luna", None).unwrap();
+    assert_eq!(new_hits.len(), 1);
+    assert_eq!(new_hits[0].conversation_id, conv_a.id);
+
+    // Rebind conversation profile to Bob
+    storage
+        .update_conversation_profile(&conv_a.id, Some(&bob.id), None, &conv_a.prompt_preset_id)
+        .unwrap();
+
+    let luna_rebound = storage.search("Luna", None).unwrap();
+    assert_eq!(luna_rebound.len(), 0);
+
+    let bob_rebound = storage.search("Bob", None).unwrap();
+    assert_eq!(bob_rebound.len(), 2, "Both conversations now bound to Bob");
+}
+
+#[test]
+fn phase12b_persona_and_preset_content_exclusion() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    storage
+        .create_persona("SecretPersona", "UNINDEXED_PERSONA_CONTENT_BODY")
+        .unwrap();
+    storage
+        .create_prompt_preset(
+            "SecretPreset",
+            "UNINDEXED_SYSTEM_PROMPT_BODY",
+            "UNINDEXED_SCENARIO_BODY",
+            &[],
+        )
+        .unwrap();
+
+    assert_eq!(
+        storage
+            .search("UNINDEXED_PERSONA_CONTENT_BODY", None)
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        storage
+            .search("UNINDEXED_SYSTEM_PROMPT_BODY", None)
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        storage
+            .search("UNINDEXED_SCENARIO_BODY", None)
+            .unwrap()
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn phase12b_edit_user_message_consistency() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Fruit Chat").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "I want apple pie", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "Apple pie is great.".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    assert_eq!(storage.search("apple", None).unwrap().len(), 2); // user + assistant
+
+    // Edit user message to "banana cake"
+    let messages = storage.load_messages(&conv.id).unwrap();
+    let user_msg = messages
+        .iter()
+        .find(|m| m.role == MessageRole::User)
+        .unwrap();
+
+    storage
+        .edit_user_message_stage_a(EditUserMessageParams {
+            conversation_id: &conv.id,
+            user_message_id: &user_msg.id,
+            new_text: "I want banana cake",
+            retained_asset_ids: &[],
+            new_assets: &[],
+            regenerate: false,
+            provider: "mock",
+        })
+        .unwrap();
+
+    // User "apple" is gone; assistant was truncated
+    assert_eq!(
+        storage.search("apple", None).unwrap().len(),
+        0,
+        "Old user and truncated assistant must no longer match"
+    );
+
+    let banana_hits = storage.search("banana", None).unwrap();
+    assert_eq!(banana_hits.len(), 1);
+    assert_eq!(banana_hits[0].source, SearchResultSource::UserMessage);
+}
+
+#[test]
+fn phase12b_regenerate_consistency() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Regen Chat").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Tell a joke", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "FIRST_UNIQUE_RESPONSE".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    assert_eq!(
+        storage.search("FIRST_UNIQUE_RESPONSE", None).unwrap().len(),
+        1
+    );
+
+    // Regenerate
+    let regen = storage
+        .prepare_regenerate_assistant_stage_a(&conv.id, &started.assistant_message_id, "mock")
+        .unwrap();
+
+    // Old response is deleted and unsearchable
+    assert_eq!(
+        storage.search("FIRST_UNIQUE_RESPONSE", None).unwrap().len(),
+        0,
+        "Old assistant response must be removed during regenerate"
+    );
+
+    // Complete new response
+    storage
+        .finish_generation(
+            &regen.generation_id,
+            &regen.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "SECOND_UNIQUE_RESPONSE".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    assert_eq!(
+        storage
+            .search("SECOND_UNIQUE_RESPONSE", None)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn phase12b_truncate_consistency() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Story Chat").unwrap();
+    let s1 = storage
+        .start_generation(&conv.id, "Chapter one intro", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "Chapter one reply".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let s2 = storage
+        .start_generation(&conv.id, "Chapter two climax", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s2.generation_id,
+            &s2.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "Chapter two resolution".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    assert_eq!(storage.search("climax", None).unwrap().len(), 1);
+    assert_eq!(storage.search("resolution", None).unwrap().len(), 1);
+
+    // Truncate conversation after s1 assistant message
+    storage
+        .truncate_conversation_after(&conv.id, &s1.assistant_message_id)
+        .unwrap();
+
+    // Chapter two messages are deleted from search
+    assert_eq!(
+        storage.search("climax", None).unwrap().len(),
+        0,
+        "Truncated messages must not appear in search"
+    );
+    assert_eq!(
+        storage.search("resolution", None).unwrap().len(),
+        0,
+        "Truncated messages must not appear in search"
+    );
+
+    // Chapter one messages still match
+    assert_eq!(storage.search("intro", None).unwrap().len(), 1);
+    assert_eq!(storage.search("reply", None).unwrap().len(), 1);
+}
+
+#[test]
+fn phase12b_delete_conversation_consistency() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Vanishing Tavern").unwrap();
+    let started = storage
+        .start_generation(&conv.id, "Secret dragon treasure", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "Hidden under the floorboards".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    assert_eq!(storage.search("Vanishing", None).unwrap().len(), 1);
+    assert_eq!(storage.search("treasure", None).unwrap().len(), 1);
+    assert_eq!(storage.search("floorboards", None).unwrap().len(), 1);
+
+    // Delete conversation
+    storage.delete_conversation(&conv.id).unwrap();
+
+    assert_eq!(storage.search("Vanishing", None).unwrap().len(), 0);
+    assert_eq!(storage.search("treasure", None).unwrap().len(), 0);
+    assert_eq!(storage.search("floorboards", None).unwrap().len(), 0);
+}
+
+#[test]
+fn phase12b_archive_and_pin_behavior() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let active_conv = storage.create_conversation("Active Chat").unwrap();
+    let archived_conv = storage.create_conversation("Archived Chat").unwrap();
+
+    let s1 = storage
+        .start_generation(&active_conv.id, "Quantum superposition", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "Quantum mechanics explanation".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let s2 = storage
+        .start_generation(&archived_conv.id, "General relativity", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s2.generation_id,
+            &s2.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "Spacetime curvature explanation".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    storage
+        .set_conversation_archived(&archived_conv.id, true)
+        .unwrap();
+    storage
+        .set_conversation_pinned(&active_conv.id, true)
+        .unwrap();
+
+    // Search in archived
+    let relativity_hits = storage.search("relativity", None).unwrap();
+    assert_eq!(relativity_hits.len(), 1);
+    assert_eq!(relativity_hits[0].conversation_id, archived_conv.id);
+    assert!(
+        relativity_hits[0].is_archived,
+        "Archived conversation results must have is_archived = true"
+    );
+
+    // Search in active
+    let quantum_hits = storage.search("Quantum", None).unwrap();
+    assert!(!quantum_hits.is_empty());
+    assert!(
+        !quantum_hits[0].is_archived,
+        "Active conversation results must have is_archived = false"
+    );
+}
+
+#[test]
+fn phase12b_search_is_read_only() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let conv = storage.create_conversation("Readonly Test").unwrap();
+    let before_activity = conv.last_activity_at_ms;
+
+    // Execute multiple searches
+    let _ = storage.search("Readonly", None).unwrap();
+    let _ = storage.search("nonexistent", None).unwrap();
+
+    let conversations = storage.list_conversations().unwrap();
+    let current = conversations.iter().find(|c| c.id == conv.id).unwrap();
+    assert_eq!(
+        current.last_activity_at_ms, before_activity,
+        "Search must NEVER alter last_activity_at_ms"
+    );
+}
+
+#[test]
+fn phase12b_rebuild_equivalence() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let c1 = storage.create_conversation("Alpha Tavern").unwrap();
+    let s1 = storage
+        .start_generation(&c1.id, "First user message", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "First assistant response".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let before_hits = storage.search("Alpha", None).unwrap();
+    assert_eq!(before_hits.len(), 1);
+
+    let before_user_hits = storage.search("First", None).unwrap();
+    assert_eq!(before_user_hits.len(), 2);
+
+    // Rebuild index
+    storage.rebuild_search_index().unwrap();
+
+    let after_hits = storage.search("Alpha", None).unwrap();
+    assert_eq!(after_hits.len(), 1);
+    assert_eq!(
+        after_hits[0].conversation_id,
+        before_hits[0].conversation_id
+    );
+
+    let after_user_hits = storage.search("First", None).unwrap();
+    assert_eq!(after_user_hits.len(), 2);
+    assert_eq!(after_user_hits[0].snippet, before_user_hits[0].snippet);
+}
+
+#[test]
+fn phase12b_query_syntax_resilience_and_limits() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let _conv = storage.create_conversation("Syntax Testing").unwrap();
+
+    // Query characters that would crash raw FTS5 or LIKE if unescaped
+    let special_queries = ["\"", "*", "(", ")", "OR", "NEAR", ":", "100%", "a_b", "\\"];
+    for q in special_queries {
+        let result = storage.search(q, None);
+        assert!(
+            result.is_ok(),
+            "Query with special syntax '{q}' must not crash or error"
+        );
+    }
+
+    // Empty and whitespace
+    assert_eq!(storage.search("", None).unwrap().len(), 0);
+    assert_eq!(storage.search("   ", None).unwrap().len(), 0);
+
+    // Oversized query (>256 chars)
+    let long_query = "a".repeat(257);
+    let err = storage.search(&long_query, None);
+    assert!(err.is_err(), "Oversized query must return error");
+
+    // Limit enforcement
+    let c = storage.create_conversation("Limit Chat").unwrap();
+    for i in 0..10 {
+        let s = storage
+            .start_generation(&c.id, &format!("Keyword match number {i}"), &[], "mock")
+            .unwrap();
+        storage
+            .finish_generation(
+                &s.generation_id,
+                &s.assistant_message_id,
+                GenerationStatus::Completed,
+                &[MessagePart::Text {
+                    text: format!("Response keyword {i}"),
+                }],
+                None,
+            )
+            .unwrap();
+    }
+
+    let capped = storage.search("Keyword", Some(3)).unwrap();
+    assert_eq!(capped.len(), 3, "Results must be capped to requested limit");
 }
