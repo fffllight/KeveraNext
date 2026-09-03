@@ -354,6 +354,8 @@ pub fn materialize_image_bytes(
         mime_type: asset.mime_type,
         width: asset.width,
         height: asset.height,
+        byte_size: asset.byte_size,
+        sha256: asset.sha256,
     })
 }
 

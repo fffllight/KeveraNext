@@ -32,6 +32,10 @@ pub struct ToolAttachment {
     pub mime_type: String,
     pub width: u32,
     pub height: u32,
+    #[serde(default)]
+    pub byte_size: u64,
+    #[serde(default)]
+    pub sha256: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

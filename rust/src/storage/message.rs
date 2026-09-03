@@ -119,14 +119,19 @@ pub(super) fn reindex_message_attachments(
                     let relative_path = format!("assets/{}.{ext}", att.attachment_id);
                     let now = super::now_ms()?;
                     transaction.execute(
-                        "INSERT OR IGNORE INTO assets(
+                        "INSERT INTO assets(
                            id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms, origin
-                         ) VALUES (?1, ?2, 0, ?3, ?4, '', ?5, NULL, ?6, 'generated')",
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, 'generated')
+                         ON CONFLICT(id) DO UPDATE SET
+                           byte_size = CASE WHEN assets.byte_size = 0 THEN excluded.byte_size ELSE assets.byte_size END,
+                           sha256 = CASE WHEN assets.sha256 = '' THEN excluded.sha256 ELSE assets.sha256 END",
                         params![
                             att.attachment_id,
                             att.mime_type,
+                            att.byte_size as i64,
                             att.width as i64,
                             att.height as i64,
+                            att.sha256,
                             relative_path,
                             now,
                         ],
