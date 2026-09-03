@@ -463,6 +463,38 @@ Key invariants:
 - **Read-Only Invariant**: Executing a search never alters `last_activity_at_ms`, updates timestamps, or feeds into Prompt, Model generation, or RAG.
 - **Stale Query Protection**: Flutter UI uses a monotonic request generation counter to discard slow out-of-order search responses.
 
+## Runtime integrity and failure hardening
+
+Phase 11.3 hardens core runtime boundaries, mutual exclusion, and failure recovery across Rust Core, Flutter, and Android:
+
+```text
+User / Platform / Network Event
+    ↓
+GenerationState Guard & Invariant Validation
+    ├─ Mutual Exclusion: Tool Runtime Mutation vs Generation Reservation
+    │     - reserve_tool_runtime_mutation() acquires RAII guard, rejects if active generation
+    │     - reserve_conversation() rejects with RuntimeBusy if MCP mutation active
+    ├─ Storage Degradation Gate:
+    │     - Terminal persistence failure sets storage_degraded
+    │     - All future reservations rejected until restart (prevents DB desync)
+    ├─ Authoritative Persisted Mutation Impact:
+    │     - inspect_mutation_impact() queries SQLite tool_runs (position >= target)
+    │     - Destructive mutations abort if verification query fails
+    ├─ Presentation Delivery Single-Flight:
+    │     - Flutter bridge single-flight FIFO queue with deduplication & retry
+    │     - Stream error or engine teardown triggers explicit clearPresentation()
+    └─ Network Scheme Enforcement:
+          - Provider/MCP HTTP endpoints require explicit allow_insecure_http flag
+          - Security enforced by Rust Core URL scheme validation, not Manifest
+```
+
+Key invariants:
+- **Tool Runtime Mutation Mutual Exclusion**: Setting up or reconnecting MCP tools requires acquiring a `ToolRuntimeMutationReservation`. If a generation is active or starting, the operation fails (`CoreErrorKind::InvalidInput`). Conversely, generation requests while tool configuration is in-flight fail with `CoreErrorKind::RuntimeBusy`.
+- **Storage Degradation Lifecycle**: If terminal SQLite generation persistence fails, `GenerationState` transitions to degraded state (`storage_degraded`). Core rejects any new generation or profile update with a persistent `CoreErrorKind::Storage` error instructing app restart. This ensures in-memory generation state never diverges from durable storage.
+- **Authoritative Persisted Tool Impact**: Whether downstream tool activity exists is determined exclusively by querying SQLite `tool_runs` joined with `generations`. Flutter never assumes absence of tool side-effects upon query errors; all destructive operations (turn deletion, edit & regenerate, conversation deletion) abort immediately if the query fails.
+- **Platform Presentation Lifecycle Integrity**: Presentation snapshots are delivered via single-flight FIFO dispatch with retry on transient platform failure. When a generation stream fails after start, `clearPresentation` is invoked explicitly to guarantee no ghost FGS notifications persist.
+- **Explicit Insecure HTTP Opt-In**: Local and testing HTTP endpoints require explicit opt-in in provider and MCP settings. Plain HTTP is rejected at the Rust transport layer regardless of platform manifest configuration.
+
 ## Current boundary
 
-Phase 12B completes local full-text search with synchronous SQLite transaction consistency, strict reasoning/tool privacy exclusions, and Flutter search UI. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
+Phase 11.3 and Phase 12 complete conversation management, local full-text search with synchronous SQLite transaction consistency, and core runtime integrity hardening. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.

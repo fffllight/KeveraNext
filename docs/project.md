@@ -84,6 +84,14 @@ Phase 0-11 establishes:
 45. Transactional consistency: all index mutations (creation, rename, edit, truncate, regenerate, retry, delete) occur synchronously inside the same SQLite transaction as canonical message/conversation mutation.
 46. Search is purely read-only: does not modify `last_activity_at_ms`, does not feed into Prompt, Model generation, or RAG.
 47. Flutter local search interface (`LocalSearchPage`) with 300ms debounce, stale request generation protection, empty/loading/no-matches states, and direct navigation into conversation.
+48. Tool runtime mutation mutual exclusion: Rust Core `ToolRuntimeMutationReservation` RAII guard in `GenerationState` enforces strict mutual exclusion between MCP tool configuration/connection changes and active generation sessions (`RuntimeBusy` / `InvalidInput`).
+49. Terminal storage degradation guard: Failure during terminal SQLite generation persistence flags `GenerationState` as degraded (`storage_degraded`), rejecting future generation reservations until app restart to prevent state divergence.
+50. Authoritative persisted tool mutation impact: Rust-owned SQLite query (`inspect_mutation_impact`) checks `tool_runs` joined with generations (`position >= target`) to determine whether downstream tools were executed; destructive actions (turn delete, edit/regenerate, conversation delete) abort if this inspection query fails.
+51. Single-flight presentation delivery with retry: Flutter `GenerationPlatformBridge` implements single-flight FIFO presentation dispatch with `_isFlushing` lock, pending snapshot coalescing, epoch-based stale cancellation, and single retry on platform exception.
+52. Composer draft preservation on failure: Send and regenerate drafts are captured in `_PendingSubmission` and restored to the composer on generation failure or pre-start errors.
+53. Foreground service cleanup and stream error presentation clearing: `GenerationForegroundService.teardown(context)` directly cancels notification and stops service on `MainActivity` FlutterEngine teardown; generation stream errors explicitly invoke `clearPresentation` to prevent orphaned background FGS notifications.
+54. Insecure HTTP validation and configuration: Rust Core enforces HTTPS endpoints by default for OpenAI-compatible providers and MCP servers, requiring explicit `allow_insecure_http` opt-in with security warnings in UI settings; cleartext security is enforced by Rust endpoint validation rather than the Android Manifest flag.
+55. Cleaned legacy bridge API: Removed unused standalone `import_asset` API in favor of unified `sendMessage` asset ingestion.
 
 ## Acceptance
 
@@ -117,18 +125,23 @@ The milestone is accepted when:
 - no legacy Kevera backend code, branching trees, candidate swiping, DAGs, or secondary Flutter domain models exist;
 - full-text search accurately matches conversation titles, bound character names, user messages, and completed assistant messages;
 - private reasoning, tools, drafts, errors, presets, and uncompleted generations remain completely unsearchable;
-- conversational mutations (edit, regenerate, retry, truncate, delete) maintain synchronous search index consistency.
+- conversational mutations (edit, regenerate, retry, truncate, delete) maintain synchronous search index consistency;
+- active generation strictly blocks MCP tool runtime mutation and vice-versa with `RuntimeBusy`;
+- terminal generation SQLite write failures place Core into degraded state rejecting future sessions until restart;
+- destructive mutations and deletions query persisted tool activity and abort if the verification query fails;
+- presentation updates to Android FGS follow single-flight dispatch with retry, and stream errors clear active FGS notifications;
+- provider and MCP endpoints reject unencrypted HTTP unless explicitly opted into via configuration.
 
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
-Current Phase 12B validation passes:
-- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (155 unit/integration tests passed);
-- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (43 widget/unit tests passed);
+Current Phase 11.3 validation passes:
+- Rust regression gates: `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets --all-features -- -D warnings` (159 passed, 0 failed, 1 ignored);
+- Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib/ test/`, `flutter test` (47 widget/unit tests passed);
 - Android unit tests: `./gradlew :app:testDebugUnitTest` (113 actionable tasks executed successfully);
 - SDK 37 debug APK build: `flutter build apk --debug`;
-- Visual and interactive verification on `ke_api37` (Android 17, SDK 37) emulator: Search AppBar icon, debounced search, results rendering, no-match empty states, and ChatPage navigation verified via UI automator dumps and screenshots.
+- Manual acceptance on `ke_api37` (Android 17, SDK 37) emulator: this round verified via automated regression suites; emulator interactive test pending.
 
 HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.
 
