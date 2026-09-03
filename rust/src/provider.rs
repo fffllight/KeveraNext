@@ -1,3 +1,4 @@
+pub(crate) mod effort;
 mod gemini_interactions;
 mod http;
 mod openai_compatible;
@@ -12,6 +13,7 @@ use crate::{
     tool::{ToolCall, ToolDefinition, ToolResult},
 };
 
+pub(crate) use effort::{ReasoningEffort, gemini_thinking_level, openai_normalize_effort};
 pub(crate) use gemini_interactions::{GeminiInteractionsConfig, GeminiInteractionsProvider};
 pub(crate) use openai_compatible::{OpenAiCompatibleConfig, OpenAiCompatibleProvider};
 
