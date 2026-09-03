@@ -1,0 +1,245 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/platform/document_platform_bridge.dart';
+import 'package:kevera_next/rp/rp_library_page.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/error.dart';
+
+class FakeInteropBridge extends DocumentPlatformBridge {
+  FakeInteropBridge({this.openDocumentResult, this.saveDocumentResult = true})
+    : super();
+
+  String? openDocumentResult;
+  bool saveDocumentResult;
+  final List<String> deletedPaths = [];
+  String? lastSavedSourcePath;
+  String? lastSavedSuggestedName;
+  String? lastSavedMimeType;
+
+  @override
+  Future<String?> openDocument({List<String>? mimeTypes}) async =>
+      openDocumentResult;
+
+  @override
+  Future<bool> saveDocument({
+    required String sourcePath,
+    required String suggestedName,
+    required String mimeType,
+  }) async {
+    lastSavedSourcePath = sourcePath;
+    lastSavedSuggestedName = suggestedName;
+    lastSavedMimeType = mimeType;
+    return saveDocumentResult;
+  }
+
+  @override
+  Future<void> deleteImportedDocument(String path) async {
+    deletedPaths.add(path);
+  }
+}
+
+class FakeInteropCore implements KeveraCore {
+  FakeInteropCore({List<CharacterView>? characters, this.failImport = false})
+    : characters = characters ?? [];
+
+  List<CharacterView> characters;
+  final bool failImport;
+
+  bool importCalled = false;
+  Uint8List? lastImportBytes;
+  String? lastImportFormat;
+  bool exportCalled = false;
+  String? lastExportId;
+  String? lastExportFormat;
+  String? lastExportDestPath;
+
+  @override
+  Future<List<CharacterView>> listCharacters() async => characters;
+
+  @override
+  Future<List<PersonaView>> listPersonas() async => [];
+
+  @override
+  Future<List<PromptPresetSummaryView>> listPromptPresets() async => [];
+
+  @override
+  Future<CharacterView> importCharacterCard({
+    required List<int> bytes,
+    required String format,
+  }) async {
+    importCalled = true;
+    lastImportBytes = Uint8List.fromList(bytes);
+    lastImportFormat = format;
+
+    if (failImport) {
+      throw const CoreError(
+        kind: CoreErrorKind.invalidInput,
+        userMessage: 'Corrupt card payload.',
+        debugContext: 'test',
+      );
+    }
+
+    final imported = CharacterView(
+      id: 'char-imported',
+      name: 'Imported Hero',
+      definition: 'A hero from card',
+      alternateGreetings: const [],
+      createdAtMs: 0,
+      updatedAtMs: 0,
+    );
+    characters.add(imported);
+    return imported;
+  }
+
+  @override
+  Future<void> exportCharacterCard({
+    required String id,
+    required String format,
+    required String destPath,
+  }) async {
+    exportCalled = true;
+    lastExportId = id;
+    lastExportFormat = format;
+    lastExportDestPath = destPath;
+    final file = File(destPath);
+    file.createSync(recursive: true);
+    file.writeAsStringSync('exported content');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  group('Character Card Interop UI', () {
+    late Directory tempDir;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('card_interop_test_');
+    });
+
+    tearDown(() {
+      try {
+        tempDir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+
+    testWidgets('Import character card through overflow menu', (tester) async {
+      final sampleCardFile = File('${tempDir.path}/card.json');
+      sampleCardFile.writeAsStringSync('{"name":"Imported Hero"}');
+
+      final core = FakeInteropCore();
+      final bridge = FakeInteropBridge(openDocumentResult: sampleCardFile.path);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RpLibraryPage(core: core, documentBridge: bridge),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('No characters in library.\nTap + to create one.'),
+        findsOneWidget,
+      );
+
+      // Open overflow menu
+      await tester.tap(find.byKey(const ValueKey('rp_library_overflow_menu')));
+      await tester.pumpAndSettle();
+
+      // Tap import option
+      expect(find.text('Import character card'), findsOneWidget);
+      await tester.tap(find.text('Import character card'));
+      await tester.pumpAndSettle();
+
+      // Verify core import called
+      expect(core.importCalled, isTrue);
+      expect(core.lastImportFormat, 'json');
+      expect(bridge.deletedPaths, contains(sampleCardFile.path));
+
+      // Verify imported character rendered in list
+      expect(find.text('Imported Hero'), findsOneWidget);
+      expect(find.text('Character "Imported Hero" imported.'), findsOneWidget);
+    });
+
+    testWidgets('Export character card opens format dialog and exports', (
+      tester,
+    ) async {
+      final char = CharacterView(
+        id: 'char-1',
+        name: 'Sera',
+        definition: 'Royal guard',
+        alternateGreetings: const [],
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      );
+      final core = FakeInteropCore(characters: [char]);
+      final bridge = FakeInteropBridge();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RpLibraryPage(core: core, documentBridge: bridge),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sera'), findsOneWidget);
+
+      // Open character trailing popup menu
+      await tester.tap(find.byKey(const ValueKey('character_popup_char-1')));
+      await tester.pumpAndSettle();
+
+      // Tap 'Export card'
+      expect(find.text('Export card'), findsOneWidget);
+      await tester.tap(find.text('Export card'));
+      await tester.pumpAndSettle();
+
+      // Verify format selection dialog
+      expect(find.text('Export character card'), findsOneWidget);
+      expect(find.text('JSON (.json)'), findsOneWidget);
+      expect(find.text('PNG with embedded card (.png)'), findsOneWidget);
+
+      // Select PNG format
+      await tester.tap(find.text('PNG with embedded card (.png)'));
+      await tester.pumpAndSettle();
+
+      expect(core.exportCalled, isTrue);
+      expect(core.lastExportId, 'char-1');
+      expect(core.lastExportFormat, 'png');
+      expect(bridge.lastSavedSuggestedName, 'Sera.png');
+      expect(bridge.lastSavedMimeType, 'image/png');
+      expect(find.text('Card exported for "Sera".'), findsOneWidget);
+    });
+
+    testWidgets('Import failure displays error SnackBar and cleans up', (
+      tester,
+    ) async {
+      final sampleCardFile = File('${tempDir.path}/corrupt.json');
+      sampleCardFile.writeAsStringSync('not json');
+
+      final core = FakeInteropCore(failImport: true);
+      final bridge = FakeInteropBridge(openDocumentResult: sampleCardFile.path);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RpLibraryPage(core: core, documentBridge: bridge),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open overflow menu
+      await tester.tap(find.byKey(const ValueKey('rp_library_overflow_menu')));
+      await tester.pumpAndSettle();
+
+      // Tap import option
+      await tester.tap(find.text('Import character card'));
+      await tester.pumpAndSettle();
+
+      expect(bridge.deletedPaths, contains(sampleCardFile.path));
+      expect(find.text('Corrupt card payload.'), findsOneWidget);
+    });
+  });
+}

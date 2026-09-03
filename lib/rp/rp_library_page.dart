@@ -1,12 +1,20 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/prompt_settings_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 
 class RpLibraryPage extends StatefulWidget {
-  const RpLibraryPage({required this.core, super.key});
+  RpLibraryPage({
+    required this.core,
+    DocumentPlatformBridge? documentBridge,
+    super.key,
+  }) : documentBridge = documentBridge ?? DocumentPlatformBridge.instance;
 
   final KeveraCore core;
+  final DocumentPlatformBridge documentBridge;
 
   @override
   State<RpLibraryPage> createState() => _RpLibraryPageState();
@@ -134,6 +142,110 @@ class _RpLibraryPageState extends State<RpLibraryPage>
       _loadAll();
     } on Object catch (error) {
       _showError(error, 'Could not delete character.');
+    }
+  }
+
+  Future<void> _importCharacterCard() async {
+    try {
+      final path = await widget.documentBridge.openDocument(
+        mimeTypes: ['application/json', 'image/png'],
+      );
+      if (path == null || !mounted) {
+        return;
+      }
+      try {
+        final file = File(path);
+        final bytes = file.readAsBytesSync();
+        final ext = path.toLowerCase().endsWith('.png') ? 'png' : 'json';
+        final character = await widget.core.importCharacterCard(
+          bytes: bytes,
+          format: ext,
+        );
+        _loadAll();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Character "${character.name}" imported.')),
+          );
+        }
+      } finally {
+        await widget.documentBridge.deleteImportedDocument(path);
+      }
+    } on Object catch (error) {
+      _showError(error, 'Could not import character card.');
+    }
+  }
+
+  Future<void> _exportCharacterCard(CharacterView character) async {
+    final format = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Export character card'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop('json'),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.data_object_outlined),
+                  SizedBox(width: 12),
+                  Text('JSON (.json)'),
+                ],
+              ),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop('png'),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.image_outlined),
+                  SizedBox(width: 12),
+                  Text('PNG with embedded card (.png)'),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (format == null || !mounted) {
+      return;
+    }
+
+    try {
+      final tempDir = Directory.systemTemp;
+      final tempPath =
+          '${tempDir.path}/export_${character.id}_${DateTime.now().millisecondsSinceEpoch}.$format';
+      await widget.core.exportCharacterCard(
+        id: character.id,
+        format: format,
+        destPath: tempPath,
+      );
+
+      final mimeType = format == 'png' ? 'image/png' : 'application/json';
+      final saved = await widget.documentBridge.saveDocument(
+        sourcePath: tempPath,
+        suggestedName: '${character.name}.$format',
+        mimeType: mimeType,
+      );
+
+      try {
+        final tempFile = File(tempPath);
+        if (tempFile.existsSync()) {
+          tempFile.deleteSync();
+        }
+      } catch (_) {}
+
+      if (saved && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Card exported for "${character.name}".')),
+        );
+      }
+    } on Object catch (error) {
+      _showError(error, 'Could not export character card.');
     }
   }
 
@@ -388,6 +500,23 @@ class _RpLibraryPageState extends State<RpLibraryPage>
     return Scaffold(
       appBar: AppBar(
         title: const Text('RP Library'),
+        actions: [
+          PopupMenuButton<String>(
+            key: const ValueKey('rp_library_overflow_menu'),
+            icon: const Icon(Icons.more_vert),
+            onSelected: (value) {
+              if (value == 'import_card') {
+                _importCharacterCard();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'import_card',
+                child: Text('Import character card'),
+              ),
+            ],
+          ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           tabs: const [
@@ -450,12 +579,15 @@ class _RpLibraryPageState extends State<RpLibraryPage>
               overflow: TextOverflow.ellipsis,
             ),
             trailing: PopupMenuButton<String>(
+              key: ValueKey('character_popup_${character.id}'),
               onSelected: (value) {
                 switch (value) {
                   case 'edit':
                     _editCharacter(character);
                   case 'duplicate':
                     _duplicateCharacter(character);
+                  case 'export':
+                    _exportCharacterCard(character);
                   case 'delete':
                     _deleteCharacter(character);
                 }
@@ -463,6 +595,7 @@ class _RpLibraryPageState extends State<RpLibraryPage>
               itemBuilder: (context) => const [
                 PopupMenuItem(value: 'edit', child: Text('Edit')),
                 PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
+                PopupMenuItem(value: 'export', child: Text('Export card')),
                 PopupMenuItem(value: 'delete', child: Text('Delete')),
               ],
             ),

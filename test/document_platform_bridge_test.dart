@@ -54,17 +54,19 @@ void main() {
       expect(await outsideFile.exists(), isTrue);
     });
 
-    test('refuses to delete nested paths that do not match the import prefix',
-        () async {
-      final bridge = DocumentPlatformBridge();
-      final decoyDir = Directory('${tempRoot.path}/my_imports');
-      await decoyDir.create(recursive: true);
-      final decoy = File('${decoyDir.path}/import_sneaky.kevera-backup');
-      await decoy.writeAsBytes([1, 2, 3]);
+    test(
+      'refuses to delete nested paths that do not match the import prefix',
+      () async {
+        final bridge = DocumentPlatformBridge();
+        final decoyDir = Directory('${tempRoot.path}/my_imports');
+        await decoyDir.create(recursive: true);
+        final decoy = File('${decoyDir.path}/import_sneaky.kevera-backup');
+        await decoy.writeAsBytes([1, 2, 3]);
 
-      await bridge.deleteImportedDocument(decoy.path);
+        await bridge.deleteImportedDocument(decoy.path);
 
-      expect(await decoy.exists(), isTrue);
-    });
+        expect(await decoy.exists(), isTrue);
+      },
+    );
   });
 }
