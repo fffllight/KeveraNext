@@ -678,5 +678,58 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
         tx.commit()?;
     }
 
+    // Phase 19: Moments (朋友圈) text domain tables and business settings.
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS moments (
+           id TEXT PRIMARY KEY,
+           author_character_id TEXT,
+           created_at_ms INTEGER NOT NULL,
+           body TEXT NOT NULL,
+           image_prompt TEXT,
+           model TEXT,
+           prompt_version TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS moment_reactions (
+           id TEXT PRIMARY KEY,
+           moment_id TEXT NOT NULL REFERENCES moments(id) ON DELETE CASCADE,
+           author_character_id TEXT,
+           kind TEXT NOT NULL,
+           body TEXT NOT NULL DEFAULT '',
+           reply_to_id TEXT,
+           created_at_ms INTEGER NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_moment_reactions_moment
+           ON moment_reactions(moment_id, created_at_ms ASC);
+         CREATE TABLE IF NOT EXISTS moment_jobs (
+           id TEXT PRIMARY KEY,
+           kind TEXT NOT NULL,
+           state TEXT NOT NULL,
+           payload_json TEXT NOT NULL,
+           model TEXT,
+           error TEXT,
+           created_at_ms INTEGER NOT NULL,
+           finished_at_ms INTEGER
+         );
+         CREATE INDEX IF NOT EXISTS idx_moment_jobs_state
+           ON moment_jobs(state, created_at_ms ASC);
+         CREATE TABLE IF NOT EXISTS moment_job_steps (
+           job_id TEXT NOT NULL REFERENCES moment_jobs(id) ON DELETE CASCADE,
+           character_id TEXT NOT NULL,
+           action TEXT NOT NULL,
+           state TEXT NOT NULL,
+           not_before_ms INTEGER NOT NULL DEFAULT 0,
+           outcome_json TEXT,
+           error TEXT,
+           PRIMARY KEY (job_id, character_id)
+         );
+         CREATE INDEX IF NOT EXISTS idx_moment_job_steps_due
+           ON moment_job_steps(state, not_before_ms ASC);
+         CREATE TABLE IF NOT EXISTS business_settings (
+           key TEXT PRIMARY KEY,
+           value_json TEXT NOT NULL,
+           updated_at_ms INTEGER NOT NULL
+         );",
+    )?;
+
     Ok(())
 }

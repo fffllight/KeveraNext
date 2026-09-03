@@ -10,6 +10,7 @@ mod frb_generated;
 mod generation;
 mod mcp;
 mod prompt;
+pub mod moments;
 mod provider;
 mod storage;
 pub mod tool;
