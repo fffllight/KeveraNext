@@ -28,8 +28,11 @@ void main() {
           const ConversationView(
             id: 'other-conv',
             title: 'Other Conversation',
+            isPinned: false,
+            isArchived: false,
             createdAtMs: 0,
             updatedAtMs: 0,
+            lastActivityAtMs: 0,
             promptPresetId: 'other-preset',
           ),
         ],

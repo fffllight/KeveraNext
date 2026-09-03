@@ -105,8 +105,11 @@ class _ConversationProfileDialogState extends State<ConversationProfileDialog> {
       final updated = ConversationView(
         id: widget.conversation.id,
         title: widget.conversation.title,
+        isPinned: widget.conversation.isPinned,
+        isArchived: widget.conversation.isArchived,
         createdAtMs: widget.conversation.createdAtMs,
         updatedAtMs: widget.conversation.updatedAtMs,
+        lastActivityAtMs: widget.conversation.lastActivityAtMs,
         characterId: _selectedCharacterId,
         personaId: _selectedPersonaId,
         promptPresetId: _selectedPresetId,

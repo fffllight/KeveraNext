@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:kevera_next/conversation_list_page.dart';
 import 'package:kevera_next/conversation_profile_dialog.dart';
 import 'package:kevera_next/frame_event_coalescer.dart';
 import 'package:kevera_next/generation_platform_bridge.dart';
@@ -74,7 +75,7 @@ class KeveraApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff6750a4)),
         useMaterial3: true,
       ),
-      home: ChatPage(core: core, credentialStore: credentialStore),
+      home: ConversationListPage(core: core, credentialStore: credentialStore),
     );
   }
 }
@@ -113,11 +114,13 @@ class ChatPage extends StatefulWidget {
   const ChatPage({
     required this.core,
     required this.credentialStore,
+    this.initialConversationId,
     super.key,
   });
 
   final KeveraCore core;
   final ProviderCredentialStore credentialStore;
+  final String? initialConversationId;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -203,7 +206,13 @@ class _ChatPageState extends State<ChatPage> {
       if (!mounted || projectionEpoch != _projectionEpoch) {
         return;
       }
-      final conversation = conversations.first;
+      final initialId = widget.initialConversationId;
+      final conversation = initialId != null
+          ? conversations.firstWhere(
+              (c) => c.id == initialId,
+              orElse: () => conversations.first,
+            )
+          : conversations.first;
       final messages = await widget.core.loadMessages(
         conversationId: conversation.id,
       );
