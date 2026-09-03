@@ -65,7 +65,9 @@ Future<void> handleRestoreDialog({
   required KeveraCore core,
   required Future<void> Function() onRestored,
   required void Function(String message) onMessage,
+  DocumentPlatformBridge? documentBridge,
 }) async {
+  final bridge = documentBridge ?? DocumentPlatformBridge.instance;
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -94,7 +96,7 @@ Future<void> handleRestoreDialog({
 
   String? backupPath;
   try {
-    backupPath = await DocumentPlatformBridge.instance.openDocument(
+    backupPath = await bridge.openDocument(
       mimeTypes: const ['application/octet-stream', 'application/zip', '*/*'],
     );
     if (backupPath == null || !context.mounted) return;
@@ -114,7 +116,10 @@ Future<void> handleRestoreDialog({
     onMessage('Could not restore backup: $e');
   } finally {
     if (backupPath != null) {
-      unawaited(core.cleanupPreparedFile(localPath: backupPath));
+      // The SAF import copy lives in the Android cache directory, not under
+      // the Kevera data directory, so it must be removed through the document
+      // bridge instead of the Rust cleanup helper.
+      unawaited(bridge.deleteImportedDocument(backupPath));
     }
   }
 }

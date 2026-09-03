@@ -3,9 +3,28 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/conversations/conversation_list_page.dart';
+import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
+
+/// Records import-copy deletions without touching the real file system;
+/// [openDocument] is answered from [onOpenDocument] instead of the channel.
+class FakeImportCleanupBridge extends DocumentPlatformBridge {
+  FakeImportCleanupBridge({required this.onOpenDocument}) : super();
+
+  final String? Function() onOpenDocument;
+  final List<String> deletedPaths = [];
+
+  @override
+  Future<String?> openDocument({List<String>? mimeTypes}) async =>
+      onOpenDocument();
+
+  @override
+  Future<void> deleteImportedDocument(String path) async {
+    deletedPaths.add(path);
+  }
+}
 
 class FakeBackupRestoreKeveraCore implements KeveraCore {
   FakeBackupRestoreKeveraCore({required this.summaries, this.busy = false});
@@ -216,23 +235,22 @@ void main() {
       );
 
       var openDocumentCalled = false;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-            const MethodChannel('kevera/platform/document'),
-            (MethodCall methodCall) async {
-              if (methodCall.method == 'openDocument') {
-                openDocumentCalled = true;
-                return '/cache/imports/import_123.kevera-backup';
-              }
-              return null;
-            },
-          );
+      // A fake bridge records the import-copy deletion; the real file
+      // removal (including the defensive path guard) is covered by the
+      // document bridge unit test.
+      final bridge = FakeImportCleanupBridge(
+        onOpenDocument: () {
+          openDocumentCalled = true;
+          return '/cache/imports/import_123.kevera-backup';
+        },
+      );
 
       await tester.pumpWidget(
         MaterialApp(
           home: ConversationListPage(
             core: core,
             credentialStore: ProviderCredentialStore(),
+            documentBridge: bridge,
           ),
         ),
       );
@@ -265,7 +283,10 @@ void main() {
         core.lastRestoredBackupPath,
         '/cache/imports/import_123.kevera-backup',
       );
-      expect(core.lastCleanedUpPath, '/cache/imports/import_123.kevera-backup');
+      // The SAF import copy must be deleted after the restore instead of the
+      // old no-op Rust cleanup call (which targeted the Kevera data directory
+      // and never matched the cache import path, leaking the archive).
+      expect(bridge.deletedPaths, ['/cache/imports/import_123.kevera-backup']);
       expect(
         find.text(
           'Backup restored. Reconfigure provider credentials if needed.',

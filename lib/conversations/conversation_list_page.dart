@@ -9,6 +9,7 @@ import 'package:kevera_next/conversations/conversation_row.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/search/local_search_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 
@@ -16,11 +17,13 @@ class ConversationListPage extends StatefulWidget {
   const ConversationListPage({
     required this.core,
     required this.credentialStore,
+    this.documentBridge,
     super.key,
   });
 
   final KeveraCore core;
   final ProviderCredentialStore credentialStore;
+  final DocumentPlatformBridge? documentBridge;
 
   @override
   State<ConversationListPage> createState() => _ConversationListPageState();
@@ -247,6 +250,7 @@ class _ConversationListPageState extends State<ConversationListPage> {
                     core: widget.core,
                     onRestored: _loadSummaries,
                     onMessage: _showSnackbar,
+                    documentBridge: widget.documentBridge,
                   ),
                 );
               }
