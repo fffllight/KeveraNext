@@ -17,7 +17,9 @@ fn truncate_chars(s: &str, max_chars: usize) -> &str {
 }
 
 fn apply_placeholders(template: &str, name: &str, user_name: &str) -> String {
-    template.replace("{name}", name).replace("{user}", user_name)
+    template
+        .replace("{name}", name)
+        .replace("{user}", user_name)
 }
 
 pub fn build_post_prompt(
@@ -31,9 +33,7 @@ pub fn build_post_prompt(
     let tpl_rendered = apply_placeholders(tpl, character_name, user_name);
     let identity_clean = truncate_chars(identity.trim(), IDENTITY_BUDGET_CHARS);
 
-    let system = format!(
-        "你是{character_name}。\n{identity_clean}\n\n{tpl_rendered}"
-    );
+    let system = format!("你是{character_name}。\n{identity_clean}\n\n{tpl_rendered}");
 
     let mut user = String::new();
     if !own_recent_posts.is_empty() {
@@ -128,7 +128,14 @@ pub fn build_banter_prompt(
     user_name: &str,
     template: Option<&str>,
 ) -> (String, String) {
-    build_reply_prompt(character_name, identity, post, target_comment, user_name, template)
+    build_reply_prompt(
+        character_name,
+        identity,
+        post,
+        target_comment,
+        user_name,
+        template,
+    )
 }
 
 pub fn build_outreach_prompt(
@@ -144,9 +151,7 @@ pub fn build_outreach_prompt(
     let tpl_rendered = apply_placeholders(tpl, character_name, user_name);
     let identity_clean = truncate_chars(identity.trim(), IDENTITY_BUDGET_CHARS);
 
-    let system = format!(
-        "你是{character_name}。\n{identity_clean}\n\n{tpl_rendered}"
-    );
+    let system = format!("你是{character_name}。\n{identity_clean}\n\n{tpl_rendered}");
 
     let mut user = format!(
         "<moment>\n作者: {}\n正文: {}\n",

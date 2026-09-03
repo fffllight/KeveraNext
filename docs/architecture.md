@@ -642,6 +642,37 @@ Key invariants:
 - **Soft Hiding**: `album_hidden_assets` preserves historical message content while filtering hidden photos from album shelf cards, counts, and detail grids.
 - **Native Platform MediaStore**: Android 17 scoped storage exports images directly to `Environment.DIRECTORY_PICTURES/Kevera` via `MediaStore.Images.Media.insert` without requiring legacy storage permissions or SAF picker interaction.
 
+## Moments Text Domain (Phase 19)
+
+Phase 19 implements the Moments (朋友圈) text domain as an independent, lightweight second generation lane in Rust Core (`rust/src/moments/`), FRB API, and Flutter UI (`lib/moments/`):
+
+```text
+Moments Architecture & Data Flow:
+
+User Trigger (Feed/Dialog/Reaction)
+        ↓
+  FRB API -> MomentRunner::enqueue_*_job
+        ↓
+  SQLite Persistence (moments, moment_reactions, moment_jobs, moment_job_steps)
+        ↓
+  MomentRunner (Background Tokio Loop)
+    ├── Polls oldest runnable step (post steps take precedence over comment steps)
+    ├── Limits concurrent tasks via ConcurrencyGate (default 2, configurable 1..6)
+    ├── Resolves Character identity (<=1200 chars card) & recent 5 posts (<=1500 chars)
+    ├── Invokes Provider directly via one-shot complete_once (bypasses GenerationSession)
+    ├── Parses structured JSON reply or tags with clean fallback
+    └── Persists result & updates revision ticker
+        ↓
+  FRB watch_moments Stream -> Flutter MomentRepository -> UI Re-render
+```
+
+Key invariants:
+- **Model output never triggers another model call**: All job step members are fixed at enqueue time. No recursive or cascaded generation loops exist. The only chat-domain action is `outreach`, which directly creates/updates a 1:1 conversation, inserts 1 assistant message into SQLite and FTS5, and schedules nothing downstream.
+- **Second Generation Lane**: Moments bypasses `GenerationSession`, does not acquire `generation_state` locks, and does not conflict with active chat sessions.
+- **Minimal, self-contained prompts**: Characters post about their own life. Prompt assembly uses strictly character definition (<=1200 chars) and recent 5 posts (<=1500 chars). No chat history, no long-term memory, no MCP tools, no vector DB.
+- **Durable Queue & Step Lifecycle**: All 6 job kinds (`post`, `reactions`, `replies`, `banter`, `regenerate`, `outreach`) persist durable steps (`pending`, `running`, `answered`, `failed`, `cancelled`) in SQLite. Failed steps can be individually retried. Finished jobs beyond 50 are automatically pruned.
+- **Foreground Synchronization**: When background moment jobs are actively running, Flutter `MomentRepository` coordinates with `GenerationPlatformBridge` to present foreground notifications with progress indication, and clears when idle.
+
 ## Current boundary
 
-Phase 18 (character-based album) is complete: origin tracking, attachment indexing, MCP image materialization, album queries, soft hiding, backfill scanner, FRB API, MediaStore bridge, and Flutter album shelf/detail/viewer are implemented and verified. Phase 17 (generation interactions) is complete: swipe variants, continue, and impersonate are wired through storage, core, FRB, and the chat surface with full regression gates. Phase 16 (Liquid Glass UI refresh) foundation is merged; migration of the remaining surfaces (`lib/rp/`, local search, archived list, feature dialogs) is queued. Anthropic is a reserved provider extension point. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
+Phase 19 (Moments text domain) is complete: SQLite schema and storage, prompt assembly, one-shot provider engine with concurrency gating, durable background queue and runner, FRB API surface, and Flutter UI (feed, jobs queue, settings, compose dialog, repository) are implemented and verified. Phase 18 (character-based album) is complete. Phase 17 (generation interactions) is complete. Phase 16 (Liquid Glass UI refresh) foundation is merged. Anthropic is a reserved provider extension point. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.

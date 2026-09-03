@@ -62,7 +62,9 @@ void main() {
       expect(find.text('Coming soon'), findsOneWidget);
     });
 
-    testWidgets('tapping Moments without core shows coming soon snackbar', (tester) async {
+    testWidgets('tapping Moments without core shows coming soon snackbar', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(theme: KeveraTheme.light(), home: const DiscoverPage()),
       );

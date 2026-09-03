@@ -50,7 +50,10 @@ pub struct MomentSettings {
     pub pull_to_post: bool,
     #[serde(default)]
     pub banter_level: BanterLevel,
-    #[serde(default = "default_concurrency", deserialize_with = "deserialize_concurrency")]
+    #[serde(
+        default = "default_concurrency",
+        deserialize_with = "deserialize_concurrency"
+    )]
     pub concurrency: u32,
     #[serde(default = "default_user_display_name")]
     pub user_display_name: String,

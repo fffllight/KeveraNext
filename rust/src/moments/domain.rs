@@ -85,7 +85,7 @@ pub struct MomentJobStepView {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MomentJobView {
     pub id: String,
-    pub kind: String,  // 'post'|'reactions'|'replies'|'banter'|'regenerate'|'outreach'
+    pub kind: String, // 'post'|'reactions'|'replies'|'banter'|'regenerate'|'outreach'
     pub state: String, // 'queued'|'running'|'done'|'partial'|'failed'|'cancelled'
     pub payload_json: String,
     pub model: Option<String>,

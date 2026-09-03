@@ -74,8 +74,7 @@ pub fn load_settings(connection: &Connection) -> Result<MomentSettings, CoreErro
     let raw = load_business_setting(connection, BUSINESS_KEY_MOMENTS)?;
     match raw {
         Some(json_str) => {
-            let mut settings: MomentSettings =
-                serde_json::from_str(&json_str).unwrap_or_default();
+            let mut settings: MomentSettings = serde_json::from_str(&json_str).unwrap_or_default();
             settings.sanitize();
             Ok(settings)
         }
@@ -83,10 +82,7 @@ pub fn load_settings(connection: &Connection) -> Result<MomentSettings, CoreErro
     }
 }
 
-pub fn save_settings(
-    connection: &Connection,
-    settings: &MomentSettings,
-) -> Result<(), CoreError> {
+pub fn save_settings(connection: &Connection, settings: &MomentSettings) -> Result<(), CoreError> {
     let mut sanitized = settings.clone();
     sanitized.sanitize();
     let json_str = serde_json::to_string(&sanitized)
@@ -250,10 +246,7 @@ pub fn toggle_user_like(connection: &Connection, moment_id: &str) -> Result<bool
     Ok(liked)
 }
 
-pub fn count_moment_comments(
-    connection: &Connection,
-    moment_id: &str,
-) -> Result<usize, CoreError> {
+pub fn count_moment_comments(connection: &Connection, moment_id: &str) -> Result<usize, CoreError> {
     let count: i64 = connection.query_row(
         "SELECT COUNT(1) FROM moment_reactions WHERE moment_id = ?1 AND kind = 'comment'",
         [moment_id],
@@ -351,7 +344,10 @@ pub fn get_feed(
     let mut reaction_author_names = std::collections::HashMap::new();
     for rx in &all_reactions {
         let name = match &rx.author_character_id {
-            Some(_) => rx.char_name.clone().unwrap_or_else(|| DELETED_CHARACTER_NAME.to_owned()),
+            Some(_) => rx
+                .char_name
+                .clone()
+                .unwrap_or_else(|| DELETED_CHARACTER_NAME.to_owned()),
             None => user_display_name.to_owned(),
         };
         reaction_author_names.insert(rx.id.clone(), name);
@@ -373,7 +369,9 @@ pub fn get_feed(
         let author = match p.author_character_id {
             Some(cid) => MomentAuthorView::Character {
                 id: cid,
-                name: p.char_name.unwrap_or_else(|| DELETED_CHARACTER_NAME.to_owned()),
+                name: p
+                    .char_name
+                    .unwrap_or_else(|| DELETED_CHARACTER_NAME.to_owned()),
                 image_asset_id: p.char_asset_id,
             },
             None => MomentAuthorView::User {

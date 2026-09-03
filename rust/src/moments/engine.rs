@@ -175,7 +175,11 @@ impl ConcurrencyGate {
                 Ordering::SeqCst,
                 Ordering::SeqCst,
             ) {
-                Ok(_) => return Some(ConcurrencyPermit { gate: Arc::clone(self) }),
+                Ok(_) => {
+                    return Some(ConcurrencyPermit {
+                        gate: Arc::clone(self),
+                    });
+                }
                 Err(actual) => current = actual,
             }
         }

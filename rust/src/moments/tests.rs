@@ -125,7 +125,10 @@ fn moments_crud_feed_and_soft_delete() {
     assert_eq!(recent[0].id, "post-1");
 
     // 3. Toggle user like on post-1
-    assert!(toggle_user_like(&conn, "post-1").unwrap(), "should be liked");
+    assert!(
+        toggle_user_like(&conn, "post-1").unwrap(),
+        "should be liked"
+    );
     let feed1 = get_feed(&conn, "我").unwrap();
     assert_eq!(feed1.len(), 2);
     // post-2 is newer (2000 ms), so it's first
@@ -135,7 +138,10 @@ fn moments_crud_feed_and_soft_delete() {
     assert!(feed1[1].user_liked);
 
     // Toggle again -> unliked
-    assert!(!toggle_user_like(&conn, "post-1").unwrap(), "should be unliked");
+    assert!(
+        !toggle_user_like(&conn, "post-1").unwrap(),
+        "should be unliked"
+    );
     let feed2 = get_feed(&conn, "我").unwrap();
     assert_eq!(feed2[1].likes.len(), 0);
     assert!(!feed2[1].user_liked);
@@ -213,10 +219,10 @@ async fn revision_and_watch_event() {
 
 #[tokio::test]
 async fn engine_complete_once_and_cancellation() {
+    use super::engine::complete_once;
+    use crate::provider::MockProvider;
     use std::sync::Arc;
     use tokio_util::sync::CancellationToken;
-    use crate::provider::MockProvider;
-    use super::engine::complete_once;
 
     let provider = Arc::new(MockProvider::default());
     let token = CancellationToken::new();
@@ -266,8 +272,8 @@ async fn engine_complete_once_and_cancellation() {
 
 #[test]
 fn concurrency_gate_limits_concurrent_permits() {
-    use std::sync::Arc;
     use super::engine::ConcurrencyGate;
+    use std::sync::Arc;
 
     let gate = Arc::new(ConcurrencyGate::new());
     assert_eq!(gate.running_count(), 0);
@@ -349,15 +355,27 @@ fn prompt_builders_and_budget_truncations() {
         reply_to_author_name: None,
         created_at_ms: 150,
     }];
-    let (c_sys, c_usr) =
-        build_comment_prompt(char_name, &long_identity, &post_view, &comments, user_name, None);
+    let (c_sys, c_usr) = build_comment_prompt(
+        char_name,
+        &long_identity,
+        &post_view,
+        &comments,
+        user_name,
+        None,
+    );
     assert!(c_sys.contains("好友（用户）叫Bob。"));
     assert!(c_usr.contains("golden hour over mountains"));
     assert!(c_usr.contains("Looks amazing!"));
 
     // 3. Reply prompt
-    let (r_sys, r_usr) =
-        build_reply_prompt(char_name, &long_identity, &post_view, &comments[0], user_name, None);
+    let (r_sys, r_usr) = build_reply_prompt(
+        char_name,
+        &long_identity,
+        &post_view,
+        &comments[0],
+        user_name,
+        None,
+    );
     assert!(r_sys.contains("你是Alice。"));
     assert!(r_usr.contains("<target_comment>\nBob: Looks amazing!\n</target_comment>"));
 
@@ -383,7 +401,9 @@ fn parser_fault_tolerance_and_quote_stripping() {
 
     // 1. Post reply parsing
     // Standard JSON
-    let (b1, p1) = parse_post_reply(r#"{"body": "Just had coffee!", "prompt": "a cup on wooden table"}"#).unwrap();
+    let (b1, p1) =
+        parse_post_reply(r#"{"body": "Just had coffee!", "prompt": "a cup on wooden table"}"#)
+            .unwrap();
     assert_eq!(b1, "Just had coffee!");
     assert_eq!(p1.as_deref(), Some("a cup on wooden table"));
 
@@ -458,8 +478,8 @@ fn parser_fault_tolerance_and_quote_stripping() {
 
 #[tokio::test]
 async fn test_post_and_reactions_jobs_with_runner() {
-    use std::sync::Arc;
     use super::queue::{MomentRunner, enqueue_post_job, enqueue_reactions_job, list_jobs};
+    use std::sync::Arc;
 
     let temp = tempfile::tempdir().unwrap();
     let storage = Storage::open(temp.path()).unwrap();
@@ -519,7 +539,14 @@ async fn test_post_and_reactions_jobs_with_runner() {
     let moment_id = feed[0].id.clone();
     let rx_job_id = {
         let conn = core.storage.lock().unwrap();
-        enqueue_reactions_job(&conn, &moment_id, &["c1".to_string()], &settings, "deterministic").unwrap()
+        enqueue_reactions_job(
+            &conn,
+            &moment_id,
+            &["c1".to_string()],
+            &settings,
+            "deterministic",
+        )
+        .unwrap()
     };
     runner.notify();
 
@@ -542,10 +569,8 @@ async fn test_post_and_reactions_jobs_with_runner() {
 
 #[tokio::test]
 async fn test_replies_and_banter_jobs() {
+    use super::queue::{MomentRunner, enqueue_banter_job, enqueue_replies_job, list_jobs};
     use std::sync::Arc;
-    use super::queue::{
-        MomentRunner, enqueue_banter_job, enqueue_replies_job, list_jobs,
-    };
 
     let temp = tempfile::tempdir().unwrap();
     let storage = Storage::open(temp.path()).unwrap();
@@ -668,10 +693,8 @@ async fn test_replies_and_banter_jobs() {
 
 #[tokio::test]
 async fn test_regenerate_and_outreach_jobs() {
+    use super::queue::{MomentRunner, enqueue_outreach_job, enqueue_regenerate_job, list_jobs};
     use std::sync::Arc;
-    use super::queue::{
-        MomentRunner, enqueue_outreach_job, enqueue_regenerate_job, list_jobs,
-    };
 
     let temp = tempfile::tempdir().unwrap();
     let storage = Storage::open(temp.path()).unwrap();
@@ -743,7 +766,9 @@ async fn test_regenerate_and_outreach_jobs() {
 
     let rx_after = {
         let conn = core.storage.lock().unwrap();
-        super::storage::get_reaction(&conn, "rx-to-regen").unwrap().unwrap()
+        super::storage::get_reaction(&conn, "rx-to-regen")
+            .unwrap()
+            .unwrap()
     };
     assert_ne!(rx_after.body, "Initial comment");
 
@@ -774,15 +799,18 @@ async fn test_regenerate_and_outreach_jobs() {
     assert_eq!(convs[0].character_id.as_deref(), Some("c1"));
 
     let search_res = core.storage.search("Mock", Some(10)).unwrap();
-    assert!(!search_res.is_empty(), "outreach message should be indexed in FTS");
+    assert!(
+        !search_res.is_empty(),
+        "outreach message should be indexed in FTS"
+    );
 
     runner.stop();
 }
 
 #[test]
 fn test_cancel_retry_and_pruning() {
-    use std::sync::{Arc, Mutex};
     use super::queue::{cancel_job, enqueue_post_job, prune_finished_jobs, retry_job};
+    use std::sync::{Arc, Mutex};
 
     let conn = create_test_conn();
     conn.execute(
@@ -800,17 +828,32 @@ fn test_cancel_retry_and_pruning() {
     assert!(cancel_job(&conn, &job_id, &cancels).unwrap());
 
     let state: String = conn
-        .query_row("SELECT state FROM moment_jobs WHERE id = ?1", [&job_id], |r| r.get(0))
+        .query_row(
+            "SELECT state FROM moment_jobs WHERE id = ?1",
+            [&job_id],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(state, "cancelled");
 
     // 2. Retry only allowed for failed
-    assert!(!retry_job(&conn, &job_id).unwrap(), "cannot retry cancelled job");
+    assert!(
+        !retry_job(&conn, &job_id).unwrap(),
+        "cannot retry cancelled job"
+    );
 
-    conn.execute("UPDATE moment_jobs SET state = 'failed' WHERE id = ?1", [&job_id]).unwrap();
+    conn.execute(
+        "UPDATE moment_jobs SET state = 'failed' WHERE id = ?1",
+        [&job_id],
+    )
+    .unwrap();
     assert!(retry_job(&conn, &job_id).unwrap(), "can retry failed job");
     let state2: String = conn
-        .query_row("SELECT state FROM moment_jobs WHERE id = ?1", [&job_id], |r| r.get(0))
+        .query_row(
+            "SELECT state FROM moment_jobs WHERE id = ?1",
+            [&job_id],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(state2, "queued");
 
@@ -827,8 +870,11 @@ fn test_cancel_retry_and_pruning() {
     prune_finished_jobs(&conn).unwrap();
 
     let count: i64 = conn
-        .query_row("SELECT COUNT(1) FROM moment_jobs WHERE state = 'done'", [], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(1) FROM moment_jobs WHERE state = 'done'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(count, 50);
 }
-

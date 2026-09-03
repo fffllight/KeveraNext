@@ -1,11 +1,20 @@
 use std::{path::PathBuf, sync::Arc};
 
+pub use crate::moments::domain::{
+    MomentAuthorView, MomentJobStepView, MomentJobView, MomentPostView, MomentReactionView,
+    MomentWatchEvent,
+};
 use crate::{
     domain::{Conversation, ConversationSummary, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
     frb_generated::StreamSink,
     generation::{CoreInner, EventSink, ProviderKind, ProviderSummary},
     mcp::{McpConnectionState, McpStatus},
+    moments::{
+        domain::MomentPost,
+        queue::MomentRunner,
+        settings::{BanterLevel, MomentSettings, ProviderPreset},
+    },
     prompt::{
         Character, CustomPromptModule, ExampleDialogueRole, ExampleDialogueTurn, LayoutEntryKind,
         Persona, PromptInspectionEntry, PromptLayoutEntry, PromptModulePlacement, PromptModuleRole,
@@ -13,15 +22,6 @@ use crate::{
     },
     provider::CanonicalMessageRole,
     storage::Storage,
-    moments::{
-        domain::MomentPost,
-        queue::MomentRunner,
-        settings::{BanterLevel, MomentSettings, ProviderPreset},
-    },
-};
-pub use crate::moments::domain::{
-    MomentAuthorView, MomentJobStepView, MomentJobView, MomentPostView, MomentReactionView,
-    MomentWatchEvent,
 };
 use rusqlite::OptionalExtension;
 
@@ -1339,7 +1339,9 @@ impl KeveraCore {
 
     pub fn watch_moments(&self, sink: StreamSink<MomentWatchEvent>) -> Result<(), CoreError> {
         let (initial_rev, mut rx) = crate::moments::storage::subscribe_watch();
-        let _ = sink.add(MomentWatchEvent { revision: initial_rev });
+        let _ = sink.add(MomentWatchEvent {
+            revision: initial_rev,
+        });
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
                 while let Ok(event) = rx.recv().await {
@@ -1393,10 +1395,8 @@ impl KeveraCore {
     ) -> Result<String, CoreError> {
         let conn = self.inner.storage.lock()?;
         let settings = crate::moments::storage::load_settings(&conn)?;
-        let (_, model) = crate::moments::engine::resolve_provider(
-            &self.inner,
-            settings.model_preset.as_ref(),
-        )?;
+        let (_, model) =
+            crate::moments::engine::resolve_provider(&self.inner, settings.model_preset.as_ref())?;
         let job_id = crate::moments::queue::enqueue_post_job(
             &conn,
             &character_id,
@@ -1415,10 +1415,8 @@ impl KeveraCore {
     ) -> Result<String, CoreError> {
         let conn = self.inner.storage.lock()?;
         let settings = crate::moments::storage::load_settings(&conn)?;
-        let (_, model) = crate::moments::engine::resolve_provider(
-            &self.inner,
-            settings.model_preset.as_ref(),
-        )?;
+        let (_, model) =
+            crate::moments::engine::resolve_provider(&self.inner, settings.model_preset.as_ref())?;
         let job_id = crate::moments::queue::enqueue_reactions_job(
             &conn,
             &moment_id,
@@ -1483,11 +1481,9 @@ impl KeveraCore {
                 .optional()?;
             match author_char_id {
                 Some(Some(cid)) => conn
-                    .query_row(
-                        "SELECT name FROM characters WHERE id = ?1",
-                        [cid],
-                        |r| r.get(0),
-                    )
+                    .query_row("SELECT name FROM characters WHERE id = ?1", [cid], |r| {
+                        r.get(0)
+                    })
                     .optional()?
                     .or_else(|| Some("(已删除)".to_owned())),
                 Some(None) => Some(settings.user_display_name.clone()),
@@ -1519,16 +1515,10 @@ impl KeveraCore {
     pub fn regenerate_moment_reaction(&self, reaction_id: String) -> Result<String, CoreError> {
         let conn = self.inner.storage.lock()?;
         let settings = crate::moments::storage::load_settings(&conn)?;
-        let (_, model) = crate::moments::engine::resolve_provider(
-            &self.inner,
-            settings.model_preset.as_ref(),
-        )?;
-        let job_id = crate::moments::queue::enqueue_regenerate_job(
-            &conn,
-            &reaction_id,
-            &settings,
-            &model,
-        )?;
+        let (_, model) =
+            crate::moments::engine::resolve_provider(&self.inner, settings.model_preset.as_ref())?;
+        let job_id =
+            crate::moments::queue::enqueue_regenerate_job(&conn, &reaction_id, &settings, &model)?;
         self.moment_runner.notify();
         Ok(job_id)
     }
@@ -1536,16 +1526,10 @@ impl KeveraCore {
     pub fn start_moment_banter(&self, moment_id: String) -> Result<String, CoreError> {
         let conn = self.inner.storage.lock()?;
         let settings = crate::moments::storage::load_settings(&conn)?;
-        let (_, model) = crate::moments::engine::resolve_provider(
-            &self.inner,
-            settings.model_preset.as_ref(),
-        )?;
-        let job_id = crate::moments::queue::enqueue_banter_job(
-            &conn,
-            &moment_id,
-            &settings,
-            &model,
-        )?;
+        let (_, model) =
+            crate::moments::engine::resolve_provider(&self.inner, settings.model_preset.as_ref())?;
+        let job_id =
+            crate::moments::queue::enqueue_banter_job(&conn, &moment_id, &settings, &model)?;
         self.moment_runner.notify();
         Ok(job_id)
     }
@@ -1557,10 +1541,8 @@ impl KeveraCore {
     ) -> Result<String, CoreError> {
         let conn = self.inner.storage.lock()?;
         let settings = crate::moments::storage::load_settings(&conn)?;
-        let (_, model) = crate::moments::engine::resolve_provider(
-            &self.inner,
-            settings.model_preset.as_ref(),
-        )?;
+        let (_, model) =
+            crate::moments::engine::resolve_provider(&self.inner, settings.model_preset.as_ref())?;
         let job_id = crate::moments::queue::enqueue_outreach_job(
             &conn,
             &moment_id,

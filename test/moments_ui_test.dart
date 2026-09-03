@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/moments/moment_feed_page.dart';
@@ -89,7 +90,8 @@ class _FakeMomentsCore implements KeveraCore {
   Future<bool> retryMomentJob({required String jobId}) async => true;
 
   @override
-  Future<String> startMomentBanter({required String momentId}) async => 'job-ban';
+  Future<String> startMomentBanter({required String momentId}) async =>
+      'job-ban';
 
   @override
   Future<String> startMomentOutreach({
@@ -124,9 +126,7 @@ void main() {
       final events = <int>[];
       final sub = repository.revisionStream.listen(events.add);
 
-      fakeCore.watchController.add(
-        MomentWatchEvent(revision: BigInt.from(42)),
-      );
+      fakeCore.watchController.add(MomentWatchEvent(revision: BigInt.from(42)));
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
       expect(events, contains(42));
@@ -160,10 +160,7 @@ void main() {
       fakeCore.feed.add(
         MomentPostView(
           id: 'post-1',
-          author: const MomentAuthorView.character(
-            id: 'c1',
-            name: 'Alice',
-          ),
+          author: const MomentAuthorView.character(id: 'c1', name: 'Alice'),
           createdAtMs: DateTime.now().millisecondsSinceEpoch - 60000,
           body: 'Hello from wonderland!',
           promptVersion: 'moment-v1',
@@ -173,10 +170,7 @@ void main() {
             MomentReactionView(
               id: 'rx-1',
               momentId: 'post-1',
-              author: const MomentAuthorView.character(
-                id: 'c1',
-                name: 'Alice',
-              ),
+              author: const MomentAuthorView.character(id: 'c1', name: 'Alice'),
               kind: 'comment',
               body: 'Hope everyone is doing well.',
               createdAtMs: DateTime.now().millisecondsSinceEpoch - 30000,

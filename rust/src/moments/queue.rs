@@ -14,9 +14,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    domain::{
-        MomentAuthorView, MomentJobStepView, MomentJobView, MomentPost, MomentReaction,
-    },
+    domain::{MomentAuthorView, MomentJobStepView, MomentJobView, MomentPost, MomentReaction},
     engine::{ConcurrencyGate, complete_once, resolve_provider},
     parse::{parse_post_reply, parse_reaction_reply, strip_outer_quotes},
     prompts::{
@@ -197,7 +195,9 @@ pub fn enqueue_reactions_job(
         }
     }
     if valid_audience.is_empty() {
-        return Err(CoreError::invalid_input("No valid audience characters selected"));
+        return Err(CoreError::invalid_input(
+            "No valid audience characters selected",
+        ));
     }
 
     let job_id = Uuid::new_v4().to_string();
@@ -449,7 +449,9 @@ pub fn enqueue_banter_job(
     }
 
     if targets.is_empty() {
-        return Err(CoreError::invalid_input("No banter targets could be scheduled"));
+        return Err(CoreError::invalid_input(
+            "No banter targets could be scheduled",
+        ));
     }
 
     let job_id = Uuid::new_v4().to_string();
@@ -1016,13 +1018,7 @@ impl MomentRunner {
                 )
                 .await;
 
-                finish_step(
-                    &runner_core,
-                    &job_id,
-                    &character_id,
-                    &action,
-                    step_result,
-                );
+                finish_step(&runner_core, &job_id, &character_id, &action, step_result);
                 runner_notify.notify_waiters();
             });
         }
@@ -1229,10 +1225,9 @@ async fn execute_step(
             let payload: BanterJobPayload = serde_json::from_str(payload_json)
                 .map_err(|e| CoreError::invalid_input(format!("Bad payload: {e}")))?;
 
-            let target_comment_id = payload
-                .targets
-                .get(character_id)
-                .ok_or_else(|| CoreError::invalid_input("No target comment for this banter speaker"))?;
+            let target_comment_id = payload.targets.get(character_id).ok_or_else(|| {
+                CoreError::invalid_input("No target comment for this banter speaker")
+            })?;
 
             let (post_view, target_reaction) = {
                 let conn = core.storage.lock()?;
@@ -1400,9 +1395,12 @@ async fn execute_step(
                 first_line.to_owned()
             };
 
-            let conv = core
-                .storage
-                .create_conversation_with_profile(&title, Some(character_id), None, None)?;
+            let conv = core.storage.create_conversation_with_profile(
+                &title,
+                Some(character_id),
+                None,
+                None,
+            )?;
 
             core.storage
                 .insert_outreach_message(&conv.id, &outreach_text)?;
@@ -1461,16 +1459,15 @@ fn finish_step(
     }
 
     // Check if all steps for this job are terminal
-    let mut stmt = match tx.prepare(
-        "SELECT action, state FROM moment_job_steps WHERE job_id = ?1",
-    ) {
+    let mut stmt = match tx.prepare("SELECT action, state FROM moment_job_steps WHERE job_id = ?1")
+    {
         Ok(s) => s,
         Err(_) => return,
     };
 
-    let steps = match stmt
-        .query_map([job_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
-    {
+    let steps = match stmt.query_map([job_id], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    }) {
         Ok(rows) => rows.filter_map(Result::ok).collect::<Vec<_>>(),
         Err(_) => return,
     };

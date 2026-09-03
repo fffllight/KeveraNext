@@ -172,6 +172,14 @@ Phase 0-17 established the following (Phase 16 Liquid Glass UI migration of rema
     - Backfill scanner `scan_unmaterialized_tool_images` idempotently materializing legacy base64 images into generated assets.
     - Android MediaStore platform bridge (`saveImageToGallery`) for direct gallery export.
     - Flutter RP Library Album tab with character shelf cards, detail thumbnail grid with AI origin badges, and fullscreen swipeable photo viewer with pinch-zoom, message navigation, and hiding toggles.
+79. Phase 19 Moments (朋友圈) Text Domain:
+    - Dedicated SQLite tables: `moments`, `moment_reactions`, `moment_jobs`, `moment_job_steps`, `moment_settings` in `rust/src/moments/storage.rs`.
+    - Second generation lane: Bypasses `GenerationSession` and single-generation lock, calling `Provider` directly via one-shot completion (`complete_once`).
+    - Fixed step member invariant: Model output never triggers another model call; all job step members are fixed at enqueue time. The only chat-domain action is `outreach`, inserting 1 assistant message into SQLite and FTS5 without downstream scheduling.
+    - Minimal self-contained prompt assembly: Characters post about their own life using only character definition (<=1200 chars) and recent 5 posts (<=1500 chars).
+    - Durable background runner (`MomentRunner` in `rust/src/moments/queue.rs`) supporting 6 job kinds (`post`, `reactions`, `replies`, `banter`, `regenerate`, `outreach`), post-step precedence, step-level concurrency gating (1..6), failed-step retries, and automatic pruning >50 finished jobs.
+    - FRB API surface exposing 15 Moments methods on `KeveraCore`.
+    - Flutter UI: `MomentFeedPage` with likes, threaded comments, inline reply composer, and pull-to-post; `MomentJobsPage` with step-level inspection; `MomentSettingsPage` for banter level, concurrency, and custom provider presets; `MomentComposeDialog` for user/character posts; Discover tab integration.
 
 ## Acceptance
 
