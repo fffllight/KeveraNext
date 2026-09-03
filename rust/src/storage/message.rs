@@ -105,6 +105,39 @@ pub(super) fn reindex_message_attachments(
                     params![message_id, conversation_id, attachment_id],
                 )?;
             }
+            MessagePart::ToolResult {
+                result: crate::tool::ToolResult::Success { attachments, .. },
+                ..
+            } => {
+                for att in attachments {
+                    let ext = match att.mime_type.as_str() {
+                        "image/jpeg" => "jpg",
+                        "image/webp" => "webp",
+                        "image/gif" => "gif",
+                        _ => "png",
+                    };
+                    let relative_path = format!("assets/{}.{ext}", att.attachment_id);
+                    let now = super::now_ms()?;
+                    transaction.execute(
+                        "INSERT OR IGNORE INTO assets(
+                           id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms, origin
+                         ) VALUES (?1, ?2, 0, ?3, ?4, '', ?5, NULL, ?6, 'generated')",
+                        params![
+                            att.attachment_id,
+                            att.mime_type,
+                            att.width as i64,
+                            att.height as i64,
+                            relative_path,
+                            now,
+                        ],
+                    )?;
+                    transaction.execute(
+                        "INSERT OR IGNORE INTO message_attachments(message_id, conversation_id, attachment_id, part_kind)
+                         VALUES (?1, ?2, ?3, 'image')",
+                        params![message_id, conversation_id, att.attachment_id],
+                    )?;
+                }
+            }
             _ => {}
         }
     }

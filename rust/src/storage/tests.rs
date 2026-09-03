@@ -5087,3 +5087,345 @@ fn conversation_delete_cascades_index_rows() {
         "deleting conversation must cascade delete message_attachments"
     );
 }
+
+#[test]
+fn album_buckets_group_by_character_and_order_by_latest_photo() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let char_a = storage.create_character("Alice", "system a").unwrap();
+    let char_b = storage.create_character("Bob", "system b").unwrap();
+
+    let asset_a = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("a.png".to_owned()))
+        .unwrap();
+    let asset_b = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("b.png".to_owned()))
+        .unwrap();
+    let asset_unbound = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("u.png".to_owned()))
+        .unwrap();
+
+    // Conversation A bound to Alice
+    let conv_a = storage.create_conversation("Chat A").unwrap();
+    storage
+        .update_conversation_profile(&conv_a.id, Some(&char_a.id), None, &conv_a.prompt_preset_id)
+        .unwrap();
+
+    // Conversation B bound to Bob
+    let conv_b = storage.create_conversation("Chat B").unwrap();
+    storage
+        .update_conversation_profile(&conv_b.id, Some(&char_b.id), None, &conv_b.prompt_preset_id)
+        .unwrap();
+
+    // Conversation Unbound
+    let conv_u = storage.create_conversation("Chat Unbound").unwrap();
+
+    // Send with timestamps: A @ 1000, B @ 2000, U @ 3000
+    let s_a = storage
+        .start_generation(
+            &conv_a.id,
+            "photo a",
+            std::slice::from_ref(&asset_a),
+            "mock",
+        )
+        .unwrap();
+    storage
+        .finish_generation(
+            &s_a.generation_id,
+            &s_a.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    let s_b = storage
+        .start_generation(
+            &conv_b.id,
+            "photo b",
+            std::slice::from_ref(&asset_b),
+            "mock",
+        )
+        .unwrap();
+    storage
+        .finish_generation(
+            &s_b.generation_id,
+            &s_b.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    let s_u = storage
+        .start_generation(
+            &conv_u.id,
+            "photo u",
+            std::slice::from_ref(&asset_unbound),
+            "mock",
+        )
+        .unwrap();
+    storage
+        .finish_generation(
+            &s_u.generation_id,
+            &s_u.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    // Manually skew message created_at_ms to verify strict ordering
+    {
+        let conn = storage.lock().unwrap();
+        conn.execute(
+            "UPDATE messages SET created_at_ms = 1000 WHERE id = ?1",
+            [&s_a.user_message_id.as_ref().unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE messages SET created_at_ms = 2000 WHERE id = ?1",
+            [&s_b.user_message_id.as_ref().unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE messages SET created_at_ms = 3000 WHERE id = ?1",
+            [&s_u.user_message_id.as_ref().unwrap()],
+        )
+        .unwrap();
+    }
+
+    let buckets = storage.album_buckets().unwrap();
+    assert_eq!(buckets.len(), 3);
+
+    // Latest first: Unbound (3000) -> Bob (2000) -> Alice (1000)
+    assert_eq!(buckets[0].character_id, None);
+    assert_eq!(buckets[0].character_name, "Unbound");
+    assert_eq!(buckets[0].photo_count, 1);
+    assert_eq!(buckets[0].cover_asset_id, asset_unbound.id);
+    assert_eq!(buckets[0].latest_photo_at_ms, 3000);
+
+    assert_eq!(buckets[1].character_id, Some(char_b.id));
+    assert_eq!(buckets[1].character_name, "Bob");
+    assert_eq!(buckets[1].photo_count, 1);
+    assert_eq!(buckets[1].cover_asset_id, asset_b.id);
+    assert_eq!(buckets[1].latest_photo_at_ms, 2000);
+
+    assert_eq!(buckets[2].character_id, Some(char_a.id));
+    assert_eq!(buckets[2].character_name, "Alice");
+    assert_eq!(buckets[2].photo_count, 1);
+    assert_eq!(buckets[2].cover_asset_id, asset_a.id);
+    assert_eq!(buckets[2].latest_photo_at_ms, 1000);
+}
+
+#[test]
+fn album_photos_deduplicate_identical_asset_in_same_character() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let character = storage.create_character("Alice", "system").unwrap();
+    let asset = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("shared.png".to_owned()))
+        .unwrap();
+
+    let conv = storage.create_conversation("Chat").unwrap();
+    storage
+        .update_conversation_profile(&conv.id, Some(&character.id), None, &conv.prompt_preset_id)
+        .unwrap();
+
+    // Message 1 with asset
+    let s1 = storage
+        .start_generation(&conv.id, "msg 1", std::slice::from_ref(&asset), "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    // Message 2 with same asset
+    let s2 = storage
+        .start_generation(&conv.id, "msg 2", std::slice::from_ref(&asset), "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s2.generation_id,
+            &s2.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    let msg1_id = s1.user_message_id.unwrap();
+    let msg2_id = s2.user_message_id.unwrap();
+
+    {
+        let conn = storage.lock().unwrap();
+        conn.execute(
+            "UPDATE messages SET created_at_ms = 1000 WHERE id = ?1",
+            [&msg1_id],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE messages SET created_at_ms = 2000 WHERE id = ?1",
+            [&msg2_id],
+        )
+        .unwrap();
+    }
+
+    let photos = storage.album_photos(Some(&character.id)).unwrap();
+    assert_eq!(
+        photos.len(),
+        1,
+        "identical asset in character must deduplicate to 1 photo"
+    );
+    assert_eq!(photos[0].asset_id, asset.id);
+    assert_eq!(
+        photos[0].taken_at_ms, 1000,
+        "taken_at_ms must be the earliest occurrence"
+    );
+    assert_eq!(
+        photos[0].message_id, msg1_id,
+        "message_id must point to the earliest message"
+    );
+    assert_eq!(photos[0].conversation_id, conv.id);
+}
+
+#[test]
+fn album_hiding_filters_out_assets_across_buckets_and_photos() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let character = storage.create_character("Alice", "system").unwrap();
+    let asset1 = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("1.png".to_owned()))
+        .unwrap();
+    let asset2 = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("2.png".to_owned()))
+        .unwrap();
+
+    let conv = storage.create_conversation("Chat").unwrap();
+    storage
+        .update_conversation_profile(&conv.id, Some(&character.id), None, &conv.prompt_preset_id)
+        .unwrap();
+
+    let s1 = storage
+        .start_generation(&conv.id, "1", std::slice::from_ref(&asset1), "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s1.generation_id,
+            &s1.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    let s2 = storage
+        .start_generation(&conv.id, "2", std::slice::from_ref(&asset2), "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &s2.generation_id,
+            &s2.assistant_message_id,
+            GenerationStatus::Completed,
+            &[],
+            None,
+        )
+        .unwrap();
+
+    // Initial state: 2 photos
+    let buckets = storage.album_buckets().unwrap();
+    assert_eq!(buckets[0].photo_count, 2);
+    let photos = storage.album_photos(Some(&character.id)).unwrap();
+    assert_eq!(photos.len(), 2);
+
+    // Hide asset1
+    storage.set_album_asset_hidden(&asset1.id, true).unwrap();
+
+    let buckets = storage.album_buckets().unwrap();
+    assert_eq!(buckets[0].photo_count, 1);
+    assert_eq!(buckets[0].cover_asset_id, asset2.id);
+
+    let photos = storage.album_photos(Some(&character.id)).unwrap();
+    assert_eq!(photos.len(), 1);
+    assert_eq!(photos[0].asset_id, asset2.id);
+
+    // Unhide asset1
+    storage.set_album_asset_hidden(&asset1.id, false).unwrap();
+
+    let buckets = storage.album_buckets().unwrap();
+    assert_eq!(buckets[0].photo_count, 2);
+    let photos = storage.album_photos(Some(&character.id)).unwrap();
+    assert_eq!(photos.len(), 2);
+}
+
+#[test]
+fn album_backfill_scanner_materializes_legacy_tool_call_images() {
+    use base64::Engine;
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let character = storage.create_character("Alice", "system").unwrap();
+    let conv = storage.create_conversation("Tool Chat").unwrap();
+    storage
+        .update_conversation_profile(&conv.id, Some(&character.id), None, &conv.prompt_preset_id)
+        .unwrap();
+
+    // Create a message containing a legacy ToolResult with base64 image in output
+    let started = storage
+        .start_generation(&conv.id, "draw me something", &[], "mock")
+        .unwrap();
+
+    let b64 = base64::engine::general_purpose::STANDARD.encode(SAMPLE_PNG);
+    let legacy_part = MessagePart::ToolResult {
+        call_id: "draw_call_1".to_owned(),
+        name: "mcp_draw".to_owned(),
+        result: ToolResult::Success {
+            output: json!({
+                "content": [
+                    {
+                        "type": "image",
+                        "data": b64,
+                        "mimeType": "image/png"
+                    }
+                ]
+            }),
+            attachments: Vec::new(),
+        },
+    };
+
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[legacy_part],
+            None,
+        )
+        .unwrap();
+
+    // Before backfill: 0 photos in album
+    let photos = storage.album_photos(Some(&character.id)).unwrap();
+    assert_eq!(photos.len(), 0);
+
+    // Run scanner
+    let count = storage.scan_unmaterialized_tool_images().unwrap();
+    assert_eq!(count, 1);
+
+    // After backfill: 1 photo in album
+    let photos = storage.album_photos(Some(&character.id)).unwrap();
+    assert_eq!(photos.len(), 1);
+    assert_eq!(photos[0].origin, "generated");
+
+    // Idempotent: running again does nothing
+    let count_again = storage.scan_unmaterialized_tool_images().unwrap();
+    assert_eq!(count_again, 0);
+}
