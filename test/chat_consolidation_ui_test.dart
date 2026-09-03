@@ -97,6 +97,7 @@ void main() {
               id: 'char-1',
               name: 'Aria the Bard',
               definition: 'A friendly bard',
+              alternateGreetings: [],
               createdAtMs: 0,
               updatedAtMs: 0,
             ),

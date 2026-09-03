@@ -116,13 +116,26 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<String> newImagePaths,
   });
 
+  Future<void> exportCharacterCard({
+    required String id,
+    required String format,
+    required String destPath,
+  });
+
   Future<AssetView?> getAsset({required String id});
 
   Future<CharacterView?> getCharacter({required String id});
 
+  Future<Uint8List?> getCharacterCardRaw({required String id});
+
   Future<PersonaView?> getPersona({required String id});
 
   Future<PromptPresetView?> getPromptPreset({required String id});
+
+  Future<CharacterView> importCharacterCard({
+    required List<int> bytes,
+    required String format,
+  });
 
   Future<MutationImpactView> inspectMutationImpact({
     required String conversationId,
@@ -195,6 +208,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<String> imagePaths,
   });
 
+  Future<void> setCharacterImageAssetId({required String id, String? assetId});
+
   Future<void> setConversationArchived({
     required String conversationId,
     required bool archived,
@@ -214,6 +229,14 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String id,
     required String name,
     required String definition,
+  });
+
+  Future<CharacterView> updateCharacterFull({
+    required String id,
+    required String name,
+    required String definition,
+    String? firstMessage,
+    required List<String> alternateGreetings,
   });
 
   Future<void> updateConversationProfile({
@@ -288,6 +311,9 @@ class CharacterView {
   final String id;
   final String name;
   final String definition;
+  final String? firstMessage;
+  final List<String> alternateGreetings;
+  final String? cardImageAssetId;
   final PlatformInt64 createdAtMs;
   final PlatformInt64 updatedAtMs;
 
@@ -295,6 +321,9 @@ class CharacterView {
     required this.id,
     required this.name,
     required this.definition,
+    this.firstMessage,
+    required this.alternateGreetings,
+    this.cardImageAssetId,
     required this.createdAtMs,
     required this.updatedAtMs,
   });
@@ -304,6 +333,9 @@ class CharacterView {
       id.hashCode ^
       name.hashCode ^
       definition.hashCode ^
+      firstMessage.hashCode ^
+      alternateGreetings.hashCode ^
+      cardImageAssetId.hashCode ^
       createdAtMs.hashCode ^
       updatedAtMs.hashCode;
 
@@ -315,6 +347,9 @@ class CharacterView {
           id == other.id &&
           name == other.name &&
           definition == other.definition &&
+          firstMessage == other.firstMessage &&
+          alternateGreetings == other.alternateGreetings &&
+          cardImageAssetId == other.cardImageAssetId &&
           createdAtMs == other.createdAtMs &&
           updatedAtMs == other.updatedAtMs;
 }

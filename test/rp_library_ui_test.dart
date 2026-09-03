@@ -20,6 +20,7 @@ void main() {
           id: 'char-1',
           name: 'Sherlock',
           definition: 'Consulting detective',
+          alternateGreetings: const [],
           createdAtMs: 0,
           updatedAtMs: 0,
         ),

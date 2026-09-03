@@ -126,6 +126,9 @@ pub struct CharacterView {
     pub id: String,
     pub name: String,
     pub definition: String,
+    pub first_message: Option<String>,
+    pub alternate_greetings: Vec<String>,
+    pub card_image_asset_id: Option<String>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
 }
@@ -405,12 +408,87 @@ impl KeveraCore {
             .map(Into::into)
     }
 
+    pub fn update_character_full(
+        &self,
+        id: String,
+        name: String,
+        definition: String,
+        first_message: Option<String>,
+        alternate_greetings: Vec<String>,
+    ) -> Result<CharacterView, CoreError> {
+        self.inner
+            .storage
+            .update_character_full(&id, &name, &definition, first_message, alternate_greetings)
+            .map(Into::into)
+    }
+
+    pub fn get_character_card_raw(&self, id: String) -> Result<Option<Vec<u8>>, CoreError> {
+        self.inner.storage.get_character_card_raw(&id)
+    }
+
+    pub fn set_character_image_asset_id(
+        &self,
+        id: String,
+        asset_id: Option<String>,
+    ) -> Result<(), CoreError> {
+        self.inner
+            .storage
+            .set_character_image_asset_id(&id, asset_id.as_deref())
+    }
+
     pub fn duplicate_character(&self, id: String) -> Result<CharacterView, CoreError> {
         self.inner.storage.duplicate_character(&id).map(Into::into)
     }
 
     pub fn delete_character(&self, id: String) -> Result<(), CoreError> {
         self.inner.storage.delete_character(&id)
+    }
+
+    pub fn import_character_card(
+        &self,
+        bytes: Vec<u8>,
+        format: String,
+    ) -> Result<CharacterView, CoreError> {
+        let card_format = match format.to_ascii_lowercase().trim() {
+            "png" | ".png" | "image/png" => crate::card::import::CardFileFormat::Png,
+            "json" | ".json" | "application/json" => crate::card::import::CardFileFormat::Json,
+            other => {
+                return Err(CoreError::invalid_input(format!(
+                    "Unsupported card format '{other}', expected JSON or PNG"
+                )));
+            }
+        };
+        let result =
+            crate::card::import::import_character_card(&self.inner.storage, &bytes, card_format)?;
+        let character = self
+            .inner
+            .storage
+            .get_character(&result.character_id)?
+            .ok_or_else(|| CoreError::not_found("Imported character could not be found."))?;
+        Ok(character.into())
+    }
+
+    pub fn export_character_card(
+        &self,
+        id: String,
+        format: String,
+        dest_path: String,
+    ) -> Result<(), CoreError> {
+        let card_format = match format.to_ascii_lowercase().trim() {
+            "png" | ".png" | "image/png" => crate::card::import::CardFileFormat::Png,
+            "json" | ".json" | "application/json" => crate::card::import::CardFileFormat::Json,
+            other => {
+                return Err(CoreError::invalid_input(format!(
+                    "Unsupported card format '{other}', expected JSON or PNG"
+                )));
+            }
+        };
+        crate::card::export::export_character_card(
+            &self.inner.storage,
+            &id,
+            card_format,
+            std::path::Path::new(&dest_path),
+        )
     }
 
     // --- Persona CRUD ---
@@ -1119,6 +1197,9 @@ impl From<Character> for CharacterView {
             id: value.id,
             name: value.name,
             definition: value.definition,
+            first_message: value.first_message,
+            alternate_greetings: value.alternate_greetings,
+            card_image_asset_id: value.card_image_asset_id,
             created_at_ms: value.created_at_ms,
             updated_at_ms: value.updated_at_ms,
         }
