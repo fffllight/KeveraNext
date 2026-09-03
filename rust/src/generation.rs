@@ -18,8 +18,9 @@ use crate::{
     provider::{
         AssetResolver, CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart,
         CanonicalMessageRole, GeminiInteractionsConfig, GeminiInteractionsProvider, MockProvider,
-        NewProviderContinuation, OpenAiCompatibleConfig, OpenAiCompatibleProvider, Provider,
-        ProviderContinuation, ProviderEvent, ReasoningEffort, TokenUsage,
+        NewProviderContinuation, OpenAiCompatibleConfig, OpenAiCompatibleProvider,
+        OpenAiResponsesProvider, Provider, ProviderContinuation, ProviderEvent, ReasoningEffort,
+        TokenUsage,
     },
     storage::{EditUserMessageParams, Storage},
     tool::{ToolError, ToolExecution, ToolResult, ToolRunStatus, ToolRuntime},
@@ -301,13 +302,17 @@ impl CoreInner {
                         .as_deref()
                         .and_then(ReasoningEffort::parse),
                 };
-                let p = OpenAiCompatibleProvider::new(config.clone())?;
+                let instance: Arc<dyn Provider> = if profile.use_responses_api {
+                    Arc::new(OpenAiResponsesProvider::new(config.clone())?)
+                } else {
+                    Arc::new(OpenAiCompatibleProvider::new(config.clone())?)
+                };
                 let s = ProviderSummary {
                     kind: ProviderKind::OpenAiCompatible,
                     base_url: Some(config.base_url.trim().trim_end_matches('/').to_owned()),
                     model: config.model.trim().to_owned(),
                 };
-                (Arc::new(p), s)
+                (instance, s)
             }
             "gemini" => {
                 let config = GeminiInteractionsConfig {
@@ -5987,6 +5992,65 @@ mod tests {
         assert_eq!(
             summary.base_url,
             Some("https://my-gemini-proxy.com/api".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn openai_provider_profile_with_responses_api_activation() {
+        let (_dir, core, _conv_id) = test_core();
+
+        // 1. Base URL ending with /responses is rejected
+        let row_invalid = crate::storage::provider_profiles::ProviderProfileRow {
+            id: "p-resp-invalid".to_owned(),
+            display_name: "Invalid Responses Profile".to_owned(),
+            kind: "openai_compatible".to_owned(),
+            base_url: "https://api.openai.com/v1/responses".to_owned(),
+            model: "gpt-4o".to_owned(),
+            allow_insecure_http: false,
+            context_window_tokens: None,
+            response_reserve_tokens: None,
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+            reasoning_effort: None,
+            use_responses_api: true,
+        };
+        core.storage.insert_provider_profile(&row_invalid).unwrap();
+
+        let err = core.activate_provider_profile("p-resp-invalid", "secret");
+        assert!(err.is_err());
+        assert!(
+            err.unwrap_err()
+                .user_message
+                .contains("not the responses endpoint")
+        );
+
+        // 2. Normal root URL with use_responses_api activates OpenAiResponsesProvider
+        let row_valid = crate::storage::provider_profiles::ProviderProfileRow {
+            id: "p-resp-valid".to_owned(),
+            display_name: "Valid Responses Profile".to_owned(),
+            kind: "openai_compatible".to_owned(),
+            base_url: "https://api.openai.com/v1".to_owned(),
+            model: "gpt-5.1".to_owned(),
+            allow_insecure_http: false,
+            context_window_tokens: None,
+            response_reserve_tokens: None,
+            position: 1,
+            created_at_ms: 2000,
+            updated_at_ms: 2000,
+            reasoning_effort: Some("high".to_owned()),
+            use_responses_api: true,
+        };
+        core.storage.insert_provider_profile(&row_valid).unwrap();
+
+        let summary = core
+            .activate_provider_profile("p-resp-valid", "secret")
+            .unwrap();
+        assert_eq!(summary.kind, ProviderKind::OpenAiCompatible);
+        assert_eq!(summary.model, "gpt-5.1");
+        assert_eq!(
+            summary.base_url,
+            Some("https://api.openai.com/v1".to_owned())
         );
     }
 

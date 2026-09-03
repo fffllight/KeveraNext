@@ -2,6 +2,7 @@ pub(crate) mod effort;
 mod gemini_interactions;
 mod http;
 mod openai_compatible;
+pub(crate) mod openai_responses;
 mod sse;
 
 use std::{future::Future, pin::Pin, time::Duration};
@@ -16,6 +17,7 @@ use crate::{
 pub(crate) use effort::{ReasoningEffort, gemini_thinking_level, openai_normalize_effort};
 pub(crate) use gemini_interactions::{GeminiInteractionsConfig, GeminiInteractionsProvider};
 pub(crate) use openai_compatible::{OpenAiCompatibleConfig, OpenAiCompatibleProvider};
+pub(crate) use openai_responses::{OpenAiResponsesProvider, resolve_responses_endpoint};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CanonicalMessageRole {
@@ -278,6 +280,7 @@ pub(crate) async fn test_connection(
     model: &str,
     allow_insecure_http: bool,
     api_key: Option<&str>,
+    use_responses_api: bool,
 ) -> (bool, i64, String) {
     let key = api_key.unwrap_or_default().trim();
     let start = std::time::Instant::now();
@@ -295,9 +298,11 @@ pub(crate) async fn test_connection(
                     .map_err(|e| CoreError::invalid_input(format!("Base URL is invalid: {e}")))?;
                 if !matches!(parsed_base.scheme(), "http" | "https")
                     || parsed_base.host_str().is_none()
+                    || parsed_base.query().is_some()
+                    || parsed_base.fragment().is_some()
                 {
                     return Err(CoreError::invalid_input(
-                        "Base URL must be an HTTP(S) API root.",
+                        "Base URL must be an HTTP(S) API root without a query or fragment.",
                     ));
                 }
                 if parsed_base.scheme() == "http" && !allow_insecure_http {
@@ -305,16 +310,49 @@ pub(crate) async fn test_connection(
                         "This endpoint uses unencrypted HTTP. Enable insecure HTTP explicitly if this is an intentional local/LAN endpoint.",
                     ));
                 }
-                let endpoint = reqwest::Url::parse(&format!("{base_url}/chat/completions"))
-                    .map_err(|e| {
-                        CoreError::invalid_input(format!("Could not build provider endpoint: {e}"))
-                    })?;
 
-                let body = serde_json::json!({
-                    "model": model.trim(),
-                    "max_tokens": 1,
-                    "messages": [{"role": "user", "content": "ping"}]
-                });
+                let (endpoint, body) = if use_responses_api {
+                    if parsed_base
+                        .path()
+                        .trim_end_matches('/')
+                        .ends_with("/responses")
+                    {
+                        return Err(CoreError::invalid_input(
+                            "Base URL must be the API root, not the responses endpoint.",
+                        ));
+                    }
+                    let ep = openai_responses::resolve_responses_endpoint(base_url)?;
+                    let b = serde_json::json!({
+                        "model": model.trim(),
+                        "input": [{"role": "user", "content": "ping"}],
+                        "stream": false
+                    });
+                    (ep, b)
+                } else {
+                    if parsed_base
+                        .path()
+                        .trim_end_matches('/')
+                        .ends_with("/chat/completions")
+                    {
+                        return Err(CoreError::invalid_input(
+                            "Base URL must be the API root, not the completions endpoint.",
+                        ));
+                    }
+                    let ep = reqwest::Url::parse(&format!("{base_url}/chat/completions")).map_err(
+                        |e| {
+                            CoreError::invalid_input(format!(
+                                "Could not build provider endpoint: {e}"
+                            ))
+                        },
+                    )?;
+                    let b = serde_json::json!({
+                        "model": model.trim(),
+                        "max_tokens": 1,
+                        "messages": [{"role": "user", "content": "ping"}],
+                        "stream": false
+                    });
+                    (ep, b)
+                };
 
                 let resp = client
                     .post(endpoint)

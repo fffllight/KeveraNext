@@ -1336,6 +1336,7 @@ impl KeveraCore {
             &input.model,
             input.allow_insecure_http,
             api_key.as_deref(),
+            false,
         )
         .await;
         ProviderTestResult {
