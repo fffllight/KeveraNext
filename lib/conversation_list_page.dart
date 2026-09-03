@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/document_platform_bridge.dart';
 import 'package:kevera_next/local_search_page.dart';
 import 'package:kevera_next/main.dart';
 import 'package:kevera_next/provider_credentials.dart';
@@ -221,6 +222,115 @@ class _ConversationListPageState extends State<ConversationListPage> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _handleBackup() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Backup Kevera'),
+        content: const Text(
+          'Creates a full local backup including conversations, RP library (characters, personas, presets), and attachments.\n\nAPI keys and secure credentials are not included.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Backup'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    PreparedBackupView? prepared;
+    try {
+      prepared = await widget.core.prepareFullBackup();
+      final saved = await DocumentPlatformBridge.instance.saveDocument(
+        sourcePath: prepared.localPath,
+        suggestedName: prepared.suggestedFilename,
+        mimeType: prepared.mimeType,
+      );
+      if (saved && mounted) {
+        _showSnackbar('Backup saved');
+      }
+    } on CoreError catch (e) {
+      if (!mounted) return;
+      if (e.kind == CoreErrorKind.conversationBusy) {
+        _showSnackbar('A generation is running. Stop it before backing up.');
+      } else {
+        _showSnackbar('Could not create backup: ${e.userMessage}');
+      }
+    } on Object catch (e) {
+      if (!mounted) return;
+      _showSnackbar('Could not create backup: $e');
+    } finally {
+      if (prepared != null) {
+        unawaited(
+          widget.core.cleanupPreparedFile(localPath: prepared.localPath),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleRestore() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Restore Backup'),
+        content: const Text(
+          'Restoring will replace all current local conversations, RP library items, and attachments with the contents of the backup.\n\nAPI keys and secure credentials are not overwritten.\n\nThis action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Restore'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    String? backupPath;
+    try {
+      backupPath = await DocumentPlatformBridge.instance.openDocument(
+        mimeTypes: const ['application/octet-stream', 'application/zip', '*/*'],
+      );
+      if (backupPath == null || !mounted) return;
+
+      await widget.core.applyRestore(backupPath: backupPath);
+      await _loadSummaries();
+      _showSnackbar(
+        'Backup restored. Reconfigure provider credentials if needed.',
+      );
+    } on CoreError catch (e) {
+      if (!mounted) return;
+      if (e.kind == CoreErrorKind.conversationBusy) {
+        _showSnackbar('A generation is running. Stop it before restoring.');
+      } else {
+        _showSnackbar('Could not restore backup: ${e.userMessage}');
+      }
+    } on Object catch (e) {
+      if (!mounted) return;
+      _showSnackbar('Could not restore backup: $e');
+    } finally {
+      if (backupPath != null) {
+        unawaited(widget.core.cleanupPreparedFile(localPath: backupPath));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -249,6 +359,39 @@ class _ConversationListPageState extends State<ConversationListPage> {
               );
             },
             icon: const Icon(Icons.auto_stories_outlined),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Backup and restore',
+            icon: const Icon(Icons.settings_backup_restore_outlined),
+            onSelected: (value) {
+              if (value == '__backup__') {
+                unawaited(_handleBackup());
+              } else if (value == '__restore__') {
+                unawaited(_handleRestore());
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: '__backup__',
+                child: Row(
+                  children: [
+                    Icon(Icons.backup_outlined, size: 18),
+                    SizedBox(width: 8),
+                    Text('Backup'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: '__restore__',
+                child: Row(
+                  children: [
+                    Icon(Icons.restore, size: 18),
+                    SizedBox(width: 8),
+                    Text('Restore'),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
