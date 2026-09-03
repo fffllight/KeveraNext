@@ -24,10 +24,10 @@ pub(crate) async fn complete_once(
     user: String,
     token: Option<CancellationToken>,
 ) -> Result<String, CoreError> {
-    if let Some(t) = &token {
-        if t.is_cancelled() {
-            return Err(CoreError::cancelled());
-        }
+    if let Some(t) = &token
+        && t.is_cancelled()
+    {
+        return Err(CoreError::cancelled());
     }
 
     let messages = vec![
@@ -155,6 +155,12 @@ pub struct ConcurrencyGate {
 
 pub struct ConcurrencyPermit {
     gate: Arc<ConcurrencyGate>,
+}
+
+impl Default for ConcurrencyGate {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ConcurrencyGate {

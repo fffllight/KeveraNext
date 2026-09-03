@@ -104,9 +104,8 @@ pub fn enqueue_post_job(
     // Filter audience to existing characters, excluding the author.
     // If audience_ids is empty, default to all other existing characters.
     let target_audience: Vec<String> = if audience_ids.is_empty() {
-        let mut stmt = connection.prepare(
-            "SELECT id FROM characters WHERE id != ?1 ORDER BY created_at_ms ASC",
-        )?;
+        let mut stmt = connection
+            .prepare("SELECT id FROM characters WHERE id != ?1 ORDER BY created_at_ms ASC")?;
         let rows = stmt.query_map([character_id], |row| row.get::<_, String>(0))?;
         rows.filter_map(Result::ok).collect()
     } else {
@@ -482,7 +481,7 @@ pub fn enqueue_banter_job(
         params![job_id, payload_json, model, now],
     )?;
 
-    for (speaker, _) in &targets {
+    for speaker in targets.keys() {
         tx.execute(
             "INSERT INTO moment_job_steps(job_id, character_id, action, state, not_before_ms, outcome_json, error)
              VALUES (?1, ?2, 'banter', 'pending', ?3, NULL, NULL)",
@@ -619,10 +618,10 @@ pub fn cancel_job(
         return Ok(false);
     }
 
-    if let Ok(map) = cancellations.lock() {
-        if let Some(token) = map.get(job_id) {
-            token.cancel();
-        }
+    if let Ok(map) = cancellations.lock()
+        && let Some(token) = map.get(job_id)
+    {
+        token.cancel();
     }
 
     let now = now_ms()?;
@@ -1004,9 +1003,7 @@ impl MomentRunner {
             // Create cancellation token for job if not already present
             let token = {
                 let mut map = self.cancellations.lock().unwrap();
-                map.entry(step.job_id.clone())
-                    .or_insert_with(CancellationToken::new)
-                    .clone()
+                map.entry(step.job_id.clone()).or_default().clone()
             };
 
             // Spawn execution
@@ -1143,8 +1140,9 @@ async fn execute_step(
 
             let (post_view, comments) = {
                 let conn = core.storage.lock()?;
-                let pv = super::storage::get_post_view(&conn, &moment_id, &settings.user_display_name)?
-                    .ok_or_else(|| CoreError::not_found("Moment not found"))?;
+                let pv =
+                    super::storage::get_post_view(&conn, &moment_id, &settings.user_display_name)?
+                        .ok_or_else(|| CoreError::not_found("Moment not found"))?;
                 let cmts = pv.comments.clone();
                 (pv, cmts)
             };
@@ -1258,8 +1256,12 @@ async fn execute_step(
 
             let (post_view, target_reaction) = {
                 let conn = core.storage.lock()?;
-                let pv = super::storage::get_post_view(&conn, &payload.moment_id, &settings.user_display_name)?
-                    .ok_or_else(|| CoreError::not_found("Moment not found"))?;
+                let pv = super::storage::get_post_view(
+                    &conn,
+                    &payload.moment_id,
+                    &settings.user_display_name,
+                )?
+                .ok_or_else(|| CoreError::not_found("Moment not found"))?;
                 let target = pv
                     .comments
                     .iter()
@@ -1307,8 +1309,12 @@ async fn execute_step(
 
             let (post_view, existing_reaction) = {
                 let conn = core.storage.lock()?;
-                let pv = super::storage::get_post_view(&conn, &payload.moment_id, &settings.user_display_name)?
-                    .ok_or_else(|| CoreError::not_found("Moment not found"))?;
+                let pv = super::storage::get_post_view(
+                    &conn,
+                    &payload.moment_id,
+                    &settings.user_display_name,
+                )?
+                .ok_or_else(|| CoreError::not_found("Moment not found"))?;
                 let existing = pv
                     .comments
                     .iter()

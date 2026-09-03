@@ -272,14 +272,16 @@ impl Storage {
                             }
                         };
 
-                        let attachment =
-                            match crate::asset::materialize_image_bytes(&self.asset_store, &bytes) {
-                                Ok(att) => att,
-                                Err(_) => {
-                                    report.failed_images += 1;
-                                    continue;
-                                }
-                            };
+                        let attachment = match crate::asset::materialize_image_bytes(
+                            &self.asset_store,
+                            &bytes,
+                        ) {
+                            Ok(att) => att,
+                            Err(_) => {
+                                report.failed_images += 1;
+                                continue;
+                            }
+                        };
 
                         *block = serde_json::json!({
                             "type": "text",

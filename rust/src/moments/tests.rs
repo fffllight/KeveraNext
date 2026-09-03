@@ -518,12 +518,12 @@ async fn test_post_and_reactions_jobs_with_runner() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let conn = core.storage.lock().unwrap();
         let jobs = list_jobs(&conn, "我").unwrap();
-        if let Some(j) = jobs.iter().find(|j| j.id == job_id) {
-            if j.state == "done" {
-                done = true;
-                assert_eq!(j.steps.len(), 2); // post + comment
-                break;
-            }
+        if let Some(j) = jobs.iter().find(|j| j.id == job_id)
+            && j.state == "done"
+        {
+            done = true;
+            assert_eq!(j.steps.len(), 2); // post + comment
+            break;
         }
     }
     assert!(done, "post job should be done");
@@ -556,11 +556,11 @@ async fn test_post_and_reactions_jobs_with_runner() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let conn = core.storage.lock().unwrap();
         let jobs = list_jobs(&conn, "我").unwrap();
-        if let Some(j) = jobs.iter().find(|j| j.id == rx_job_id) {
-            if j.state == "done" {
-                rx_done = true;
-                break;
-            }
+        if let Some(j) = jobs.iter().find(|j| j.id == rx_job_id)
+            && j.state == "done"
+        {
+            rx_done = true;
+            break;
         }
     }
     assert!(rx_done, "reactions job should be done");
@@ -659,11 +659,11 @@ async fn test_replies_and_banter_jobs() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let conn = core.storage.lock().unwrap();
         let jobs = list_jobs(&conn, "我").unwrap();
-        if let Some(j) = jobs.iter().find(|j| j.id == replies_job) {
-            if j.state == "done" {
-                rep_done = true;
-                break;
-            }
+        if let Some(j) = jobs.iter().find(|j| j.id == replies_job)
+            && j.state == "done"
+        {
+            rep_done = true;
+            break;
         }
     }
     assert!(rep_done, "replies job should complete");
@@ -680,11 +680,11 @@ async fn test_replies_and_banter_jobs() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let conn = core.storage.lock().unwrap();
         let jobs = list_jobs(&conn, "我").unwrap();
-        if let Some(j) = jobs.iter().find(|j| j.id == banter_job) {
-            if j.state == "done" {
-                ban_done = true;
-                break;
-            }
+        if let Some(j) = jobs.iter().find(|j| j.id == banter_job)
+            && j.state == "done"
+        {
+            ban_done = true;
+            break;
         }
     }
     assert!(ban_done, "banter job should complete");
@@ -756,11 +756,11 @@ async fn test_regenerate_and_outreach_jobs() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let conn = core.storage.lock().unwrap();
         let jobs = list_jobs(&conn, "我").unwrap();
-        if let Some(j) = jobs.iter().find(|j| j.id == regen_job) {
-            if j.state == "done" {
-                regen_done = true;
-                break;
-            }
+        if let Some(j) = jobs.iter().find(|j| j.id == regen_job)
+            && j.state == "done"
+        {
+            regen_done = true;
+            break;
         }
     }
     assert!(regen_done, "regenerate job should complete");
@@ -785,11 +785,11 @@ async fn test_regenerate_and_outreach_jobs() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let conn = core.storage.lock().unwrap();
         let jobs = list_jobs(&conn, "我").unwrap();
-        if let Some(j) = jobs.iter().find(|j| j.id == outreach_job) {
-            if j.state == "done" {
-                out_done = true;
-                break;
-            }
+        if let Some(j) = jobs.iter().find(|j| j.id == outreach_job)
+            && j.state == "done"
+        {
+            out_done = true;
+            break;
         }
     }
     assert!(out_done, "outreach job should complete");
@@ -885,23 +885,30 @@ fn test_runner_starts_from_std_thread_without_ambient_tokio_runtime() {
     let handle = std::thread::spawn(|| {
         assert!(tokio::runtime::Handle::try_current().is_err());
         let temp = tempfile::tempdir().unwrap();
-        let core = crate::api::core::KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
+        let core =
+            crate::api::core::KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false)
+                .unwrap();
 
-        let character = core.create_character("Alice".to_owned(), "system".to_owned()).unwrap();
+        let character = core
+            .create_character("Alice".to_owned(), "system".to_owned())
+            .unwrap();
         let job_id = core.create_moment_post_job(character.id, vec![]).unwrap();
 
         let mut completed = false;
         for _ in 0..100 {
             std::thread::sleep(std::time::Duration::from_millis(50));
             let jobs = core.list_moment_jobs().unwrap();
-            if let Some(job) = jobs.iter().find(|j| j.id == job_id) {
-                if job.state == "done" || job.state == "failed" {
-                    completed = true;
-                    break;
-                }
+            if let Some(job) = jobs.iter().find(|j| j.id == job_id)
+                && (job.state == "done" || job.state == "failed")
+            {
+                completed = true;
+                break;
             }
         }
-        assert!(completed, "Job must be processed even when started on std thread without ambient tokio runtime");
+        assert!(
+            completed,
+            "Job must be processed even when started on std thread without ambient tokio runtime"
+        );
     });
     handle.join().unwrap();
 }

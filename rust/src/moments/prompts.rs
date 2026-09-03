@@ -71,10 +71,10 @@ pub fn build_comment_prompt(
         post.author.name(),
         post.body.trim()
     );
-    if let Some(prompt) = &post.image_prompt {
-        if !prompt.trim().is_empty() {
-            user.push_str(&format!("配图描述: {}\n", prompt.trim()));
-        }
+    if let Some(prompt) = &post.image_prompt
+        && !prompt.trim().is_empty()
+    {
+        user.push_str(&format!("配图描述: {}\n", prompt.trim()));
     }
     user.push_str("</moment>\n");
 
@@ -158,10 +158,10 @@ pub fn build_outreach_prompt(
         post.author.name(),
         post.body.trim()
     );
-    if let Some(prompt) = &post.image_prompt {
-        if !prompt.trim().is_empty() {
-            user.push_str(&format!("配图描述: {}\n", prompt.trim()));
-        }
+    if let Some(prompt) = &post.image_prompt
+        && !prompt.trim().is_empty()
+    {
+        user.push_str(&format!("配图描述: {}\n", prompt.trim()));
     }
     user.push_str("</moment>\n");
 

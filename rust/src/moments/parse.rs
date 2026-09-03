@@ -10,11 +10,11 @@ pub struct MomentReactionDraft {
 
 fn strip_markdown_fences(input: &str) -> &str {
     let trimmed = input.trim();
-    if trimmed.starts_with("```") {
+    if let Some(stripped) = trimmed.strip_prefix("```") {
         let after_opening = if let Some(idx) = trimmed.find('\n') {
             &trimmed[idx + 1..]
         } else {
-            &trimmed[3..]
+            stripped
         };
         if let Some(end_idx) = after_opening.rfind("```") {
             after_opening[..end_idx].trim()
@@ -48,27 +48,27 @@ pub fn strip_outer_quotes(text: &str) -> String {
 
 pub fn parse_post_reply(text: &str) -> Result<(String, Option<String>), CoreError> {
     let stripped = strip_markdown_fences(text);
-    if let (Some(start), Some(end)) = (stripped.find('{'), stripped.rfind('}')) {
-        if start < end {
-            let json_candidate = &stripped[start..=end];
-            if let Ok(val) = serde_json::from_str::<Value>(json_candidate) {
-                let body = val
-                    .get("body")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.trim())
-                    .unwrap_or_default();
-                let prompt = val
-                    .get("prompt")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.trim())
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned);
+    if let (Some(start), Some(end)) = (stripped.find('{'), stripped.rfind('}'))
+        && start < end
+    {
+        let json_candidate = &stripped[start..=end];
+        if let Ok(val) = serde_json::from_str::<Value>(json_candidate) {
+            let body = val
+                .get("body")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim())
+                .unwrap_or_default();
+            let prompt = val
+                .get("prompt")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
 
-                if !body.is_empty() {
-                    return Ok((body.to_owned(), prompt));
-                } else {
-                    return Err(CoreError::protocol("Post body is empty"));
-                }
+            if !body.is_empty() {
+                return Ok((body.to_owned(), prompt));
+            } else {
+                return Err(CoreError::protocol("Post body is empty"));
             }
         }
     }
@@ -84,24 +84,24 @@ pub fn parse_post_reply(text: &str) -> Result<(String, Option<String>), CoreErro
 
 pub fn parse_reaction_reply(text: &str) -> Result<MomentReactionDraft, CoreError> {
     let stripped = strip_markdown_fences(text);
-    if let (Some(start), Some(end)) = (stripped.find('{'), stripped.rfind('}')) {
-        if start < end {
-            let json_candidate = &stripped[start..=end];
-            if let Ok(val) = serde_json::from_str::<Value>(json_candidate) {
-                let like = match val.get("like") {
-                    Some(Value::Bool(b)) => *b,
-                    Some(Value::String(s)) => s.eq_ignore_ascii_case("true"),
-                    _ => false,
-                };
-                let comment = val
-                    .get("comment")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.trim())
-                    .filter(|s| !s.is_empty())
-                    .map(|s| strip_outer_quotes(s));
+    if let (Some(start), Some(end)) = (stripped.find('{'), stripped.rfind('}'))
+        && start < end
+    {
+        let json_candidate = &stripped[start..=end];
+        if let Ok(val) = serde_json::from_str::<Value>(json_candidate) {
+            let like = match val.get("like") {
+                Some(Value::Bool(b)) => *b,
+                Some(Value::String(s)) => s.eq_ignore_ascii_case("true"),
+                _ => false,
+            };
+            let comment = val
+                .get("comment")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map(strip_outer_quotes);
 
-                return Ok(MomentReactionDraft { like, comment });
-            }
+            return Ok(MomentReactionDraft { like, comment });
         }
     }
 
