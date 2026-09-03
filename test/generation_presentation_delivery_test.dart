@@ -59,7 +59,7 @@ void main() {
         }
       }
 
-      // Event 1: started event triggers first delivery, which fails
+      // Event 1: started event triggers first delivery, which fails, then retries and succeeds
       handleEvent(
         const GenerationEvent.started(
           generationId: 'gen-retry-1',
@@ -67,16 +67,17 @@ void main() {
         ),
       );
       await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
 
-      expect(log.length, 1);
+      expect(log.length, 2, reason: 'fail + retry = 2 calls');
       expect(
         bridge.lastSuccessfullySentPresentation,
-        isNull,
-        reason: 'failed delivery must NOT be latched as successful',
+        isNotNull,
+        reason: 'retry succeeded so presentation must be latched',
       );
 
       // Event 2: first text delta. Projector returns identical Generating snapshot,
-      // but because bridge.lastSuccessfullySentPresentation != nextPresentation, delivery retries.
+      // and bridge already latched success -> no additional call.
       handleEvent(
         const GenerationEvent.textDelta(
           generationId: 'gen-retry-1',
@@ -86,12 +87,7 @@ void main() {
       );
       await Future<void>.delayed(Duration.zero);
 
-      expect(log.length, 2, reason: 'must retry delivery after prior failure');
-      expect(
-        bridge.lastSuccessfullySentPresentation,
-        isNotNull,
-        reason: 'successful delivery must be latched',
-      );
+      expect(log.length, 2, reason: 'identical snapshot is deduplicated');
 
       // Next 100 text deltas: identical snapshot and bridge already latched success -> zero calls
       for (var i = 0; i < 100; i++) {

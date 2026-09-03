@@ -19,6 +19,10 @@ class GenerationPlatformBridge {
   final MethodChannel _channel;
   GenerationCancelHandler? _cancelHandler;
   GenerationPresentation? _lastSuccessfullySentPresentation;
+  GenerationPresentation? _inFlightPresentation;
+  GenerationPresentation? _pendingLatestPresentation;
+  int _currentEpoch = 0;
+  bool _isFlushing = false;
 
   GenerationPresentation? get lastSuccessfullySentPresentation =>
       _lastSuccessfullySentPresentation;
@@ -32,21 +36,69 @@ class GenerationPlatformBridge {
   }
 
   Future<void> updatePresentation(GenerationPresentation presentation) async {
-    if (_lastSuccessfullySentPresentation == presentation) {
+    if (_lastSuccessfullySentPresentation == presentation &&
+        _inFlightPresentation == null &&
+        _pendingLatestPresentation == null) {
       return;
     }
+    _pendingLatestPresentation = presentation;
+    if (_isFlushing) {
+      return;
+    }
+    await _flushQueue();
+  }
+
+  Future<void> _flushQueue() async {
+    if (_isFlushing) return;
+    _isFlushing = true;
     try {
-      await _channel.invokeMethod<void>(
-        'updatePresentation',
-        presentation.toMap(),
-      );
-      _lastSuccessfullySentPresentation = presentation;
-    } on Object catch (error) {
-      debugPrint('GenerationPlatformBridge: updatePresentation failed: $error');
+      while (_pendingLatestPresentation != null) {
+        final presentation = _pendingLatestPresentation!;
+        _pendingLatestPresentation = null;
+        if (presentation == _lastSuccessfullySentPresentation) {
+          continue;
+        }
+        _inFlightPresentation = presentation;
+        final startEpoch = _currentEpoch;
+        var success = false;
+        try {
+          await _channel.invokeMethod<void>(
+            'updatePresentation',
+            presentation.toMap(),
+          );
+          success = true;
+        } on Object catch (error) {
+          debugPrint(
+            'GenerationPlatformBridge: updatePresentation failed: $error, retrying once',
+          );
+          if (startEpoch == _currentEpoch) {
+            try {
+              await _channel.invokeMethod<void>(
+                'updatePresentation',
+                presentation.toMap(),
+              );
+              success = true;
+            } on Object catch (retryError) {
+              debugPrint(
+                'GenerationPlatformBridge: updatePresentation retry failed: $retryError',
+              );
+            }
+          }
+        }
+        _inFlightPresentation = null;
+        if (startEpoch == _currentEpoch && success) {
+          _lastSuccessfullySentPresentation = presentation;
+        }
+      }
+    } finally {
+      _isFlushing = false;
     }
   }
 
   Future<void> clearPresentation(String generationId) async {
+    _currentEpoch++;
+    _inFlightPresentation = null;
+    _pendingLatestPresentation = null;
     if (_lastSuccessfullySentPresentation?.generationId == generationId) {
       _lastSuccessfullySentPresentation = null;
     }
@@ -99,6 +151,10 @@ class GenerationPlatformBridge {
   @visibleForTesting
   void resetForTesting() {
     _lastSuccessfullySentPresentation = null;
+    _inFlightPresentation = null;
+    _pendingLatestPresentation = null;
+    _currentEpoch++;
+    _isFlushing = false;
     _notificationPermissionRequested = false;
   }
 }
