@@ -1031,6 +1031,158 @@ fn migration_adds_columns_idempotent() {
 }
 
 #[test]
+fn prompt_layout_schema_migration_and_defaults() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let connection = storage.lock().unwrap();
+
+    // 1. Check module columns exist with default values
+    let mut stmt = connection
+        .prepare("PRAGMA table_info(prompt_preset_modules)")
+        .unwrap();
+    let cols = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .unwrap()
+        .collect::<Result<std::collections::HashSet<String>, _>>()
+        .unwrap();
+    assert!(cols.contains("role"));
+    assert!(cols.contains("placement"));
+    assert!(cols.contains("injection_depth"));
+    assert!(cols.contains("triggers_json"));
+
+    // 2. Default preset has layout entries created automatically
+    let default_preset_id: String = connection
+        .query_row(
+            "SELECT id FROM prompt_presets WHERE is_default = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+
+    let mut layout_stmt = connection
+        .prepare("SELECT entry_kind, entry_id, position, enabled FROM prompt_preset_layout WHERE preset_id = ?1 ORDER BY position ASC")
+        .unwrap();
+    let rows = layout_stmt
+        .query_map([&default_preset_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+
+    // 6 anchors (no modules in fresh default)
+    assert_eq!(rows.len(), 6);
+    let expected_anchors = [
+        "system",
+        "character",
+        "persona",
+        "scenario",
+        "example_dialogue",
+        "chat_history",
+    ];
+    for (i, (kind, id, pos, enabled)) in rows.iter().enumerate() {
+        assert_eq!(kind, "anchor");
+        assert_eq!(id, expected_anchors[i]);
+        assert_eq!(*pos, i as i64);
+        assert_eq!(*enabled, 1);
+    }
+}
+
+#[test]
+fn prompt_layout_migration_with_existing_modules() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let preset = storage
+        .create_prompt_preset("Test Preset", "System", "Scenario", &[])
+        .unwrap();
+    let module = storage
+        .add_custom_prompt_to_preset(&preset.id, "Lorebook", "Some lore")
+        .unwrap();
+
+    {
+        let connection = storage.lock().unwrap();
+        connection
+            .execute(
+                "DELETE FROM prompt_preset_layout WHERE preset_id = ?1",
+                [&preset.id],
+            )
+            .unwrap();
+    }
+
+    drop(storage);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let connection = reopened.lock().unwrap();
+
+    let mut layout_stmt = connection
+        .prepare("SELECT entry_kind, entry_id, position, enabled FROM prompt_preset_layout WHERE preset_id = ?1 ORDER BY position ASC")
+        .unwrap();
+    let rows = layout_stmt
+        .query_map([&preset.id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+
+    assert_eq!(rows.len(), 7);
+    assert_eq!(rows[4].0, "module");
+    assert_eq!(rows[4].1, module.id);
+    assert_eq!(rows[4].2, 4);
+    assert_eq!(rows[4].3, 1);
+    assert_eq!(rows[5].0, "anchor");
+    assert_eq!(rows[5].1, "example_dialogue");
+    assert_eq!(rows[6].0, "anchor");
+    assert_eq!(rows[6].1, "chat_history");
+}
+
+#[test]
+fn delete_preset_cascades_layout() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let preset = storage
+        .create_prompt_preset("Test Preset", "System", "Scenario", &[])
+        .unwrap();
+
+    {
+        let connection = storage.lock().unwrap();
+        let count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM prompt_preset_layout WHERE preset_id = ?1",
+                [&preset.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 6);
+    }
+
+    storage.delete_prompt_preset(&preset.id).unwrap();
+
+    {
+        let connection = storage.lock().unwrap();
+        let count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM prompt_preset_layout WHERE preset_id = ?1",
+                [&preset.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+}
+
+#[test]
 fn persona_crud_and_cascade_null() {
     let directory = tempfile::tempdir().unwrap();
     let storage = Storage::open(directory.path()).unwrap();
@@ -3356,4 +3508,148 @@ async fn phase12c2_restore_recovers_nonterminal_generation_and_tool_runs() {
     assert!(retry.is_ok());
 
     source.cleanup_prepared_file(&prepared.local_path).unwrap();
+}
+
+#[test]
+fn prompt_layout_reorder_and_toggle() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let preset = storage
+        .create_prompt_preset("Layout Preset", "System", "Scenario", &[])
+        .unwrap();
+
+    // 默认 6 个 anchor
+    assert_eq!(preset.layout.len(), 6);
+    assert_eq!(preset.layout[0].entry_id, "system");
+    assert_eq!(preset.layout[1].entry_id, "character");
+    assert_eq!(preset.layout[2].entry_id, "persona");
+    assert_eq!(preset.layout[3].entry_id, "scenario");
+    assert_eq!(preset.layout[4].entry_id, "example_dialogue");
+    assert_eq!(preset.layout[5].entry_id, "chat_history");
+
+    // 颠倒顺序：chat_history 放在最前面
+    let mut reversed_entries = preset
+        .layout
+        .iter()
+        .map(|e| (e.entry_kind, e.entry_id.clone()))
+        .collect::<Vec<_>>();
+    reversed_entries.reverse();
+
+    storage
+        .reorder_prompt_preset_layout(&preset.id, &reversed_entries)
+        .unwrap();
+
+    let updated = storage.get_prompt_preset(&preset.id).unwrap().unwrap();
+    assert_eq!(updated.layout[0].entry_id, "chat_history");
+    assert_eq!(updated.layout[5].entry_id, "system");
+
+    // 禁用 system anchor
+    storage
+        .toggle_layout_entry(
+            &preset.id,
+            crate::prompt::LayoutEntryKind::Anchor,
+            "system",
+            false,
+        )
+        .unwrap();
+
+    let updated2 = storage.get_prompt_preset(&preset.id).unwrap().unwrap();
+    let system_entry = updated2
+        .layout
+        .iter()
+        .find(|e| e.entry_id == "system")
+        .unwrap();
+    assert!(!system_entry.enabled);
+}
+
+#[test]
+fn prompt_module_v2_crud_and_cascade_layout() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+
+    let preset = storage
+        .create_prompt_preset("Module V2 Preset", "System", "Scenario", &[])
+        .unwrap();
+
+    // 添加 V2 module
+    let module = storage
+        .add_custom_prompt_to_preset_v2(
+            &preset.id,
+            "InChat Note",
+            "Remember: be polite",
+            crate::prompt::PromptModuleRole::Assistant,
+            crate::prompt::PromptModulePlacement::InChat,
+            2,
+            vec!["polite".to_owned(), "friendly".to_owned()],
+        )
+        .unwrap();
+
+    assert_eq!(module.role, crate::prompt::PromptModuleRole::Assistant);
+    assert_eq!(
+        module.placement,
+        crate::prompt::PromptModulePlacement::InChat
+    );
+    assert_eq!(module.injection_depth, 2);
+    assert_eq!(module.triggers, vec!["polite", "friendly"]);
+
+    // 验证 layout 中已包含该 module
+    let preset_after_add = storage.get_prompt_preset(&preset.id).unwrap().unwrap();
+    assert_eq!(preset_after_add.layout.len(), 7);
+    let layout_mod = preset_after_add
+        .layout
+        .iter()
+        .find(|e| e.entry_id == module.id)
+        .unwrap();
+    assert_eq!(
+        layout_mod.entry_kind,
+        crate::prompt::LayoutEntryKind::Module
+    );
+    assert!(layout_mod.enabled);
+
+    // 更新 V2 module
+    storage
+        .update_custom_prompt_in_preset_v2(
+            &preset.id,
+            &module.id,
+            "InChat Note Updated",
+            "Be very polite",
+            false,
+            crate::prompt::PromptModuleRole::User,
+            crate::prompt::PromptModulePlacement::Relative,
+            5,
+            vec!["urgent".to_owned()],
+        )
+        .unwrap();
+
+    let preset_after_update = storage.get_prompt_preset(&preset.id).unwrap().unwrap();
+    let mod_updated = &preset_after_update.custom_modules[0];
+    assert_eq!(mod_updated.name, "InChat Note Updated");
+    assert_eq!(mod_updated.content, "Be very polite");
+    assert!(!mod_updated.enabled);
+    assert_eq!(mod_updated.role, crate::prompt::PromptModuleRole::User);
+    assert_eq!(
+        mod_updated.placement,
+        crate::prompt::PromptModulePlacement::Relative
+    );
+    assert_eq!(mod_updated.injection_depth, 5);
+    assert_eq!(mod_updated.triggers, vec!["urgent"]);
+
+    // 删除 module 并验证级联和连续重编号
+    storage
+        .delete_custom_prompt_from_preset(&preset.id, &module.id)
+        .unwrap();
+
+    let preset_after_del = storage.get_prompt_preset(&preset.id).unwrap().unwrap();
+    assert_eq!(preset_after_del.custom_modules.len(), 0);
+    assert_eq!(preset_after_del.layout.len(), 6);
+    assert!(
+        !preset_after_del
+            .layout
+            .iter()
+            .any(|e| e.entry_id == module.id)
+    );
+    for (i, entry) in preset_after_del.layout.iter().enumerate() {
+        assert_eq!(entry.position, i as i64);
+    }
 }

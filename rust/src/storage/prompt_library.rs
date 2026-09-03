@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{OptionalExtension, Transaction, params};
 use uuid::Uuid;
@@ -7,8 +7,9 @@ use super::{Storage, now_ms};
 use crate::{
     error::CoreError,
     prompt::{
-        Character, CharacterPrompt, CustomPromptModule, ExampleDialogueTurn, Persona,
-        PersonaPrompt, PromptConfiguration, PromptPreset, PromptPresetSummary,
+        Character, CharacterPrompt, CustomPromptModule, ExampleDialogueTurn, LayoutEntryKind,
+        Persona, PersonaPrompt, PromptConfiguration, PromptLayoutEntry, PromptModulePlacement,
+        PromptModuleRole, PromptPreset, PromptPresetSummary,
     },
 };
 
@@ -111,24 +112,43 @@ impl Storage {
         .map_err(|error| CoreError::storage(format!("invalid example dialogue: {error}")))?;
 
         let mut statement = connection.prepare(
-            "SELECT id, name, content, enabled, position
+            "SELECT id, name, content, enabled, position, role, placement, injection_depth, triggers_json
              FROM prompt_preset_modules
              WHERE preset_id = ?1
              ORDER BY position ASC, id ASC",
         )?;
         let rows = statement.query_map([&active_preset_id], |row| {
             let order = row.get::<_, i64>(4)?;
+            let role_str = row.get::<_, String>(5)?;
+            let role = match role_str.as_str() {
+                "user" => PromptModuleRole::User,
+                "assistant" => PromptModuleRole::Assistant,
+                _ => PromptModuleRole::System,
+            };
+            let placement_val = row.get::<_, i64>(6)?;
+            let placement = if placement_val == 1 {
+                PromptModulePlacement::InChat
+            } else {
+                PromptModulePlacement::Relative
+            };
+            let injection_depth = u32::try_from(row.get::<_, i64>(7)?).unwrap_or(4);
+            let triggers_json = row.get::<_, String>(8)?;
+            let triggers = serde_json::from_str::<Vec<String>>(&triggers_json).unwrap_or_default();
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, i64>(3)? != 0,
                 order,
+                role,
+                placement,
+                injection_depth,
+                triggers,
             ))
         })?;
         let custom_modules = rows
             .map(|row| {
-                let (id, name, content, enabled, order) = row?;
+                let (id, name, content, enabled, order, role, placement, injection_depth, triggers) = row?;
                 let order = u32::try_from(order).map_err(|error| {
                     CoreError::storage(format!("invalid prompt module position: {error}"))
                 })?;
@@ -138,9 +158,35 @@ impl Storage {
                     content,
                     enabled,
                     order,
+                    role,
+                    placement,
+                    injection_depth,
+                    triggers,
                 })
             })
             .collect::<Result<Vec<_>, CoreError>>()?;
+
+        let mut layout_statement = connection.prepare(
+            "SELECT entry_kind, entry_id, position, enabled
+             FROM prompt_preset_layout
+             WHERE preset_id = ?1
+             ORDER BY position ASC",
+        )?;
+        let layout_rows = layout_statement.query_map([&active_preset_id], |row| {
+            let kind_str = row.get::<_, String>(0)?;
+            let entry_kind = if kind_str == "module" {
+                LayoutEntryKind::Module
+            } else {
+                LayoutEntryKind::Anchor
+            };
+            Ok(PromptLayoutEntry {
+                entry_kind,
+                entry_id: row.get(1)?,
+                position: row.get(2)?,
+                enabled: row.get::<_, i64>(3)? != 0,
+            })
+        })?;
+        let layout = layout_rows.collect::<Result<Vec<_>, _>>()?;
 
         Ok(PromptConfiguration {
             system_prompt,
@@ -149,6 +195,7 @@ impl Storage {
             scenario,
             example_dialogue,
             custom_modules,
+            layout,
         })
     }
 
@@ -562,7 +609,9 @@ impl Storage {
         let now = now_ms()?;
         let example_dialogue_json = serde_json::to_string(example_dialogue)
             .map_err(|error| CoreError::storage(error.to_string()))?;
-        self.lock()?.execute(
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        tx.execute(
             "INSERT INTO prompt_presets(id, name, system_prompt, scenario, example_dialogue_json, is_default, created_at_ms, updated_at_ms)
              VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)",
             params![
@@ -575,6 +624,32 @@ impl Storage {
                 now
             ],
         )?;
+        let mut layout = Vec::new();
+        for (pos, anchor) in [
+            "system",
+            "character",
+            "persona",
+            "scenario",
+            "example_dialogue",
+            "chat_history",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let pos = pos as i64;
+            tx.execute(
+                "INSERT INTO prompt_preset_layout(preset_id, entry_kind, entry_id, position, enabled)
+                 VALUES (?1, 'anchor', ?2, ?3, 1)",
+                params![id, anchor, pos],
+            )?;
+            layout.push(PromptLayoutEntry {
+                entry_kind: LayoutEntryKind::Anchor,
+                entry_id: anchor.to_owned(),
+                position: pos,
+                enabled: true,
+            });
+        }
+        tx.commit()?;
         Ok(PromptPreset {
             id,
             name,
@@ -582,6 +657,7 @@ impl Storage {
             scenario: scenario.to_owned(),
             example_dialogue: example_dialogue.to_vec(),
             custom_modules: Vec::new(),
+            layout,
             is_default: false,
             created_at_ms: now,
             updated_at_ms: now,
@@ -648,24 +724,53 @@ impl Storage {
         .map_err(|error| CoreError::storage(format!("invalid example dialogue: {error}")))?;
 
         let mut statement = connection.prepare(
-            "SELECT id, name, content, enabled, position
+            "SELECT id, name, content, enabled, position, role, placement, injection_depth, triggers_json
              FROM prompt_preset_modules
              WHERE preset_id = ?1
              ORDER BY position ASC, id ASC",
         )?;
         let mod_rows = statement.query_map([&id], |r| {
             let order = r.get::<_, i64>(4)?;
+            let role_str = r.get::<_, String>(5)?;
+            let role = match role_str.as_str() {
+                "user" => PromptModuleRole::User,
+                "assistant" => PromptModuleRole::Assistant,
+                _ => PromptModuleRole::System,
+            };
+            let placement_val = r.get::<_, i64>(6)?;
+            let placement = if placement_val == 1 {
+                PromptModulePlacement::InChat
+            } else {
+                PromptModulePlacement::Relative
+            };
+            let injection_depth = u32::try_from(r.get::<_, i64>(7)?).unwrap_or(4);
+            let triggers_json = r.get::<_, String>(8)?;
+            let triggers = serde_json::from_str::<Vec<String>>(&triggers_json).unwrap_or_default();
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, i64>(3)? != 0,
                 order,
+                role,
+                placement,
+                injection_depth,
+                triggers,
             ))
         })?;
         let custom_modules = mod_rows
             .map(|r| {
-                let (mod_id, mod_name, content, enabled, order) = r?;
+                let (
+                    mod_id,
+                    mod_name,
+                    content,
+                    enabled,
+                    order,
+                    role,
+                    placement,
+                    injection_depth,
+                    triggers,
+                ) = r?;
                 let order = u32::try_from(order).map_err(|error| {
                     CoreError::storage(format!("invalid prompt module position: {error}"))
                 })?;
@@ -675,9 +780,35 @@ impl Storage {
                     content,
                     enabled,
                     order,
+                    role,
+                    placement,
+                    injection_depth,
+                    triggers,
                 })
             })
             .collect::<Result<Vec<_>, CoreError>>()?;
+
+        let mut layout_statement = connection.prepare(
+            "SELECT entry_kind, entry_id, position, enabled
+             FROM prompt_preset_layout
+             WHERE preset_id = ?1
+             ORDER BY position ASC",
+        )?;
+        let layout_rows = layout_statement.query_map([&id], |row| {
+            let kind_str = row.get::<_, String>(0)?;
+            let entry_kind = if kind_str == "module" {
+                LayoutEntryKind::Module
+            } else {
+                LayoutEntryKind::Anchor
+            };
+            Ok(PromptLayoutEntry {
+                entry_kind,
+                entry_id: row.get(1)?,
+                position: row.get(2)?,
+                enabled: row.get::<_, i64>(3)? != 0,
+            })
+        })?;
+        let layout = layout_rows.collect::<Result<Vec<_>, _>>()?;
 
         Ok(Some(PromptPreset {
             id,
@@ -686,6 +817,7 @@ impl Storage {
             scenario,
             example_dialogue,
             custom_modules,
+            layout,
             is_default,
             created_at_ms,
             updated_at_ms,
@@ -743,29 +875,84 @@ impl Storage {
             ],
         )?;
 
+        let mut module_id_map = HashMap::new();
         let mut new_modules = Vec::with_capacity(existing.custom_modules.len());
-        for module in existing.custom_modules {
+        for module in &existing.custom_modules {
             let new_mod_id = Uuid::new_v4().to_string();
+            let triggers_json =
+                serde_json::to_string(&module.triggers).unwrap_or_else(|_| "[]".to_owned());
+            let role_str = match module.role {
+                PromptModuleRole::User => "user",
+                PromptModuleRole::Assistant => "assistant",
+                PromptModuleRole::System => "system",
+            };
+            let placement_val = match module.placement {
+                PromptModulePlacement::InChat => 1i64,
+                PromptModulePlacement::Relative => 0i64,
+            };
             tx.execute(
-                "INSERT INTO prompt_preset_modules(id, preset_id, name, content, enabled, position)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO prompt_preset_modules(id, preset_id, name, content, enabled, position, role, placement, injection_depth, triggers_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     new_mod_id,
                     new_id,
                     module.name,
                     module.content,
                     i64::from(module.enabled),
-                    i64::from(module.order)
+                    i64::from(module.order),
+                    role_str,
+                    placement_val,
+                    i64::from(module.injection_depth),
+                    triggers_json,
                 ],
             )?;
+            module_id_map.insert(module.id.clone(), new_mod_id.clone());
             new_modules.push(CustomPromptModule {
                 id: new_mod_id,
-                name: module.name,
-                content: module.content,
+                name: module.name.clone(),
+                content: module.content.clone(),
                 enabled: module.enabled,
                 order: module.order,
+                role: module.role,
+                placement: module.placement,
+                injection_depth: module.injection_depth,
+                triggers: module.triggers.clone(),
             });
         }
+
+        let mut new_layout = Vec::with_capacity(existing.layout.len());
+        for entry in &existing.layout {
+            let kind_str = match entry.entry_kind {
+                LayoutEntryKind::Anchor => "anchor",
+                LayoutEntryKind::Module => "module",
+            };
+            let target_entry_id = if entry.entry_kind == LayoutEntryKind::Module {
+                module_id_map
+                    .get(&entry.entry_id)
+                    .cloned()
+                    .unwrap_or_else(|| entry.entry_id.clone())
+            } else {
+                entry.entry_id.clone()
+            };
+            tx.execute(
+                "INSERT INTO prompt_preset_layout(preset_id, entry_kind, entry_id, position, enabled)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    new_id,
+                    kind_str,
+                    target_entry_id,
+                    entry.position,
+                    i64::from(entry.enabled)
+                ],
+            )?;
+            new_layout.push(PromptLayoutEntry {
+                entry_kind: entry.entry_kind,
+                entry_id: target_entry_id,
+                position: entry.position,
+                enabled: entry.enabled,
+            });
+        }
+
         tx.commit()?;
 
         Ok(PromptPreset {
@@ -775,6 +962,7 @@ impl Storage {
             scenario: existing.scenario,
             example_dialogue: existing.example_dialogue,
             custom_modules: new_modules,
+            layout: new_layout,
             is_default: false,
             created_at_ms: now,
             updated_at_ms: now,
@@ -822,6 +1010,28 @@ impl Storage {
         name: &str,
         content: &str,
     ) -> Result<CustomPromptModule, CoreError> {
+        self.add_custom_prompt_to_preset_v2(
+            preset_id,
+            name,
+            content,
+            PromptModuleRole::System,
+            PromptModulePlacement::Relative,
+            4,
+            Vec::new(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_custom_prompt_to_preset_v2(
+        &self,
+        preset_id: &str,
+        name: &str,
+        content: &str,
+        role: PromptModuleRole,
+        placement: PromptModulePlacement,
+        injection_depth: u32,
+        triggers: Vec<String>,
+    ) -> Result<CustomPromptModule, CoreError> {
         let name = validate_prompt_module_name(name)?;
         let id = Uuid::new_v4().to_string();
         let mut connection = self.lock()?;
@@ -839,11 +1049,72 @@ impl Storage {
             [preset_id],
             |row| row.get::<_, i64>(0),
         )?;
+        let role_str = match role {
+            PromptModuleRole::User => "user",
+            PromptModuleRole::Assistant => "assistant",
+            PromptModuleRole::System => "system",
+        };
+        let placement_val = match placement {
+            PromptModulePlacement::InChat => 1i64,
+            PromptModulePlacement::Relative => 0i64,
+        };
+        let triggers_json =
+            serde_json::to_string(&triggers).map_err(|e| CoreError::storage(e.to_string()))?;
+
         tx.execute(
-            "INSERT INTO prompt_preset_modules(id, preset_id, name, content, enabled, position)
-             VALUES (?1, ?2, ?3, ?4, 1, ?5)",
-            params![id, preset_id, name, content, position],
+            "INSERT INTO prompt_preset_modules(id, preset_id, name, content, enabled, position, role, placement, injection_depth, triggers_json)
+             VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                id,
+                preset_id,
+                name,
+                content,
+                position,
+                role_str,
+                placement_val,
+                i64::from(injection_depth),
+                triggers_json,
+            ],
         )?;
+
+        // 在 layout 中插入新 module：默认放在 example_dialogue 锚点之前（若有），或放在末尾
+        let mut current_entries: Vec<(String, String)> = {
+            let mut stmt = tx.prepare(
+                "SELECT entry_kind, entry_id FROM prompt_preset_layout WHERE preset_id = ?1 ORDER BY position ASC",
+            )?;
+            let rows = stmt.query_map([preset_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+
+        let insert_idx = current_entries
+            .iter()
+            .position(|(kind, entry_id)| kind == "anchor" && entry_id == "example_dialogue")
+            .unwrap_or(current_entries.len());
+        current_entries.insert(insert_idx, ("module".to_owned(), id.clone()));
+
+        // 先插入新条目（使用临时负数位置以满足唯一键）
+        tx.execute(
+            "INSERT INTO prompt_preset_layout(preset_id, entry_kind, entry_id, position, enabled)
+             VALUES (?1, 'module', ?2, -999999, 1)",
+            params![preset_id, id],
+        )?;
+
+        // 两趟更新消除 UNIQUE(preset_id, position) 冲突
+        for (pos, (kind, entry_id)) in current_entries.iter().enumerate() {
+            tx.execute(
+                "UPDATE prompt_preset_layout SET position = ?3 WHERE preset_id = ?1 AND entry_kind = ?2 AND entry_id = ?4",
+                params![preset_id, kind, -(pos as i64) - 1, entry_id],
+            )?;
+        }
+        for (pos, (kind, entry_id)) in current_entries.iter().enumerate() {
+            tx.execute(
+                "UPDATE prompt_preset_layout SET position = ?3 WHERE preset_id = ?1 AND entry_kind = ?2 AND entry_id = ?4",
+                params![preset_id, kind, pos as i64, entry_id],
+            )?;
+        }
+
         let now = now_ms()?;
         tx.execute(
             "UPDATE prompt_presets SET updated_at_ms = ?2 WHERE id = ?1",
@@ -858,6 +1129,10 @@ impl Storage {
             order: u32::try_from(position).map_err(|error| {
                 CoreError::storage(format!("invalid prompt module position: {error}"))
             })?,
+            role,
+            placement,
+            injection_depth,
+            triggers,
         })
     }
 
@@ -890,6 +1165,62 @@ impl Storage {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_custom_prompt_in_preset_v2(
+        &self,
+        preset_id: &str,
+        module_id: &str,
+        name: &str,
+        content: &str,
+        enabled: bool,
+        role: PromptModuleRole,
+        placement: PromptModulePlacement,
+        injection_depth: u32,
+        triggers: Vec<String>,
+    ) -> Result<(), CoreError> {
+        let name = validate_prompt_module_name(name)?;
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        let role_str = match role {
+            PromptModuleRole::User => "user",
+            PromptModuleRole::Assistant => "assistant",
+            PromptModuleRole::System => "system",
+        };
+        let placement_val = match placement {
+            PromptModulePlacement::InChat => 1i64,
+            PromptModulePlacement::Relative => 0i64,
+        };
+        let triggers_json =
+            serde_json::to_string(&triggers).map_err(|e| CoreError::storage(e.to_string()))?;
+
+        let changed = tx.execute(
+            "UPDATE prompt_preset_modules
+             SET name = ?3, content = ?4, enabled = ?5, role = ?6, placement = ?7, injection_depth = ?8, triggers_json = ?9
+             WHERE id = ?1 AND preset_id = ?2",
+            params![
+                module_id,
+                preset_id,
+                name,
+                content,
+                i64::from(enabled),
+                role_str,
+                placement_val,
+                i64::from(injection_depth),
+                triggers_json,
+            ],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::invalid_input("Prompt module does not exist."));
+        }
+        let now = now_ms()?;
+        tx.execute(
+            "UPDATE prompt_presets SET updated_at_ms = ?2 WHERE id = ?1",
+            params![preset_id, now],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn delete_custom_prompt_from_preset(
         &self,
         preset_id: &str,
@@ -904,7 +1235,111 @@ impl Storage {
         {
             return Err(CoreError::invalid_input("Prompt module does not exist."));
         }
+        tx.execute(
+            "DELETE FROM prompt_preset_layout WHERE preset_id = ?1 AND entry_kind = 'module' AND entry_id = ?2",
+            params![preset_id, module_id],
+        )?;
         renumber_prompt_preset_modules(&tx, preset_id)?;
+        renumber_prompt_preset_layout(&tx, preset_id)?;
+        let now = now_ms()?;
+        tx.execute(
+            "UPDATE prompt_presets SET updated_at_ms = ?2 WHERE id = ?1",
+            params![preset_id, now],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn reorder_prompt_preset_layout(
+        &self,
+        preset_id: &str,
+        ordered_entries: &[(LayoutEntryKind, String)],
+    ) -> Result<(), CoreError> {
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        let current_entries: Vec<(LayoutEntryKind, String)> = {
+            let mut stmt = tx.prepare(
+                "SELECT entry_kind, entry_id FROM prompt_preset_layout WHERE preset_id = ?1 ORDER BY position ASC",
+            )?;
+            let rows = stmt.query_map([preset_id], |row| {
+                let kind_str = row.get::<_, String>(0)?;
+                let kind = if kind_str == "module" {
+                    LayoutEntryKind::Module
+                } else {
+                    LayoutEntryKind::Anchor
+                };
+                Ok((kind, row.get::<_, String>(1)?))
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+
+        let requested: HashSet<(LayoutEntryKind, String)> =
+            ordered_entries.iter().cloned().collect();
+        let current: HashSet<(LayoutEntryKind, String)> = current_entries.into_iter().collect();
+        if ordered_entries.len() != current.len()
+            || requested.len() != ordered_entries.len()
+            || requested != current
+        {
+            return Err(CoreError::invalid_input(
+                "Layout reorder must contain every layout entry exactly once.",
+            ));
+        }
+
+        for (pos, (kind, entry_id)) in ordered_entries.iter().enumerate() {
+            let kind_str = match kind {
+                LayoutEntryKind::Anchor => "anchor",
+                LayoutEntryKind::Module => "module",
+            };
+            tx.execute(
+                "UPDATE prompt_preset_layout SET position = ?3 WHERE preset_id = ?1 AND entry_kind = ?2 AND entry_id = ?4",
+                params![
+                    preset_id,
+                    kind_str,
+                    -(i64::try_from(pos).unwrap_or(i64::MAX)) - 1,
+                    entry_id
+                ],
+            )?;
+        }
+        for (pos, (kind, entry_id)) in ordered_entries.iter().enumerate() {
+            let kind_str = match kind {
+                LayoutEntryKind::Anchor => "anchor",
+                LayoutEntryKind::Module => "module",
+            };
+            tx.execute(
+                "UPDATE prompt_preset_layout SET position = ?3 WHERE preset_id = ?1 AND entry_kind = ?2 AND entry_id = ?4",
+                params![preset_id, kind_str, pos as i64, entry_id],
+            )?;
+        }
+
+        let now = now_ms()?;
+        tx.execute(
+            "UPDATE prompt_presets SET updated_at_ms = ?2 WHERE id = ?1",
+            params![preset_id, now],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn toggle_layout_entry(
+        &self,
+        preset_id: &str,
+        entry_kind: LayoutEntryKind,
+        entry_id: &str,
+        enabled: bool,
+    ) -> Result<(), CoreError> {
+        let kind_str = match entry_kind {
+            LayoutEntryKind::Anchor => "anchor",
+            LayoutEntryKind::Module => "module",
+        };
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        let changed = tx.execute(
+            "UPDATE prompt_preset_layout SET enabled = ?4 WHERE preset_id = ?1 AND entry_kind = ?2 AND entry_id = ?3",
+            params![preset_id, kind_str, entry_id, i64::from(enabled)],
+        )?;
+        if changed == 0 {
+            return Err(CoreError::invalid_input("Layout entry does not exist."));
+        }
         let now = now_ms()?;
         tx.execute(
             "UPDATE prompt_presets SET updated_at_ms = ?2 WHERE id = ?1",
@@ -1017,6 +1452,40 @@ pub(super) fn renumber_prompt_preset_modules(
                     CoreError::storage(format!("invalid prompt module position: {error}"))
                 })?
             ],
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn renumber_prompt_preset_layout(
+    transaction: &Transaction<'_>,
+    preset_id: &str,
+) -> Result<(), CoreError> {
+    let mut stmt = transaction.prepare(
+        "SELECT entry_kind, entry_id FROM prompt_preset_layout WHERE preset_id = ?1 ORDER BY position ASC",
+    )?;
+    let entries = stmt
+        .query_map([preset_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+
+    for (pos, (kind, entry_id)) in entries.iter().enumerate() {
+        transaction.execute(
+            "UPDATE prompt_preset_layout SET position = ?3 WHERE preset_id = ?1 AND entry_kind = ?2 AND entry_id = ?4",
+            params![
+                preset_id,
+                kind,
+                -(i64::try_from(pos).unwrap_or(i64::MAX)) - 1,
+                entry_id
+            ],
+        )?;
+    }
+    for (pos, (kind, entry_id)) in entries.iter().enumerate() {
+        transaction.execute(
+            "UPDATE prompt_preset_layout SET position = ?3 WHERE preset_id = ?1 AND entry_kind = ?2 AND entry_id = ?4",
+            params![preset_id, kind, pos as i64, entry_id],
         )?;
     }
     Ok(())

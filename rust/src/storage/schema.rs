@@ -423,5 +423,99 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
         tx.commit()?;
     }
 
+    let mut ppm_stmt = connection.prepare("PRAGMA table_info(prompt_preset_modules)")?;
+    let ppm_cols = ppm_stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<HashSet<String>, _>>()?;
+    drop(ppm_stmt);
+
+    if !ppm_cols.contains("role") {
+        connection.execute(
+            "ALTER TABLE prompt_preset_modules ADD COLUMN role TEXT NOT NULL DEFAULT 'system'",
+            [],
+        )?;
+    }
+    if !ppm_cols.contains("placement") {
+        connection.execute(
+            "ALTER TABLE prompt_preset_modules ADD COLUMN placement INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    if !ppm_cols.contains("injection_depth") {
+        connection.execute(
+            "ALTER TABLE prompt_preset_modules ADD COLUMN injection_depth INTEGER NOT NULL DEFAULT 4",
+            [],
+        )?;
+    }
+    if !ppm_cols.contains("triggers_json") {
+        connection.execute(
+            "ALTER TABLE prompt_preset_modules ADD COLUMN triggers_json TEXT NOT NULL DEFAULT '[]'",
+            [],
+        )?;
+    }
+
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS prompt_preset_layout (
+           preset_id TEXT NOT NULL REFERENCES prompt_presets(id) ON DELETE CASCADE,
+           entry_kind TEXT NOT NULL CHECK(entry_kind IN ('anchor','module')),
+           entry_id TEXT NOT NULL,
+           position INTEGER NOT NULL,
+           enabled INTEGER NOT NULL DEFAULT 1,
+           UNIQUE(preset_id, position),
+           UNIQUE(preset_id, entry_kind, entry_id)
+         );",
+    )?;
+
+    let mut preset_stmt = connection.prepare("SELECT id FROM prompt_presets")?;
+    let preset_ids = preset_stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(preset_stmt);
+
+    for preset_id in preset_ids {
+        let has_layout: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM prompt_preset_layout WHERE preset_id = ?1)",
+            [&preset_id],
+            |row| row.get(0),
+        )?;
+        if !has_layout {
+            let mut modules_stmt = connection.prepare(
+                "SELECT id, enabled FROM prompt_preset_modules WHERE preset_id = ?1 ORDER BY position ASC, id ASC",
+            )?;
+            let modules = modules_stmt
+                .query_map([&preset_id], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? != 0))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            drop(modules_stmt);
+
+            let mut pos = 0i64;
+            for anchor in ["system", "character", "persona", "scenario"] {
+                connection.execute(
+                    "INSERT OR IGNORE INTO prompt_preset_layout(preset_id, entry_kind, entry_id, position, enabled)
+                     VALUES (?1, 'anchor', ?2, ?3, 1)",
+                    params![preset_id, anchor, pos],
+                )?;
+                pos += 1;
+            }
+            for (mod_id, enabled) in modules {
+                connection.execute(
+                    "INSERT OR IGNORE INTO prompt_preset_layout(preset_id, entry_kind, entry_id, position, enabled)
+                     VALUES (?1, 'module', ?2, ?3, ?4)",
+                    params![preset_id, mod_id, pos, i64::from(enabled)],
+                )?;
+                pos += 1;
+            }
+            for anchor in ["example_dialogue", "chat_history"] {
+                connection.execute(
+                    "INSERT OR IGNORE INTO prompt_preset_layout(preset_id, entry_kind, entry_id, position, enabled)
+                     VALUES (?1, 'anchor', ?2, ?3, 1)",
+                    params![preset_id, anchor, pos],
+                )?;
+                pos += 1;
+            }
+        }
+    }
+
     Ok(())
 }
