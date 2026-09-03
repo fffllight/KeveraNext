@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
+import 'package:kevera_next/settings/display_settings_scope.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/shell/kevera_shell_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -28,6 +29,10 @@ class KeveraApp extends StatelessWidget {
           theme: KeveraTheme.light(),
           darkTheme: KeveraTheme.dark(),
           themeMode: displaySettings.themeMode,
+          builder: (context, child) => DisplaySettingsScope(
+            notifier: displaySettings,
+            child: child ?? const SizedBox.shrink(),
+          ),
           home: KeveraShellPage(
             core: core,
             credentialStore: credentialStore,

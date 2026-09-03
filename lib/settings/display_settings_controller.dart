@@ -82,6 +82,24 @@ class DisplaySettingsController extends ChangeNotifier {
         ),
       );
 
+  Future<void> setMarkdownUser(bool v) =>
+      _update((s) => s.copyWith(markdownUser: v));
+
+  Future<void> setMarkdownAssistant(bool v) =>
+      _update((s) => s.copyWith(markdownAssistant: v));
+
+  Future<void> setMarkdownReasoning(bool v) =>
+      _update((s) => s.copyWith(markdownReasoning: v));
+
+  Future<void> setAutoCollapseCodeBlock(bool v) =>
+      _update((s) => s.copyWith(autoCollapseCodeBlock: v));
+
+  Future<void> setAutoCollapseCodeBlockLines(int v) =>
+      _update((s) => s.copyWith(autoCollapseCodeBlockLines: v));
+
+  Future<void> setCodeBlockWrap(bool v) =>
+      _update((s) => s.copyWith(codeBlockWrap: v));
+
   Future<void> _update(DisplaySettings Function(DisplaySettings) mutate) async {
     final old = _settings;
     final next = mutate(old);
