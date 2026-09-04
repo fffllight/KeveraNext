@@ -34,13 +34,13 @@ class KeTypographyTokens {
     ),
     this.body = const TextStyle(
       fontSize: 15,
-      height: 20 / 15,
+      height: 22 / 15,
       fontWeight: FontWeight.w400,
       letterSpacing: -0.1,
     ),
     this.bodyMedium = const TextStyle(
       fontSize: 15,
-      height: 20 / 15,
+      height: 22 / 15,
       fontWeight: FontWeight.w500,
       letterSpacing: -0.1,
     ),

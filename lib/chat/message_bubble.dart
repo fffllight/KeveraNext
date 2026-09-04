@@ -146,6 +146,7 @@ class MessageBubble extends StatelessWidget {
 
   void _showActionMenu(BuildContext context) {
     if (!actionsEnabled) return;
+    HapticFeedback.selectionClick();
     final tokens = context.keTokens;
     final isUser = message.role == MessageRoleView.user;
     final extracted = _extractText();

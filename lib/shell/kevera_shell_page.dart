@@ -31,55 +31,63 @@ class _KeveraShellPageState extends State<KeveraShellPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      extendBody: true,
-      body: IndexedStack(
-        index: _currentIndex,
-        children: [
-          ConversationListPage(
-            core: widget.core,
-            credentialStore: widget.credentialStore,
-          ),
-          RpLibraryPage(
-            core: widget.core,
-            credentialStore: widget.credentialStore,
-          ),
-          DiscoverPage(
-            core: widget.core,
-            credentialStore: widget.credentialStore,
-          ),
-          SettingsPage(
-            core: widget.core,
-            credentialStore: widget.credentialStore,
-            displaySettings: widget.displaySettings,
-          ),
-        ],
-      ),
-      bottomNavigationBar: KeTabBar(
-        currentIndex: _currentIndex,
-        items: const [
-          KeTabItem(
-            label: 'Chats',
-            icon: Icons.chat_bubble_outline,
-            selectedIcon: Icons.chat_bubble,
-          ),
-          KeTabItem(
-            label: 'Characters',
-            icon: Icons.face_outlined,
-            selectedIcon: Icons.face,
-          ),
-          KeTabItem(
-            label: 'Discover',
-            icon: Icons.explore_outlined,
-            selectedIcon: Icons.explore,
-          ),
-          KeTabItem(
-            label: 'Settings',
-            icon: Icons.settings_outlined,
-            selectedIcon: Icons.settings,
-          ),
-        ],
-        onSelected: (index) => setState(() => _currentIndex = index),
+    return PopScope(
+      canPop: _currentIndex == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _currentIndex != 0) {
+          setState(() => _currentIndex = 0);
+        }
+      },
+      child: Scaffold(
+        extendBody: true,
+        body: IndexedStack(
+          index: _currentIndex,
+          children: [
+            ConversationListPage(
+              core: widget.core,
+              credentialStore: widget.credentialStore,
+            ),
+            RpLibraryPage(
+              core: widget.core,
+              credentialStore: widget.credentialStore,
+            ),
+            DiscoverPage(
+              core: widget.core,
+              credentialStore: widget.credentialStore,
+            ),
+            SettingsPage(
+              core: widget.core,
+              credentialStore: widget.credentialStore,
+              displaySettings: widget.displaySettings,
+            ),
+          ],
+        ),
+        bottomNavigationBar: KeTabBar(
+          currentIndex: _currentIndex,
+          items: const [
+            KeTabItem(
+              label: 'Chats',
+              icon: Icons.chat_bubble_outline,
+              selectedIcon: Icons.chat_bubble,
+            ),
+            KeTabItem(
+              label: 'Characters',
+              icon: Icons.face_outlined,
+              selectedIcon: Icons.face,
+            ),
+            KeTabItem(
+              label: 'Discover',
+              icon: Icons.explore_outlined,
+              selectedIcon: Icons.explore,
+            ),
+            KeTabItem(
+              label: 'Settings',
+              icon: Icons.settings_outlined,
+              selectedIcon: Icons.settings,
+            ),
+          ],
+          onSelected: (index) => setState(() => _currentIndex = index),
+        ),
       ),
     );
   }

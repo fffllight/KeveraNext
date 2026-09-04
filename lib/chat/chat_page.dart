@@ -53,7 +53,7 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> {
+class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _composer = TextEditingController();
   final _composerFocus = FocusNode();
   final _scrollController = ScrollController();
@@ -90,10 +90,12 @@ class _ChatPageState extends State<ChatPage> {
   String? _highlightedMessageId;
   List<ProviderProfileView> _providerProfiles = const [];
   ProviderProfileView? _activeProfile;
+  double _lastBottomInset = 0.0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     _eventCoalescer = FrameEventCoalescer<GenerationEvent>(
       onFlush: _applyGenerationEvents,
@@ -104,6 +106,27 @@ class _ChatPageState extends State<ChatPage> {
       }
     });
     unawaited(_loadInitialConversation());
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    if (views.isNotEmpty) {
+      final bottomInset = views.first.viewInsets.bottom;
+      if (bottomInset > _lastBottomInset && _isNearBottom) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _scrollController.hasClients) {
+            _scrollController.animateTo(
+              _scrollController.position.maxScrollExtent,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+            );
+          }
+        });
+      }
+      _lastBottomInset = bottomInset;
+    }
   }
 
   void _onScroll() {
@@ -120,6 +143,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
     GenerationPlatformBridge.instance.setCancelHandler(null);
     final generationId = _generationId;
@@ -372,6 +396,7 @@ class _ChatPageState extends State<ChatPage> {
         _generating) {
       return;
     }
+    HapticFeedback.lightImpact();
     _pendingSubmission = _PendingSubmission(
       draftText: text,
       draftImagePaths: imagePaths,
@@ -401,6 +426,7 @@ class _ChatPageState extends State<ChatPage> {
     if (editingId == null || conversation == null || _generating) {
       return;
     }
+    HapticFeedback.lightImpact();
 
     final text = _composer.text.trim();
     final retainedIds = _retainedAssets.map((a) => a.assetId).toList();
@@ -488,6 +514,7 @@ class _ChatPageState extends State<ChatPage> {
     if (_editingMessageId != null) {
       _cancelEditing();
     }
+    HapticFeedback.lightImpact();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -521,6 +548,7 @@ class _ChatPageState extends State<ChatPage> {
     if (_editingMessageId != null) {
       _cancelEditing();
     }
+    HapticFeedback.lightImpact();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -550,6 +578,7 @@ class _ChatPageState extends State<ChatPage> {
     if (_editingMessageId != null) {
       _cancelEditing();
     }
+    HapticFeedback.lightImpact();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -576,6 +605,7 @@ class _ChatPageState extends State<ChatPage> {
     if (_editingMessageId != null) {
       _cancelEditing();
     }
+    HapticFeedback.lightImpact();
     final draft = StringBuffer();
     setState(() {
       _generating = true;
@@ -664,6 +694,7 @@ class _ChatPageState extends State<ChatPage> {
         conversationId: conversation.id,
         messageId: messageId,
       );
+      HapticFeedback.selectionClick();
     } on Object catch (error) {
       _showError(
         error is CoreError ? error.userMessage : 'Could not switch variant.',
@@ -748,6 +779,7 @@ class _ChatPageState extends State<ChatPage> {
     if (generationId == null && conversation == null) {
       return;
     }
+    HapticFeedback.lightImpact();
     try {
       if (generationId != null) {
         await widget.core.cancelGeneration(generationId: generationId);

@@ -40,6 +40,7 @@ class KeMarkdown extends StatelessWidget {
 
     final styleSheet = MarkdownStyleSheet(
       p: baseStyle,
+      pPadding: EdgeInsets.only(bottom: tokens.spacing.sm),
       h1: typography.title.copyWith(
         color: colors.textPrimary,
         fontWeight: FontWeight.bold,
