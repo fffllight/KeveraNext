@@ -153,15 +153,13 @@ void main() {
         ],
       );
 
-      var saveDocumentCalled = false;
+      MethodCall? saveCall;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
             const MethodChannel('kevera/platform/document'),
             (MethodCall methodCall) async {
               if (methodCall.method == 'saveDocument') {
-                saveDocumentCalled = true;
-                expect(methodCall.arguments['suggestedName'], 'Test Chat.md');
-                expect(methodCall.arguments['mimeType'], 'text/markdown');
+                saveCall = methodCall;
                 return true;
               }
               return null;
@@ -189,7 +187,11 @@ void main() {
 
       expect(core.lastExportConversationId, 'conv-1');
       expect(core.lastExportFormat, ExportFormatView.markdown);
-      expect(saveDocumentCalled, isTrue);
+      expect(saveCall?.arguments, {
+        'sourcePath': '/tmp/exports/fake_export.md',
+        'suggestedName': 'Test Chat.md',
+        'mimeType': 'text/markdown',
+      });
       expect(core.lastCleanedUpPath, contains('/tmp/exports/fake_export.md'));
       expect(find.text('Conversation exported'), findsOneWidget);
     },
@@ -213,15 +215,13 @@ void main() {
         ],
       );
 
-      var saveDocumentCalled = false;
+      MethodCall? saveCall;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
             const MethodChannel('kevera/platform/document'),
             (MethodCall methodCall) async {
               if (methodCall.method == 'saveDocument') {
-                saveDocumentCalled = true;
-                expect(methodCall.arguments['suggestedName'], 'Test Chat.json');
-                expect(methodCall.arguments['mimeType'], 'application/json');
+                saveCall = methodCall;
                 // User cancelled document picker
                 return false;
               }
@@ -249,10 +249,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(core.lastExportFormat, ExportFormatView.json);
-      expect(saveDocumentCalled, isTrue);
+      expect(saveCall?.arguments, {
+        'sourcePath': '/tmp/exports/fake_export.json',
+        'suggestedName': 'Test Chat.json',
+        'mimeType': 'application/json',
+      });
       expect(core.lastCleanedUpPath, contains('/tmp/exports/fake_export.json'));
       // No success snackbar when cancelled
-      expect(find.text('Conversation exported'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
     },
   );
 

@@ -60,8 +60,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(KeAppBar), findsOneWidget);
-    expect(find.byType(KeListGroup), findsNWidgets(2));
-    expect(find.byType(KeListRow), findsNWidgets(2));
+    expect(find.widgetWithText(KeListGroup, 'Daily model'), findsOneWidget);
+    expect(find.widgetWithText(KeListRow, 'Daily model'), findsOneWidget);
+    expect(find.text('OpenAI · model-1'), findsOneWidget);
+    expect(find.byTooltip('Add Provider'), findsOneWidget);
     expect(find.byType(ListTile), findsNothing);
   });
 

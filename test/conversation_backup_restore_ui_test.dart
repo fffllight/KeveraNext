@@ -180,21 +180,13 @@ void main() {
         ],
       );
 
-      var saveDocumentCalled = false;
+      MethodCall? saveCall;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
             const MethodChannel('kevera/platform/document'),
             (MethodCall methodCall) async {
               if (methodCall.method == 'saveDocument') {
-                saveDocumentCalled = true;
-                expect(
-                  methodCall.arguments['suggestedName'],
-                  'Kevera-12345.kevera-backup',
-                );
-                expect(
-                  methodCall.arguments['mimeType'],
-                  'application/octet-stream',
-                );
+                saveCall = methodCall;
                 return true;
               }
               return null;
@@ -230,7 +222,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(core.prepareFullBackupCalled, isTrue);
-      expect(saveDocumentCalled, isTrue);
+      expect(saveCall?.arguments, {
+        'sourcePath': '/tmp/backups/fake_backup.kevera-backup',
+        'suggestedName': 'Kevera-12345.kevera-backup',
+        'mimeType': 'application/octet-stream',
+      });
       expect(
         core.lastCleanedUpPath,
         contains('/tmp/backups/fake_backup.kevera-backup'),

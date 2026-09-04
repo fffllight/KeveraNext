@@ -10,6 +10,17 @@ void main() {
     late List<MethodCall> log;
     late MethodChannel channel;
     late GenerationPlatformBridge bridge;
+    const presentation = GenerationPresentation(
+      version: 1,
+      generationId: 'gen-1',
+      phase: GenerationPhase.generating,
+      title: 'Title',
+      subtitle: 'Generating…',
+      detail: 'Generating response…',
+      progressMode: GenerationProgressMode.indeterminate,
+      progress: null,
+      terminal: false,
+    );
 
     setUp(() {
       log = <MethodCall>[];
@@ -31,18 +42,6 @@ void main() {
     });
 
     test('updatePresentation invokes channel and deduplicates identical presentation', () async {
-      const presentation = GenerationPresentation(
-        version: 1,
-        generationId: 'gen-1',
-        phase: GenerationPhase.generating,
-        title: 'Title',
-        subtitle: 'Generating…',
-        detail: 'Generating response…',
-        progressMode: GenerationProgressMode.indeterminate,
-        progress: null,
-        terminal: false,
-      );
-
       await bridge.updatePresentation(presentation);
       expect(log.length, 1);
       expect(log.first.method, 'updatePresentation');
@@ -66,18 +65,6 @@ void main() {
               }
               return null;
             });
-        const presentation = GenerationPresentation(
-          version: 1,
-          generationId: 'gen-retry',
-          phase: GenerationPhase.generating,
-          title: 'Title',
-          subtitle: 'Generating…',
-          detail: 'Generating response…',
-          progressMode: GenerationProgressMode.indeterminate,
-          progress: null,
-          terminal: false,
-        );
-
         await bridge.updatePresentation(presentation);
         expect(bridge.lastSuccessfullySentPresentation, isNull);
         await bridge.updatePresentation(presentation);
@@ -88,34 +75,53 @@ void main() {
     );
 
     test(
-      'clearPresentation removes the active lane and invokes channel',
+      'successful retry is latched and identical updates are deduplicated',
       () async {
-        const presentation = GenerationPresentation(
-          version: 1,
-          generationId: 'gen-1',
-          phase: GenerationPhase.generating,
-          title: 'Title',
-          subtitle: 'Generating…',
-          detail: 'Generating response…',
-          progressMode: GenerationProgressMode.indeterminate,
-          progress: null,
-          terminal: false,
-        );
+        final latchesDuringDelivery = <GenerationPresentation?>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              log.add(call);
+              latchesDuringDelivery.add(
+                bridge.lastSuccessfullySentPresentation,
+              );
+              if (log.length == 1) {
+                throw PlatformException(code: 'SERVICE_START_FAILED');
+              }
+              return null;
+            });
+
         await bridge.updatePresentation(presentation);
-        await bridge.clearPresentation('gen-1');
-        expect(log.length, 2);
-        expect(log.last.method, 'clearPresentation');
-        expect((log.last.arguments as Map)['generationId'], 'gen-1');
+        expect(log, hasLength(2));
+        expect(latchesDuringDelivery, [null, null]);
+        expect(bridge.lastSuccessfullySentPresentation, presentation);
+
+        await bridge.updatePresentation(presentation);
+        expect(log, hasLength(2));
       },
     );
 
+    test('clearPresentation only clears the matching generation', () async {
+      await bridge.updatePresentation(presentation);
+      await bridge.clearPresentation('unrelated-gen');
+      expect(log, hasLength(1));
+      expect(bridge.lastSuccessfullySentPresentation, presentation);
+
+      await bridge.clearPresentation('gen-1');
+      expect(log.length, 2);
+      expect(log.last.method, 'clearPresentation');
+      expect((log.last.arguments as Map)['generationId'], 'gen-1');
+      expect(bridge.lastSuccessfullySentPresentation, isNull);
+    });
+
     test(
-      'requestNotificationPermission invokes channel and returns result',
+      'requestNotificationPermission prompts at most once per session',
       () async {
         final result = await bridge.requestNotificationPermission();
         expect(result, isTrue);
         expect(log.length, 1);
         expect(log.first.method, 'requestNotificationPermission');
+        expect(await bridge.requestNotificationPermission(), isFalse);
+        expect(log, hasLength(1));
       },
     );
 

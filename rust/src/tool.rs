@@ -572,15 +572,12 @@ mod tests {
             .register_fixed(Arc::new(EchoTool::with_delay_ms(100)))
             .unwrap();
         let cancellation = CancellationToken::new();
-        let task_cancellation = cancellation.clone();
-        let task = tokio::spawn(async move {
-            runtime
-                .execute(&call(json!({"text": "hello"})), task_cancellation.clone())
-                .await
-        });
-        tokio::time::sleep(Duration::from_millis(5)).await;
+        let call = call(json!({"text": "hello"}));
+        let execution = runtime.execute(&call, cancellation.clone());
+        tokio::pin!(execution);
+        assert!(futures_util::poll!(execution.as_mut()).is_pending());
         cancellation.cancel();
-        assert_eq!(task.await.unwrap(), Ok(ToolExecution::Cancelled));
+        assert_eq!(execution.await, Ok(ToolExecution::Cancelled));
     }
 
     #[tokio::test]

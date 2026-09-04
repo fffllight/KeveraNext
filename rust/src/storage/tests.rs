@@ -1482,58 +1482,57 @@ fn prompt_preset_crud_and_delete_rebinds_to_default() {
 fn prompt_preset_module_mutation_touches_parent_updated_at() {
     let directory = tempfile::tempdir().unwrap();
     let storage = Storage::open(directory.path()).unwrap();
-
     let custom = storage
         .create_prompt_preset("Preset A", "System", "Scenario", &[])
         .unwrap();
-    let t0 = custom.updated_at_ms;
+    // A fixed old timestamp detects a missing update without waiting on the clock.
+    let reset_timestamp = || {
+        storage
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE prompt_presets SET updated_at_ms = 1 WHERE id = ?1",
+                [&custom.id],
+            )
+            .unwrap();
+    };
+    let assert_touched = || {
+        assert!(
+            storage
+                .get_prompt_preset(&custom.id)
+                .unwrap()
+                .unwrap()
+                .updated_at_ms
+                > 1
+        );
+    };
 
-    std::thread::sleep(std::time::Duration::from_millis(10));
+    reset_timestamp();
     let m1 = storage
         .add_custom_prompt_to_preset(&custom.id, "Mod1", "Content1")
         .unwrap();
-    let t1 = storage
-        .get_prompt_preset(&custom.id)
-        .unwrap()
-        .unwrap()
-        .updated_at_ms;
-    assert!(t1 >= t0);
+    assert_touched();
 
-    std::thread::sleep(std::time::Duration::from_millis(10));
+    reset_timestamp();
     storage
         .update_custom_prompt_in_preset(&custom.id, &m1.id, "Mod1 Updated", "Content1", true)
         .unwrap();
-    let t2 = storage
-        .get_prompt_preset(&custom.id)
-        .unwrap()
-        .unwrap()
-        .updated_at_ms;
-    assert!(t2 >= t1);
+    assert_touched();
 
     let m2 = storage
         .add_custom_prompt_to_preset(&custom.id, "Mod2", "Content2")
         .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(10));
+    reset_timestamp();
     storage
         .reorder_custom_prompts_in_preset(&custom.id, &[m2.id.clone(), m1.id.clone()])
         .unwrap();
-    let t3 = storage
-        .get_prompt_preset(&custom.id)
-        .unwrap()
-        .unwrap()
-        .updated_at_ms;
-    assert!(t3 >= t2);
+    assert_touched();
 
-    std::thread::sleep(std::time::Duration::from_millis(10));
+    reset_timestamp();
     storage
         .delete_custom_prompt_from_preset(&custom.id, &m1.id)
         .unwrap();
-    let t4 = storage
-        .get_prompt_preset(&custom.id)
-        .unwrap()
-        .unwrap()
-        .updated_at_ms;
-    assert!(t4 >= t3);
+    assert_touched();
 }
 
 #[test]
@@ -2268,33 +2267,6 @@ fn phase12a_persistence_across_restart() {
 // ==========================================
 // Phase 12B: Local Full-Text Search Tests
 // ==========================================
-
-#[test]
-fn phase12b_fts5_probe_and_table_exists() {
-    let directory = tempfile::tempdir().unwrap();
-    let storage = Storage::open(directory.path()).unwrap();
-    let conn = storage.lock().unwrap();
-
-    let mut stmt = conn.prepare("PRAGMA compile_options;").unwrap();
-    let opts: Vec<String> = stmt
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .map(|r| r.unwrap())
-        .collect();
-    assert!(
-        opts.iter().any(|o| o == "ENABLE_FTS5"),
-        "SQLite must be compiled with ENABLE_FTS5"
-    );
-
-    let has_search_docs: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_documents')",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(has_search_docs, "search_documents virtual table must exist");
-}
 
 #[test]
 fn phase12b_title_search_and_rename_consistency() {

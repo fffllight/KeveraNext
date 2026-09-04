@@ -721,9 +721,30 @@ fn parser_fault_tolerance_and_quote_stripping() {
     );
 }
 
+async fn wait_for_completed_job(storage: &Storage, job_id: &str) -> super::domain::MomentJobView {
+    for _ in 0..50 {
+        let job = super::queue::list_jobs(&storage.lock().unwrap(), "我")
+            .unwrap()
+            .into_iter()
+            .find(|job| job.id == job_id)
+            .expect("enqueued job must exist");
+        if job.state == "done" {
+            return job;
+        }
+        assert!(
+            job.state != "failed" && job.state != "cancelled",
+            "job {job_id} ended as {}: {:?}",
+            job.state,
+            job.error,
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("job {job_id} did not complete within 5 seconds");
+}
+
 #[tokio::test]
 async fn test_post_and_reactions_jobs_with_runner() {
-    use super::queue::{MomentRunner, enqueue_post_job, enqueue_reactions_job, list_jobs};
+    use super::queue::{MomentRunner, enqueue_post_job, enqueue_reactions_job};
     use std::sync::Arc;
 
     let temp = tempfile::tempdir().unwrap();
@@ -757,20 +778,8 @@ async fn test_post_and_reactions_jobs_with_runner() {
     runner.notify();
 
     // Wait until job is done
-    let mut done = false;
-    for _ in 0..50 {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        let conn = core.storage.lock().unwrap();
-        let jobs = list_jobs(&conn, "我").unwrap();
-        if let Some(j) = jobs.iter().find(|j| j.id == job_id)
-            && j.state == "done"
-        {
-            done = true;
-            assert_eq!(j.steps.len(), 2); // post + comment
-            break;
-        }
-    }
-    assert!(done, "post job should be done");
+    let completed = wait_for_completed_job(&core.storage, &job_id).await;
+    assert_eq!(completed.steps.len(), 2); // post + comment
 
     // Verify post and comment landed in feed
     let feed = {
@@ -795,26 +804,14 @@ async fn test_post_and_reactions_jobs_with_runner() {
     };
     runner.notify();
 
-    let mut rx_done = false;
-    for _ in 0..50 {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        let conn = core.storage.lock().unwrap();
-        let jobs = list_jobs(&conn, "我").unwrap();
-        if let Some(j) = jobs.iter().find(|j| j.id == rx_job_id)
-            && j.state == "done"
-        {
-            rx_done = true;
-            break;
-        }
-    }
-    assert!(rx_done, "reactions job should be done");
+    wait_for_completed_job(&core.storage, &rx_job_id).await;
 
     runner.stop();
 }
 
 #[tokio::test]
 async fn test_replies_and_banter_jobs() {
-    use super::queue::{MomentRunner, enqueue_banter_job, enqueue_replies_job, list_jobs};
+    use super::queue::{MomentRunner, enqueue_banter_job, enqueue_replies_job};
     use std::sync::Arc;
 
     let temp = tempfile::tempdir().unwrap();
@@ -898,19 +895,7 @@ async fn test_replies_and_banter_jobs() {
     };
     runner.notify();
 
-    let mut rep_done = false;
-    for _ in 0..50 {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        let conn = core.storage.lock().unwrap();
-        let jobs = list_jobs(&conn, "我").unwrap();
-        if let Some(j) = jobs.iter().find(|j| j.id == replies_job)
-            && j.state == "done"
-        {
-            rep_done = true;
-            break;
-        }
-    }
-    assert!(rep_done, "replies job should complete");
+    wait_for_completed_job(&core.storage, &replies_job).await;
 
     // 2. Trigger banter job
     let banter_job = {
@@ -919,26 +904,14 @@ async fn test_replies_and_banter_jobs() {
     };
     runner.notify();
 
-    let mut ban_done = false;
-    for _ in 0..50 {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        let conn = core.storage.lock().unwrap();
-        let jobs = list_jobs(&conn, "我").unwrap();
-        if let Some(j) = jobs.iter().find(|j| j.id == banter_job)
-            && j.state == "done"
-        {
-            ban_done = true;
-            break;
-        }
-    }
-    assert!(ban_done, "banter job should complete");
+    wait_for_completed_job(&core.storage, &banter_job).await;
 
     runner.stop();
 }
 
 #[tokio::test]
 async fn test_regenerate_and_outreach_jobs() {
-    use super::queue::{MomentRunner, enqueue_outreach_job, enqueue_regenerate_job, list_jobs};
+    use super::queue::{MomentRunner, enqueue_outreach_job, enqueue_regenerate_job};
     use std::sync::Arc;
 
     let temp = tempfile::tempdir().unwrap();
@@ -995,19 +968,7 @@ async fn test_regenerate_and_outreach_jobs() {
     };
     runner.notify();
 
-    let mut regen_done = false;
-    for _ in 0..50 {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        let conn = core.storage.lock().unwrap();
-        let jobs = list_jobs(&conn, "我").unwrap();
-        if let Some(j) = jobs.iter().find(|j| j.id == regen_job)
-            && j.state == "done"
-        {
-            regen_done = true;
-            break;
-        }
-    }
-    assert!(regen_done, "regenerate job should complete");
+    wait_for_completed_job(&core.storage, &regen_job).await;
 
     let rx_after = {
         let conn = core.storage.lock().unwrap();
@@ -1024,19 +985,7 @@ async fn test_regenerate_and_outreach_jobs() {
     };
     runner.notify();
 
-    let mut out_done = false;
-    for _ in 0..50 {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        let conn = core.storage.lock().unwrap();
-        let jobs = list_jobs(&conn, "我").unwrap();
-        if let Some(j) = jobs.iter().find(|j| j.id == outreach_job)
-            && j.state == "done"
-        {
-            out_done = true;
-            break;
-        }
-    }
-    assert!(out_done, "outreach job should complete");
+    wait_for_completed_job(&core.storage, &outreach_job).await;
 
     // Verify conversation was created with message and searchable in FTS
     let convs = core.storage.list_conversations().unwrap();

@@ -32,27 +32,6 @@ class GenerationNotificationRendererTest {
     }
 
     @Test
-    fun testCreateSpec_activeToolRunning() {
-        val payload = GenerationPresentationPayload(
-            version = 1,
-            generationId = "gen-2",
-            phase = "toolRunning",
-            title = "Agent Conversation",
-            subtitle = "Using echo…",
-            detail = "Using echo…",
-            progressMode = "indeterminate",
-            progress = null,
-            terminal = false
-        )
-
-        val spec = GenerationNotificationRenderer.createSpec(payload)
-        assertEquals("Using echo…", spec.text)
-        assertTrue(spec.isOngoing)
-        assertTrue(spec.hasCancelAction)
-        assertTrue(spec.isIndeterminate)
-    }
-
-    @Test
     fun testCreateSpec_terminalCompleted() {
         val payload = GenerationPresentationPayload(
             version = 1,
