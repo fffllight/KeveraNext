@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::settings::ProviderPreset;
 use crate::{
     error::CoreError,
-    generation::{CoreInner, build_provider_from_profile},
+    generation::CoreInner,
     logging::logged_provider,
     provider::{
         CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole,
@@ -126,8 +126,20 @@ pub(crate) fn resolve_provider(
                 .storage
                 .get_provider_profile(profile_id)?
                 .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
-            let (provider, summary) =
-                build_provider_from_profile(&profile, &api_key, Arc::clone(&core.logs))?;
+            let (provider, summary) = core.build_saved_model(&profile.id, &api_key, &{
+                let lock = core
+                    .moments_headers
+                    .lock()
+                    .map_err(|_| CoreError::internal("Moments header lock poisoned."))?;
+                lock.as_ref()
+                    .filter(|record| {
+                        record.model_id == profile.id
+                            && record.kind == profile.kind
+                            && record.base_url == profile.base_url
+                    })
+                    .map(|record| record.headers.clone())
+                    .unwrap_or_default()
+            })?;
             return Ok((provider, summary.model));
         }
 

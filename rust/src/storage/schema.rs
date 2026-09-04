@@ -756,21 +756,6 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
             value_json TEXT NOT NULL,
             updated_at_ms INTEGER NOT NULL
           );
-          CREATE TABLE IF NOT EXISTS provider_profiles (
-            id TEXT PRIMARY KEY,
-            display_name TEXT NOT NULL,
-            kind TEXT NOT NULL CHECK(kind IN ('openai_compatible','gemini')),
-            base_url TEXT NOT NULL DEFAULT '',
-            model TEXT NOT NULL DEFAULT '',
-            allow_insecure_http INTEGER NOT NULL DEFAULT 0,
-            context_window_tokens INTEGER,
-            response_reserve_tokens INTEGER,
-            position INTEGER NOT NULL DEFAULT 0,
-            created_at_ms INTEGER NOT NULL,
-            updated_at_ms INTEGER NOT NULL,
-            reasoning_effort TEXT NULL,
-            use_responses_api INTEGER NOT NULL DEFAULT 0
-          );
           CREATE TABLE IF NOT EXISTS mcp_servers (
             id TEXT PRIMARY KEY,
             display_name TEXT NOT NULL,
@@ -813,24 +798,7 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
            ON moment_attachments(asset_id);",
     )?;
 
-    let mut profile_stmt = connection.prepare("PRAGMA table_info(provider_profiles)")?;
-    let profile_cols = profile_stmt
-        .query_map([], |row| row.get::<_, String>(1))?
-        .collect::<Result<HashSet<String>, _>>()?;
-    drop(profile_stmt);
-
-    if !profile_cols.contains("reasoning_effort") {
-        connection.execute(
-            "ALTER TABLE provider_profiles ADD COLUMN reasoning_effort TEXT NULL",
-            [],
-        )?;
-    }
-    if !profile_cols.contains("use_responses_api") {
-        connection.execute(
-            "ALTER TABLE provider_profiles ADD COLUMN use_responses_api INTEGER NOT NULL DEFAULT 0",
-            [],
-        )?;
-    }
+    super::provider_profiles::migrate(connection)?;
 
     let mut mcp_stmt = connection.prepare("PRAGMA table_info(mcp_config)")?;
     let mcp_exists = mcp_stmt.exists([])?;

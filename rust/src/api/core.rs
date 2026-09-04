@@ -637,6 +637,7 @@ fn validate_moment_provider_preset(preset: &ProviderPreset) -> Result<(), CoreEr
     let kind = match preset.kind.as_str() {
         "openai_compatible" => ProviderKindView::OpenAiCompatible,
         "gemini" => ProviderKindView::Gemini,
+        "claude" => ProviderKindView::Claude,
         other => {
             return Err(CoreError::invalid_input(format!(
                 "Unknown provider preset kind: {other}"
@@ -996,7 +997,7 @@ impl From<SceneStateSettingsView> for crate::scene_state::SceneStateSettings {
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct KeveraCore {
-    inner: Arc<CoreInner>,
+    pub(crate) inner: Arc<CoreInner>,
     moment_runner: Arc<MomentRunner>,
 }
 
@@ -1655,16 +1656,22 @@ impl KeveraCore {
     pub fn list_provider_profiles(&self) -> Result<Vec<ProviderProfileView>, CoreError> {
         let rows = self.inner.storage.list_provider_profiles()?;
         let active_id = self.inner.storage.get_active_provider_profile_id()?;
-        Ok(rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 let is_active = active_id.as_deref() == Some(&row.id);
                 let kind = match row.kind.as_str() {
                     "openai_compatible" => ProviderKindView::OpenAiCompatible,
                     "gemini" => ProviderKindView::Gemini,
+                    "claude" => ProviderKindView::Claude,
                     _ => ProviderKindView::Unconfigured,
                 };
-                ProviderProfileView {
+                let conn = self.inner.storage.lock()?;
+                let metadata = crate::api::providers::model(&conn, &row.id)?;
+                let supplier = crate::api::providers::supplier(&conn, &metadata.provider_id)?;
+                Ok(ProviderProfileView {
+                    provider_id: Some(metadata.provider_id),
+                    provider_name: Some(supplier.config.display_name),
+                    favorite: Some(metadata.config.favorite),
                     id: row.id,
                     display_name: row.display_name,
                     kind,
@@ -1679,9 +1686,9 @@ impl KeveraCore {
                     updated_at_ms: row.updated_at_ms,
                     reasoning_effort: row.reasoning_effort,
                     use_responses_api: row.use_responses_api,
-                }
+                })
             })
-            .collect())
+            .collect()
     }
 
     pub fn create_provider_profile(
@@ -1691,6 +1698,7 @@ impl KeveraCore {
         let kind_str = match input.kind {
             ProviderKindView::OpenAiCompatible => "openai_compatible",
             ProviderKindView::Gemini => "gemini",
+            ProviderKindView::Claude => "claude",
             ProviderKindView::Unconfigured => {
                 return Err(CoreError::invalid_input(
                     "Select a provider type before saving a profile.",
@@ -1761,6 +1769,9 @@ impl KeveraCore {
         self.inner.storage.insert_provider_profile(&row)?;
         let active_id = self.inner.storage.get_active_provider_profile_id()?;
         Ok(ProviderProfileView {
+            provider_id: Some(id.clone()),
+            provider_name: Some(row.display_name.clone()),
+            favorite: Some(false),
             id,
             display_name: row.display_name,
             kind: input.kind,
@@ -1778,14 +1789,29 @@ impl KeveraCore {
         })
     }
 
+    #[cfg(test)]
     pub fn update_provider_profile(
         &self,
         id: String,
         input: ProviderProfileInput,
     ) -> Result<ProviderProfileView, CoreError> {
+        let _reservation = self.inner.reserve_provider_mutation()?;
+        {
+            let conn = self.inner.storage.lock()?;
+            let target = crate::api::providers::model(&conn, &id)?;
+            if let Some(active) =
+                crate::storage::provider_profiles::get_active_provider_profile_id(&conn)?
+                && crate::api::providers::model(&conn, &active)?.provider_id == target.provider_id
+            {
+                return Err(CoreError::invalid_input(
+                    "Use the model editor to update an active provider.",
+                ));
+            }
+        }
         let kind_str = match input.kind {
             ProviderKindView::OpenAiCompatible => "openai_compatible",
             ProviderKindView::Gemini => "gemini",
+            ProviderKindView::Claude => "claude",
             ProviderKindView::Unconfigured => {
                 return Err(CoreError::invalid_input(
                     "Select a provider type before saving a profile.",
@@ -1860,6 +1886,9 @@ impl KeveraCore {
         self.inner.storage.update_provider_profile(&row)?;
         let active_id = self.inner.storage.get_active_provider_profile_id()?;
         Ok(ProviderProfileView {
+            provider_id: Some(id.clone()),
+            provider_name: Some(row.display_name.clone()),
+            favorite: Some(false),
             id,
             display_name: row.display_name,
             kind: input.kind,
@@ -1875,50 +1904,6 @@ impl KeveraCore {
             reasoning_effort: row.reasoning_effort,
             use_responses_api: row.use_responses_api,
         })
-    }
-
-    pub fn delete_provider_profile(
-        &self,
-        id: String,
-    ) -> Result<Vec<ProviderProfileView>, CoreError> {
-        self.inner.delete_provider_profile(&id)?;
-        self.list_provider_profiles()
-    }
-
-    pub async fn activate_provider_profile(
-        &self,
-        id: String,
-        api_key: String,
-    ) -> Result<ProviderSummaryView, CoreError> {
-        self.inner
-            .activate_provider_profile(&id, &api_key)
-            .map(Into::into)
-    }
-
-    pub async fn test_provider_profile(
-        &self,
-        input: ProviderProfileInput,
-        api_key: Option<String>,
-    ) -> ProviderTestResult {
-        let kind_str = match input.kind {
-            ProviderKindView::OpenAiCompatible => "openai_compatible",
-            ProviderKindView::Gemini => "gemini",
-            ProviderKindView::Unconfigured => "unconfigured",
-        };
-        let (ok, latency_ms, message) = crate::provider::test_connection(
-            kind_str,
-            &input.base_url,
-            &input.model,
-            input.allow_insecure_http,
-            api_key.as_deref(),
-            input.use_responses_api,
-        )
-        .await;
-        ProviderTestResult {
-            ok,
-            latency_ms,
-            message,
-        }
     }
 
     pub async fn list_mcp_servers(&self) -> Vec<McpServerView> {
@@ -2696,7 +2681,7 @@ impl KeveraCore {
             .and_then(|preset| preset.profile_id.as_deref())
         {
             let exists: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM provider_profiles WHERE id = ?1)",
+                "SELECT EXISTS(SELECT 1 FROM provider_models WHERE id = ?1)",
                 [profile_id],
                 |row| row.get(0),
             )?;
@@ -2888,6 +2873,7 @@ pub enum ProviderKindView {
     Unconfigured,
     OpenAiCompatible,
     Gemini,
+    Claude,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2899,6 +2885,9 @@ pub struct ProviderSummaryView {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderProfileView {
+    pub provider_id: Option<String>,
+    pub provider_name: Option<String>,
+    pub favorite: Option<bool>,
     pub id: String,
     pub display_name: String,
     pub kind: ProviderKindView,
@@ -3014,7 +3003,10 @@ impl From<ProviderSummary> for ProviderSummaryView {
             kind: match value.kind {
                 ProviderKind::Unconfigured => ProviderKindView::Unconfigured,
                 ProviderKind::OpenAiCompatible => ProviderKindView::OpenAiCompatible,
-                ProviderKind::Gemini => ProviderKindView::Gemini,
+                ProviderKind::Gemini | ProviderKind::GeminiGenerateContent => {
+                    ProviderKindView::Gemini
+                }
+                ProviderKind::Claude => ProviderKindView::Claude,
             },
             base_url: value.base_url,
             model: value.model,
@@ -3568,9 +3560,7 @@ mod tests {
         )
         .unwrap();
 
-        let error = core
-            .delete_provider_profile(profile.id.clone())
-            .unwrap_err();
+        let error = core.delete_models(vec![profile.id.clone()]).unwrap_err();
 
         assert_eq!(error.kind, crate::error::CoreErrorKind::InvalidInput);
         assert!(

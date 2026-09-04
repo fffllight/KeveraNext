@@ -2,6 +2,24 @@
 
 Repository: <https://github.com/fffllight/KeveraNext>
 
+## Provider/model management update
+
+Provider connections now own multiple independently configured models. The manager
+supports discovery, manual entry, editing/duplication, ordering, favorites, search,
+batch deletion and cancellable sequential connection tests. Chat and Moments resolve
+model selection through Rust; keys and custom request headers stay in secure storage.
+
+Available model protocols are OpenAI Chat Completions/Responses, Gemini
+Interactions/generateContent, and Claude Messages. Provider/model JSON request
+overrides are applied inside Rust adapters. Existing Next profiles migrate
+transactionally with their IDs and credential bindings preserved. See the current
+provider section in `docs/architecture.md`; Phase 21/22 entries below record their
+original implementation, whose combined table and editor have now been replaced.
+
+This update does not add proxy configuration, account balances, multiple-key
+rotation, OAuth, Vertex AI, provider sharing/groups, or provider-hosted tools.
+Deterministic tests do not constitute real-endpoint or HyperOS-device acceptance.
+
 ## Current milestone
 
 Documentation baseline: `main` at `b658f85` (2026-09-05).

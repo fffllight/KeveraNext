@@ -137,6 +137,8 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
           final match = profiles.where((p) {
             final kindStr = p.kind == ProviderKindView.openAiCompatible
                 ? 'openai_compatible'
+                : p.kind == ProviderKindView.claude
+                ? 'claude'
                 : 'gemini';
             return p.model == preset.model && kindStr == preset.kind;
           }).firstOrNull;
@@ -242,7 +244,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
         }
         final apiKey =
             await secureStore.readApiKey(
-              profile.id,
+              profile.providerId ?? profile.id,
               target: ProviderProfileCredentialStore.profileCredentialTarget(
                 profile.kind,
                 profile.baseUrl,
@@ -253,6 +255,8 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
 
         final kindStr = profile.kind == ProviderKindView.openAiCompatible
             ? 'openai_compatible'
+            : profile.kind == ProviderKindView.claude
+            ? 'claude'
             : 'gemini';
 
         nextCredentialTarget =
@@ -329,6 +333,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
         }
         rethrow;
       }
+      await secureStore.refreshMomentsCredentials(widget.repository.core);
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('设置已保存')));

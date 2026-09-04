@@ -5162,3 +5162,150 @@ fn restore_logging_settings_consistency() {
         "Runtime logging settings must match the restored database"
     );
 }
+
+#[tokio::test]
+async fn native_protocols_complete_image_tool_roundtrips_and_persist_signed_continuations() {
+    use crate::api::providers::{ModelInput, RequestHeader, SupplierInput};
+    use serde_json::json;
+    for claude in [true, false] {
+        let (directory, core, conversation) = test_core();
+        let events = if claude {
+            vec![
+                json!({"type":"message_start","message":{"usage":{"input_tokens":10}}}),
+                json!({"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":"signed-thought"}}),
+                json!({"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Checking image"}}),
+                json!({"type":"content_block_stop","index":0}),
+                json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call-native","name":"echo","input":{"text":"echoed"}}}),
+                json!({"type":"content_block_stop","index":1}),
+                json!({"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":10}}),
+                json!({"type":"message_stop"}),
+            ]
+        } else {
+            vec![
+                json!({"candidates":[{"content":{"parts":[{"text":"Checking image","thought":true,"thoughtSignature":"signed-thought"},{"functionCall":{"id":"call-native","name":"echo","args":{"text":"echoed"}},"thoughtSignature":"signed-call"}]},"finishReason":"STOP"}]}),
+            ]
+        };
+        let final_events = if claude {
+            vec![
+                json!({"type":"message_start","message":{"usage":{"input_tokens":20}}}),
+                json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":"done"}}),
+                json!({"type":"content_block_stop","index":0}),
+                json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}),
+                json!({"type":"message_stop"}),
+            ]
+        } else {
+            vec![
+                json!({"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}),
+            ]
+        };
+        let responses = [events, final_events]
+            .into_iter()
+            .map(|events| TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: events
+                    .into_iter()
+                    .map(|event| (Duration::ZERO, format!("data: {event}\n\n").into_bytes()))
+                    .collect(),
+            })
+            .collect();
+        let mut server = sequence_test_server(responses).await;
+        let protocol = if claude {
+            "claude_messages"
+        } else {
+            "gemini_generate_content"
+        };
+        let supplier = SupplierInput {
+            display_name: "Native".into(),
+            kind: if claude { "claude" } else { "gemini" }.into(),
+            base_url: server.base_url.clone(),
+            allow_insecure_http: true,
+            custom_body: r#"{"custom_option":{"a":1,"b":2}}"#.into(),
+        };
+        let model = ModelInput {
+            display_name: "Alias".into(),
+            model: "upstream".into(),
+            protocol: protocol.into(),
+            context_window_tokens: None,
+            response_reserve_tokens: None,
+            reasoning_effort: None,
+            custom_body: r#"{"custom_option":{"a":3}}"#.into(),
+            vision: Some(true),
+            tools: Some(true),
+            reasoning: Some(true),
+            favorite: false,
+        };
+        let options = crate::api::providers::options(
+            &supplier,
+            &model,
+            &[
+                RequestHeader {
+                    name: "X-Test".into(),
+                    value: "provider".into(),
+                },
+                RequestHeader {
+                    name: "x-test".into(),
+                    value: "model".into(),
+                },
+            ],
+        )
+        .unwrap();
+        *core.provider.lock().unwrap() = ActiveProvider {
+            instance: crate::provider::catalog::build(&supplier, &model, "test-key", options)
+                .unwrap(),
+            summary: ProviderSummary {
+                kind: if claude {
+                    ProviderKind::Claude
+                } else {
+                    ProviderKind::GeminiGenerateContent
+                },
+                base_url: Some(server.base_url.clone()),
+                model: "upstream".into(),
+            },
+        };
+        let image = directory.path().join("native.png");
+        std::fs::write(&image, crate::asset::tests::MIN_PNG).unwrap();
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation = core
+            .start_generation(
+                conversation.clone(),
+                "Use echo and inspect the image".into(),
+                vec![image.to_str().unwrap().into()],
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::Completed { .. } => break,
+                GenerationEvent::Failed { error, .. } => panic!("{protocol} failed: {error:?}"),
+                _ => (),
+            }
+        }
+        let first = server.requests.recv().await.unwrap();
+        assert!(first.contains("x-test: model"));
+        let first = request_json(&first);
+        assert_eq!(first["custom_option"], json!({"a":3,"b":2}));
+        assert!(
+            first
+                .to_string()
+                .contains(if claude { "image/png" } else { "inlineData" })
+        );
+        let second = request_json(&server.requests.recv().await.unwrap()).to_string();
+        assert!(second.contains("signed-thought"));
+        assert!(second.contains("call-native"));
+        assert!(second.contains("echoed"));
+        assert_eq!(
+            core.storage.load_tool_runs(&generation).unwrap()[0].status,
+            ToolRunStatus::Completed
+        );
+        drop(core);
+        let reopened = Storage::open(directory.path()).unwrap();
+        let continuations = reopened
+            .load_provider_continuations(&conversation, protocol)
+            .unwrap();
+        assert_eq!(continuations.len(), 1);
+        assert!(continuations[0].payload.contains("signed-thought"));
+        assert!(continuations[0].payload.contains("done"));
+    }
+}

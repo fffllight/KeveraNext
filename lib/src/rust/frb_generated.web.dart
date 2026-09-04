@@ -8,6 +8,7 @@
 
 import 'api/core.dart';
 import 'api/logging.dart';
+import 'api/providers.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -118,6 +119,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   McpServerInput dco_decode_box_autoadd_mcp_server_input(dynamic raw);
 
   @protected
+  ModelInput dco_decode_box_autoadd_model_input(dynamic raw);
+
+  @protected
   PersonaView dco_decode_box_autoadd_persona_view(dynamic raw);
 
   @protected
@@ -146,6 +150,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SceneStateSnapshotView dco_decode_box_autoadd_scene_state_snapshot_view(
     dynamic raw,
   );
+
+  @protected
+  SupplierInput dco_decode_box_autoadd_supplier_input(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -178,6 +185,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CustomVariableView dco_decode_custom_variable_view(dynamic raw);
+
+  @protected
+  DiscoveredModel dco_decode_discovered_model(dynamic raw);
 
   @protected
   DisplaySettings dco_decode_display_settings(dynamic raw);
@@ -249,6 +259,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CustomVariableView> dco_decode_list_custom_variable_view(dynamic raw);
 
   @protected
+  List<DiscoveredModel> dco_decode_list_discovered_model(dynamic raw);
+
+  @protected
   List<ExampleDialogueTurnInput> dco_decode_list_example_dialogue_turn_input(
     dynamic raw,
   );
@@ -272,6 +285,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MessageView> dco_decode_list_message_view(dynamic raw);
+
+  @protected
+  List<ModelView> dco_decode_list_model_view(dynamic raw);
 
   @protected
   List<MomentAuthorView> dco_decode_list_moment_author_view(dynamic raw);
@@ -319,12 +335,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ProviderProfileView> dco_decode_list_provider_profile_view(dynamic raw);
 
   @protected
+  List<RequestHeader> dco_decode_list_request_header(dynamic raw);
+
+  @protected
   List<SceneStateChangeView> dco_decode_list_scene_state_change_view(
     dynamic raw,
   );
 
   @protected
   List<SearchResultView> dco_decode_list_search_result_view(dynamic raw);
+
+  @protected
+  List<SupplierView> dco_decode_list_supplier_view(dynamic raw);
 
   @protected
   List<SwipeGroupView> dco_decode_list_swipe_group_view(dynamic raw);
@@ -367,6 +389,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MessageView dco_decode_message_view(dynamic raw);
+
+  @protected
+  ModelInput dco_decode_model_input(dynamic raw);
+
+  @protected
+  ModelView dco_decode_model_view(dynamic raw);
 
   @protected
   MomentAuthorView dco_decode_moment_author_view(dynamic raw);
@@ -505,6 +533,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProviderTestResult dco_decode_provider_test_result(dynamic raw);
 
   @protected
+  RequestHeader dco_decode_request_header(dynamic raw);
+
+  @protected
   ScanReportView dco_decode_scan_report_view(dynamic raw);
 
   @protected
@@ -527,6 +558,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchResultView dco_decode_search_result_view(dynamic raw);
+
+  @protected
+  SupplierInput dco_decode_supplier_input(dynamic raw);
+
+  @protected
+  SupplierView dco_decode_supplier_view(dynamic raw);
 
   @protected
   SwipeGroupView dco_decode_swipe_group_view(dynamic raw);
@@ -652,6 +689,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ModelInput sse_decode_box_autoadd_model_input(SseDeserializer deserializer);
+
+  @protected
   PersonaView sse_decode_box_autoadd_persona_view(SseDeserializer deserializer);
 
   @protected
@@ -686,6 +726,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SceneStateSnapshotView sse_decode_box_autoadd_scene_state_snapshot_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SupplierInput sse_decode_box_autoadd_supplier_input(
     SseDeserializer deserializer,
   );
 
@@ -726,6 +771,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CustomVariableView sse_decode_custom_variable_view(
     SseDeserializer deserializer,
   );
+
+  @protected
+  DiscoveredModel sse_decode_discovered_model(SseDeserializer deserializer);
 
   @protected
   DisplaySettings sse_decode_display_settings(SseDeserializer deserializer);
@@ -819,6 +867,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<DiscoveredModel> sse_decode_list_discovered_model(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ExampleDialogueTurnInput> sse_decode_list_example_dialogue_turn_input(
     SseDeserializer deserializer,
   );
@@ -848,6 +901,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MessageView> sse_decode_list_message_view(SseDeserializer deserializer);
+
+  @protected
+  List<ModelView> sse_decode_list_model_view(SseDeserializer deserializer);
 
   @protected
   List<MomentAuthorView> sse_decode_list_moment_author_view(
@@ -909,12 +965,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<RequestHeader> sse_decode_list_request_header(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SceneStateChangeView> sse_decode_list_scene_state_change_view(
     SseDeserializer deserializer,
   );
 
   @protected
   List<SearchResultView> sse_decode_list_search_result_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SupplierView> sse_decode_list_supplier_view(
     SseDeserializer deserializer,
   );
 
@@ -971,6 +1037,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MessageView sse_decode_message_view(SseDeserializer deserializer);
+
+  @protected
+  ModelInput sse_decode_model_input(SseDeserializer deserializer);
+
+  @protected
+  ModelView sse_decode_model_view(SseDeserializer deserializer);
 
   @protected
   MomentAuthorView sse_decode_moment_author_view(SseDeserializer deserializer);
@@ -1155,6 +1227,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RequestHeader sse_decode_request_header(SseDeserializer deserializer);
+
+  @protected
   ScanReportView sse_decode_scan_report_view(SseDeserializer deserializer);
 
   @protected
@@ -1185,6 +1260,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchResultView sse_decode_search_result_view(SseDeserializer deserializer);
+
+  @protected
+  SupplierInput sse_decode_supplier_input(SseDeserializer deserializer);
+
+  @protected
+  SupplierView sse_decode_supplier_view(SseDeserializer deserializer);
 
   @protected
   SwipeGroupView sse_decode_swipe_group_view(SseDeserializer deserializer);
@@ -1343,6 +1424,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_model_input(
+    ModelInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_persona_view(
     PersonaView self,
     SseSerializer serializer,
@@ -1391,6 +1478,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_supplier_input(
+    SupplierInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
@@ -1432,6 +1525,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_custom_variable_view(
     CustomVariableView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_discovered_model(
+    DiscoveredModel self,
     SseSerializer serializer,
   );
 
@@ -1550,6 +1649,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_discovered_model(
+    List<DiscoveredModel> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_example_dialogue_turn_input(
     List<ExampleDialogueTurnInput> self,
     SseSerializer serializer,
@@ -1588,6 +1693,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_message_view(
     List<MessageView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_model_view(
+    List<ModelView> self,
     SseSerializer serializer,
   );
 
@@ -1667,6 +1778,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_request_header(
+    List<RequestHeader> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_scene_state_change_view(
     List<SceneStateChangeView> self,
     SseSerializer serializer,
@@ -1675,6 +1792,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_search_result_view(
     List<SearchResultView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_supplier_view(
+    List<SupplierView> self,
     SseSerializer serializer,
   );
 
@@ -1749,6 +1872,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_message_view(MessageView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_model_input(ModelInput self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_model_view(ModelView self, SseSerializer serializer);
 
   @protected
   void sse_encode_moment_author_view(
@@ -1982,6 +2111,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_request_header(RequestHeader self, SseSerializer serializer);
+
+  @protected
   void sse_encode_scan_report_view(
     ScanReportView self,
     SseSerializer serializer,
@@ -2028,6 +2160,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SearchResultView self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_supplier_input(SupplierInput self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_supplier_view(SupplierView self, SseSerializer serializer);
 
   @protected
   void sse_encode_swipe_group_view(

@@ -3,7 +3,7 @@ import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 /// Lightweight runtime bottom sheet for switching active model provider profile in 1 tap.
-class ModelQuickSwitchSheet extends StatelessWidget {
+class ModelQuickSwitchSheet extends StatefulWidget {
   const ModelQuickSwitchSheet({
     required this.profiles,
     required this.activeProfile,
@@ -44,6 +44,12 @@ class ModelQuickSwitchSheet extends StatelessWidget {
     );
   }
 
+  @override
+  State<ModelQuickSwitchSheet> createState() => _ModelQuickSwitchSheetState();
+}
+
+class _ModelQuickSwitchSheetState extends State<ModelQuickSwitchSheet> {
+  String _query = '';
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
@@ -94,17 +100,34 @@ class ModelQuickSwitchSheet extends StatelessWidget {
                 ),
                 SizedBox(height: tokens.spacing.sm),
                 const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: TextField(
+                    decoration: const InputDecoration(
+                      labelText: 'Search models',
+                      prefixIcon: Icon(Icons.search),
+                    ),
+                    onChanged: (value) => setState(() {
+                      _query = value;
+                    }),
+                  ),
+                ),
                 Flexible(
                   child: ListView(
                     shrinkWrap: true,
                     children: [
-                      for (final profile in profiles) ...[
+                      for (final profile in widget.profiles.where(
+                        (p) =>
+                            '${p.providerName ?? ''} ${p.displayName} ${p.model}'
+                                .toLowerCase()
+                                .contains(_query.toLowerCase()),
+                      )) ...[
                         ListTile(
                           leading: Icon(
-                            activeProfile?.id == profile.id
+                            widget.activeProfile?.id == profile.id
                                 ? Icons.radio_button_checked
                                 : Icons.radio_button_unchecked,
-                            color: activeProfile?.id == profile.id
+                            color: widget.activeProfile?.id == profile.id
                                 ? colors.accent
                                 : colors.textSecondary,
                           ),
@@ -118,14 +141,14 @@ class ModelQuickSwitchSheet extends StatelessWidget {
                             ),
                           ),
                           subtitle: Text(
-                            '${profile.model}${profile.reasoningEffort != null ? ' · ${profile.reasoningEffort}' : ''}',
+                            '${profile.favorite == true ? '★ ' : ''}${profile.providerName == null ? '' : '${profile.providerName} · '}${profile.model}${profile.reasoningEffort != null ? ' · ${profile.reasoningEffort}' : ''}',
                             style: tokens.typography.caption.copyWith(
                               color: colors.textSecondary,
                             ),
                           ),
                           onTap: () {
                             Navigator.pop(context);
-                            onSelectProfile(profile);
+                            widget.onSelectProfile(profile);
                           },
                         ),
                       ],
@@ -140,10 +163,10 @@ class ModelQuickSwitchSheet extends StatelessWidget {
                   ),
                   child: TextButton.icon(
                     icon: const Icon(Icons.settings_outlined, size: 18),
-                    label: const Text('Manage Provider Profiles'),
+                    label: const Text('Manage Providers'),
                     onPressed: () {
                       Navigator.pop(context);
-                      onManageProfiles();
+                      widget.onManageProfiles();
                     },
                   ),
                 ),

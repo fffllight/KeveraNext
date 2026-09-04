@@ -27,6 +27,7 @@ pub(crate) struct OpenAiCompatibleConfig {
 }
 
 pub(crate) struct OpenAiCompatibleProvider {
+    options: super::request_options::RequestOptions,
     client: Client,
     endpoint: Url,
     api_key: String,
@@ -35,6 +36,11 @@ pub(crate) struct OpenAiCompatibleProvider {
 }
 
 impl OpenAiCompatibleProvider {
+    pub(crate) fn with_options(mut self, options: super::request_options::RequestOptions) -> Self {
+        self.options = options;
+        self
+    }
+
     pub(crate) fn new(config: OpenAiCompatibleConfig) -> Result<Self, CoreError> {
         let base_url = config.base_url.trim().trim_end_matches('/');
         let api_key = config.api_key.trim();
@@ -79,6 +85,7 @@ impl OpenAiCompatibleProvider {
         })?;
         let client = build_http_client()?;
         Ok(Self {
+            options: Default::default(),
             client,
             endpoint,
             api_key: api_key.to_owned(),
@@ -90,11 +97,19 @@ impl OpenAiCompatibleProvider {
 
 impl Provider for OpenAiCompatibleProvider {
     fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+        if let Err(error) = self.options.validate_request(&request) {
+            return Box::pin(async move { Err(error) });
+        }
+        let headers = self.options.headers.clone();
         let client = self.client.clone();
         let endpoint = self.endpoint.clone();
         let api_key = self.api_key.clone();
         let cancellation = request.cancellation.clone();
         let body = match build_request(&self.model, self.reasoning_effort, request) {
+            Ok(body) => body,
+            Err(error) => return Box::pin(async move { Err(error) }),
+        };
+        let body = match self.options.apply(body) {
             Ok(body) => body,
             Err(error) => return Box::pin(async move { Err(error) }),
         };
@@ -107,6 +122,7 @@ impl Provider for OpenAiCompatibleProvider {
             let endpoint_host = endpoint.host_str().unwrap_or("unknown").to_owned();
             let response = client
                 .post(endpoint)
+                .headers(headers.clone())
                 .bearer_auth(api_key)
                 .header(header::ACCEPT, "text/event-stream")
                 .json(&body)
@@ -116,9 +132,15 @@ impl Provider for OpenAiCompatibleProvider {
             let status = response.status();
             tracing::debug!(provider = "openai_compatible", %endpoint_host, %status, "provider response");
             if !status.is_success() {
-                return Err(decode_http_error(response).await);
+                return Err(super::request_options::redact_error(
+                    &headers,
+                    decode_http_error(response).await,
+                ));
             }
-            Ok(decode_stream(response.bytes_stream()) as ProviderStream)
+            Ok(Box::pin(
+                decode_stream(response.bytes_stream())
+                    .map(move |event| super::request_options::redact_event(&headers, event)),
+            ) as ProviderStream)
         })
     }
 }

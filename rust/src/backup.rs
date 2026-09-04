@@ -169,7 +169,7 @@ pub fn create_sqlite_snapshot(
     // the live database untouched, but never copy those values into an archive
     // whose manifest promises that secrets are excluded.
     dest_conn.execute_batch("PRAGMA journal_mode = DELETE;")?;
-    let mut profiles = dest_conn.prepare("SELECT id, base_url FROM provider_profiles")?;
+    let mut profiles = dest_conn.prepare("SELECT id, base_url FROM providers")?;
     let provider_rows = profiles
         .query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -195,7 +195,7 @@ pub fn create_sqlite_snapshot(
     for (id, base_url) in provider_rows {
         if let Some(sanitized) = sanitize_persisted_url_for_backup(&base_url)? {
             transaction.execute(
-                "UPDATE provider_profiles SET base_url = ?2 WHERE id = ?1",
+                "UPDATE providers SET base_url = ?2 WHERE id = ?1",
                 rusqlite::params![id, sanitized],
             )?;
         }
@@ -1098,10 +1098,10 @@ mod tests {
             let connection = storage.lock().unwrap();
             connection
                 .execute(
-                    "INSERT INTO provider_profiles(
-                       id, display_name, kind, base_url, model, allow_insecure_http,
-                       position, created_at_ms, updated_at_ms, use_responses_api
-                     ) VALUES ('legacy', 'Legacy', 'openai_compatible', ?1, 'model', 0, 0, 0, 0, 0)",
+                    "INSERT INTO providers(
+                       id, display_name, kind, base_url, allow_insecure_http,
+                       position, created_at_ms, updated_at_ms
+                     ) VALUES ('legacy', 'Legacy', 'openai_compatible', ?1, 0, 0, 0, 0)",
                     [live_provider_url],
                 )
                 .unwrap();
@@ -1132,7 +1132,7 @@ mod tests {
             create_sqlite_snapshot(&connection, &snapshot).unwrap();
             let still_live: String = connection
                 .query_row(
-                    "SELECT base_url FROM provider_profiles WHERE id = 'legacy'",
+                    "SELECT base_url FROM providers WHERE id = 'legacy'",
                     [],
                     |row| row.get(0),
                 )
@@ -1159,7 +1159,7 @@ mod tests {
         let snapshot_connection = rusqlite::Connection::open(snapshot).unwrap();
         let sanitized_provider: String = snapshot_connection
             .query_row(
-                "SELECT base_url FROM provider_profiles WHERE id = 'legacy'",
+                "SELECT base_url FROM providers WHERE id = 'legacy'",
                 [],
                 |row| row.get(0),
             )

@@ -282,29 +282,70 @@ the certificate chain and hostname. This avoids relying on the Android
 platform verifier's OCSP behavior for short-lived certificates; certificate
 verification is never disabled.
 
-### Multi-Provider profiles and credential separation (Phase 21)
+### Providers, models, and credential separation
 
-```text
-ProviderProfile (id, display_name, kind, base_url, model, allow_insecure_http, budget, reasoning_effort, use_responses_api, position)
-  -> SQLite provider_profiles table
-  -> active pointer in business_settings (active_provider_profile_id)
-  -> API keys strictly in FlutterSecureStorage (profile.<id>.api_key)
-  -> KeveraCore.activateProviderProfile(id, api_key)
-  -> atomic PromptBudget update + Provider selection (OpenAiCompatible, OpenAiResponses, or GeminiInteractions)
-```
+Rust owns two normalized tables: `providers` stores connection settings and
+provider request defaults; `provider_models` stores a stable local model ID,
+upstream ID, display name, protocol, capabilities, token budget, request overrides,
+favorite flag, and order. Multiple local configurations can share an upstream ID.
 
-Provider configuration supports multiple named profiles ordered by `position`:
-- **Persistence separation**: SQLite stores profile configuration (display name, kind `openai_compatible` or `gemini`, base URL, model name, cleartext HTTP allowance, token budgets, `reasoning_effort`, and `use_responses_api`). API keys **never enter SQLite** and are stored exclusively in platform secure storage under key `profile.<profile_id>.api_key`.
-- **Credential identity**: Secure records bind each key to the provider kind and API root. Restoring the same profile ID with another endpoint cannot reuse that key. Unbound per-profile keys from older builds require re-entry; the legacy single-slot migration can bind keys because it retains their original endpoint.
-- **Active profile pointer**: Stored in `business_settings` under key `active_provider_profile_id`. Activating a profile atomically applies its prompt budget (`context_window_tokens`, `response_reserve_tokens`) to Core. If unset on the profile, any active prompt budget is cleared to `None`.
-- **Deletion guard**: Deleting the active provider profile is rejected with `CoreError::invalid_input("Activate another provider before deleting this one.")`.
-- **Unconfigured provider**: Before activation, the runtime rejects generation with an input error. Clearing the selection clears the active profile pointer. Restore clears this pointer in the staged database and resets the runtime to unconfigured; the user must activate a profile again. Mock generation is compiled only for Rust unit tests and has no app entry point.
-- **Legacy migration**: `ProviderProfileCredentialStore.migrateLegacyCredentialsIfPresent` idempotently migrates legacy single-slot credentials to profile rows and securely migrates keys without data loss.
+Opening an older Next database transactionally splits every `provider_profiles`
+row into one provider and one model, retaining its ID for both. The old table is
+removed. The existing active-selection key and Moments `profile_id` continue to
+identify the model with that same ID; no address-based merging occurs. The
+remaining Profile read view is a join, not another persisted configuration.
+Legacy single-slot credential bootstrap still uses the normalized storage path.
+
+The provider manager uses `listSuppliers`/`saveSupplier`, `listModels`/`saveModel`,
+`discoverModels`, `testModel`/`cancelModelTest`, and `activateModel` through FRB.
+Model edits and provider edits reserve the generation mutation boundary. Active
+edits validate and construct the replacement before committing; storage and the
+active runtime are updated while their locks are held. An invalid edit retains
+the prior runtime and budget. Active and Moments-referenced models cannot be
+deleted, and batch deletion is transactional.
+
+API keys remain in secure storage under the provider's original ID. Provider and
+model request headers are separately stored there and bound to provider kind and
+API root. Neither keys nor header values are stored in SQLite or backups. Startup,
+model activation, and Moments settings restoration resolve those bound records.
+HTTP clients do not follow redirects with custom credentials. Restoring a backup
+clears the active selection and preserves endpoint binding checks.
+
+Request bodies must be JSON objects. Adapters merge protocol defaults, provider
+overrides, then model overrides recursively; arrays are replaced. Model/message
+identity, stream mode, tool declarations, and continuation controls cannot be
+overridden. Header names are case-insensitive; authentication and transport headers
+are reserved. Explicitly disabled vision/tool capabilities reject incompatible
+canonical requests before HTTP. Reasoning settings are validated against the
+model's reasoning capability.
+
+Model discovery handles provider pagination and deduplicates upstream IDs without
+changing saved models. Flutter presents the discovered list for selection. Tests
+use the current draft, complete only after a valid terminal event, have a 30-second
+limit, and support cancellation without activating or saving the draft. Batch
+model tests run sequentially. Favorites appear first in the chat model picker;
+search matches supplier name, model alias, and upstream ID.
+
+### Native Claude and Gemini generateContent
+
+Alongside OpenAI Chat Completions, Responses, and Gemini Interactions, the native
+adapter supports Claude Messages and Gemini `streamGenerateContent`. It projects
+canonical text, images and tool results, emits domain events, and leaves execution
+to the existing ToolRuntime. Claude content blocks and Gemini thought signatures
+are retained as opaque continuation payloads, scoped to protocol, upstream model,
+and assistant identity. Replay inserts missing tool results without dropping
+signed blocks. Premature EOF, malformed tool arguments, invalid completion reasons,
+and cancellation never become successful completion.
+
+Protocol references: [Claude streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)
+and [Gemini generateContent](https://ai.google.dev/api/generate-content).
+The adapters do not add provider-hosted search, code execution, or image generation.
 
 ### Provider capability controls (Phase 22)
 
-Phase 22 extends provider profiles while keeping the same canonical Provider
-boundary:
+The Phase 22 controls below now belong to individual models. These notes describe
+the original Interactions/OpenAI behavior; the native protocols above add their
+own wire mappings:
 
 - **Reasoning Effort Domain & Clamping**: Profiles optionally configure `reasoning_effort` (`off | auto | minimal | low | medium | high | xhigh | max`, default `NULL = auto`). The ladder is `minimal < low < medium < high < xhigh < max`. If a model family supports a subset of the ladder, clamping searches upward first for the nearest supported level, then downward.
   - *OpenAI family normalization*: Models like DeepSeek map `off` to `None`; Mimo-v2 maps `off` to `"none"`; Kimi-k3 and Grok map `off` to `"low"`; GPT-5.x/o1/o3/o4 and other families are mapped strictly according to their documented capabilities.

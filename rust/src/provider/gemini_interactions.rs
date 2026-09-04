@@ -31,6 +31,7 @@ pub(crate) struct GeminiInteractionsConfig {
 
 #[derive(Debug)]
 pub(crate) struct GeminiInteractionsProvider {
+    options: super::request_options::RequestOptions,
     client: Client,
     endpoint: Url,
     api_key: String,
@@ -39,6 +40,11 @@ pub(crate) struct GeminiInteractionsProvider {
 }
 
 impl GeminiInteractionsProvider {
+    pub(crate) fn with_options(mut self, options: super::request_options::RequestOptions) -> Self {
+        self.options = options;
+        self
+    }
+
     pub(crate) fn new(config: GeminiInteractionsConfig) -> Result<Self, CoreError> {
         Self::new_with_base_url(config, OFFICIAL_BASE_URL)
     }
@@ -81,6 +87,7 @@ impl GeminiInteractionsProvider {
             CoreError::invalid_input(format!("Could not build Gemini endpoint: {error}"))
         })?;
         Ok(Self {
+            options: Default::default(),
             client: build_http_client()?,
             endpoint,
             api_key: api_key.to_owned(),
@@ -98,6 +105,10 @@ pub fn base64_encoded_len(raw_bytes: usize) -> usize {
 
 impl Provider for GeminiInteractionsProvider {
     fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+        if let Err(error) = self.options.validate_request(&request) {
+            return Box::pin(async move { Err(error) });
+        }
+        let headers = self.options.headers.clone();
         let client = self.client.clone();
         let endpoint = self.endpoint.clone();
         let api_key = self.api_key.clone();
@@ -110,6 +121,10 @@ impl Provider for GeminiInteractionsProvider {
             body,
             response_prefix,
         } = prepared;
+        let body = match self.options.apply(body) {
+            Ok(body) => body,
+            Err(error) => return Box::pin(async move { Err(error) }),
+        };
         Box::pin(async move {
             if let Some(c) = &cancellation
                 && c.is_cancelled()
@@ -119,6 +134,7 @@ impl Provider for GeminiInteractionsProvider {
             let endpoint_host = endpoint.host_str().unwrap_or("unknown").to_owned();
             let response = client
                 .post(endpoint)
+                .headers(headers.clone())
                 .header("x-goog-api-key", api_key)
                 .header(header::ACCEPT, "text/event-stream")
                 .json(&body)
@@ -128,9 +144,15 @@ impl Provider for GeminiInteractionsProvider {
             let status = response.status();
             tracing::debug!(provider = "gemini_interactions", %endpoint_host, %status, "provider response");
             if !status.is_success() {
-                return Err(decode_http_error(response).await);
+                return Err(super::request_options::redact_error(
+                    &headers,
+                    decode_http_error(response).await,
+                ));
             }
-            Ok(decode_stream(response.bytes_stream(), response_prefix) as ProviderStream)
+            Ok(Box::pin(
+                decode_stream(response.bytes_stream(), response_prefix)
+                    .map(move |event| super::request_options::redact_event(&headers, event)),
+            ) as ProviderStream)
         })
     }
 }

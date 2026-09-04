@@ -17,6 +17,7 @@ import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/shell/ke_tab_bar.dart';
 import 'package:kevera_next/shell/kevera_shell_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/providers.dart';
 import 'package:kevera_next/src/rust/api/logging.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
@@ -251,6 +252,12 @@ class SlowLogs implements LoggingDataSource {
 
 class FailingProfilesCore implements KeveraCore {
   bool fail = true;
+  @override
+  Future<List<SupplierView>> listSuppliers() async {
+    if (fail) throw StateError('load failed');
+    return [];
+  }
+
   @override
   Future<List<ProviderProfileView>> listProviderProfiles() async {
     if (fail) throw StateError('Read failed');

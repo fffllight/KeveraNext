@@ -6,6 +6,7 @@ import 'package:kevera_next/chat/widgets/model_quick_switch_sheet.dart';
 import 'package:kevera_next/chat/widgets/prompt_context_quick_switch_sheet.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/providers.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 class FakeQuickSwitchCore implements KeveraCore {
@@ -57,9 +58,43 @@ class FakeQuickSwitchCore implements KeveraCore {
   Future<List<ProviderProfileView>> listProviderProfiles() async => profiles;
 
   @override
-  Future<ProviderSummaryView> activateProviderProfile({
+  Future<List<SupplierView>> listSuppliers() async => [
+    for (final p in profiles)
+      SupplierView(
+        id: p.id,
+        config: SupplierInput(
+          displayName: p.displayName,
+          kind: 'openai_compatible',
+          baseUrl: p.baseUrl,
+          allowInsecureHttp: false,
+          customBody: '{}',
+        ),
+      ),
+  ];
+  @override
+  Future<List<ModelView>> listModels({String? providerId}) async => [
+    for (final p in profiles.where(
+      (p) => providerId == null || p.id == providerId,
+    ))
+      ModelView(
+        id: p.id,
+        providerId: p.id,
+        isActive: p.isActive,
+        config: ModelInput(
+          displayName: p.displayName,
+          model: p.model,
+          protocol: 'openai_compatible',
+          customBody: '{}',
+          favorite: false,
+        ),
+      ),
+  ];
+
+  @override
+  Future<ProviderSummaryView> activateModel({
     required String id,
     required String apiKey,
+    required List<RequestHeader> headers,
   }) async {
     lastActivatedProfileId = id;
     for (var index = 0; index < profiles.length; index++) {
@@ -246,7 +281,7 @@ void main() {
       find.text('Used for upcoming generations across all chats.'),
       findsOneWidget,
     );
-    expect(find.text('Manage Provider Profiles'), findsOneWidget);
+    expect(find.text('Manage Providers'), findsOneWidget);
     expect(find.text('Claude Sonnet'), findsOneWidget);
     expect(find.text('GPT-5 Mini'), findsOneWidget);
     expect(find.text('Mock Provider'), findsNothing);
@@ -273,12 +308,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('claude-3-7-sonnet'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Manage Provider Profiles'));
+    await tester.tap(find.text('Manage Providers'));
     await tester.pumpAndSettle();
     expect(find.text('Mock Provider'), findsNothing);
     expect(find.text('Local Testing'), findsNothing);
 
     await tester.tap(find.text('GPT-5 Mini'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'GPT-5 Mini'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();

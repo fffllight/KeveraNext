@@ -1,0 +1,716 @@
+use super::core::{KeveraCore, ProviderSummaryView, ProviderTestResult};
+use crate::{
+    error::CoreError,
+    provider::request_options::{RequestOptions, merge, parse_body},
+    storage::{now_ms, provider_profiles},
+};
+use rusqlite::{OptionalExtension, params};
+
+#[derive(Clone, Debug)]
+pub struct SupplierInput {
+    pub display_name: String,
+    pub kind: String,
+    pub base_url: String,
+    pub allow_insecure_http: bool,
+    pub custom_body: String,
+}
+#[derive(Clone, Debug)]
+pub struct SupplierView {
+    pub id: String,
+    pub config: SupplierInput,
+}
+#[derive(Clone, Debug)]
+pub struct ModelInput {
+    pub display_name: String,
+    pub model: String,
+    pub protocol: String,
+    pub context_window_tokens: Option<u64>,
+    pub response_reserve_tokens: Option<u64>,
+    pub reasoning_effort: Option<String>,
+    pub custom_body: String,
+    pub vision: Option<bool>,
+    pub tools: Option<bool>,
+    pub reasoning: Option<bool>,
+    pub favorite: bool,
+}
+#[derive(Clone, Debug)]
+pub struct ModelView {
+    pub id: String,
+    pub provider_id: String,
+    pub config: ModelInput,
+    pub is_active: bool,
+}
+#[derive(Clone)]
+pub struct RequestHeader {
+    pub name: String,
+    pub value: String,
+}
+impl std::fmt::Debug for RequestHeader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RequestHeader")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+#[derive(Clone, Debug)]
+pub struct DiscoveredModel {
+    pub id: String,
+    pub display_name: String,
+}
+
+pub(crate) fn supplier(conn: &rusqlite::Connection, id: &str) -> Result<SupplierView, CoreError> {
+    conn.query_row("SELECT id,display_name,kind,base_url,allow_insecure_http,custom_body FROM providers WHERE id=?1", [id], |r| Ok(SupplierView {
+        id:r.get(0)?, config:SupplierInput { display_name:r.get(1)?, kind:r.get(2)?, base_url:r.get(3)?, allow_insecure_http:r.get(4)?,custom_body:r.get(5)? }
+    })).optional()?.ok_or_else(|| CoreError::not_found("Provider not found."))
+}
+
+pub(crate) fn model(conn: &rusqlite::Connection, id: &str) -> Result<ModelView, CoreError> {
+    let active = provider_profiles::get_active_provider_profile_id(conn)?;
+    conn.query_row("SELECT id,provider_id,display_name,model,protocol,context_window_tokens,response_reserve_tokens,reasoning_effort,custom_body,vision,tools,reasoning,favorite FROM provider_models WHERE id=?1", [id], |r| Ok(ModelView {
+        id:r.get(0)?,provider_id:r.get(1)?,is_active:active.as_deref()==Some(id),config: ModelInput {
+            display_name:r.get(2)?,model:r.get(3)?,protocol:r.get(4)?,context_window_tokens: r.get::<_,Option<i64>>(5)?.map(|v|v as u64),response_reserve_tokens: r.get::<_,Option<i64>>(6)?.map(|v|v as u64),reasoning_effort:r.get(7)?,custom_body:r.get(8)?,vision:r.get(9)?,tools:r.get(10)?,reasoning:r.get(11)?,favorite:r.get(12)?
+        }
+    })).optional()?.ok_or_else(|| CoreError::not_found("Model not found."))
+}
+
+pub(crate) fn validate_supplier(input: &SupplierInput) -> Result<(), CoreError> {
+    if input.display_name.trim().is_empty() {
+        return Err(CoreError::invalid_input("Provider name is required."));
+    }
+    if !matches!(
+        input.kind.as_str(),
+        "openai_compatible" | "gemini" | "claude"
+    ) {
+        return Err(CoreError::invalid_input("Unknown provider kind."));
+    }
+    crate::provider::catalog::base_url(input)?;
+    parse_body(&input.custom_body)?;
+    Ok(())
+}
+
+pub(crate) fn validate_model(
+    provider: &SupplierInput,
+    input: &ModelInput,
+) -> Result<(), CoreError> {
+    if input.model.trim().is_empty() || input.display_name.trim().is_empty() {
+        return Err(CoreError::invalid_input(
+            "Model ID and display name are required.",
+        ));
+    }
+    let valid = matches!(
+        (provider.kind.as_str(), input.protocol.as_str()),
+        (
+            "openai_compatible",
+            "openai_compatible" | "openai_responses"
+        ) | ("gemini", "gemini_interactions" | "gemini_generate_content")
+            | ("claude", "claude_messages")
+    );
+    if !valid {
+        return Err(CoreError::invalid_input(
+            "Protocol does not match provider.",
+        ));
+    }
+    if input
+        .context_window_tokens
+        .is_some_and(|v| v > i64::MAX as u64)
+        || input
+            .response_reserve_tokens
+            .is_some_and(|v| v > i64::MAX as u64)
+    {
+        return Err(CoreError::invalid_input(
+            "Token limits exceed the supported range.",
+        ));
+    }
+    match (input.context_window_tokens, input.response_reserve_tokens) {
+        (Some(w), Some(r)) => crate::prompt::budget::PromptBudgetSpec {
+            context_window_tokens: w,
+            response_reserve_tokens: r,
+        }
+        .validate()?,
+        (None, None) => (),
+        _ => {
+            return Err(CoreError::invalid_input(
+                "Set both context window and response reserve, or neither.",
+            ));
+        }
+    }
+    if let Some(effort) = &input.reasoning_effort {
+        if crate::provider::ReasoningEffort::parse(effort).is_none() {
+            return Err(CoreError::invalid_input("Invalid reasoning effort."));
+        }
+        if input.reasoning == Some(false) && effort != "off" {
+            return Err(CoreError::invalid_input(
+                "Enable reasoning capability before setting an effort.",
+            ));
+        }
+    }
+    parse_body(&input.custom_body)?;
+    Ok(())
+}
+
+pub(crate) fn options(
+    provider: &SupplierInput,
+    model: &ModelInput,
+    headers: &[RequestHeader],
+) -> Result<RequestOptions, CoreError> {
+    validate_supplier(provider)?;
+    validate_model(provider, model)?;
+    let mut body = serde_json::Value::Object(parse_body(&provider.custom_body)?);
+    merge(
+        &mut body,
+        serde_json::Value::Object(parse_body(&model.custom_body)?),
+    );
+    if model.reasoning == Some(false)
+        && (["thinking", "reasoning", "reasoning_effort"]
+            .iter()
+            .any(|key| body.get(key).is_some())
+            || body.pointer("/generationConfig/thinkingConfig").is_some()
+            || body.pointer("/generation_config/thinking_level").is_some())
+    {
+        return Err(CoreError::invalid_input(
+            "Enable reasoning capability before adding reasoning overrides.",
+        ));
+    }
+    RequestOptions {
+        body: body.as_object().cloned().unwrap_or_default(),
+        vision: model.vision,
+        tools: model.tools,
+        ..Default::default()
+    }
+    .with_headers(
+        &headers
+            .iter()
+            .map(|h| (h.name.clone(), h.value.clone()))
+            .collect::<Vec<_>>(),
+    )
+}
+
+fn runtime(
+    provider: &SupplierInput,
+    model: &ModelInput,
+    key: Option<&str>,
+    headers: &[RequestHeader],
+    logs: std::sync::Arc<crate::logging::LogStore>,
+) -> Result<crate::generation::ActiveProvider, CoreError> {
+    use crate::generation::{ActiveProvider, ProviderKind, ProviderSummary};
+    let options = options(provider, model, headers)?;
+    let instance = crate::provider::catalog::build(
+        provider,
+        model,
+        key.ok_or_else(|| {
+            CoreError::invalid_input("Credentials are required to update the active model.")
+        })?,
+        options,
+    )?;
+    let summary = ProviderSummary {
+        kind: match model.protocol.as_str() {
+            "claude_messages" => ProviderKind::Claude,
+            "gemini_generate_content" => ProviderKind::GeminiGenerateContent,
+            "gemini_interactions" => ProviderKind::Gemini,
+            _ => ProviderKind::OpenAiCompatible,
+        },
+        base_url: Some(
+            crate::provider::catalog::base_url(provider)?
+                .as_str()
+                .trim_end_matches('/')
+                .into(),
+        ),
+        model: model.model.clone(),
+    };
+    Ok(ActiveProvider {
+        instance: crate::logging::logged_provider(
+            instance,
+            logs,
+            &model.protocol,
+            &model.model,
+            summary.base_url.clone(),
+        ),
+        summary,
+    })
+}
+
+struct TestGuard {
+    core: std::sync::Arc<crate::generation::CoreInner>,
+    id: String,
+}
+impl Drop for TestGuard {
+    fn drop(&mut self) {
+        if let Ok(mut tests) = self.core.provider_tests.lock() {
+            tests.remove(&self.id);
+        }
+    }
+}
+
+impl KeveraCore {
+    pub fn set_moments_model_headers(
+        &self,
+        id: String,
+        headers: Vec<RequestHeader>,
+    ) -> Result<(), CoreError> {
+        let conn = self.inner.storage.lock()?;
+        let m = model(&conn, &id)?;
+        let p = supplier(&conn, &m.provider_id)?;
+        options(&p.config, &m.config, &headers)?;
+        *self
+            .inner
+            .moments_headers
+            .lock()
+            .map_err(|_| CoreError::internal("Moments header lock poisoned."))? =
+            Some(crate::generation::MomentsHeaders {
+                model_id: id,
+                kind: p.config.kind,
+                base_url: p.config.base_url,
+                headers,
+            });
+        Ok(())
+    }
+    pub fn cancel_model_test(&self, id: String) -> Result<(), CoreError> {
+        if let Some(token) = self
+            .inner
+            .provider_tests
+            .lock()
+            .map_err(|_| CoreError::internal("Model test lock poisoned."))?
+            .get(&id)
+        {
+            token.cancel();
+        }
+        Ok(())
+    }
+    pub fn list_suppliers(&self) -> Result<Vec<SupplierView>, CoreError> {
+        let conn = self.inner.storage.lock()?;
+        let ids = conn
+            .prepare("SELECT id FROM providers ORDER BY position,created_at_ms")?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        ids.iter().map(|id| supplier(&conn, id)).collect()
+    }
+    pub fn save_supplier(
+        &self,
+        id: Option<String>,
+        input: SupplierInput,
+        api_key: Option<String>,
+        headers: Vec<RequestHeader>,
+    ) -> Result<SupplierView, CoreError> {
+        validate_supplier(&input)?;
+        RequestOptions::default().with_headers(
+            &headers
+                .iter()
+                .map(|h| (h.name.clone(), h.value.clone()))
+                .collect::<Vec<_>>(),
+        )?;
+        let _reservation = self.inner.reserve_provider_mutation()?;
+        let conn = self.inner.storage.lock()?;
+        let id = if let Some(id) = id {
+            supplier(&conn, &id)?;
+            id
+        } else {
+            uuid::Uuid::new_v4().to_string()
+        };
+        let mut replacement = None;
+        let mut stmt = conn.prepare("SELECT id FROM provider_models WHERE provider_id=?1")?;
+        for model_id in stmt.query_map([&id], |r| r.get::<_, String>(0))? {
+            let m = model(&conn, &model_id?)?;
+            if m.is_active {
+                replacement = Some(runtime(
+                    &input,
+                    &m.config,
+                    api_key.as_deref(),
+                    &headers,
+                    std::sync::Arc::clone(&self.inner.logs),
+                )?);
+            }
+            validate_model(&input, &m.config)?;
+        }
+        let mut active = self
+            .inner
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("Provider lock poisoned."))?;
+        let tx = conn.unchecked_transaction()?;
+        tx.execute("INSERT INTO providers(id,display_name,kind,base_url,allow_insecure_http,custom_body,position,created_at_ms,updated_at_ms)
+            VALUES(?1,?2,?3,?4,?5,?6,(SELECT COALESCE(MAX(position),-1)+1 FROM providers),?7,?7)
+            ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,kind=excluded.kind,base_url=excluded.base_url,allow_insecure_http=excluded.allow_insecure_http,custom_body=excluded.custom_body,updated_at_ms=excluded.updated_at_ms",
+            params![id,input.display_name.trim(),input.kind,input.base_url.trim(),input.allow_insecure_http,input.custom_body,now_ms()?])?;
+        let result = supplier(&tx, &id)?;
+        tx.commit()?;
+        if let Some(replacement) = replacement {
+            *active = replacement;
+        }
+        Ok(result)
+    }
+    pub fn list_models(&self, provider_id: Option<String>) -> Result<Vec<ModelView>, CoreError> {
+        let conn = self.inner.storage.lock()?;
+        let ids=conn.prepare("SELECT id FROM provider_models WHERE ?1 IS NULL OR provider_id=?1 ORDER BY position,created_at_ms")?.query_map([provider_id],|r|r.get::<_,String>(0))?.collect::<Result<Vec<_>,_>>()?;
+        ids.iter().map(|id| model(&conn, id)).collect()
+    }
+    pub fn save_model(
+        &self,
+        provider_id: String,
+        id: Option<String>,
+        input: ModelInput,
+        api_key: Option<String>,
+        headers: Vec<RequestHeader>,
+    ) -> Result<ModelView, CoreError> {
+        let _reservation = self.inner.reserve_provider_mutation()?;
+        let conn = self.inner.storage.lock()?;
+        let provider = supplier(&conn, &provider_id)?;
+        options(&provider.config, &input, &headers)?;
+        let mut replacement = None;
+        let id = if let Some(id) = id {
+            let old = model(&conn, &id)?;
+            if old.provider_id != provider_id {
+                return Err(CoreError::invalid_input(
+                    "Cannot move a model between providers.",
+                ));
+            }
+            if old.is_active {
+                replacement = Some(runtime(
+                    &provider.config,
+                    &input,
+                    api_key.as_deref(),
+                    &headers,
+                    std::sync::Arc::clone(&self.inner.logs),
+                )?);
+            }
+            id
+        } else {
+            uuid::Uuid::new_v4().to_string()
+        };
+        let mut active = self
+            .inner
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("Provider lock poisoned."))?;
+        let mut budget = self
+            .inner
+            .prompt_budget
+            .lock()
+            .map_err(|_| CoreError::internal("Prompt budget lock poisoned."))?;
+        let tx = conn.unchecked_transaction()?;
+        tx.execute("INSERT INTO provider_models(id,provider_id,display_name,model,protocol,context_window_tokens,response_reserve_tokens,reasoning_effort,custom_body,vision,tools,reasoning,favorite,position,created_at_ms,updated_at_ms)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,(SELECT COALESCE(MAX(position),-1)+1 FROM provider_models WHERE provider_id=?2),?14,?14)
+            ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,model=excluded.model,protocol=excluded.protocol,context_window_tokens=excluded.context_window_tokens,response_reserve_tokens=excluded.response_reserve_tokens,reasoning_effort=excluded.reasoning_effort,custom_body=excluded.custom_body,vision=excluded.vision,tools=excluded.tools,reasoning=excluded.reasoning,favorite=excluded.favorite,updated_at_ms=excluded.updated_at_ms",
+            params![id,provider_id,input.display_name.trim(),input.model.trim(),input.protocol,input.context_window_tokens.map(|v|v as i64),input.response_reserve_tokens.map(|v|v as i64),input.reasoning_effort,input.custom_body,input.vision,input.tools,input.reasoning,input.favorite,now_ms()?])?;
+        let result = model(&tx, &id)?;
+        tx.commit()?;
+        if let Some(replacement) = replacement {
+            *active = replacement;
+            *budget = input
+                .context_window_tokens
+                .zip(input.response_reserve_tokens)
+                .map(|(context_window_tokens, response_reserve_tokens)| {
+                    crate::prompt::budget::PromptBudgetSpec {
+                        context_window_tokens,
+                        response_reserve_tokens,
+                    }
+                });
+        }
+        Ok(result)
+    }
+    pub fn set_model_favorite(&self, id: String, favorite: bool) -> Result<(), CoreError> {
+        let conn = self.inner.storage.lock()?;
+        model(&conn, &id)?;
+        conn.execute(
+            "UPDATE provider_models SET favorite=?2 WHERE id=?1",
+            params![id, favorite],
+        )?;
+        Ok(())
+    }
+    pub fn reorder_models(&self, provider_id: String, ids: Vec<String>) -> Result<(), CoreError> {
+        let mut conn = self.inner.storage.lock()?;
+        let tx = conn.transaction()?;
+        let current = tx
+            .prepare("SELECT id FROM provider_models WHERE provider_id=?1")?
+            .query_map([&provider_id], |r| r.get::<_, String>(0))?
+            .collect::<Result<std::collections::HashSet<_>, _>>()?;
+        let requested = ids
+            .iter()
+            .cloned()
+            .collect::<std::collections::HashSet<_>>();
+        if current != requested || ids.len() != requested.len() {
+            return Err(CoreError::invalid_input(
+                "Order must contain every model exactly once.",
+            ));
+        }
+        for (position, id) in ids.iter().enumerate() {
+            tx.execute(
+                "UPDATE provider_models SET position=?2 WHERE id=?1",
+                params![id, position as i64],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn delete_models(&self, ids: Vec<String>) -> Result<(), CoreError> {
+        let _reservation = self.inner.reserve_provider_mutation()?;
+        let mut conn = self.inner.storage.lock()?;
+        let tx = conn.transaction()?;
+        let moments = crate::moments::storage::load_settings(&tx)?;
+        for id in &ids {
+            let m = model(&tx, id)?;
+            if m.is_active
+                || moments
+                    .model_preset
+                    .as_ref()
+                    .and_then(|p| p.profile_id.as_ref())
+                    == Some(id)
+            {
+                return Err(CoreError::invalid_input(
+                    "Change the current or Moments model before deleting it.",
+                ));
+            }
+        }
+        for id in ids {
+            tx.execute("DELETE FROM provider_models WHERE id=?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn delete_supplier(&self, id: String) -> Result<(), CoreError> {
+        let _reservation = self.inner.reserve_provider_mutation()?;
+        let conn = self.inner.storage.lock()?;
+        supplier(&conn, &id)?;
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM provider_models WHERE provider_id=?1",
+            [&id],
+            |r| r.get(0),
+        )?;
+        if count != 0 {
+            return Err(CoreError::invalid_input(
+                "Delete the provider's models first.",
+            ));
+        }
+        conn.execute("DELETE FROM providers WHERE id=?1", [id])?;
+        Ok(())
+    }
+    pub async fn discover_models(
+        &self,
+        input: SupplierInput,
+        api_key: String,
+        headers: Vec<RequestHeader>,
+    ) -> Result<Vec<DiscoveredModel>, CoreError> {
+        validate_supplier(&input)?;
+        crate::provider::catalog::discover(input, api_key, headers).await
+    }
+    pub async fn activate_model(
+        &self,
+        id: String,
+        api_key: String,
+        headers: Vec<RequestHeader>,
+    ) -> Result<ProviderSummaryView, CoreError> {
+        self.inner
+            .activate_model_with_headers(&id, &api_key, &headers)
+            .map(Into::into)
+    }
+    pub async fn test_model(
+        &self,
+        test_id: Option<String>,
+        provider: SupplierInput,
+        model: ModelInput,
+        api_key: String,
+        headers: Vec<RequestHeader>,
+    ) -> Result<ProviderTestResult, CoreError> {
+        use futures_util::StreamExt;
+        let id = test_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let token = tokio_util::sync::CancellationToken::new();
+        {
+            let mut tests = self
+                .inner
+                .provider_tests
+                .lock()
+                .map_err(|_| CoreError::internal("Model test lock poisoned."))?;
+            if tests.contains_key(&id) || tests.len() >= 8 {
+                return Err(CoreError::invalid_input("Model test is already running."));
+            }
+            tests.insert(id.clone(), token.clone());
+        }
+        let _guard = TestGuard {
+            core: std::sync::Arc::clone(&self.inner),
+            id,
+        };
+        let options = options(&provider, &model, &headers)?;
+        let instance = crate::provider::catalog::build(&provider, &model, &api_key, options)?;
+        let start = std::time::Instant::now();
+        let test_future = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            let mut stream = instance
+                .generate(crate::provider::CanonicalGenerationRequest {
+                    messages: vec![crate::provider::CanonicalMessage {
+                        source_message_id: None,
+                        role: crate::provider::CanonicalMessageRole::User,
+                        parts: vec![crate::provider::CanonicalMessagePart::Text(
+                            "Reply OK.".into(),
+                        )],
+                    }],
+                    continuations: vec![],
+                    tool_definitions: vec![],
+                    response_message_id: uuid::Uuid::new_v4().to_string(),
+                    asset_resolver: None,
+                    cancellation: Some(token.clone()),
+                })
+                .await?;
+            while let Some(event) = stream.next().await {
+                match event {
+                    crate::provider::ProviderEvent::Completed { .. } => return Ok(()),
+                    crate::provider::ProviderEvent::Failed(error) => return Err(error),
+                    crate::provider::ProviderEvent::ToolCallsRequested { .. } => {
+                        return Err(CoreError::protocol("Unexpected tool call in model test."));
+                    }
+                    _ => (),
+                }
+            }
+            Err(CoreError::protocol(
+                "Provider stream ended without completion.",
+            ))
+        });
+        let outcome = tokio::select! {biased; _=token.cancelled()=>Ok(Err(CoreError::cancelled())),result=test_future=>result};
+        let error = match outcome {
+            Ok(result) => result.err(),
+            Err(_) => Some(CoreError::network("Model test timed out.")),
+        };
+        Ok(ProviderTestResult {
+            ok: error.is_none(),
+            latency_ms: start.elapsed().as_millis() as i64,
+            message: error
+                .map(|e| e.user_message)
+                .unwrap_or_else(|| "Connection successful.".into()),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn provider() -> SupplierInput {
+        SupplierInput {
+            display_name: "Provider".into(),
+            kind: "openai_compatible".into(),
+            base_url: "https://example.com/v1".into(),
+            allow_insecure_http: false,
+            custom_body: r#"{"temperature":0.4}"#.into(),
+        }
+    }
+    fn config() -> ModelInput {
+        ModelInput {
+            display_name: "Model".into(),
+            model: "upstream".into(),
+            protocol: "openai_compatible".into(),
+            context_window_tokens: Some(8192),
+            response_reserve_tokens: Some(1024),
+            reasoning_effort: None,
+            custom_body: "{}".into(),
+            vision: None,
+            tools: None,
+            reasoning: None,
+            favorite: false,
+        }
+    }
+    #[tokio::test]
+    async fn multiple_models_survive_restart_and_active_edits_are_atomic() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
+        let p = core.save_supplier(None, provider(), None, vec![]).unwrap();
+        let first = core
+            .save_model(p.id.clone(), None, config(), None, vec![])
+            .unwrap();
+        let mut second = config();
+        second.display_name = "Alternative".into();
+        second.custom_body = r#"{"temperature":0.9}"#.into();
+        let second = core
+            .save_model(p.id.clone(), None, second, None, vec![])
+            .unwrap();
+        assert_ne!(first.id, second.id);
+        core.activate_model(first.id.clone(), "key".into(), vec![])
+            .await
+            .unwrap();
+        assert!(
+            core.delete_models(vec![second.id.clone(), first.id.clone()])
+                .is_err()
+        );
+        assert_eq!(core.list_models(None).unwrap().len(), 2);
+        let mut changed = config();
+        changed.model = "new-upstream".into();
+        assert!(
+            core.save_model(
+                p.id.clone(),
+                Some(first.id.clone()),
+                changed.clone(),
+                None,
+                vec![]
+            )
+            .is_err()
+        );
+        assert_eq!(core.provider_summary().unwrap().model, "upstream");
+        core.save_model(
+            p.id.clone(),
+            Some(first.id.clone()),
+            changed,
+            Some("key".into()),
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(core.provider_summary().unwrap().model, "new-upstream");
+        let reservation = core.inner.reserve_provider_mutation().unwrap();
+        assert!(
+            core.save_model(
+                p.id.clone(),
+                Some(first.id.clone()),
+                config(),
+                Some("key".into()),
+                vec![]
+            )
+            .is_err()
+        );
+        drop(reservation);
+        core.set_model_favorite(second.id.clone(), true).unwrap();
+        drop(core);
+        let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
+        assert_eq!(core.list_suppliers().unwrap().len(), 1);
+        assert!(
+            core.list_models(None)
+                .unwrap()
+                .iter()
+                .find(|m| m.id == second.id)
+                .unwrap()
+                .config
+                .favorite
+        );
+        assert_eq!(
+            core.list_provider_profiles().unwrap()[0].provider_id,
+            Some(p.id)
+        );
+    }
+    #[tokio::test]
+    async fn cancelling_a_model_test_releases_its_request_slot() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut p = provider();
+        p.base_url = format!("http://{}", listener.local_addr().unwrap());
+        p.allow_insecure_http = true;
+        let cancel = async {
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                loop {
+                    if core
+                        .inner
+                        .provider_tests
+                        .lock()
+                        .unwrap()
+                        .contains_key("test")
+                    {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            core.cancel_model_test("test".into()).unwrap();
+        };
+        let (result, ()) = tokio::join!(
+            core.test_model(Some("test".into()), p, config(), "key".into(), vec![]),
+            cancel
+        );
+        assert!(!result.unwrap().ok);
+        assert!(core.inner.provider_tests.lock().unwrap().is_empty());
+    }
+}

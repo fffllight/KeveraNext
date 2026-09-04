@@ -29,7 +29,7 @@ Future<void> main() async {
       final active = profiles.where((p) => p.isActive).firstOrNull;
       if (active != null) {
         final key = await credentialStore.readApiKey(
-          active.id,
+          active.providerId ?? active.id,
           target: ProviderProfileCredentialStore.profileCredentialTarget(
             active.kind,
             active.baseUrl,
@@ -37,7 +37,7 @@ Future<void> main() async {
         );
         if (key != null && key.isNotEmpty) {
           try {
-            await core.activateProviderProfile(id: active.id, apiKey: key);
+            await credentialStore.activate(core, active);
           } on Object {
             await core.clearActiveProvider();
           }
@@ -57,6 +57,8 @@ Future<void> main() async {
                   profileId: profile.id,
                   kind: profile.kind == ProviderKindView.openAiCompatible
                       ? 'openai_compatible'
+                      : profile.kind == ProviderKindView.claude
+                      ? 'claude'
                       : 'gemini',
                   baseUrl: profile.baseUrl.trim().isEmpty
                       ? null
@@ -76,6 +78,7 @@ Future<void> main() async {
         if (momentsApiKey != null && momentsApiKey.isNotEmpty) {
           await core.setMomentsPresetApiKey(apiKey: momentsApiKey);
         }
+        await credentialStore.refreshMomentsCredentials(core);
       } on Object {
         // Non-fatal
       }

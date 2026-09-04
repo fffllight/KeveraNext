@@ -17,6 +17,7 @@ pub(super) fn build_http_client() -> Result<Client, CoreError> {
         .with_root_certificates(root_store)
         .with_no_client_auth();
     Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .tls_backend_preconfigured(tls)
         .connect_timeout(Duration::from_secs(15))
         .build()

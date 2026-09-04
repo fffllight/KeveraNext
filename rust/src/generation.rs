@@ -20,12 +20,9 @@ use crate::{
     tool::{ToolError, ToolRuntime},
 };
 
-pub(crate) use self::provider_config::build_provider_from_profile;
+pub(crate) use self::provider_config::ActiveProvider;
 pub use self::provider_config::{ProviderKind, ProviderSummary};
-use self::{
-    provider_config::ActiveProvider,
-    session::{SessionContext, SessionExit, run_session},
-};
+use self::session::{SessionContext, SessionExit, run_session};
 
 mod provider_config;
 mod session;
@@ -50,16 +47,26 @@ const CONTINUE_INSTRUCTION: &str = "Continue your last reply exactly where it st
 /// prompt.
 const IMPERSONATE_INSTRUCTION: &str = "Draft the next message the user would send in this conversation, written in their voice. Output only the message text.";
 
+pub(crate) struct MomentsHeaders {
+    pub model_id: String,
+    pub kind: String,
+    pub base_url: String,
+    pub headers: Vec<crate::api::providers::RequestHeader>,
+}
+
 pub struct CoreInner {
     pub storage: Arc<Storage>,
     executor: GenerationExecutor,
     pub(crate) tool_runtime: Arc<ToolRuntime>,
     pub(crate) scene_state_tool: Arc<crate::scene_state::UpdateSceneStateTool>,
     pub(crate) mcp_manager: McpManager,
-    provider: Mutex<ActiveProvider>,
+    pub(crate) provider: Mutex<ActiveProvider>,
     generation_state: Mutex<GenerationState>,
-    prompt_budget: Mutex<Option<crate::prompt::budget::PromptBudgetSpec>>,
+    pub(crate) prompt_budget: Mutex<Option<crate::prompt::budget::PromptBudgetSpec>>,
     moments_preset_api_key: Mutex<Option<String>>,
+    pub(crate) provider_tests:
+        Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
+    pub(crate) moments_headers: Mutex<Option<MomentsHeaders>>,
     pub(crate) logs: Arc<LogStore>,
 }
 
@@ -218,6 +225,8 @@ impl CoreInner {
             }),
             prompt_budget: Mutex::new(None),
             moments_preset_api_key: Mutex::new(None),
+            provider_tests: Mutex::new(Default::default()),
+            moments_headers: Mutex::new(None),
             logs,
         })
     }
@@ -477,6 +486,8 @@ impl CoreInner {
             ProviderKind::Unconfigured => "unconfigured",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
+            ProviderKind::Claude => "claude_messages",
+            ProviderKind::GeminiGenerateContent => "gemini_generate_content",
         };
         let started = match self.storage.start_generation(
             &conversation_id,
@@ -597,6 +608,8 @@ impl CoreInner {
             ProviderKind::Unconfigured => "unconfigured",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
+            ProviderKind::Claude => "claude_messages",
+            ProviderKind::GeminiGenerateContent => "gemini_generate_content",
         };
         let started = match self
             .storage
@@ -655,6 +668,8 @@ impl CoreInner {
             ProviderKind::Unconfigured => "unconfigured",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
+            ProviderKind::Claude => "claude_messages",
+            ProviderKind::GeminiGenerateContent => "gemini_generate_content",
         };
         let started = self.storage.prepare_regenerate_assistant_stage_a(
             &conversation_id,
@@ -691,6 +706,8 @@ impl CoreInner {
             ProviderKind::Unconfigured => "unconfigured",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
+            ProviderKind::Claude => "claude_messages",
+            ProviderKind::GeminiGenerateContent => "gemini_generate_content",
         };
         let started = self.storage.prepare_retry_generation_stage_a(
             &conversation_id,
@@ -730,6 +747,8 @@ impl CoreInner {
             ProviderKind::Unconfigured => "unconfigured",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
+            ProviderKind::Claude => "claude_messages",
+            ProviderKind::GeminiGenerateContent => "gemini_generate_content",
         };
         let started = self.storage.prepare_continue_assistant_stage_a(
             &conversation_id,
@@ -768,6 +787,8 @@ impl CoreInner {
             ProviderKind::Unconfigured => "unconfigured",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
+            ProviderKind::Claude => "claude_messages",
+            ProviderKind::GeminiGenerateContent => "gemini_generate_content",
         };
         let started = self
             .storage
@@ -1452,6 +1473,10 @@ impl CoreInner {
         // Invalidate credentials before any restored configuration becomes live,
         // including when a later restore finalization step fails.
         self.set_moments_preset_api_key(None);
+        *self
+            .moments_headers
+            .lock()
+            .map_err(|_| CoreError::internal("Moments header lock poisoned."))? = None;
         self.storage
             .apply_restore_exclusive(reservation.storage()?, &staging_dir, &manifest)?;
         let mcp_rows = self

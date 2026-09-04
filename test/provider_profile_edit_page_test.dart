@@ -1,358 +1,249 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_profile_edit_page.dart';
+import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/providers.dart';
 
-class MockProfileCore implements KeveraCore {
-  ProviderProfileInput? lastCreatedInput;
-  ProviderProfileInput? lastUpdatedInput;
-  final List<ProviderProfileInput> updatedInputs = [];
-  final List<String> deletedProfileIds = [];
-  final List<String> activationKeys = [];
-  Completer<void>? createGate;
-  Object? nextActivationError;
-  int createCallCount = 0;
+const supplier = SupplierView(
+  id: 'provider',
+  config: SupplierInput(
+    displayName: 'Gateway',
+    kind: 'openai_compatible',
+    baseUrl: 'https://example.com/v1',
+    allowInsecureHttp: false,
+    customBody: '{}',
+  ),
+);
 
+class EditorCore implements KeveraCore {
+  bool failSave = false;
+  int saves = 0;
+  final deleted = <String>[];
+  ModelInput? tested;
+  final models = <ModelView>[];
   @override
-  Future<ProviderProfileView> createProviderProfile({
-    required ProviderProfileInput input,
+  Future<SupplierView> saveSupplier({
+    String? id,
+    required SupplierInput input,
+    String? apiKey,
+    required List<RequestHeader> headers,
   }) async {
-    createCallCount++;
-    lastCreatedInput = input;
-    await createGate?.future;
-    return ProviderProfileView(
-      id: 'p-new',
-      displayName: input.displayName,
-      kind: input.kind,
-      baseUrl: input.baseUrl,
-      model: input.model,
-      allowInsecureHttp: input.allowInsecureHttp,
-      contextWindowTokens: input.contextWindowTokens,
-      responseReserveTokens: input.responseReserveTokens,
-      isActive: false,
-      position: 0,
-      createdAtMs: 0,
-      updatedAtMs: 0,
-      reasoningEffort: input.reasoningEffort,
-      useResponsesApi: input.useResponsesApi,
-    );
+    saves++;
+    if (failSave) throw StateError('save failed');
+    return SupplierView(id: id ?? 'created', config: input);
   }
 
   @override
-  Future<List<ProviderProfileView>> deleteProviderProfile({
-    required String id,
-  }) async {
-    deletedProfileIds.add(id);
-    return const [];
-  }
-
+  Future<List<ModelView>> listModels({String? providerId}) async => models;
   @override
-  Future<ProviderProfileView> updateProviderProfile({
-    required String id,
-    required ProviderProfileInput input,
-  }) async {
-    lastUpdatedInput = input;
-    updatedInputs.add(input);
-    return ProviderProfileView(
-      id: id,
-      displayName: input.displayName,
-      kind: input.kind,
-      baseUrl: input.baseUrl,
-      model: input.model,
-      allowInsecureHttp: input.allowInsecureHttp,
-      contextWindowTokens: input.contextWindowTokens,
-      responseReserveTokens: input.responseReserveTokens,
-      isActive: false,
-      position: 0,
-      createdAtMs: 0,
-      updatedAtMs: 0,
-      reasoningEffort: input.reasoningEffort,
-      useResponsesApi: input.useResponsesApi,
-    );
-  }
-
-  @override
-  Future<ProviderSummaryView> activateProviderProfile({
-    required String id,
+  Future<List<DiscoveredModel>> discoverModels({
+    required SupplierInput input,
     required String apiKey,
+    required List<RequestHeader> headers,
+  }) async => const [
+    DiscoveredModel(id: 'upstream-one', displayName: 'First model'),
+    DiscoveredModel(id: 'upstream-two', displayName: 'Second model'),
+  ];
+  @override
+  Future<ModelView> saveModel({
+    required String providerId,
+    String? id,
+    required ModelInput input,
+    String? apiKey,
+    required List<RequestHeader> headers,
   }) async {
-    activationKeys.add(apiKey);
-    final error = nextActivationError;
-    nextActivationError = null;
-    if (error != null) {
-      throw error;
-    }
-    return const ProviderSummaryView(
-      kind: ProviderKindView.openAiCompatible,
-      model: 'test-model',
+    final model = ModelView(
+      id: id ?? 'new-model',
+      providerId: providerId,
+      config: input,
+      isActive: false,
     );
+    models.add(model);
+    return model;
+  }
+
+  @override
+  Future<void> deleteSupplier({required String id}) async {
+    deleted.add(id);
+  }
+
+  @override
+  Future<ProviderTestResult> testModel({
+    String? testId,
+    required SupplierInput provider,
+    required ModelInput model,
+    required String apiKey,
+    required List<RequestHeader> headers,
+  }) async {
+    tested = model;
+    return const ProviderTestResult(ok: true, latencyMs: 5, message: 'OK');
   }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class FailingCredentialStore extends ProviderProfileCredentialStore {
-  FailingCredentialStore({this.failReads = false, this.failWrites = false});
-
-  final bool failReads;
-  final bool failWrites;
-
+class FailingCredentials extends ProviderProfileCredentialStore {
+  FailingCredentials({this.failRead = false, this.failWrite = false});
+  final bool failRead, failWrite;
   @override
-  Future<String?> readApiKey(String profileId, {required String target}) async {
-    if (failReads) {
-      throw StateError('secure storage read failed');
-    }
-    return super.readApiKey(profileId, target: target);
+  Future<String?> readApiKey(String id, {required String target}) async {
+    if (failRead) throw StateError('read failed');
+    return super.readApiKey(id, target: target);
   }
 
   @override
   Future<void> writeApiKey(
-    String profileId,
-    String apiKey, {
+    String id,
+    String key, {
     required String target,
   }) async {
-    if (failWrites) {
-      throw StateError('secure storage write failed');
-    }
-    await super.writeApiKey(profileId, apiKey, target: target);
+    if (failWrite) throw StateError('write failed');
+    return super.writeApiKey(id, key, target: target);
   }
 }
 
 void main() {
-  setUp(() {
-    FlutterSecureStorage.setMockInitialValues({});
-  });
-
-  Widget createWidget({
-    required KeveraCore core,
-    ProviderProfileView? profile,
-    ProviderProfileCredentialStore? credentialStore,
-  }) {
-    return MaterialApp(
-      home: ProviderProfileEditPage(
-        core: core,
-        credentialStore: credentialStore ?? ProviderProfileCredentialStore(),
-        profile: profile,
-      ),
-    );
-  }
-
-  testWidgets(
-    'renders reasoning effort dropdown, responses switch and gemini base url',
-    (tester) async {
-      tester.view.physicalSize = const Size(800, 1200);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      final core = MockProfileCore();
-      await tester.pumpWidget(createWidget(core: core));
-      await tester.pumpAndSettle();
-
-      // Verify reasoning effort dropdown exists with Auto (Default)
-      expect(find.text('Reasoning Effort'), findsOneWidget);
-      expect(find.text('Auto (Default)'), findsOneWidget);
-
-      // Verify Use Responses API switch exists for OpenAI
-      expect(find.text('Use Responses API'), findsOneWidget);
-
-      // API Base URL field has OpenAI label
-      expect(find.text('API Base URL'), findsOneWidget);
-
-      // Switch protocol to Gemini
-      await tester.tap(find.text('Gemini'));
-      await tester.pumpAndSettle();
-
-      // In Gemini mode, Base URL label says (Optional)
-      expect(find.text('API Base URL (Optional)'), findsOneWidget);
-
-      // In Gemini mode, Use Responses API switch is hidden
-      expect(find.text('Use Responses API'), findsNothing);
-    },
-  );
-
-  testWidgets('saves reasoning effort and use responses api on submit', (
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('credential read failure blocks saving and offers retry', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 1400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final core = MockProfileCore();
-    await tester.pumpWidget(createWidget(core: core));
-    await tester.pumpAndSettle();
-
-    // Enter display name, base url, model
-    final textFields = find.byType(TextField);
-    await tester.enterText(textFields.at(0), 'My OpenAI');
-    await tester.enterText(textFields.at(1), 'https://api.openai.com/v1');
-    await tester.enterText(textFields.at(2), 'gpt-5.1');
-
-    // Toggle Use Responses API switch
-    final responsesSwitch = find.widgetWithText(
-      SwitchListTile,
-      'Use Responses API',
-    );
-    await tester.tap(responsesSwitch);
-    await tester.pumpAndSettle();
-
-    // Select 'High' reasoning effort
-    await tester.tap(find.text('Auto (Default)'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('High').last);
-    await tester.pumpAndSettle();
-
-    // Uncheck activate immediately so it doesn't try activating
-    final activateSwitch = find.widgetWithText(
-      SwitchListTile,
-      'Activate Immediately',
-    );
-    await tester.tap(activateSwitch);
-    await tester.pumpAndSettle();
-
-    // Tap Save button
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-
-    expect(core.lastCreatedInput, isNotNull);
-    expect(core.lastCreatedInput!.displayName, 'My OpenAI');
-    expect(core.lastCreatedInput!.model, 'gpt-5.1');
-    expect(core.lastCreatedInput!.useResponsesApi, isTrue);
-    expect(core.lastCreatedInput!.reasoningEffort, 'high');
-  });
-
-  testWidgets('failed credential write removes the newly created profile', (
-    tester,
-  ) async {
-    final core = MockProfileCore();
-    final store = FailingCredentialStore(failWrites: true);
-    await tester.pumpWidget(createWidget(core: core, credentialStore: store));
-    await tester.pumpAndSettle();
-
-    final textFields = find.byType(TextField);
-    await tester.enterText(textFields.at(0), 'Profile');
-    await tester.enterText(textFields.at(1), 'https://example.com/v1');
-    await tester.enterText(textFields.at(2), 'model');
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-
-    expect(core.deletedProfileIds, ['p-new']);
-    expect(find.textContaining('Failed to save profile'), findsOneWidget);
-    expect(find.byType(ProviderProfileEditPage), findsOneWidget);
-  });
-
-  testWidgets('save action cannot submit the same profile twice', (
-    tester,
-  ) async {
-    final core = MockProfileCore()..createGate = Completer<void>();
-    await tester.pumpWidget(createWidget(core: core));
-    await tester.pumpAndSettle();
-
-    final textFields = find.byType(TextField);
-    await tester.enterText(textFields.at(0), 'Profile');
-    await tester.enterText(textFields.at(1), 'https://example.com/v1');
-    await tester.enterText(textFields.at(2), 'model');
-    await tester.tap(find.text('Save'));
-    await tester.pump();
-    await tester.tap(find.text('Saving…'));
-    await tester.pump();
-
-    expect(core.createCallCount, 1);
-    core.createGate!.complete();
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets(
-    'credential read failure shows a retry state instead of hanging',
-    (tester) async {
-      const profile = ProviderProfileView(
-        id: 'p-existing',
-        displayName: 'Existing',
-        kind: ProviderKindView.openAiCompatible,
-        baseUrl: 'https://example.com/v1',
-        model: 'model',
-        allowInsecureHttp: false,
-        isActive: false,
-        position: 0,
-        createdAtMs: 0,
-        updatedAtMs: 0,
-        useResponsesApi: false,
-      );
-      await tester.pumpWidget(
-        createWidget(
-          core: MockProfileCore(),
-          profile: profile,
-          credentialStore: FailingCredentialStore(failReads: true),
+    final core = EditorCore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProviderProfileEditPage(
+          core: core,
+          credentialStore: FailingCredentials(failRead: true),
+          supplier: supplier,
         ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Could not load credentials'), findsOneWidget);
-      expect(find.text('Retry'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-    },
-  );
-
-  testWidgets('failed active-profile activation restores metadata and key', (
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Could not load credentials.'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    expect(core.saves, 0);
+  });
+  testWidgets('failed provider update restores key and secure headers', (
     tester,
   ) async {
-    const profile = ProviderProfileView(
-      id: 'p-existing',
-      displayName: 'Existing',
-      kind: ProviderKindView.openAiCompatible,
-      baseUrl: 'https://old.example/v1',
-      model: 'old-model',
-      allowInsecureHttp: false,
-      isActive: true,
-      position: 0,
-      createdAtMs: 0,
-      updatedAtMs: 0,
-      useResponsesApi: false,
+    final core = EditorCore()..failSave = true;
+    final credentials = ProviderProfileCredentialStore();
+    final target = ProviderProfileCredentialStore.supplierTarget(
+      supplier.config,
     );
-    final core = MockProfileCore()
-      ..nextActivationError = StateError('activation failed');
-    final store = ProviderProfileCredentialStore();
-    await store.writeApiKey(
-      profile.id,
-      'old-key',
-      target: ProviderProfileCredentialStore.profileCredentialTarget(
-        profile.kind,
-        profile.baseUrl,
-      ),
+    await credentials.writeApiKey(supplier.id, 'original', target: target);
+    await credentials.writeHeaders(
+      'provider.${supplier.id}',
+      target,
+      '{"x-test":"original"}',
     );
     await tester.pumpWidget(
-      createWidget(core: core, profile: profile, credentialStore: store),
-    );
-    await tester.pumpAndSettle();
-
-    final textFields = find.byType(TextField);
-    await tester.enterText(textFields.at(0), 'Changed');
-    await tester.enterText(textFields.at(1), 'https://new.example/v1');
-    await tester.enterText(textFields.at(2), 'new-model');
-    await tester.enterText(textFields.at(3), 'new-key');
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-
-    expect(core.updatedInputs, hasLength(2));
-    expect(core.updatedInputs.first.displayName, 'Changed');
-    expect(core.updatedInputs.last.displayName, 'Existing');
-    expect(
-      await store.readApiKey(
-        profile.id,
-        target: ProviderProfileCredentialStore.profileCredentialTarget(
-          profile.kind,
-          profile.baseUrl,
+      MaterialApp(
+        home: ProviderProfileEditPage(
+          core: core,
+          credentialStore: credentials,
+          supplier: supplier,
         ),
       ),
-      'old-key',
     );
-    expect(core.activationKeys, ['new-key', 'old-key']);
-    expect(find.textContaining('Failed to save profile'), findsOneWidget);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'API key'),
+      'changed',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(core.saves, 1);
+    expect(
+      await credentials.readApiKey(supplier.id, target: target),
+      'original',
+    );
+    expect(
+      await credentials.readHeaders('provider.${supplier.id}', target),
+      '{"x-test":"original"}',
+    );
+  });
+  testWidgets('new supplier is rolled back if credential storage fails', (
+    tester,
+  ) async {
+    final core = EditorCore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProviderProfileEditPage(
+          core: core,
+          credentialStore: FailingCredentials(failWrite: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Provider name'),
+      'Gateway',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(core.deleted, ['created']);
+  });
+  testWidgets('model connection test uses unsaved model and protocol', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final core = EditorCore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ModelEditPage(
+          core: core,
+          credentials: ProviderProfileCredentialStore(),
+          provider: supplier,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Display name'),
+      'Draft',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Upstream model ID'),
+      'draft-model',
+    );
+    await tester.ensureVisible(find.text('Test connection'));
+    await tester.tap(find.text('Test connection'));
+    await tester.pumpAndSettle();
+    expect(core.tested?.model, 'draft-model');
+    expect(core.tested?.protocol, 'openai_compatible');
+    expect(core.saves, 0);
+  });
+  testWidgets('discovered models are saved only after explicit selection', (
+    tester,
+  ) async {
+    final core = EditorCore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProviderModelsPage(
+          core: core,
+          credentials: ProviderProfileCredentialStore(),
+          provider: supplier,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Fetch models'));
+    await tester.pumpAndSettle();
+    expect(core.models, isEmpty);
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'Second model'));
+    await tester.tap(find.text('Add selected'));
+    await tester.pumpAndSettle();
+    expect(core.models.single.config.model, 'upstream-two');
+    expect(core.models.single.providerId, supplier.id);
+    expect(find.text('Second model'), findsOneWidget);
   });
 }

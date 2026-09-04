@@ -5,6 +5,7 @@ import 'package:kevera_next/settings/mcp_servers_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/providers.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
@@ -16,6 +17,21 @@ class _SecondarySettingsCore implements KeveraCore {
 
   @override
   Future<List<ProviderProfileView>> listProviderProfiles() async => profiles;
+
+  @override
+  Future<List<SupplierView>> listSuppliers() async => [
+    for (final p in profiles)
+      SupplierView(
+        id: p.id,
+        config: SupplierInput(
+          displayName: p.displayName,
+          kind: 'openai_compatible',
+          baseUrl: p.baseUrl,
+          allowInsecureHttp: p.allowInsecureHttp,
+          customBody: '{}',
+        ),
+      ),
+  ];
 
   @override
   Future<List<McpServerView>> listMcpServers() async => servers;
@@ -62,7 +78,7 @@ void main() {
     expect(find.byType(KeAppBar), findsOneWidget);
     expect(find.widgetWithText(KeListGroup, 'Daily model'), findsOneWidget);
     expect(find.widgetWithText(KeListRow, 'Daily model'), findsOneWidget);
-    expect(find.text('OpenAI · model-1'), findsOneWidget);
+    expect(find.text('openai_compatible'), findsOneWidget);
     expect(find.byTooltip('Add Provider'), findsOneWidget);
     expect(find.byType(ListTile), findsNothing);
   });

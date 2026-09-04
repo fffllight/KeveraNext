@@ -6,7 +6,7 @@ use crate::{
     logging::{LogStore, logged_provider},
     provider::{
         GeminiInteractionsConfig, GeminiInteractionsProvider, OpenAiCompatibleConfig,
-        OpenAiCompatibleProvider, OpenAiResponsesProvider, Provider, ReasoningEffort,
+        OpenAiCompatibleProvider, Provider,
     },
 };
 
@@ -22,11 +22,13 @@ pub enum ProviderKind {
     Unconfigured,
     OpenAiCompatible,
     Gemini,
+    Claude,
+    GeminiGenerateContent,
 }
 
-pub(super) struct ActiveProvider {
-    pub(super) instance: Arc<dyn Provider>,
-    pub(super) summary: ProviderSummary,
+pub(crate) struct ActiveProvider {
+    pub(crate) instance: Arc<dyn Provider>,
+    pub(crate) summary: ProviderSummary,
 }
 
 impl ActiveProvider {
@@ -44,93 +46,6 @@ impl ActiveProvider {
                 model: String::new(),
             },
         }
-    }
-}
-
-pub(crate) fn build_provider_from_profile(
-    profile: &crate::storage::provider_profiles::ProviderProfileRow,
-    api_key: &str,
-    logs: Arc<LogStore>,
-) -> Result<(Arc<dyn Provider>, ProviderSummary), CoreError> {
-    match profile.kind.as_str() {
-        "openai_compatible" => {
-            let config = OpenAiCompatibleConfig {
-                base_url: profile.base_url.clone(),
-                api_key: api_key.to_owned(),
-                model: profile.model.clone(),
-                allow_insecure_http: profile.allow_insecure_http,
-                reasoning_effort: profile
-                    .reasoning_effort
-                    .as_deref()
-                    .and_then(ReasoningEffort::parse),
-            };
-            let (instance, protocol): (Arc<dyn Provider>, &str) = if profile.use_responses_api {
-                (
-                    Arc::new(OpenAiResponsesProvider::new(config.clone())?),
-                    "openai_responses",
-                )
-            } else {
-                (
-                    Arc::new(OpenAiCompatibleProvider::new(config.clone())?),
-                    "openai_compatible",
-                )
-            };
-            let instance = logged_provider(
-                instance,
-                logs,
-                protocol,
-                config.model.trim(),
-                Some(config.base_url.trim().trim_end_matches('/').to_owned()),
-            );
-            let summary = ProviderSummary {
-                kind: ProviderKind::OpenAiCompatible,
-                base_url: Some(config.base_url.trim().trim_end_matches('/').to_owned()),
-                model: config.model.trim().to_owned(),
-            };
-            Ok((instance, summary))
-        }
-        "gemini" => {
-            let config = GeminiInteractionsConfig {
-                api_key: api_key.to_owned(),
-                model: profile.model.clone(),
-                reasoning_effort: profile
-                    .reasoning_effort
-                    .as_deref()
-                    .and_then(ReasoningEffort::parse),
-                allow_insecure_http: profile.allow_insecure_http,
-            };
-            let instance = if profile.base_url.trim().is_empty() {
-                GeminiInteractionsProvider::new(config.clone())?
-            } else {
-                GeminiInteractionsProvider::new_with_base_url(config.clone(), &profile.base_url)?
-            };
-            let summary = ProviderSummary {
-                kind: ProviderKind::Gemini,
-                base_url: (!profile.base_url.trim().is_empty())
-                    .then(|| profile.base_url.trim().trim_end_matches('/').to_owned()),
-                model: config.model.trim().to_owned(),
-            };
-            Ok((
-                logged_provider(
-                    Arc::new(instance),
-                    logs,
-                    "gemini_interactions",
-                    config.model.trim(),
-                    Some(
-                        if profile.base_url.trim().is_empty() {
-                            crate::provider::GEMINI_BASE_URL
-                        } else {
-                            profile.base_url.trim().trim_end_matches('/')
-                        }
-                        .to_owned(),
-                    ),
-                ),
-                summary,
-            ))
-        }
-        other => Err(CoreError::invalid_input(format!(
-            "Unknown provider kind: {other}"
-        ))),
     }
 }
 
@@ -184,10 +99,20 @@ impl CoreInner {
         Ok(summary)
     }
 
+    #[cfg(test)]
     pub fn activate_provider_profile(
         &self,
         id: &str,
         api_key: &str,
+    ) -> Result<ProviderSummary, CoreError> {
+        self.activate_model_with_headers(id, api_key, &[])
+    }
+
+    pub(crate) fn activate_model_with_headers(
+        &self,
+        id: &str,
+        api_key: &str,
+        headers: &[crate::api::providers::RequestHeader],
     ) -> Result<ProviderSummary, CoreError> {
         let _reservation = self.reserve_provider_mutation().map_err(|error| {
             if error.kind == crate::error::CoreErrorKind::ConversationBusy {
@@ -202,8 +127,7 @@ impl CoreInner {
             .get_provider_profile(id)?
             .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
 
-        let (instance, summary) =
-            build_provider_from_profile(&profile, api_key, Arc::clone(&self.logs))?;
+        let (instance, summary) = self.build_saved_model(id, api_key, headers)?;
         let budget = match (
             profile.context_window_tokens,
             profile.response_reserve_tokens,
@@ -237,6 +161,49 @@ impl CoreInner {
         Ok(summary)
     }
 
+    pub(crate) fn build_saved_model(
+        &self,
+        id: &str,
+        key: &str,
+        headers: &[crate::api::providers::RequestHeader],
+    ) -> Result<(Arc<dyn Provider>, ProviderSummary), CoreError> {
+        let (model, provider) = {
+            let conn = self.storage.lock()?;
+            let model = crate::api::providers::model(&conn, id)?;
+            let provider = crate::api::providers::supplier(&conn, &model.provider_id)?;
+            (model, provider)
+        };
+        let options = crate::api::providers::options(&provider.config, &model.config, headers)?;
+        let instance =
+            crate::provider::catalog::build(&provider.config, &model.config, key, options)?;
+        let summary = ProviderSummary {
+            kind: match provider.config.kind.as_str() {
+                "gemini" => {
+                    if model.config.protocol == "gemini_generate_content" {
+                        ProviderKind::GeminiGenerateContent
+                    } else {
+                        ProviderKind::Gemini
+                    }
+                }
+                "claude" => ProviderKind::Claude,
+                _ => ProviderKind::OpenAiCompatible,
+            },
+            base_url: Some(crate::provider::catalog::base_url(&provider.config)?.to_string()),
+            model: model.config.model.clone(),
+        };
+        Ok((
+            logged_provider(
+                instance,
+                Arc::clone(&self.logs),
+                &model.config.protocol,
+                &model.config.model,
+                summary.base_url.clone(),
+            ),
+            summary,
+        ))
+    }
+
+    #[cfg(test)]
     pub fn delete_provider_profile(&self, id: &str) -> Result<(), CoreError> {
         let _reservation = self.reserve_provider_mutation()?;
         let conn = self.storage.lock()?;

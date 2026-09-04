@@ -9,6 +9,8 @@ import '../moments/domain.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
+
+import 'providers.dart';
 part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `core_inner`, `message_to_view`, `moment_queue_context`, `suggest_image_arguments`, `text`, `validate_moment_provider_preset`, `validate_provider_profile_base_url`
@@ -18,9 +20,10 @@ part 'core.freezed.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
 abstract class KeveraCore implements RustOpaqueInterface {
-  Future<ProviderSummaryView> activateProviderProfile({
+  Future<ProviderSummaryView> activateModel({
     required String id,
     required String apiKey,
+    required List<RequestHeader> headers,
   });
 
   Future<PromptPresetView> addCustomPromptToPreset({
@@ -63,6 +66,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<bool> cancelConversationGeneration({required String conversationId});
 
   Future<bool> cancelGeneration({required String generationId});
+
+  Future<void> cancelModelTest({required String id});
 
   Future<bool> cancelMomentJob({required String jobId});
 
@@ -134,13 +139,21 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String messageId,
   });
 
+  Future<void> deleteModels({required List<String> ids});
+
   Future<void> deletePersona({required String id});
 
   Future<void> deletePromptPreset({required String id});
 
-  Future<List<ProviderProfileView>> deleteProviderProfile({required String id});
+  Future<void> deleteSupplier({required String id});
 
   Future<McpServerView> disconnectMcpServer({required String id});
+
+  Future<List<DiscoveredModel>> discoverModels({
+    required SupplierInput input,
+    required String apiKey,
+    required List<RequestHeader> headers,
+  });
 
   Future<CharacterView> duplicateCharacter({required String id});
 
@@ -224,6 +237,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<List<McpServerView>> listMcpServers();
 
+  Future<List<ModelView>> listModels({String? providerId});
+
   Future<List<MomentJobView>> listMomentJobs();
 
   Future<List<PersonaView>> listPersonas();
@@ -236,6 +251,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String conversationId,
     required String messageId,
   });
+
+  Future<List<SupplierView>> listSuppliers();
 
   /// Phase 17: lists every swipe group of the conversation (all variants,
   /// visible and archived) so the UI can render variant navigation.
@@ -288,6 +305,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<String> orderedIds,
   });
 
+  Future<void> reorderModels({
+    required String providerId,
+    required List<String> ids,
+  });
+
   Future<PromptPresetView> reorderPromptPresetLayout({
     required String presetId,
     required List<PromptLayoutEntryView> orderedEntries,
@@ -299,6 +321,21 @@ abstract class KeveraCore implements RustOpaqueInterface {
   });
 
   Future<bool> retryMomentJob({required String jobId});
+
+  Future<ModelView> saveModel({
+    required String providerId,
+    String? id,
+    required ModelInput input,
+    String? apiKey,
+    required List<RequestHeader> headers,
+  });
+
+  Future<SupplierView> saveSupplier({
+    String? id,
+    required SupplierInput input,
+    String? apiKey,
+    required List<RequestHeader> headers,
+  });
 
   Future<ScanReportView> scanUnmaterializedToolImages();
 
@@ -340,6 +377,13 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> setDisplaySettings({required DisplaySettings settings});
 
+  Future<void> setModelFavorite({required String id, required bool favorite});
+
+  Future<void> setMomentsModelHeaders({
+    required String id,
+    required List<RequestHeader> headers,
+  });
+
   Future<void> setMomentsPresetApiKey({String? apiKey});
 
   Future<SceneStateSnapshotView> setSceneStateFieldLock({
@@ -363,9 +407,12 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> startMomentRunner();
 
-  Future<ProviderTestResult> testProviderProfile({
-    required ProviderProfileInput input,
-    String? apiKey,
+  Future<ProviderTestResult> testModel({
+    String? testId,
+    required SupplierInput provider,
+    required ModelInput model,
+    required String apiKey,
+    required List<RequestHeader> headers,
   });
 
   Future<PromptPresetView> toggleLayoutEntry({
@@ -439,11 +486,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<PromptPresetView> updatePromptPreset({
     required String id,
     required PromptPresetInput input,
-  });
-
-  Future<ProviderProfileView> updateProviderProfile({
-    required String id,
-    required ProviderProfileInput input,
   });
 
   Future<SceneStateSnapshotView> updateSceneStateManually({
@@ -1720,7 +1762,7 @@ class PromptPresetView {
           updatedAtMs == other.updatedAtMs;
 }
 
-enum ProviderKindView { unconfigured, openAiCompatible, gemini }
+enum ProviderKindView { unconfigured, openAiCompatible, gemini, claude }
 
 class ProviderPresetView {
   final String kind;
@@ -1813,6 +1855,9 @@ class ProviderProfileInput {
 }
 
 class ProviderProfileView {
+  final String? providerId;
+  final String? providerName;
+  final bool? favorite;
   final String id;
   final String displayName;
   final ProviderKindView kind;
@@ -1829,6 +1874,9 @@ class ProviderProfileView {
   final bool useResponsesApi;
 
   const ProviderProfileView({
+    this.providerId,
+    this.providerName,
+    this.favorite,
     required this.id,
     required this.displayName,
     required this.kind,
@@ -1847,6 +1895,9 @@ class ProviderProfileView {
 
   @override
   int get hashCode =>
+      providerId.hashCode ^
+      providerName.hashCode ^
+      favorite.hashCode ^
       id.hashCode ^
       displayName.hashCode ^
       kind.hashCode ^
@@ -1867,6 +1918,9 @@ class ProviderProfileView {
       identical(this, other) ||
       other is ProviderProfileView &&
           runtimeType == other.runtimeType &&
+          providerId == other.providerId &&
+          providerName == other.providerName &&
+          favorite == other.favorite &&
           id == other.id &&
           displayName == other.displayName &&
           kind == other.kind &&

@@ -2,6 +2,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/providers.dart';
 
 class FakeMigrationCore implements KeveraCore {
   final List<ProviderProfileInput> createdProfiles = [];
@@ -39,9 +40,10 @@ class FakeMigrationCore implements KeveraCore {
   Future<List<ProviderProfileView>> listProviderProfiles() async => profiles;
 
   @override
-  Future<ProviderSummaryView> activateProviderProfile({
+  Future<ProviderSummaryView> activateModel({
     required String id,
     required String apiKey,
+    required List<RequestHeader> headers,
   }) async {
     activatedIds.add(id);
     final error = nextActivationError;

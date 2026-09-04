@@ -253,6 +253,7 @@ impl Storage {
         provider_profiles::insert_provider_profile(&conn, row)
     }
 
+    #[cfg(test)]
     pub(crate) fn update_provider_profile(
         &self,
         row: &provider_profiles::ProviderProfileRow,

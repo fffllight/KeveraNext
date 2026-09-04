@@ -2,10 +2,99 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/providers.dart';
 
 class ProviderProfileCredentialStore {
   ProviderProfileCredentialStore({FlutterSecureStorage? storage})
     : _storage = storage ?? const FlutterSecureStorage();
+
+  static ProviderKindView supplierKind(String kind) => switch (kind) {
+    'gemini' => ProviderKindView.gemini,
+    'claude' => ProviderKindView.claude,
+    _ => ProviderKindView.openAiCompatible,
+  };
+
+  static String supplierTarget(SupplierInput input) =>
+      profileCredentialTarget(supplierKind(input.kind), input.baseUrl);
+
+  Future<String> readHeaders(String id, String target) async {
+    final raw = await _storage.read(key: 'request.$id.headers');
+    if (raw == null) return '{}';
+    final record = jsonDecode(raw) as Map<String, dynamic>;
+    return record['target'] == target ? record['headers'] as String : '{}';
+  }
+
+  Future<void> writeHeaders(String id, String target, String headers) async {
+    parseHeaders(headers);
+    await _storage.write(
+      key: 'request.$id.headers',
+      value: jsonEncode({'target': target, 'headers': headers}),
+    );
+  }
+
+  static List<RequestHeader> parseHeaders(String raw) {
+    final decoded = jsonDecode(raw.trim().isEmpty ? '{}' : raw);
+    if (decoded is! Map<String, dynamic> ||
+        decoded.values.any((value) => value is! String)) {
+      throw const FormatException(
+        'Headers must be a JSON object with string values.',
+      );
+    }
+    return decoded.entries
+        .map(
+          (entry) =>
+              RequestHeader(name: entry.key, value: entry.value as String),
+        )
+        .toList();
+  }
+
+  Future<Future<void> Function()> captureHeadersRollback(String id) async {
+    final key = 'request.$id.headers';
+    final previous = await _storage.read(key: key);
+    return () => previous == null
+        ? _storage.delete(key: key)
+        : _storage.write(key: key, value: previous);
+  }
+
+  Future<void> deleteHeaders(String id) =>
+      _storage.delete(key: 'request.$id.headers');
+
+  Future<List<RequestHeader>> modelHeaders(
+    String providerId,
+    String modelId,
+    String target,
+  ) async => [
+    ...parseHeaders(await readHeaders('provider.$providerId', target)),
+    ...parseHeaders(await readHeaders('model.$modelId', target)),
+  ];
+
+  Future<void> activate(KeveraCore core, ProviderProfileView profile) async {
+    final providerId = profile.providerId ?? profile.id;
+    final target = profileCredentialTarget(profile.kind, profile.baseUrl);
+    final key = await readApiKey(providerId, target: target);
+    await core.activateModel(
+      id: profile.id,
+      apiKey: key ?? '',
+      headers: await modelHeaders(providerId, profile.id, target),
+    );
+  }
+
+  Future<void> refreshMomentsCredentials(KeveraCore core) async {
+    final preset = (await core.getMomentSettings()).modelPreset;
+    if (preset?.profileId == null) return;
+    await core.setMomentsPresetApiKey(apiKey: null);
+    final profiles = await core.listProviderProfiles();
+    final profile = profiles
+        .where((p) => p.id == preset!.profileId)
+        .firstOrNull;
+    if (profile == null) return;
+    final providerId = profile.providerId ?? profile.id;
+    final target = profileCredentialTarget(profile.kind, profile.baseUrl);
+    final key = await readApiKey(providerId, target: target);
+    final headers = await modelHeaders(providerId, profile.id, target);
+    await core.setMomentsModelHeaders(id: profile.id, headers: headers);
+    await core.setMomentsPresetApiKey(apiKey: key);
+  }
 
   static const _profileApiKeyPrefix = 'profile.';
   static const _profileApiKeySuffix = '.api_key';
@@ -260,14 +349,16 @@ class ProviderProfileCredentialStore {
     if (selectedKind == 'openai_compatible' &&
         openAiProfileId != null &&
         openAiKey != null) {
-      await core.activateProviderProfile(
+      await core.activateModel(
+        headers: const [],
         id: openAiProfileId,
         apiKey: openAiKey,
       );
     } else if (selectedKind == 'gemini' &&
         geminiProfileId != null &&
         geminiKey != null) {
-      await core.activateProviderProfile(
+      await core.activateModel(
+        headers: const [],
         id: geminiProfileId,
         apiKey: geminiKey,
       );
