@@ -476,7 +476,7 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
 
     let event_type = json["type"].as_str().unwrap_or_default();
     match event_type {
-        "response.output_text.delta" => {
+        "response.output_text.delta" | "response.refusal.delta" => {
             if let Some(delta) = json["delta"].as_str() {
                 state
                     .pending_events
@@ -638,16 +638,7 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
                     "response.completed arrived before all function calls completed",
                 ));
             }
-            if let Some(usage_val) = json.get("response").and_then(|r| r.get("usage")) {
-                let usage = TokenUsage {
-                    input_tokens: usage_val["input_tokens"].as_u64(),
-                    output_tokens: usage_val["output_tokens"].as_u64(),
-                    total_tokens: usage_val["total_tokens"].as_u64(),
-                };
-                state
-                    .pending_events
-                    .push_back(ProviderEvent::UsageUpdated(usage));
-            }
+            push_response_usage(&json, &mut state.pending_events);
             if !state.finalized_tool_calls.is_empty() {
                 let calls = std::mem::take(&mut state.finalized_tool_calls)
                     .into_values()
@@ -666,6 +657,7 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
             state.completed = true;
         }
         "response.incomplete" => {
+            push_response_usage(&json, &mut state.pending_events);
             state.pending_events.push_back(ProviderEvent::Completed {
                 finish_reason: ProviderFinishReason::Length,
                 continuation: None,
@@ -673,19 +665,54 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
             state.completed = true;
         }
         "response.failed" => {
+            push_response_usage(&json, &mut state.pending_events);
             let msg = json["response"]["error"]["message"]
                 .as_str()
                 .unwrap_or("response.failed without message");
             state
                 .pending_events
-                .push_back(ProviderEvent::Failed(CoreError::protocol(msg)));
+                .push_back(ProviderEvent::Failed(CoreError::provider(format!(
+                    "OpenAI Responses response.failed: {msg}"
+                ))));
             state.completed = true;
+        }
+        "error" => {
+            let code = json["code"].as_str().unwrap_or("unknown_error");
+            let message = json["message"]
+                .as_str()
+                .unwrap_or("OpenAI Responses API returned an error event");
+            state
+                .pending_events
+                .push_back(ProviderEvent::Failed(CoreError::provider(format!(
+                    "OpenAI Responses error {code}: {message}"
+                ))));
+            state.terminal = true;
         }
         unknown => {
             tracing::debug!(event_type = %unknown, "ignoring unknown responses api event");
         }
     }
     Ok(())
+}
+
+fn push_response_usage(json: &serde_json::Value, pending: &mut VecDeque<ProviderEvent>) {
+    let Some(usage) = json
+        .pointer("/response/usage")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return;
+    };
+    pending.push_back(ProviderEvent::UsageUpdated(TokenUsage {
+        input_tokens: usage
+            .get("input_tokens")
+            .and_then(serde_json::Value::as_u64),
+        output_tokens: usage
+            .get("output_tokens")
+            .and_then(serde_json::Value::as_u64),
+        total_tokens: usage
+            .get("total_tokens")
+            .and_then(serde_json::Value::as_u64),
+    }));
 }
 
 fn decode_stream<S, B>(body: S) -> ProviderStream
@@ -770,7 +797,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{provider::CanonicalMessage, tool::ToolDefinition};
+    use crate::{error::CoreErrorKind, provider::CanonicalMessage, tool::ToolDefinition};
 
     fn request(
         role: CanonicalMessageRole,
@@ -993,6 +1020,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sse_playback_surfaces_refusal_text_and_error_details() {
+        let refusal = concat!(
+            "data: {\"type\":\"response.refusal.delta\",\"delta\":\"I cannot help with that.\"}\n\n",
+            "data: {\"type\":\"response.completed\",\"response\":{}}\n\n",
+            "data: [DONE]\n\n",
+        );
+        let events = decode_stream(stream::iter(vec![Ok::<_, reqwest::Error>(
+            refusal.as_bytes(),
+        )]))
+        .collect::<Vec<_>>()
+        .await;
+        assert!(matches!(
+            events.as_slice(),
+            [ProviderEvent::TextDelta(text), ProviderEvent::Completed { .. }]
+                if text == "I cannot help with that."
+        ));
+
+        let error = "data: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"upstream unavailable\",\"param\":null}\n\n";
+        let events = decode_stream(stream::iter(vec![Ok::<_, reqwest::Error>(
+            error.as_bytes(),
+        )]))
+        .collect::<Vec<_>>()
+        .await;
+        assert!(matches!(
+            events.as_slice(),
+            [ProviderEvent::Failed(error)]
+                if error.kind == CoreErrorKind::Provider
+                    && error.debug_context.contains("upstream unavailable")
+        ));
+    }
+
+    #[tokio::test]
     async fn sse_playback_tool_call_lifecycle() {
         let chunks = [
             "data: {\"type\": \"response.output_item.added\", \"output_index\": 0, \"item\": {\"type\": \"function_call\", \"id\": \"fc_abc\", \"call_id\": \"call_abc\", \"name\": \"calc\", \"arguments\": \"\"}}\n\n",
@@ -1043,15 +1102,23 @@ mod tests {
     async fn sse_playback_incomplete_failed_and_premature_done() {
         // Incomplete
         let incomplete_bytes =
-            "data: {\"type\": \"response.incomplete\"}\n\ndata: [DONE]\n\n".as_bytes();
+            "data: {\"type\": \"response.incomplete\", \"response\": {\"usage\": {\"input_tokens\": 7, \"output_tokens\": 8, \"total_tokens\": 15}}}\n\ndata: [DONE]\n\n".as_bytes();
         let events: Vec<ProviderEvent> =
             decode_stream(stream::iter(vec![Ok::<_, reqwest::Error>(
                 incomplete_bytes,
             )]))
             .collect()
             .await;
-        assert_eq!(events.len(), 1);
-        match &events[0] {
+        assert_eq!(events.len(), 2);
+        assert!(matches!(
+            &events[0],
+            ProviderEvent::UsageUpdated(TokenUsage {
+                input_tokens: Some(7),
+                output_tokens: Some(8),
+                total_tokens: Some(15),
+            })
+        ));
+        match &events[1] {
             ProviderEvent::Completed { finish_reason, .. } => {
                 assert_eq!(*finish_reason, ProviderFinishReason::Length);
             }
@@ -1060,14 +1127,23 @@ mod tests {
 
         // Failed
         let failed_bytes =
-            "data: {\"type\": \"response.failed\", \"response\": {\"error\": {\"message\": \"server overloaded\"}}}\n\n".as_bytes();
+            "data: {\"type\": \"response.failed\", \"response\": {\"error\": {\"message\": \"server overloaded\"}, \"usage\": {\"input_tokens\": 4, \"output_tokens\": 1, \"total_tokens\": 5}}}\n\n".as_bytes();
         let events: Vec<ProviderEvent> =
             decode_stream(stream::iter(vec![Ok::<_, reqwest::Error>(failed_bytes)]))
                 .collect()
                 .await;
-        assert_eq!(events.len(), 1);
-        match &events[0] {
+        assert_eq!(events.len(), 2);
+        assert!(matches!(
+            &events[0],
+            ProviderEvent::UsageUpdated(TokenUsage {
+                input_tokens: Some(4),
+                output_tokens: Some(1),
+                total_tokens: Some(5),
+            })
+        ));
+        match &events[1] {
             ProviderEvent::Failed(err) => {
+                assert_eq!(err.kind, CoreErrorKind::Provider);
                 assert!(err.debug_context.contains("server overloaded"));
             }
             _ => panic!("expected Failed"),

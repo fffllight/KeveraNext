@@ -1172,6 +1172,10 @@ async fn gemini_tool_loop_replays_function_result_and_survives_restart() {
         .unwrap();
     assert_eq!(continuations.len(), 1);
     assert!(continuations[0].payload.contains("sig-tool-1"));
+    assert!(
+        continuations[0].payload.contains("function_result"),
+        "the opaque continuation must retain the tool result for future turns"
+    );
 }
 
 #[tokio::test]
@@ -1766,6 +1770,100 @@ async fn provider_failure_after_tool_success_keeps_completed_tool_run() {
     let runs = core.storage.load_tool_runs(&generation_id).unwrap();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].status, ToolRunStatus::Completed);
+}
+
+#[tokio::test]
+async fn tool_running_persistence_failure_does_not_leave_requested_run() {
+    let (_directory, core, conversation_id) = test_core();
+    *core.provider.lock().unwrap() = ActiveProvider {
+        instance: Arc::new(EndlessToolProvider(AtomicUsize::new(0))),
+        summary: ProviderSummary {
+            kind: ProviderKind::Mock,
+            base_url: None,
+            model: "tool-write-failure".to_owned(),
+        },
+    };
+    {
+        let connection = core.storage.lock().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TRIGGER fail_tool_running
+                 BEFORE UPDATE OF status ON tool_runs
+                 WHEN NEW.status = 'running'
+                 BEGIN
+                   SELECT RAISE(ABORT, 'injected running transition failure');
+                 END;",
+            )
+            .unwrap();
+    }
+
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let generation_id = core
+        .start_text_generation(
+            conversation_id,
+            "use echo".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+    loop {
+        if matches!(
+            next_event(&mut receiver).await,
+            GenerationEvent::Failed { .. }
+        ) {
+            break;
+        }
+    }
+
+    let runs = core.storage.load_tool_runs(&generation_id).unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].status, ToolRunStatus::Failed);
+}
+
+#[tokio::test]
+async fn tool_result_persistence_failure_does_not_leave_running_run() {
+    let (_directory, core, conversation_id) = test_core();
+    *core.provider.lock().unwrap() = ActiveProvider {
+        instance: Arc::new(EndlessToolProvider(AtomicUsize::new(0))),
+        summary: ProviderSummary {
+            kind: ProviderKind::Mock,
+            base_url: None,
+            model: "tool-result-write-failure".to_owned(),
+        },
+    };
+    {
+        let connection = core.storage.lock().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TRIGGER fail_completed_tool_result
+                 BEFORE UPDATE OF status ON tool_runs
+                 WHEN NEW.status = 'completed'
+                 BEGIN
+                   SELECT RAISE(ABORT, 'injected result persistence failure');
+                 END;",
+            )
+            .unwrap();
+    }
+
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let generation_id = core
+        .start_text_generation(
+            conversation_id,
+            "use echo".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+    loop {
+        if matches!(
+            next_event(&mut receiver).await,
+            GenerationEvent::Failed { .. }
+        ) {
+            break;
+        }
+    }
+
+    let runs = core.storage.load_tool_runs(&generation_id).unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].status, ToolRunStatus::Failed);
 }
 
 #[tokio::test]
@@ -3686,6 +3784,60 @@ fn prompt_preparation_terminal_persistence_failure_degrades_core() {
         degraded
             .user_message
             .contains("Restart Kevera after resolving the storage problem")
+    );
+}
+
+#[test]
+fn scene_state_setup_failure_terminalizes_started_generation() {
+    let (_dir, core, conv_id) = test_core();
+    let mut settings = core.storage.get_scene_state_settings().unwrap();
+    settings.inject_into_prompt = false;
+    core.storage.set_scene_state_settings(&settings).unwrap();
+    core.storage
+        .update_scene_state_manually(
+            &conv_id,
+            &crate::scene_state::SceneState::default(),
+            None,
+            None,
+        )
+        .unwrap();
+    {
+        let connection = core.storage.lock().unwrap();
+        connection
+            .execute(
+                "UPDATE scene_state_snapshots SET state_json = '{' WHERE conversation_id = ?1",
+                [&conv_id],
+            )
+            .unwrap();
+    }
+
+    let (sender, _receiver) = mpsc::unbounded_channel();
+    let generation_id = core
+        .start_text_generation(
+            conv_id.clone(),
+            "Hello".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .expect("post-Stage-A setup failures must become terminal generation failures");
+
+    let (status, error_kind): (String, Option<String>) = {
+        let connection = core.storage.lock().unwrap();
+        connection
+            .query_row(
+                "SELECT status, error_kind FROM generations WHERE id = ?1",
+                [&generation_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(status, GenerationStatus::Failed.as_str());
+    assert_eq!(error_kind.as_deref(), Some("Storage"));
+    assert!(
+        core.storage
+            .load_messages(&conv_id)
+            .unwrap()
+            .iter()
+            .all(|message| message.status != MessageStatus::Generating)
     );
 }
 

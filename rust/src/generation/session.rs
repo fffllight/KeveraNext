@@ -224,6 +224,18 @@ pub(super) async fn run_session(
                             }
                         };
                         if let Err(error) = storage.mark_tool_run_running(&tool_run.id) {
+                            if let Err(storage_error) =
+                                storage.finish_tool_run(&tool_run.id, ToolRunStatus::Failed, None)
+                            {
+                                sink.add_error(storage_error.clone());
+                                return SessionExit::TerminalPersistenceFailed(storage_error);
+                            }
+                            sink.add(GenerationEvent::ToolStateUpdated {
+                                generation_id: generation_id.clone(),
+                                tool_run_id: tool_run.id,
+                                tool_name: call.name,
+                                status: ToolStateView::Failed,
+                            });
                             return finish_failed(
                                 &storage,
                                 &generation_id,
@@ -265,6 +277,22 @@ pub(super) async fn run_session(
                                     Some(&result),
                                 ) {
                                     cleanup_tool_result_attachments(&storage, &result);
+                                    if let Err(storage_error) = storage.finish_tool_run(
+                                        &tool_run.id,
+                                        ToolRunStatus::Failed,
+                                        None,
+                                    ) {
+                                        sink.add_error(storage_error.clone());
+                                        return SessionExit::TerminalPersistenceFailed(
+                                            storage_error,
+                                        );
+                                    }
+                                    sink.add(GenerationEvent::ToolStateUpdated {
+                                        generation_id: generation_id.clone(),
+                                        tool_run_id: tool_run.id,
+                                        tool_name: call.name,
+                                        status: ToolStateView::Failed,
+                                    });
                                     return finish_failed(
                                         &storage,
                                         &generation_id,

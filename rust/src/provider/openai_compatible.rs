@@ -447,6 +447,7 @@ struct Choice {
 #[derive(Default, Deserialize)]
 struct Delta {
     content: Option<String>,
+    refusal: Option<String>,
     reasoning_content: Option<String>,
     reasoning: Option<String>,
     tool_calls: Option<Vec<ToolCallDelta>>,
@@ -621,6 +622,9 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
         }
         if let Some(content) = choice.delta.content.filter(|value| !value.is_empty()) {
             state.pending.push_back(ProviderEvent::TextDelta(content));
+        }
+        if let Some(refusal) = choice.delta.refusal.filter(|value| !value.is_empty()) {
+            state.pending.push_back(ProviderEvent::TextDelta(refusal));
         }
         if let Some(reason) = choice.finish_reason {
             match reason.as_str() {
@@ -956,6 +960,19 @@ mod tests {
         .await;
         assert!(
             matches!(events.as_slice(), [ProviderEvent::TextDelta(text), ProviderEvent::Completed { finish_reason: ProviderFinishReason::Stop, .. }] if text == "hello")
+        );
+    }
+
+    #[tokio::test]
+    async fn refusal_delta_is_visible_text() {
+        let events = collect_events(stream_data(&[
+            r#"{"choices":[{"delta":{"refusal":"I cannot help with that."}}]}"#,
+            r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
+            "[DONE]",
+        ]))
+        .await;
+        assert!(
+            matches!(events.as_slice(), [ProviderEvent::TextDelta(text), ProviderEvent::Completed { .. }] if text == "I cannot help with that.")
         );
     }
 

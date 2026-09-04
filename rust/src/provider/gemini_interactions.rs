@@ -309,10 +309,11 @@ fn build_request(
                     None
                 };
                 if let Some(continuation) = continued {
+                    let replayed = replay_assistant(&message, continuation.steps)?;
                     if message.source_message_id.as_deref() == Some(&response_message_id) {
-                        response_prefix = continuation.steps.clone();
+                        response_prefix = replayed.clone();
                     }
-                    input.extend(replay_assistant(&message, continuation.steps)?);
+                    input.extend(replayed);
                 } else {
                     input.extend(replay_assistant(&message, Vec::new())?);
                 }
@@ -447,12 +448,23 @@ fn replay_assistant(
         })
         .collect::<HashMap<_, _>>();
     if !provider_steps.is_empty() {
+        let existing_result_ids = provider_steps
+            .iter()
+            .filter_map(|step| match step {
+                InteractionStep::FunctionResult { call_id, .. } => Some(call_id.clone()),
+                _ => None,
+            })
+            .collect::<std::collections::HashSet<_>>();
         let mut replayed = Vec::new();
         for step in provider_steps {
             let result = match &step {
-                InteractionStep::FunctionCall { id, name, .. } => results
-                    .get(id)
-                    .map(|(_, output)| function_result(id, name, output)),
+                InteractionStep::FunctionCall { id, name, .. }
+                    if !existing_result_ids.contains(id) =>
+                {
+                    results
+                        .get(id)
+                        .map(|(_, output)| function_result(id, name, output))
+                }
                 _ => None,
             };
             replayed.push(step);
@@ -541,7 +553,7 @@ struct DecodeState<S> {
     response_prefix: Vec<InteractionStep>,
     steps: BTreeMap<usize, StreamingStep>,
     open_step: Option<usize>,
-    completion: Option<NewProviderContinuation>,
+    completion: Option<(NewProviderContinuation, ProviderFinishReason)>,
     terminal: bool,
 }
 
@@ -697,7 +709,7 @@ fn decode_status_update<S>(
         "cancelled" => Err(CoreError::provider(
             "Gemini interaction was cancelled remotely",
         )),
-        "incomplete" => Err(CoreError::protocol("Gemini interaction was incomplete")),
+        "incomplete" | "budget_exceeded" => finish_incomplete(event, state),
         "completed" => Err(CoreError::protocol(
             "Gemini reported completed status without interaction.completed",
         )),
@@ -924,12 +936,43 @@ fn decode_completed<S>(
     if status == "requires_action" {
         return finish_requires_action(event, state);
     }
-    if status != "completed" {
-        return Err(CoreError::protocol(format!(
-            "Gemini completion had unexpected status: {status}"
-        )));
+    if matches!(status, "incomplete" | "budget_exceeded") {
+        return finish_incomplete(event, state);
     }
-    if let Some(usage) = event.pointer("/interaction/usage") {
+    if status != "completed" {
+        return Err(match status {
+            "failed" => CoreError::provider("Gemini interaction failed remotely"),
+            "cancelled" => CoreError::provider("Gemini interaction was cancelled remotely"),
+            _ => CoreError::protocol(format!("Gemini completion had unexpected status: {status}")),
+        });
+    }
+    push_interaction_usage(event, state)?;
+    state.completion = Some((build_continuation(state)?, ProviderFinishReason::Stop));
+    Ok(())
+}
+
+fn finish_incomplete<S>(
+    event: &serde_json::Value,
+    state: &mut DecodeState<S>,
+) -> Result<(), CoreError> {
+    if state.open_step.is_some() {
+        return Err(CoreError::protocol(
+            "Gemini became incomplete while a step was still active",
+        ));
+    }
+    push_interaction_usage(event, state)?;
+    state.completion = Some((build_continuation(state)?, ProviderFinishReason::Length));
+    Ok(())
+}
+
+fn push_interaction_usage<S>(
+    event: &serde_json::Value,
+    state: &mut DecodeState<S>,
+) -> Result<(), CoreError> {
+    if let Some(usage) = event
+        .pointer("/interaction/usage")
+        .or_else(|| event.get("usage"))
+    {
         state
             .pending
             .push_back(ProviderEvent::UsageUpdated(TokenUsage {
@@ -938,7 +981,6 @@ fn decode_completed<S>(
                 total_tokens: optional_u64(usage, "total_tokens")?,
             }));
     }
-    state.completion = Some(build_continuation(state)?);
     Ok(())
 }
 
@@ -1015,12 +1057,12 @@ fn build_continuation<S>(state: &DecodeState<S>) -> Result<NewProviderContinuati
 }
 
 fn finish_completed<S>(state: &mut DecodeState<S>) -> Result<(), CoreError> {
-    let continuation = state
+    let (continuation, finish_reason) = state
         .completion
         .take()
         .ok_or_else(|| CoreError::protocol("Gemini stream ended before interaction.completed"))?;
     state.pending.push_back(ProviderEvent::Completed {
-        finish_reason: ProviderFinishReason::Stop,
+        finish_reason,
         continuation: Some(continuation),
     });
     state.terminal = true;
@@ -1258,6 +1300,29 @@ mod tests {
         assert!(matches!(events[0], ProviderEvent::Completed { .. }));
     }
 
+    #[tokio::test]
+    async fn incomplete_interaction_preserves_partial_output_as_length_completion() {
+        let body = concat!(
+            "data: {\"interaction\":{\"status\":\"in_progress\"},\"event_type\":\"interaction.created\"}\n\n",
+            "data: {\"index\":0,\"step\":{\"type\":\"model_output\"},\"event_type\":\"step.start\"}\n\n",
+            "data: {\"index\":0,\"delta\":{\"text\":\"partial answer\",\"type\":\"text\"},\"event_type\":\"step.delta\"}\n\n",
+            "data: {\"index\":0,\"event_type\":\"step.stop\"}\n\n",
+            "data: {\"interaction\":{\"status\":\"incomplete\",\"usage\":{\"total_input_tokens\":3,\"total_output_tokens\":7,\"total_tokens\":10}},\"event_type\":\"interaction.completed\"}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let input = stream::iter(vec![Ok::<_, reqwest::Error>(body.as_bytes().to_vec())]);
+        let events = decode_stream(input, Vec::new()).collect::<Vec<_>>().await;
+        assert!(matches!(&events[0], ProviderEvent::TextDelta(text) if text == "partial answer"));
+        assert!(matches!(events[1], ProviderEvent::UsageUpdated(_)));
+        assert!(matches!(
+            events[2],
+            ProviderEvent::Completed {
+                finish_reason: ProviderFinishReason::Length,
+                continuation: Some(_),
+            }
+        ));
+    }
+
     #[test]
     fn tool_definition_and_result_replay_use_gemini_function_steps() {
         let call = ToolCall {
@@ -1319,7 +1384,11 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(prepared.response_prefix.len(), 2);
+        assert_eq!(prepared.response_prefix.len(), 3);
+        assert!(matches!(
+            &prepared.response_prefix[2],
+            InteractionStep::FunctionResult { call_id, .. } if call_id == "fc-1"
+        ));
         let json = serde_json::to_value(prepared.body).unwrap();
         assert_eq!(json["tools"][0]["type"], "function");
         assert_eq!(json["tools"][0]["name"], "echo");
@@ -1328,6 +1397,41 @@ mod tests {
         assert_eq!(json["input"][2]["type"], "function_call");
         assert_eq!(json["input"][3]["type"], "function_result");
         assert_eq!(json["input"][3]["call_id"], "fc-1");
+    }
+
+    #[test]
+    fn replay_does_not_duplicate_a_persisted_function_result() {
+        let message = CanonicalMessage {
+            source_message_id: Some("assistant-tool".to_owned()),
+            role: CanonicalMessageRole::Assistant,
+            parts: vec![CanonicalMessagePart::ToolResult {
+                call_id: "fc-1".to_owned(),
+                name: "echo".to_owned(),
+                result: ToolResult::Success {
+                    output: serde_json::json!({"text": "hello"}),
+                    attachments: Vec::new(),
+                },
+            }],
+        };
+        let replayed = replay_assistant(
+            &message,
+            vec![
+                InteractionStep::FunctionCall {
+                    id: "fc-1".to_owned(),
+                    name: "echo".to_owned(),
+                    arguments: serde_json::json!({"text": "hello"}),
+                },
+                function_result("fc-1", "echo", &serde_json::json!({"text": "hello"})).unwrap(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            replayed
+                .iter()
+                .filter(|step| matches!(step, InteractionStep::FunctionResult { .. }))
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -1397,11 +1501,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn malformed_incomplete_and_requires_action_fail() {
+    async fn malformed_and_unfulfillable_requires_action_fail() {
         for body in [
             "data: {broken}\n\n",
             "data: {\"interaction\":{\"status\":\"in_progress\"},\"event_type\":\"interaction.created\"}\n\n",
-            "data: {\"status\":\"incomplete\",\"event_type\":\"interaction.status_update\"}\n\n",
             "data: {\"status\":\"requires_action\",\"event_type\":\"interaction.status_update\"}\n\n",
             "data: {\"status\":\"failed\",\"event_type\":\"interaction.status_update\"}\n\n",
             "data: {\"status\":\"cancelled\",\"event_type\":\"interaction.status_update\"}\n\n",

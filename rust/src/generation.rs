@@ -832,9 +832,58 @@ impl CoreInner {
                 user_message_id.as_deref(),
                 mandatory_history_message_id,
             )?;
-            Ok::<_, CoreError>((continuations, prompt))
+            let scene_settings = self.storage.get_scene_state_settings()?;
+            let (base_scene_state, parent_snapshot_id) =
+                self.storage.get_base_scene_state_for_generation(
+                    &conversation_id,
+                    &generation_id,
+                    &assistant_message_id,
+                )?;
+            let mut scene_characters = Vec::new();
+            if let Some(conv) = self.storage.get_conversation(&conversation_id)?
+                && let Some(character_id) = conv.character_id
+            {
+                let character_name = self
+                    .storage
+                    .get_character(&character_id)?
+                    .map(|character| character.name)
+                    .unwrap_or_else(|| character_id.clone());
+                scene_characters.push((character_id, character_name));
+            }
+            let allowed_character_ids = scene_characters
+                .iter()
+                .map(|(id, _)| id.clone())
+                .collect::<Vec<_>>();
+            let mut tool_definitions = self.tool_runtime.definitions();
+            if !scene_settings.enabled || !scene_settings.allow_model_updates {
+                tool_definitions.retain(|t| t.name != "update_scene_state");
+            } else if let Some(definition) = tool_definitions
+                .iter_mut()
+                .find(|definition| definition.name == "update_scene_state")
+            {
+                *definition = self
+                    .scene_state_tool
+                    .definition_for_characters(&scene_characters);
+            }
+            Ok::<_, CoreError>((
+                continuations,
+                prompt,
+                scene_settings,
+                base_scene_state,
+                parent_snapshot_id,
+                allowed_character_ids,
+                tool_definitions,
+            ))
         })();
-        let (continuations, prompt) = match prepared {
+        let (
+            continuations,
+            prompt,
+            scene_settings,
+            base_scene_state,
+            parent_snapshot_id,
+            allowed_character_ids,
+            tool_definitions,
+        ) = match prepared {
             Ok(prepared) => prepared,
             Err(error) => {
                 let parts = [MessagePart::Error {
@@ -868,39 +917,6 @@ impl CoreInner {
         };
         let cancellation = CancellationToken::new();
         let task_cancellation = cancellation.clone();
-        let scene_settings = self.storage.get_scene_state_settings()?;
-        let (base_scene_state, parent_snapshot_id) =
-            self.storage.get_base_scene_state_for_generation(
-                &conversation_id,
-                &generation_id,
-                &assistant_message_id,
-            )?;
-        let mut scene_characters = Vec::new();
-        if let Some(conv) = self.storage.get_conversation(&conversation_id)?
-            && let Some(character_id) = conv.character_id
-        {
-            let character_name = self
-                .storage
-                .get_character(&character_id)?
-                .map(|character| character.name)
-                .unwrap_or_else(|| character_id.clone());
-            scene_characters.push((character_id, character_name));
-        }
-        let allowed_character_ids = scene_characters
-            .iter()
-            .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>();
-        let mut tool_definitions = self.tool_runtime.definitions();
-        if !scene_settings.enabled || !scene_settings.allow_model_updates {
-            tool_definitions.retain(|t| t.name != "update_scene_state");
-        } else if let Some(definition) = tool_definitions
-            .iter_mut()
-            .find(|definition| definition.name == "update_scene_state")
-        {
-            *definition = self
-                .scene_state_tool
-                .definition_for_characters(&scene_characters);
-        }
         let request = CanonicalGenerationRequest {
             messages: prompt.messages,
             continuations,
