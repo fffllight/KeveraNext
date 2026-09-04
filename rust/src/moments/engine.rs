@@ -11,6 +11,7 @@ use super::settings::ProviderPreset;
 use crate::{
     error::CoreError,
     generation::{CoreInner, build_provider_from_profile},
+    logging::logged_provider,
     provider::{
         CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole,
         GeminiInteractionsConfig, GeminiInteractionsProvider, OpenAiCompatibleConfig,
@@ -117,7 +118,8 @@ pub(crate) fn resolve_provider(
                 .storage
                 .get_provider_profile(profile_id)?
                 .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
-            let (provider, summary) = build_provider_from_profile(&profile, &api_key)?;
+            let (provider, summary) =
+                build_provider_from_profile(&profile, &api_key, Arc::clone(&core.logs))?;
             return Ok((provider, summary.model));
         }
 
@@ -135,7 +137,22 @@ pub(crate) fn resolve_provider(
                     reasoning_effort: None,
                 };
                 let provider = OpenAiCompatibleProvider::new(config)?;
-                Ok((Arc::new(provider), model))
+                Ok((
+                    logged_provider(
+                        Arc::new(provider),
+                        Arc::clone(&core.logs),
+                        "openai_compatible",
+                        model.clone(),
+                        preset
+                            .base_url
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|url| !url.is_empty())
+                            .map(|url| url.trim_end_matches('/').to_owned())
+                            .or_else(|| Some("https://api.openai.com/v1".to_owned())),
+                    ),
+                    model,
+                ))
             }
             "gemini" => {
                 let config = GeminiInteractionsConfig {
@@ -150,7 +167,22 @@ pub(crate) fn resolve_provider(
                     }
                     _ => GeminiInteractionsProvider::new(config)?,
                 };
-                Ok((Arc::new(provider), model))
+                Ok((
+                    logged_provider(
+                        Arc::new(provider),
+                        Arc::clone(&core.logs),
+                        "gemini_interactions",
+                        model.clone(),
+                        preset
+                            .base_url
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|url| !url.is_empty())
+                            .map(|url| url.trim_end_matches('/').to_owned())
+                            .or_else(|| Some(crate::provider::GEMINI_BASE_URL.to_owned())),
+                    ),
+                    model,
+                ))
             }
             other => Err(CoreError::invalid_input(format!(
                 "Unknown provider preset kind: {other}"

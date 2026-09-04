@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/core.dart';
+import 'api/logging.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -71,7 +72,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1286814250;
+  int get rustContentHash => -2004596735;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -716,15 +717,47 @@ abstract class RustLibApi extends BaseApi {
 
   Future<AffectStateView> crateApiCoreAffectStateViewDefault();
 
+  Future<void> crateApiLoggingAppendApplicationLog({
+    required KeveraCore core,
+    required String level,
+    required String source,
+    required String message,
+  });
+
+  Future<void> crateApiLoggingClearLogs({
+    required KeveraCore core,
+    LogCategoryView? category,
+  });
+
   Future<DisplaySettings> crateApiCoreDisplaySettingsDefault();
 
   Future<EnvironmentStateView> crateApiCoreEnvironmentStateViewDefault();
 
+  Future<LoggingSettingsView> crateApiLoggingGetLoggingSettings({
+    required KeveraCore core,
+  });
+
   Future<void> crateApiCoreInitApp();
+
+  Future<List<LogEntryView>> crateApiLoggingListLogEntries({
+    required KeveraCore core,
+    required LogCategoryView category,
+    int? limit,
+  });
+
+  Future<PreparedExportView> crateApiLoggingPrepareLogExport({
+    required KeveraCore core,
+    LogCategoryView? category,
+  });
 
   Future<SceneStateInput> crateApiCoreSceneStateInputDefault();
 
   Future<SceneStateView> crateApiCoreSceneStateViewDefault();
+
+  Future<void> crateApiLoggingSetLoggingSettings({
+    required KeveraCore core,
+    required LoggingSettingsView settings,
+  });
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_KeveraCore;
@@ -5321,6 +5354,85 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "affect_state_view_default", argNames: []);
 
   @override
+  Future<void> crateApiLoggingAppendApplicationLog({
+    required KeveraCore core,
+    required String level,
+    required String source,
+    required String message,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            core,
+            serializer,
+          );
+          sse_encode_String(level, serializer);
+          sse_encode_String(source, serializer);
+          sse_encode_String(message, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 113,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiLoggingAppendApplicationLogConstMeta,
+        argValues: [core, level, source, message],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLoggingAppendApplicationLogConstMeta =>
+      const TaskConstMeta(
+        debugName: "append_application_log",
+        argNames: ["core", "level", "source", "message"],
+      );
+
+  @override
+  Future<void> crateApiLoggingClearLogs({
+    required KeveraCore core,
+    LogCategoryView? category,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            core,
+            serializer,
+          );
+          sse_encode_opt_box_autoadd_log_category_view(category, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 114,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiLoggingClearLogsConstMeta,
+        argValues: [core, category],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLoggingClearLogsConstMeta => const TaskConstMeta(
+    debugName: "clear_logs",
+    argNames: ["core", "category"],
+  );
+
+  @override
   Future<DisplaySettings> crateApiCoreDisplaySettingsDefault() {
     return handler.executeNormal(
       NormalTask(
@@ -5329,7 +5441,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 113,
+            funcId: 115,
             port: port_,
           );
         },
@@ -5356,7 +5468,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 114,
+            funcId: 116,
             port: port_,
           );
         },
@@ -5378,6 +5490,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<LoggingSettingsView> crateApiLoggingGetLoggingSettings({
+    required KeveraCore core,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            core,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 117,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_logging_settings_view,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiLoggingGetLoggingSettingsConstMeta,
+        argValues: [core],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLoggingGetLoggingSettingsConstMeta =>
+      const TaskConstMeta(
+        debugName: "get_logging_settings",
+        argNames: ["core"],
+      );
+
+  @override
   Future<void> crateApiCoreInitApp() {
     return handler.executeNormal(
       NormalTask(
@@ -5386,7 +5534,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 115,
+            funcId: 118,
             port: port_,
           );
         },
@@ -5405,6 +5553,84 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "init_app", argNames: []);
 
   @override
+  Future<List<LogEntryView>> crateApiLoggingListLogEntries({
+    required KeveraCore core,
+    required LogCategoryView category,
+    int? limit,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            core,
+            serializer,
+          );
+          sse_encode_log_category_view(category, serializer);
+          sse_encode_opt_box_autoadd_u_32(limit, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 119,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_log_entry_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiLoggingListLogEntriesConstMeta,
+        argValues: [core, category, limit],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLoggingListLogEntriesConstMeta =>
+      const TaskConstMeta(
+        debugName: "list_log_entries",
+        argNames: ["core", "category", "limit"],
+      );
+
+  @override
+  Future<PreparedExportView> crateApiLoggingPrepareLogExport({
+    required KeveraCore core,
+    LogCategoryView? category,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            core,
+            serializer,
+          );
+          sse_encode_opt_box_autoadd_log_category_view(category, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 120,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prepared_export_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiLoggingPrepareLogExportConstMeta,
+        argValues: [core, category],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLoggingPrepareLogExportConstMeta =>
+      const TaskConstMeta(
+        debugName: "prepare_log_export",
+        argNames: ["core", "category"],
+      );
+
+  @override
   Future<SceneStateInput> crateApiCoreSceneStateInputDefault() {
     return handler.executeNormal(
       NormalTask(
@@ -5413,7 +5639,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 116,
+            funcId: 121,
             port: port_,
           );
         },
@@ -5440,7 +5666,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 117,
+            funcId: 122,
             port: port_,
           );
         },
@@ -5457,6 +5683,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiCoreSceneStateViewDefaultConstMeta =>
       const TaskConstMeta(debugName: "scene_state_view_default", argNames: []);
+
+  @override
+  Future<void> crateApiLoggingSetLoggingSettings({
+    required KeveraCore core,
+    required LoggingSettingsView settings,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            core,
+            serializer,
+          );
+          sse_encode_box_autoadd_logging_settings_view(settings, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 123,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiLoggingSetLoggingSettingsConstMeta,
+        argValues: [core, settings],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLoggingSetLoggingSettingsConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_logging_settings",
+        argNames: ["core", "settings"],
+      );
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_KeveraCore => wire
@@ -5646,6 +5910,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_image_tool_preset_view(raw);
+  }
+
+  @protected
+  LogCategoryView dco_decode_box_autoadd_log_category_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_log_category_view(raw);
+  }
+
+  @protected
+  LoggingSettingsView dco_decode_box_autoadd_logging_settings_view(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_logging_settings_view(raw);
   }
 
   @protected
@@ -6105,6 +6383,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<LogEntryView> dco_decode_list_log_entry_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_log_entry_view).toList();
+  }
+
+  @protected
   List<McpServerView> dco_decode_list_mcp_server_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_mcp_server_view).toList();
@@ -6246,6 +6530,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<SwipeVariantView> dco_decode_list_swipe_variant_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_swipe_variant_view).toList();
+  }
+
+  @protected
+  LogCategoryView dco_decode_log_category_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return LogCategoryView.values[raw as int];
+  }
+
+  @protected
+  LogEntryView dco_decode_log_entry_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return LogEntryView(
+      id: dco_decode_String(arr[0]),
+      timestampMs: dco_decode_i_64(arr[1]),
+      level: dco_decode_String(arr[2]),
+      title: dco_decode_String(arr[3]),
+      summary: dco_decode_String(arr[4]),
+      details: dco_decode_opt_String(arr[5]),
+    );
+  }
+
+  @protected
+  LoggingSettingsView dco_decode_logging_settings_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return LoggingSettingsView(
+      applicationEnabled: dco_decode_bool(arr[0]),
+      requestEnabled: dco_decode_bool(arr[1]),
+      contextEnabled: dco_decode_bool(arr[2]),
+      retentionDays: dco_decode_u_32(arr[3]),
+      maxTotalSizeMb: dco_decode_u_32(arr[4]),
+    );
   }
 
   @protected
@@ -6552,6 +6873,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return raw == null
         ? null
         : dco_decode_box_autoadd_image_tool_preset_view(raw);
+  }
+
+  @protected
+  LogCategoryView? dco_decode_opt_box_autoadd_log_category_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_log_category_view(raw);
   }
 
   @protected
@@ -7225,6 +7552,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LogCategoryView sse_decode_box_autoadd_log_category_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_log_category_view(deserializer));
+  }
+
+  @protected
+  LoggingSettingsView sse_decode_box_autoadd_logging_settings_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_logging_settings_view(deserializer));
+  }
+
+  @protected
   McpServerInput sse_decode_box_autoadd_mcp_server_input(
     SseDeserializer deserializer,
   ) {
@@ -7842,6 +8185,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<LogEntryView> sse_decode_list_log_entry_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <LogEntryView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_log_entry_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<McpServerView> sse_decode_list_mcp_server_view(
     SseDeserializer deserializer,
   ) {
@@ -8115,6 +8472,51 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ans_.add(sse_decode_swipe_variant_view(deserializer));
     }
     return ans_;
+  }
+
+  @protected
+  LogCategoryView sse_decode_log_category_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return LogCategoryView.values[inner];
+  }
+
+  @protected
+  LogEntryView sse_decode_log_entry_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_timestampMs = sse_decode_i_64(deserializer);
+    var var_level = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_summary = sse_decode_String(deserializer);
+    var var_details = sse_decode_opt_String(deserializer);
+    return LogEntryView(
+      id: var_id,
+      timestampMs: var_timestampMs,
+      level: var_level,
+      title: var_title,
+      summary: var_summary,
+      details: var_details,
+    );
+  }
+
+  @protected
+  LoggingSettingsView sse_decode_logging_settings_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_applicationEnabled = sse_decode_bool(deserializer);
+    var var_requestEnabled = sse_decode_bool(deserializer);
+    var var_contextEnabled = sse_decode_bool(deserializer);
+    var var_retentionDays = sse_decode_u_32(deserializer);
+    var var_maxTotalSizeMb = sse_decode_u_32(deserializer);
+    return LoggingSettingsView(
+      applicationEnabled: var_applicationEnabled,
+      requestEnabled: var_requestEnabled,
+      contextEnabled: var_contextEnabled,
+      retentionDays: var_retentionDays,
+      maxTotalSizeMb: var_maxTotalSizeMb,
+    );
   }
 
   @protected
@@ -8538,6 +8940,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_image_tool_preset_view(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  LogCategoryView? sse_decode_opt_box_autoadd_log_category_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_log_category_view(deserializer));
     } else {
       return null;
     }
@@ -9350,6 +9765,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_log_category_view(
+    LogCategoryView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_log_category_view(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_logging_settings_view(
+    LoggingSettingsView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_logging_settings_view(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_mcp_server_input(
     McpServerInput self,
     SseSerializer serializer,
@@ -9874,6 +10307,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_log_entry_view(
+    List<LogEntryView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_log_entry_view(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_mcp_server_view(
     List<McpServerView> self,
     SseSerializer serializer,
@@ -10121,6 +10566,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     for (final item in self) {
       sse_encode_swipe_variant_view(item, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_log_category_view(
+    LogCategoryView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_log_entry_view(LogEntryView self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_i_64(self.timestampMs, serializer);
+    sse_encode_String(self.level, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.summary, serializer);
+    sse_encode_opt_String(self.details, serializer);
+  }
+
+  @protected
+  void sse_encode_logging_settings_view(
+    LoggingSettingsView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.applicationEnabled, serializer);
+    sse_encode_bool(self.requestEnabled, serializer);
+    sse_encode_bool(self.contextEnabled, serializer);
+    sse_encode_u_32(self.retentionDays, serializer);
+    sse_encode_u_32(self.maxTotalSizeMb, serializer);
   }
 
   @protected
@@ -10464,6 +10942,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_image_tool_preset_view(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_log_category_view(
+    LogCategoryView? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_log_category_view(self, serializer);
     }
   }
 

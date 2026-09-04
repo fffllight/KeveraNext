@@ -8,6 +8,7 @@ pub mod error;
 pub mod export;
 mod frb_generated;
 mod generation;
+mod logging;
 mod mcp;
 pub mod moments;
 mod prompt;

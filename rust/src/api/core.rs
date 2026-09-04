@@ -1001,6 +1001,10 @@ pub struct KeveraCore {
 }
 
 impl KeveraCore {
+    pub(crate) fn core_inner(&self) -> &CoreInner {
+        &self.inner
+    }
+
     fn moment_queue_context(&self) -> Result<(MomentSettings, String), CoreError> {
         let settings = {
             let conn = self.inner.storage.lock()?;

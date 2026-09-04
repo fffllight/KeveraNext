@@ -15,7 +15,9 @@ use crate::{
 };
 
 pub(crate) use effort::ReasoningEffort;
-pub(crate) use gemini_interactions::{GeminiInteractionsConfig, GeminiInteractionsProvider};
+pub(crate) use gemini_interactions::{
+    GeminiInteractionsConfig, GeminiInteractionsProvider, OFFICIAL_BASE_URL as GEMINI_BASE_URL,
+};
 pub(crate) use openai_compatible::{OpenAiCompatibleConfig, OpenAiCompatibleProvider};
 pub(crate) use openai_responses::OpenAiResponsesProvider;
 

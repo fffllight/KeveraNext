@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/app/kevera_app.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -18,6 +19,7 @@ Future<void> main() async {
       dataDirectory: dataDirectory.path,
       enableDebugTools: kDebugMode,
     );
+    ApplicationLogCapture.install(core);
     final displaySettings = DisplaySettingsController(core);
     await displaySettings.load();
     final credentialStore = ProviderProfileCredentialStore();

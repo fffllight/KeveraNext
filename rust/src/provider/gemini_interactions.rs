@@ -18,7 +18,7 @@ use super::{
     sse::SseDecoder,
 };
 
-const OFFICIAL_BASE_URL: &str = "https://generativelanguage.googleapis.com";
+pub(crate) const OFFICIAL_BASE_URL: &str = "https://generativelanguage.googleapis.com";
 const CONTINUATION_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Debug)]

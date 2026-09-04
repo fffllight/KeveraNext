@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/conversations/archived_conversations_page.dart';
 import 'package:kevera_next/conversations/backup_restore_dialogs.dart';
+import 'package:kevera_next/logging/log_viewer_page.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
@@ -252,6 +253,29 @@ class _SettingsPageState extends State<SettingsPage> {
                         documentBridge: widget.documentBridge,
                         initialTab: 2,
                         title: 'Prompt Presets',
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+          KeListGroup(
+            header: 'Diagnostics',
+            children: [
+              KeListRow(
+                leading: Icon(
+                  Icons.article_outlined,
+                  color: tokens.colors.textSecondary,
+                ),
+                title: 'Logs',
+                subtitle: 'Inspect requests, prompt context, and app errors',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => LogViewerPage(
+                        core: widget.core,
+                        documentBridge: widget.documentBridge,
                       ),
                     ),
                   );

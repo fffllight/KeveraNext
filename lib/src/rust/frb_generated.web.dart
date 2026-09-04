@@ -7,6 +7,7 @@
 // ignore_for_file: argument_type_not_assignable
 
 import 'api/core.dart';
+import 'api/logging.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -106,6 +107,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ImageToolPresetView dco_decode_box_autoadd_image_tool_preset_view(
     dynamic raw,
   );
+
+  @protected
+  LogCategoryView dco_decode_box_autoadd_log_category_view(dynamic raw);
+
+  @protected
+  LoggingSettingsView dco_decode_box_autoadd_logging_settings_view(dynamic raw);
 
   @protected
   McpServerInput dco_decode_box_autoadd_mcp_server_input(dynamic raw);
@@ -252,6 +259,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<LogEntryView> dco_decode_list_log_entry_view(dynamic raw);
+
+  @protected
   List<McpServerView> dco_decode_list_mcp_server_view(dynamic raw);
 
   @protected
@@ -321,6 +331,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SwipeVariantView> dco_decode_list_swipe_variant_view(dynamic raw);
+
+  @protected
+  LogCategoryView dco_decode_log_category_view(dynamic raw);
+
+  @protected
+  LogEntryView dco_decode_log_entry_view(dynamic raw);
+
+  @protected
+  LoggingSettingsView dco_decode_logging_settings_view(dynamic raw);
 
   @protected
   McpConnectionStateView dco_decode_mcp_connection_state_view(dynamic raw);
@@ -401,6 +420,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ImageToolPresetView? dco_decode_opt_box_autoadd_image_tool_preset_view(
     dynamic raw,
   );
+
+  @protected
+  LogCategoryView? dco_decode_opt_box_autoadd_log_category_view(dynamic raw);
 
   @protected
   PersonaView? dco_decode_opt_box_autoadd_persona_view(dynamic raw);
@@ -615,6 +637,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  LogCategoryView sse_decode_box_autoadd_log_category_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LoggingSettingsView sse_decode_box_autoadd_logging_settings_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   McpServerInput sse_decode_box_autoadd_mcp_server_input(
     SseDeserializer deserializer,
   );
@@ -797,6 +829,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<LogEntryView> sse_decode_list_log_entry_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<McpServerView> sse_decode_list_mcp_server_view(
     SseDeserializer deserializer,
   );
@@ -888,6 +925,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SwipeVariantView> sse_decode_list_swipe_variant_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LogCategoryView sse_decode_log_category_view(SseDeserializer deserializer);
+
+  @protected
+  LogEntryView sse_decode_log_entry_view(SseDeserializer deserializer);
+
+  @protected
+  LoggingSettingsView sse_decode_logging_settings_view(
     SseDeserializer deserializer,
   );
 
@@ -988,6 +1036,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImageToolPresetView? sse_decode_opt_box_autoadd_image_tool_preset_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LogCategoryView? sse_decode_opt_box_autoadd_log_category_view(
     SseDeserializer deserializer,
   );
 
@@ -1272,6 +1325,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_log_category_view(
+    LogCategoryView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_logging_settings_view(
+    LoggingSettingsView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_mcp_server_input(
     McpServerInput self,
     SseSerializer serializer,
@@ -1497,6 +1562,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_log_entry_view(
+    List<LogEntryView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_mcp_server_view(
     List<McpServerView> self,
     SseSerializer serializer,
@@ -1616,6 +1687,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_swipe_variant_view(
     List<SwipeVariantView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_log_category_view(
+    LogCategoryView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_log_entry_view(LogEntryView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_logging_settings_view(
+    LoggingSettingsView self,
     SseSerializer serializer,
   );
 
@@ -1751,6 +1837,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_image_tool_preset_view(
     ImageToolPresetView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_log_category_view(
+    LogCategoryView? self,
     SseSerializer serializer,
   );
 

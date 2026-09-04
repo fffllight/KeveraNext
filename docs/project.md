@@ -238,7 +238,7 @@ unassigned.
     - Independent Markdown switches control user, assistant/live, and reasoning text rendering.
     - Long code blocks support a configurable 1–200 line collapse threshold, expansion, and full-content copy; code wrapping switches between soft wrap and horizontal scrolling.
     - Controller, settings UI, message rendering, reasoning, and code-block behavior are covered by focused Flutter tests.
-84. Phase 25 Scene State Feature Module V1:
+85. Phase 25 Scene State Feature Module V1:
     - Rust owns the canonical domain in `rust/src/scene_state/`: environment fields, per-character runtime descriptors and held items, bounded custom variables (`string`, `bool`, `integer`, `number`), model-edit locks, and a five-dimensional affect model. Affect values use `valence` -100..100 and `arousal` / `stress` / `control` / `openness` 0..100; model writes are bounded deltas rather than absolute replacements.
     - The built-in `update_scene_state` tool accepts validated `set`, `remove`, and `affect_delta` operations. Its per-generation schema exposes the bound character's real ID, and the reducer rejects unknown characters/paths, wrong types, oversized strings/patches/collections, invalid variables, and locked fields without granting access to other domain objects.
     - `GenerationSession` owns `base_scene_state` and an in-memory pending copy. A successful terminal write stores the assistant result and full Scene State snapshot in one SQLite transaction; cancellation, provider/tool failure, crash recovery, or an injected terminal-write failure cannot make pending mutations durable.
@@ -248,6 +248,11 @@ unassigned.
     - Flutter provides a chat-header entry, `SceneStatePage` for environment/character/affect/variable viewing and manual editing, per-field model locks using real character IDs, `SceneStateDiffSheet`, assistant change badges, and settings for enable/model updates/prompt injection/change display. Flutter submits complete typed edits but does not derive branch state.
     - Verified coverage includes reducer validation and limits, malformed tool-call atomicity, successful/failed/cancelled generation, transaction rollback, next-turn prompt projection, Swipe A/B, Retry, Continue and cancelled Continue, delete-to-ancestor, restart recovery, feature-disabled behavior, FRB typed-variable fidelity, Flutter edit/lock behavior, and backup/restore/reopen.
     - Explicit V1 non-goals: affect baseline/decay or momentum, relationship scores, richer diff visualization, scene-state-aware image generation, World Book/Memory/RAG, and a generic state scripting or permission system.
+86. Diagnostics logging:
+    - Rust-owned bounded JSONL storage records application diagnostics, structured provider request metadata, and opt-in canonical context snapshots without introducing a Flutter business-state copy.
+    - One `LoggedProvider` wrapper covers Mock, OpenAI-compatible, OpenAI Responses, Gemini Interactions, and the independent Moments provider lane. Tool continuations remain separate request attempts with duration, terminal outcome, request shape, and usage.
+    - Context logging is off by default because it contains private prompt text. Request logs omit response chunks and wire payloads; image bytes/base64 and opaque continuation payloads never enter logs, while secret-shaped JSON fields and known key prefixes are redacted.
+    - The Settings diagnostics entry opens a three-category viewer with full visible-detail copy, per-category raw JSONL export through the existing SAF bridge, confirmed clearing, capture switches, seven-day retention, and a 50 MB default cap. Logs remain outside SQLite, assets, and full backups.
 
 ## Acceptance
 

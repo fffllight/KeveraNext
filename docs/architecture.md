@@ -538,6 +538,38 @@ Key invariants:
 - **Platform Presentation Lifecycle Integrity**: Presentation snapshots are delivered via single-flight FIFO dispatch with retry on transient platform failure. When a generation stream fails after start, `clearPresentation` is invoked explicitly to guarantee no ghost FGS notifications persist.
 - **Explicit Insecure HTTP Opt-In**: Local and testing HTTP endpoints require explicit opt-in in provider and MCP settings. Plain HTTP is rejected at the Rust transport layer regardless of platform manifest configuration.
 
+## Diagnostics logging
+
+Logging keeps the same ownership boundary as generation:
+
+```text
+Flutter error / Provider request / CanonicalGenerationRequest
+        -> Rust LogStore
+        -> bounded JSONL files under <dataDir>/logs
+        -> thin FRB read/settings/export API
+        -> Flutter Logs viewer
+        -> existing Kotlin SAF document save for explicit export
+```
+
+- **One write owner**: Rust owns files, rotation, retention, size limits, request
+  metadata, and canonical context snapshots. Flutter only projects entries and
+  forwards global Flutter errors; Kotlin only copies an explicitly prepared
+  export to the user-selected document.
+- **Provider-wide coverage**: `LoggedProvider` wraps mock, OpenAI-compatible,
+  OpenAI Responses, and Gemini providers at construction, including providers
+  used by Moments. Each tool continuation is recorded as its own provider
+  request with duration, outcome, request shape, and usage.
+- **Private content is opt-in**: application and request metadata logging are on
+  by default. Context logging is off by default because it stores the canonical
+  canonical prompt text. Provider response chunks and wire-format base64 never
+  enter logs; continuation payloads are represented by an opaque placeholder,
+  and secret-shaped tool fields and known API-key prefixes are redacted.
+- **Bounded and separate from business data**: active files rotate at 4 MiB;
+  default retention is seven days with a 50 MiB total cap. Logs live outside
+  SQLite and the asset manifest, so full Kevera backups do not contain them.
+  Clearing requires an explicit UI confirmation, while exported JSONL uses the
+  existing prepared-file cleanup boundary.
+
 ## Application Shell & Chat UI Structure
 
 Phase 13 consolidates the Flutter Application Shell and Chat interaction architecture into clear, decoupled, feature-packaged layers while strictly preserving Rust as the sole source of durable business truth:
@@ -547,6 +579,7 @@ lib/
 ├── app/                  Bootstrap & error presentation (KeveraApp, AppErrorView)
 ├── chat/                 Chat page coordinator, timeline, composer, bubble, export
 ├── conversations/        Conversation list, archived list, row, management dialogs
+├── logging/              Log viewer/settings and Flutter error forwarding
 ├── platform/             Android/HyperOS bridges (SAF document bridge, FGS presentation)
 ├── rp/                   RP Library, character/persona/preset editors, profile dialogs
 ├── search/               Local full-text search page & result item jump handlers

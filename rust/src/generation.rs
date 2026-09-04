@@ -12,6 +12,7 @@ use crate::{
     context_projection::ContextProjection,
     domain::{ConversationSummary, GenerationStatus, MessagePart},
     error::CoreError,
+    logging::{BUSINESS_KEY_LOGGING, LogStore, LoggingSettings, logged_provider},
     mcp::{McpManager, McpServerStatus},
     prompt::{PromptAssembler, PromptAssembly, PromptInspectionEntry},
     provider::{AssetResolver, CanonicalGenerationRequest, MockProvider, Provider},
@@ -59,6 +60,7 @@ pub struct CoreInner {
     generation_state: Mutex<GenerationState>,
     prompt_budget: Mutex<Option<crate::prompt::budget::PromptBudgetSpec>>,
     moments_preset_api_key: Mutex<Option<String>>,
+    pub(crate) logs: Arc<LogStore>,
 }
 
 struct GenerationState {
@@ -178,6 +180,13 @@ impl CoreInner {
         storage: Storage,
         enable_debug_tools: bool,
     ) -> Result<Self, CoreError> {
+        let logging_settings = {
+            let connection = storage.lock()?;
+            crate::moments::storage::load_business_setting(&connection, BUSINESS_KEY_LOGGING)?
+                .and_then(|raw| serde_json::from_str::<LoggingSettings>(&raw).ok())
+                .unwrap_or_default()
+        };
+        let logs = Arc::new(LogStore::new(storage.root_dir(), logging_settings));
         let mcp_manager = McpManager::new();
         mcp_manager.sync_from_storage(&storage)?;
         let tool_runtime = if enable_debug_tools {
@@ -189,14 +198,23 @@ impl CoreInner {
         tool_runtime
             .register_fixed(Arc::clone(&scene_state_tool) as Arc<dyn crate::tool::Tool>)
             .map_err(|e| CoreError::internal(e.message))?;
+        let executor = GenerationExecutor::new()?;
+        let mock_provider = logged_provider(
+            Arc::new(MockProvider::default()),
+            Arc::clone(&logs),
+            "mock",
+            "deterministic",
+            None,
+        );
+        logs.append_application_best_effort("info", "Rust Core", "Core opened");
         Ok(Self {
             storage: Arc::new(storage),
-            executor: GenerationExecutor::new()?,
+            executor,
             tool_runtime: Arc::new(tool_runtime),
             scene_state_tool,
             mcp_manager,
             provider: Mutex::new(ActiveProvider {
-                instance: Arc::new(MockProvider::default()),
+                instance: mock_provider,
                 summary: ProviderSummary {
                     kind: ProviderKind::Mock,
                     base_url: None,
@@ -214,6 +232,7 @@ impl CoreInner {
             }),
             prompt_budget: Mutex::new(None),
             moments_preset_api_key: Mutex::new(None),
+            logs,
         })
     }
 

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use super::CoreInner;
 use crate::{
     error::CoreError,
+    logging::{LogStore, logged_provider},
     provider::{
         GeminiInteractionsConfig, GeminiInteractionsProvider, MockProvider, OpenAiCompatibleConfig,
         OpenAiCompatibleProvider, OpenAiResponsesProvider, Provider, ReasoningEffort,
@@ -31,6 +32,7 @@ pub(super) struct ActiveProvider {
 pub(crate) fn build_provider_from_profile(
     profile: &crate::storage::provider_profiles::ProviderProfileRow,
     api_key: &str,
+    logs: Arc<LogStore>,
 ) -> Result<(Arc<dyn Provider>, ProviderSummary), CoreError> {
     match profile.kind.as_str() {
         "openai_compatible" => {
@@ -44,11 +46,24 @@ pub(crate) fn build_provider_from_profile(
                     .as_deref()
                     .and_then(ReasoningEffort::parse),
             };
-            let instance: Arc<dyn Provider> = if profile.use_responses_api {
-                Arc::new(OpenAiResponsesProvider::new(config.clone())?)
+            let (instance, protocol): (Arc<dyn Provider>, &str) = if profile.use_responses_api {
+                (
+                    Arc::new(OpenAiResponsesProvider::new(config.clone())?),
+                    "openai_responses",
+                )
             } else {
-                Arc::new(OpenAiCompatibleProvider::new(config.clone())?)
+                (
+                    Arc::new(OpenAiCompatibleProvider::new(config.clone())?),
+                    "openai_compatible",
+                )
             };
+            let instance = logged_provider(
+                instance,
+                logs,
+                protocol,
+                config.model.trim(),
+                Some(config.base_url.trim().trim_end_matches('/').to_owned()),
+            );
             let summary = ProviderSummary {
                 kind: ProviderKind::OpenAiCompatible,
                 base_url: Some(config.base_url.trim().trim_end_matches('/').to_owned()),
@@ -77,7 +92,23 @@ pub(crate) fn build_provider_from_profile(
                     .then(|| profile.base_url.trim().trim_end_matches('/').to_owned()),
                 model: config.model.trim().to_owned(),
             };
-            Ok((Arc::new(instance), summary))
+            Ok((
+                logged_provider(
+                    Arc::new(instance),
+                    logs,
+                    "gemini_interactions",
+                    config.model.trim(),
+                    Some(
+                        if profile.base_url.trim().is_empty() {
+                            crate::provider::GEMINI_BASE_URL
+                        } else {
+                            profile.base_url.trim().trim_end_matches('/')
+                        }
+                        .to_owned(),
+                    ),
+                ),
+                summary,
+            ))
         }
         other => Err(CoreError::invalid_input(format!(
             "Unknown provider kind: {other}"
@@ -96,7 +127,13 @@ impl CoreInner {
             .lock()
             .map_err(|_| CoreError::internal("prompt budget lock poisoned"))?;
         *provider = ActiveProvider {
-            instance: Arc::new(MockProvider::default()),
+            instance: logged_provider(
+                Arc::new(MockProvider::default()),
+                Arc::clone(&self.logs),
+                "mock",
+                "deterministic",
+                None,
+            ),
             summary: ProviderSummary {
                 kind: ProviderKind::Mock,
                 base_url: None,
@@ -127,7 +164,13 @@ impl CoreInner {
     pub fn use_mock_provider(&self) -> Result<ProviderSummary, CoreError> {
         let _reservation = self.reserve_provider_mutation()?;
         let active = ActiveProvider {
-            instance: Arc::new(MockProvider::default()),
+            instance: logged_provider(
+                Arc::new(MockProvider::default()),
+                Arc::clone(&self.logs),
+                "mock",
+                "deterministic",
+                None,
+            ),
             summary: ProviderSummary {
                 kind: ProviderKind::Mock,
                 base_url: None,
@@ -167,7 +210,8 @@ impl CoreInner {
             .get_provider_profile(id)?
             .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
 
-        let (instance, summary) = build_provider_from_profile(&profile, api_key)?;
+        let (instance, summary) =
+            build_provider_from_profile(&profile, api_key, Arc::clone(&self.logs))?;
         let budget = match (
             profile.context_window_tokens,
             profile.response_reserve_tokens,
@@ -251,7 +295,13 @@ impl CoreInner {
             .lock()
             .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? =
             ActiveProvider {
-                instance: Arc::new(instance),
+                instance: logged_provider(
+                    Arc::new(instance),
+                    Arc::clone(&self.logs),
+                    "openai_compatible",
+                    config.model.trim(),
+                    Some(config.base_url.trim().trim_end_matches('/').to_owned()),
+                ),
                 summary: summary.clone(),
             };
         Ok(summary)
@@ -280,7 +330,13 @@ impl CoreInner {
             .lock()
             .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? =
             ActiveProvider {
-                instance: Arc::new(instance),
+                instance: logged_provider(
+                    Arc::new(instance),
+                    Arc::clone(&self.logs),
+                    "gemini_interactions",
+                    config.model.trim(),
+                    Some(crate::provider::GEMINI_BASE_URL.to_owned()),
+                ),
                 summary: summary.clone(),
             };
         Ok(summary)

@@ -1,0 +1,128 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/logging/log_viewer_page.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/logging.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
+class _FakeCore implements KeveraCore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeLoggingDataSource implements LoggingDataSource {
+  LoggingSettingsView settings = const LoggingSettingsView(
+    applicationEnabled: true,
+    requestEnabled: true,
+    contextEnabled: false,
+    retentionDays: 7,
+    maxTotalSizeMb: 50,
+  );
+
+  @override
+  Future<void> cleanupPreparedFile(String path) async {}
+
+  @override
+  Future<void> clear(LogCategoryView? category) async {}
+
+  @override
+  Future<LoggingSettingsView> getSettings() async => settings;
+
+  @override
+  Future<List<LogEntryView>> listEntries(LogCategoryView category) async {
+    if (category != LogCategoryView.request) return const [];
+    return const [
+      LogEntryView(
+        id: 'request-1',
+        timestampMs: 1,
+        level: 'info',
+        title: 'openai_responses request',
+        summary: 'completed · 42 ms · 3 messages · 1 tools',
+        details: '{"outcome":"completed","total_tokens":12}',
+      ),
+    ];
+  }
+
+  @override
+  Future<PreparedExportView> prepareExport(LogCategoryView? category) async {
+    return const PreparedExportView(
+      localPath: '/tmp/log.jsonl',
+      suggestedFilename: 'log.jsonl',
+      mimeType: 'application/x-ndjson',
+    );
+  }
+
+  @override
+  Future<void> setSettings(LoggingSettingsView settings) async {
+    this.settings = settings;
+  }
+}
+
+void main() {
+  testWidgets('request log opens a detail page with all visible fields', (
+    tester,
+  ) async {
+    final source = _FakeLoggingDataSource();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KeveraTheme.light(),
+        home: LogViewerPage(core: _FakeCore(), dataSource: source),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('openai_responses request'), findsOneWidget);
+    expect(find.textContaining('completed · 42 ms'), findsOneWidget);
+
+    await tester.tap(find.text('openai_responses request'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Level: info'), findsOneWidget);
+    expect(find.textContaining('"total_tokens":12'), findsOneWidget);
+    expect(find.byTooltip('Copy all visible details'), findsOneWidget);
+  });
+
+  testWidgets('context tab explains the private-text opt-in', (tester) async {
+    final source = _FakeLoggingDataSource();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KeveraTheme.light(),
+        home: LogViewerPage(core: _FakeCore(), dataSource: source),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Context'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('stores private prompt text'), findsOneWidget);
+  });
+
+  testWidgets('log settings make private context capture an explicit opt-in', (
+    tester,
+  ) async {
+    final source = _FakeLoggingDataSource();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KeveraTheme.light(),
+        home: LogViewerPage(core: _FakeCore(), dataSource: source),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Log settings'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Context Logs'), findsOneWidget);
+    expect(
+      find.textContaining('May contain private conversations'),
+      findsOneWidget,
+    );
+    expect(source.settings.contextEnabled, isFalse);
+
+    await tester.tap(find.byType(KeSwitch).at(2));
+    await tester.pumpAndSettle();
+    expect(source.settings.contextEnabled, isTrue);
+  });
+}

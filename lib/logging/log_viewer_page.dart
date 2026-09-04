@@ -1,0 +1,677 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:kevera_next/platform/document_platform_bridge.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/logging.dart';
+import 'package:kevera_next/theme/tokens/ke_tokens.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
+abstract interface class LoggingDataSource {
+  Future<LoggingSettingsView> getSettings();
+
+  Future<void> setSettings(LoggingSettingsView settings);
+
+  Future<List<LogEntryView>> listEntries(LogCategoryView category);
+
+  Future<void> clear(LogCategoryView? category);
+
+  Future<PreparedExportView> prepareExport(LogCategoryView? category);
+
+  Future<void> cleanupPreparedFile(String path);
+}
+
+class RustLoggingDataSource implements LoggingDataSource {
+  const RustLoggingDataSource(this.core);
+
+  final KeveraCore core;
+
+  @override
+  Future<void> cleanupPreparedFile(String path) =>
+      core.cleanupPreparedFile(localPath: path);
+
+  @override
+  Future<void> clear(LogCategoryView? category) =>
+      clearLogs(core: core, category: category);
+
+  @override
+  Future<LoggingSettingsView> getSettings() => getLoggingSettings(core: core);
+
+  @override
+  Future<List<LogEntryView>> listEntries(LogCategoryView category) =>
+      listLogEntries(core: core, category: category, limit: 300);
+
+  @override
+  Future<PreparedExportView> prepareExport(LogCategoryView? category) =>
+      prepareLogExport(core: core, category: category);
+
+  @override
+  Future<void> setSettings(LoggingSettingsView settings) =>
+      setLoggingSettings(core: core, settings: settings);
+}
+
+class LogViewerPage extends StatefulWidget {
+  LogViewerPage({
+    super.key,
+    required KeveraCore core,
+    LoggingDataSource? dataSource,
+    DocumentPlatformBridge? documentBridge,
+  }) : dataSource = dataSource ?? RustLoggingDataSource(core),
+       documentBridge = documentBridge ?? DocumentPlatformBridge.instance;
+
+  final LoggingDataSource dataSource;
+  final DocumentPlatformBridge documentBridge;
+
+  @override
+  State<LogViewerPage> createState() => _LogViewerPageState();
+}
+
+class _LogViewerPageState extends State<LogViewerPage> {
+  LogCategoryView _category = LogCategoryView.request;
+  List<LogEntryView> _entries = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final entries = await widget.dataSource.listEntries(_category);
+      if (!mounted) return;
+      setState(() {
+        _entries = entries;
+        _loading = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _entries = const [];
+        _error = '$error';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _selectCategory(LogCategoryView category) async {
+    if (_category == category) return;
+    setState(() => _category = category);
+    await _load();
+  }
+
+  Future<void> _showSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LoggingSettingsPage(dataSource: widget.dataSource),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _export() async {
+    PreparedExportView? prepared;
+    try {
+      prepared = await widget.dataSource.prepareExport(_category);
+      final saved = await widget.documentBridge.saveDocument(
+        sourcePath: prepared.localPath,
+        suggestedName: prepared.suggestedFilename,
+        mimeType: prepared.mimeType,
+      );
+      if (saved && mounted) {
+        _showMessage('Log exported');
+      }
+    } on Object catch (error) {
+      if (mounted) _showMessage('Could not export log: $error');
+    } finally {
+      if (prepared != null) {
+        unawaited(widget.dataSource.cleanupPreparedFile(prepared.localPath));
+      }
+    }
+  }
+
+  Future<void> _clear() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Clear ${_category.label} logs?'),
+        content: const Text(
+          'This permanently deletes the displayed log history.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.dataSource.clear(_category);
+      await _load();
+    } on Object catch (error) {
+      if (mounted) _showMessage('Could not clear logs: $error');
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: KeAppBar(
+        title: 'Logs',
+        actions: [
+          KeIconButton(
+            icon: Icons.refresh,
+            tooltip: 'Refresh',
+            onPressed: _loading ? null : _load,
+          ),
+          KeIconButton(
+            icon: Icons.ios_share_outlined,
+            tooltip: 'Export current log',
+            onPressed: _export,
+          ),
+          KeIconButton(
+            icon: Icons.settings_outlined,
+            tooltip: 'Log settings',
+            onPressed: _showSettings,
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: EdgeInsets.only(
+          top: MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight,
+        ),
+        child: Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                tokens.spacing.lg,
+                tokens.spacing.md,
+                tokens.spacing.lg,
+                tokens.spacing.sm,
+              ),
+              child: KeSegmentedControl<LogCategoryView>(
+                segments: const [
+                  KeSegment(
+                    value: LogCategoryView.request,
+                    label: 'Requests',
+                    icon: Icons.language_outlined,
+                  ),
+                  KeSegment(
+                    value: LogCategoryView.context,
+                    label: 'Context',
+                    icon: Icons.subject_outlined,
+                  ),
+                  KeSegment(
+                    value: LogCategoryView.application,
+                    label: 'App',
+                    icon: Icons.terminal_outlined,
+                  ),
+                ],
+                selected: _category,
+                onChanged: _selectCategory,
+              ),
+            ),
+            Expanded(child: _buildContent()),
+          ],
+        ),
+      ),
+      floatingActionButton: _entries.isEmpty
+          ? null
+          : KeIconButton(
+              tooltip: 'Clear ${_category.label} logs',
+              onPressed: _clear,
+              icon: Icons.delete_outline,
+              color: tokens.colors.danger,
+              backgroundColor: tokens.colors.surfaceElevated,
+            ),
+    );
+  }
+
+  Widget _buildContent() {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return KeEmptyState(
+        icon: Icons.error_outline,
+        title: 'Could not load logs',
+        message: _error,
+        action: KeButton(
+          label: 'Try Again',
+          role: KeButtonRole.secondary,
+          onPressed: _load,
+        ),
+      );
+    }
+    if (_entries.isEmpty) {
+      return KeEmptyState(
+        icon: _category.icon,
+        title: 'No ${_category.label.toLowerCase()} logs',
+        message: _category == LogCategoryView.context
+            ? 'Context logging is off by default because it stores private prompt text.'
+            : 'New entries will appear here when this log is enabled.',
+      );
+    }
+    final tokens = context.keTokens;
+    return ListView.builder(
+      padding: EdgeInsets.fromLTRB(
+        tokens.spacing.lg,
+        tokens.spacing.sm,
+        tokens.spacing.lg,
+        MediaQuery.viewPaddingOf(context).bottom + tokens.spacing.xxxl,
+      ),
+      itemCount: _entries.length,
+      itemBuilder: (context, index) {
+        final entry = _entries[index];
+        return _LogEntryCard(
+          entry: entry,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => _LogDetailPage(entry: entry),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _LogEntryCard extends StatelessWidget {
+  const _LogEntryCard({required this.entry, required this.onTap});
+
+  final LogEntryView entry;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+    final color = switch (entry.level) {
+      'error' => tokens.colors.danger,
+      'warning' => const Color(0xFFD68A13),
+      _ => tokens.colors.accent,
+    };
+    return KeCard(
+      margin: EdgeInsets.only(bottom: tokens.spacing.sm),
+      onTap: onTap,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: color.withValues(
+                alpha: tokens.colors.isDark ? 0.20 : 0.10,
+              ),
+              borderRadius: BorderRadius.circular(tokens.radii.sm),
+            ),
+            child: Icon(_levelIcon(entry.level), size: 18, color: color),
+          ),
+          SizedBox(width: tokens.spacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        entry.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tokens.typography.bodyMedium.copyWith(
+                          color: tokens.colors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: tokens.spacing.sm),
+                    Text(
+                      _formatTimestamp(entry.timestampMs.toInt()),
+                      style: tokens.typography.caption.copyWith(
+                        color: tokens.colors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: tokens.spacing.xs),
+                Text(
+                  entry.summary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: tokens.typography.subheadline.copyWith(
+                    color: tokens.colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right, color: tokens.colors.textTertiary),
+        ],
+      ),
+    );
+  }
+}
+
+class _LogDetailPage extends StatelessWidget {
+  const _LogDetailPage({required this.entry});
+
+  final LogEntryView entry;
+
+  String get _copyText {
+    final buffer = StringBuffer()
+      ..writeln(
+        'Time: ${_formatTimestamp(entry.timestampMs.toInt(), seconds: true)}',
+      )
+      ..writeln('Level: ${entry.level}')
+      ..writeln('Title: ${entry.title}')
+      ..writeln('Summary: ${entry.summary}');
+    if (entry.details case final details? when details.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..write(details);
+    }
+    return buffer.toString();
+  }
+
+  Future<void> _copy(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: _copyText));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Log details copied')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: KeAppBar(
+        title: entry.title,
+        actions: [
+          KeIconButton(
+            icon: Icons.copy_all_outlined,
+            tooltip: 'Copy all visible details',
+            onPressed: () => _copy(context),
+          ),
+        ],
+      ),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          tokens.spacing.lg,
+          MediaQuery.viewPaddingOf(context).top +
+              tokens.sizes.navHeight +
+              tokens.spacing.md,
+          tokens.spacing.lg,
+          MediaQuery.viewPaddingOf(context).bottom + tokens.spacing.lg,
+        ),
+        child: SelectableText(
+          _copyText,
+          style: tokens.typography.code.copyWith(
+            color: tokens.colors.textPrimary,
+            height: 1.45,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class LoggingSettingsPage extends StatefulWidget {
+  const LoggingSettingsPage({super.key, required this.dataSource});
+
+  final LoggingDataSource dataSource;
+
+  @override
+  State<LoggingSettingsPage> createState() => _LoggingSettingsPageState();
+}
+
+class _LoggingSettingsPageState extends State<LoggingSettingsPage> {
+  LoggingSettingsView? _settings;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final settings = await widget.dataSource.getSettings();
+      if (mounted) setState(() => _settings = settings);
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    }
+  }
+
+  Future<void> _update(LoggingSettingsView next) async {
+    final previous = _settings;
+    if (previous == null || previous == next || _saving) return;
+    setState(() {
+      _settings = next;
+      _saving = true;
+    });
+    try {
+      await widget.dataSource.setSettings(next);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _settings = previous);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save log settings: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  LoggingSettingsView _copy({
+    bool? applicationEnabled,
+    bool? requestEnabled,
+    bool? contextEnabled,
+    int? retentionDays,
+    int? maxTotalSizeMb,
+  }) {
+    final current = _settings!;
+    return LoggingSettingsView(
+      applicationEnabled: applicationEnabled ?? current.applicationEnabled,
+      requestEnabled: requestEnabled ?? current.requestEnabled,
+      contextEnabled: contextEnabled ?? current.contextEnabled,
+      retentionDays: retentionDays ?? current.retentionDays,
+      maxTotalSizeMb: maxTotalSizeMb ?? current.maxTotalSizeMb,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: KeAppBar(
+        title: 'Log Settings',
+        subtitle: _saving ? 'Saving…' : null,
+      ),
+      body: Padding(
+        padding: EdgeInsets.only(
+          top: MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight,
+        ),
+        child: _error != null
+            ? KeEmptyState(
+                icon: Icons.error_outline,
+                title: 'Could not load settings',
+                message: _error,
+                action: KeButton(
+                  label: 'Try Again',
+                  role: KeButtonRole.secondary,
+                  onPressed: () {
+                    setState(() => _error = null);
+                    _load();
+                  },
+                ),
+              )
+            : _settings == null
+            ? const Center(child: CircularProgressIndicator())
+            : ListView(
+                padding: EdgeInsets.only(
+                  top: tokens.spacing.md,
+                  bottom:
+                      MediaQuery.viewPaddingOf(context).bottom +
+                      tokens.spacing.lg,
+                ),
+                children: [
+                  KeListGroup(
+                    header: 'Capture',
+                    children: [
+                      _switchRow(
+                        'Application Logs',
+                        'Flutter errors and core lifecycle diagnostics',
+                        _settings!.applicationEnabled,
+                        (value) => _update(_copy(applicationEnabled: value)),
+                      ),
+                      _switchRow(
+                        'Request Logs',
+                        'Provider, duration, outcome, usage and request shape',
+                        _settings!.requestEnabled,
+                        (value) => _update(_copy(requestEnabled: value)),
+                      ),
+                      _switchRow(
+                        'Context Logs',
+                        'Stores canonical prompt text. May contain private conversations.',
+                        _settings!.contextEnabled,
+                        (value) => _update(_copy(contextEnabled: value)),
+                      ),
+                    ],
+                  ),
+                  KeListGroup(
+                    header: 'Storage',
+                    footer: '0 means no automatic limit. Logs are excluded from Kevera backups.',
+                    children: [
+                      _optionRow(
+                        title: 'Retention',
+                        subtitle: 'Delete logs older than this',
+                        value: _settings!.retentionDays,
+                        options: const [0, 3, 7, 14, 30],
+                        label: (value) =>
+                            value == 0 ? 'Forever' : '$value days',
+                        onChanged: (value) =>
+                            _update(_copy(retentionDays: value)),
+                      ),
+                      _optionRow(
+                        title: 'Storage Limit',
+                        subtitle: 'Delete oldest logs first',
+                        value: _settings!.maxTotalSizeMb,
+                        options: const [0, 25, 50, 100, 200, 500],
+                        label: (value) =>
+                            value == 0 ? 'Unlimited' : '$value MB',
+                        onChanged: (value) =>
+                            _update(_copy(maxTotalSizeMb: value)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _switchRow(
+    String title,
+    String subtitle,
+    bool value,
+    ValueChanged<bool> onChanged,
+  ) {
+    return KeListRow(
+      title: title,
+      subtitle: subtitle,
+      subtitleMaxLines: 3,
+      trailing: KeSwitch(
+        value: value,
+        enabled: !_saving,
+        semanticLabel: title,
+        onChanged: onChanged,
+      ),
+    );
+  }
+
+  Widget _optionRow({
+    required String title,
+    required String subtitle,
+    required int value,
+    required List<int> options,
+    required String Function(int) label,
+    required ValueChanged<int> onChanged,
+  }) {
+    return KeListRow(
+      title: title,
+      subtitle: subtitle,
+      trailing: DropdownButtonHideUnderline(
+        child: DropdownButton<int>(
+          value: value,
+          items: [
+            for (final option in options)
+              DropdownMenuItem(value: option, child: Text(label(option))),
+          ],
+          onChanged: _saving
+              ? null
+              : (next) {
+                  if (next != null) onChanged(next);
+                },
+        ),
+      ),
+    );
+  }
+}
+
+extension on LogCategoryView {
+  String get label => switch (this) {
+    LogCategoryView.application => 'Application',
+    LogCategoryView.request => 'Request',
+    LogCategoryView.context => 'Context',
+  };
+
+  IconData get icon => switch (this) {
+    LogCategoryView.application => Icons.terminal_outlined,
+    LogCategoryView.request => Icons.language_outlined,
+    LogCategoryView.context => Icons.subject_outlined,
+  };
+}
+
+IconData _levelIcon(String level) => switch (level) {
+  'error' => Icons.error_outline,
+  'warning' => Icons.warning_amber_rounded,
+  _ => Icons.info_outline,
+};
+
+String _formatTimestamp(int timestampMs, {bool seconds = false}) {
+  final time = DateTime.fromMillisecondsSinceEpoch(timestampMs).toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  final date = '${time.year}-${two(time.month)}-${two(time.day)}';
+  final clock = '${two(time.hour)}:${two(time.minute)}';
+  return seconds ? '$date $clock:${two(time.second)}' : '$date $clock';
+}
