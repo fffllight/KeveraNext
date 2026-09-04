@@ -3955,9 +3955,46 @@ async fn phase12c1_conversation_export_busy_guard_and_file_lifecycle() {
     assert!(!std::path::Path::new(&prepared_json.local_path).exists());
 }
 
+#[test]
+fn prepared_file_cleanup_cannot_escape_the_tmp_directory() {
+    use crate::generation::CoreInner;
+
+    let temp = tempfile::tempdir().unwrap();
+    let core = CoreInner::new(Storage::open(temp.path()).unwrap()).unwrap();
+    std::fs::create_dir_all(temp.path().join("tmp")).unwrap();
+    let database = temp.path().join("kevera.sqlite3");
+    let before = std::fs::metadata(&database).unwrap().len();
+    let escaping_path = temp.path().join("tmp/../kevera.sqlite3");
+
+    core.cleanup_prepared_file(escaping_path.to_str().unwrap())
+        .unwrap();
+
+    assert!(database.is_file());
+    assert_eq!(std::fs::metadata(database).unwrap().len(), before);
+}
+
 #[tokio::test]
 async fn phase12c2_full_backup_roundtrip_restores_all_state_and_assets() {
     use crate::generation::CoreInner;
+
+    fn schema_signature(storage: &Storage) -> Vec<(String, String, String)> {
+        let connection = storage.lock().unwrap();
+        let mut statement = connection
+            .prepare(
+                "SELECT type, name, sql
+                 FROM sqlite_master
+                 WHERE type IN ('table', 'index', 'trigger')
+                   AND name NOT LIKE 'sqlite_%'
+                   AND sql IS NOT NULL
+                 ORDER BY type, name",
+            )
+            .unwrap();
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    }
 
     let temp = tempfile::tempdir().unwrap();
     let core = std::sync::Arc::new(
@@ -4063,6 +4100,66 @@ async fn phase12c2_full_backup_roundtrip_restores_all_state_and_assets() {
     };
     core.storage.insert_mcp_server(&mcp_srv).unwrap();
 
+    // Seed current-schema state added after the original Phase 12C2 backup test.
+    let provider_profile = crate::storage::provider_profiles::ProviderProfileRow {
+        id: "provider-current-schema".to_owned(),
+        display_name: "Current OpenAI".to_owned(),
+        kind: "openai_compatible".to_owned(),
+        base_url: "https://api.example.com/v1".to_owned(),
+        model: "gpt-5.6".to_owned(),
+        allow_insecure_http: false,
+        context_window_tokens: Some(128_000),
+        response_reserve_tokens: Some(8_192),
+        position: 0,
+        created_at_ms: 2_000,
+        updated_at_ms: 2_000,
+        reasoning_effort: Some("high".to_owned()),
+        use_responses_api: true,
+    };
+    core.storage
+        .insert_provider_profile(&provider_profile)
+        .unwrap();
+    core.storage
+        .set_active_provider_profile_id(&provider_profile.id)
+        .unwrap();
+    core.storage
+        .set_album_asset_favorite(&stored_asset.id, true)
+        .unwrap();
+    core.storage
+        .set_album_asset_hidden(&stored_asset.id, true)
+        .unwrap();
+    {
+        let connection = core.storage.lock().unwrap();
+        connection
+            .execute(
+                "INSERT INTO moments(
+                   id, author_character_id, created_at_ms, body, image_prompt, model, prompt_version
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                rusqlite::params![
+                    "moment-current-schema",
+                    char_view.id,
+                    2_000,
+                    "A restored moment",
+                    "blue crystal",
+                    "gpt-5.6",
+                    "v1"
+                ],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO business_settings(key, value_json, updated_at_ms)
+                 VALUES (?1, ?2, ?3)",
+                rusqlite::params![
+                    "ui.display",
+                    r#"{"theme_mode":"dark","markdown_user":true,"markdown_reasoning":false,"markdown_assistant":true,"auto_collapse_code_block":true,"auto_collapse_code_block_lines":8,"code_block_wrap":true}"#,
+                    2_000
+                ],
+            )
+            .unwrap();
+    }
+    let schema_before_backup = schema_signature(&core.storage);
+
     // 2. Prepare full backup
     let prepared_backup = core.prepare_full_backup().unwrap();
     assert!(
@@ -4108,11 +4205,43 @@ async fn phase12c2_full_backup_roundtrip_restores_all_state_and_assets() {
     core.storage
         .update_character(&char_view.id, "Alice Updated", "Different")
         .unwrap();
+    core.storage
+        .delete_provider_profile(&provider_profile.id)
+        .unwrap();
+    core.storage.clear_active_provider_profile_id().unwrap();
+    core.storage
+        .set_album_asset_favorite(&stored_asset.id, false)
+        .unwrap();
+    core.storage
+        .set_album_asset_hidden(&stored_asset.id, false)
+        .unwrap();
+    {
+        let connection = core.storage.lock().unwrap();
+        connection
+            .execute(
+                "DELETE FROM moments WHERE id = ?1",
+                ["moment-current-schema"],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "DELETE FROM business_settings WHERE key = ?1",
+                ["ui.display"],
+            )
+            .unwrap();
+    }
 
     // 4. Restore from backup
     core.apply_restore(&prepared_backup.local_path).unwrap();
 
-    // 5. Verify restored state
+    // Close every live handle and exercise the same startup path as an app reopen.
+    drop(core);
+    let core = std::sync::Arc::new(
+        CoreInner::new_with_debug_tools(Storage::open(temp.path()).unwrap(), false).unwrap(),
+    );
+
+    // 5. Verify restored state after reopen
+    assert_eq!(schema_signature(&core.storage), schema_before_backup);
     let restored_conv = core
         .storage
         .list_conversations()
@@ -4154,6 +4283,59 @@ async fn phase12c2_full_backup_roundtrip_restores_all_state_and_assets() {
         restored_mcp_servers[0].server_url,
         "https://example.com/mcp"
     );
+
+    let restored_profile = core
+        .storage
+        .get_provider_profile(&provider_profile.id)
+        .unwrap()
+        .expect("Provider profile must be restored");
+    assert_eq!(restored_profile.reasoning_effort.as_deref(), Some("high"));
+    assert!(restored_profile.use_responses_api);
+    assert_eq!(
+        core.storage
+            .get_active_provider_profile_id()
+            .unwrap()
+            .as_deref(),
+        Some(provider_profile.id.as_str())
+    );
+
+    {
+        let connection = core.storage.lock().unwrap();
+        let favorite: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM album_favorite_assets WHERE asset_id = ?1",
+                [&stored_asset.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let hidden: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM album_hidden_assets WHERE asset_id = ?1",
+                [&stored_asset.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let moment_body: String = connection
+            .query_row(
+                "SELECT body FROM moments WHERE id = ?1",
+                ["moment-current-schema"],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let display_settings: String = connection
+            .query_row(
+                "SELECT value_json FROM business_settings WHERE key = ?1",
+                ["ui.display"],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(favorite, 1);
+        assert_eq!(hidden, 1);
+        assert_eq!(moment_body, "A restored moment");
+        let display_settings: serde_json::Value = serde_json::from_str(&display_settings).unwrap();
+        assert_eq!(display_settings["theme_mode"], "dark");
+        assert_eq!(display_settings["code_block_wrap"], true);
+    }
 
     // Verify restored asset file exists and is readable
     let restored_asset_file = core

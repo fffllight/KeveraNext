@@ -15,7 +15,7 @@ use crate::{
     mcp::{McpManager, McpServerStatus},
     prompt::{PromptAssembler, PromptAssembly, PromptInspectionEntry},
     provider::{AssetResolver, CanonicalGenerationRequest, MockProvider, Provider},
-    storage::{EditUserMessageParams, Storage},
+    storage::{EditUserMessageParams, Storage, StorageExclusiveGuard},
     tool::{ToolError, ToolRuntime},
 };
 
@@ -64,7 +64,56 @@ struct GenerationState {
     sessions: HashMap<String, SessionControl>,
     active_conversation_id: Option<String>,
     tool_runtime_mutation_active: bool,
+    provider_mutation_active: bool,
+    system_mutation_active: bool,
+    active_moment_steps: usize,
     storage_degraded: Option<CoreError>,
+}
+
+pub(crate) struct SystemMutationReservation<'a> {
+    core: &'a CoreInner,
+    storage: Option<StorageExclusiveGuard<'a>>,
+}
+
+pub(crate) struct ProviderMutationReservation<'a> {
+    core: &'a CoreInner,
+}
+
+impl Drop for ProviderMutationReservation<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.core.generation_state.lock() {
+            state.provider_mutation_active = false;
+        }
+    }
+}
+
+impl Drop for SystemMutationReservation<'_> {
+    fn drop(&mut self) {
+        self.storage.take();
+        if let Ok(mut state) = self.core.generation_state.lock() {
+            state.system_mutation_active = false;
+        }
+    }
+}
+
+impl<'a> SystemMutationReservation<'a> {
+    fn storage(&self) -> Result<&StorageExclusiveGuard<'a>, CoreError> {
+        self.storage
+            .as_ref()
+            .ok_or_else(|| CoreError::internal("system mutation storage gate was released"))
+    }
+}
+
+pub(crate) struct MomentStepReservation {
+    core: Arc<CoreInner>,
+}
+
+impl Drop for MomentStepReservation {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.core.generation_state.lock() {
+            state.active_moment_steps = state.active_moment_steps.saturating_sub(1);
+        }
+    }
 }
 
 pub(crate) struct ToolRuntimeMutationReservation {
@@ -141,6 +190,9 @@ impl CoreInner {
                 sessions: HashMap::new(),
                 active_conversation_id: None,
                 tool_runtime_mutation_active: false,
+                provider_mutation_active: false,
+                system_mutation_active: false,
+                active_moment_steps: 0,
                 storage_degraded: None,
             }),
             prompt_budget: Mutex::new(None),
@@ -170,6 +222,7 @@ impl CoreInner {
         context_window_tokens: Option<u64>,
         response_reserve_tokens: Option<u64>,
     ) -> Result<(), CoreError> {
+        let _reservation = self.reserve_provider_mutation()?;
         let spec = match (context_window_tokens, response_reserve_tokens) {
             (Some(window), Some(reserve)) => {
                 let spec = crate::prompt::budget::PromptBudgetSpec {
@@ -223,11 +276,98 @@ impl CoreInner {
                 "MCP tools are currently being updated. Try again after the operation finishes.",
             ));
         }
+        if state.provider_mutation_active || state.system_mutation_active {
+            return Err(CoreError::runtime_busy(
+                "Core configuration is currently being updated. Try again after the operation finishes.",
+            ));
+        }
         state.tool_runtime_mutation_active = true;
         Ok(ToolRuntimeMutationReservation {
             core: Arc::clone(self),
             active: true,
         })
+    }
+
+    pub(crate) fn reserve_system_mutation(
+        &self,
+    ) -> Result<SystemMutationReservation<'_>, CoreError> {
+        let mut state = self
+            .generation_state
+            .lock()
+            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+        if let Some(error) = &state.storage_degraded {
+            return Err(error.clone());
+        }
+        if state.active_conversation_id.is_some()
+            || !state.sessions.is_empty()
+            || state.tool_runtime_mutation_active
+            || state.provider_mutation_active
+            || state.system_mutation_active
+            || state.active_moment_steps > 0
+        {
+            return Err(CoreError::conversation_busy());
+        }
+        state.system_mutation_active = true;
+        drop(state);
+
+        match self.storage.reserve_exclusive() {
+            Ok(storage) => Ok(SystemMutationReservation {
+                core: self,
+                storage: Some(storage),
+            }),
+            Err(error) => {
+                if let Ok(mut state) = self.generation_state.lock() {
+                    state.system_mutation_active = false;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    pub(crate) fn reserve_provider_mutation(
+        &self,
+    ) -> Result<ProviderMutationReservation<'_>, CoreError> {
+        let mut state = self
+            .generation_state
+            .lock()
+            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+        if let Some(error) = &state.storage_degraded {
+            return Err(error.clone());
+        }
+        if state.active_conversation_id.is_some() || !state.sessions.is_empty() {
+            return Err(CoreError::conversation_busy());
+        }
+        if state.tool_runtime_mutation_active {
+            return Err(CoreError::runtime_busy(
+                "MCP tools are currently being updated. Try again after the operation finishes.",
+            ));
+        }
+        if state.provider_mutation_active || state.system_mutation_active {
+            return Err(CoreError::runtime_busy(
+                "Core configuration is currently being updated. Try again after the operation finishes.",
+            ));
+        }
+        state.provider_mutation_active = true;
+        Ok(ProviderMutationReservation { core: self })
+    }
+
+    pub(crate) fn reserve_moment_step(
+        self: &Arc<Self>,
+    ) -> Result<Option<MomentStepReservation>, CoreError> {
+        let mut state = self
+            .generation_state
+            .lock()
+            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+        if let Some(error) = &state.storage_degraded {
+            return Err(error.clone());
+        }
+        if state.system_mutation_active {
+            return Ok(None);
+        }
+        state.active_moment_steps = state.active_moment_steps.saturating_add(1);
+        Ok(Some(MomentStepReservation {
+            core: Arc::clone(self),
+        }))
     }
 
     pub(crate) fn reserve_conversation(
@@ -244,6 +384,11 @@ impl CoreInner {
         if state.tool_runtime_mutation_active {
             return Err(CoreError::runtime_busy(
                 "MCP tools are currently being updated. Try again after the operation finishes.",
+            ));
+        }
+        if state.provider_mutation_active || state.system_mutation_active {
+            return Err(CoreError::runtime_busy(
+                "Core configuration is currently being updated. Try again after the operation finishes.",
             ));
         }
         if state.active_conversation_id.is_some() || !state.sessions.is_empty() {
@@ -332,14 +477,14 @@ impl CoreInner {
     }
 
     pub fn edit_user_message(
-        &self,
+        self: &Arc<Self>,
         conversation_id: String,
         user_message_id: String,
         new_text: String,
         retained_asset_ids: Vec<String>,
         new_image_paths: Vec<String>,
     ) -> Result<(), CoreError> {
-        self.ensure_conversation_not_busy(&conversation_id)?;
+        let _reservation = self.reserve_conversation(&conversation_id)?;
         let mut imported_assets = Vec::new();
         for path in &new_image_paths {
             match self.storage.asset_store().import_file(
@@ -614,27 +759,31 @@ impl CoreInner {
 
     /// Phase 17 swipe browsing: switches the visible variant of a swipe group
     /// without touching any other message.
-    pub fn select_variant(&self, conversation_id: &str, message_id: &str) -> Result<(), CoreError> {
-        self.ensure_conversation_not_busy(conversation_id)?;
+    pub fn select_variant(
+        self: &Arc<Self>,
+        conversation_id: &str,
+        message_id: &str,
+    ) -> Result<(), CoreError> {
+        let _reservation = self.reserve_conversation(conversation_id)?;
         self.storage.select_variant(conversation_id, message_id)
     }
 
     pub fn delete_message_and_subsequent(
-        &self,
+        self: &Arc<Self>,
         conversation_id: &str,
         message_id: &str,
     ) -> Result<(), CoreError> {
-        self.ensure_conversation_not_busy(conversation_id)?;
+        let _reservation = self.reserve_conversation(conversation_id)?;
         self.storage
             .delete_message_and_subsequent(conversation_id, message_id)
     }
 
     pub fn truncate_conversation_after(
-        &self,
+        self: &Arc<Self>,
         conversation_id: &str,
         message_id: &str,
     ) -> Result<(), CoreError> {
-        self.ensure_conversation_not_busy(conversation_id)?;
+        let _reservation = self.reserve_conversation(conversation_id)?;
         self.storage
             .truncate_conversation_after(conversation_id, message_id)
     }
@@ -658,10 +807,13 @@ impl CoreInner {
             let continuations = self
                 .storage
                 .load_provider_continuations(&conversation_id, provider_name)?;
-            let prompt = self.assemble_prompt(
+            let mandatory_history_message_id = (current_user_input == CONTINUE_INSTRUCTION)
+                .then_some(assistant_message_id.as_str());
+            let prompt = self.assemble_prompt_with_mandatory_history(
                 &conversation_id,
                 current_user_input,
                 user_message_id.as_deref(),
+                mandatory_history_message_id,
             )?;
             Ok::<_, CoreError>((continuations, prompt))
         })();
@@ -793,9 +945,34 @@ impl CoreInner {
         current_user_input: &str,
         current_user_message_id: Option<&str>,
     ) -> Result<PromptAssembly, CoreError> {
+        self.assemble_prompt_with_mandatory_history(
+            conversation_id,
+            current_user_input,
+            current_user_message_id,
+            None,
+        )
+    }
+
+    fn assemble_prompt_with_mandatory_history(
+        &self,
+        conversation_id: &str,
+        current_user_input: &str,
+        current_user_message_id: Option<&str>,
+        mandatory_history_message_id: Option<&str>,
+    ) -> Result<PromptAssembly, CoreError> {
         let configuration = self.storage.resolve_prompt_configuration(conversation_id)?;
         let messages = self.storage.load_messages(conversation_id)?;
         let projected = ContextProjection::project(messages, None)?;
+        if mandatory_history_message_id.is_some_and(|target_id| {
+            !projected
+                .messages
+                .iter()
+                .any(|message| message.source_message_id.as_deref() == Some(target_id))
+        }) {
+            return Err(CoreError::internal(
+                "mandatory continuation message was absent from projected context",
+            ));
+        }
         let budget = self.get_prompt_budget()?;
 
         match budget {
@@ -811,6 +988,7 @@ impl CoreInner {
                         projected.messages,
                         current_user_input,
                         current_user_message_id,
+                        mandatory_history_message_id,
                     );
                 let total_needed = spec
                     .response_reserve_tokens
@@ -827,21 +1005,44 @@ impl CoreInner {
                     remaining,
                 );
                 let crate::prompt::budget::BudgetedHistory {
-                    kept,
-                    dropped_message_count,
-                    dropped_estimated_tokens,
+                    mut kept,
+                    mut dropped_message_count,
+                    mut dropped_estimated_tokens,
                 } = budgeted;
-                let mut final_messages = kept;
-                if let Some(current_msg) = current_turn_msg {
-                    final_messages.push(current_msg);
-                }
-                let mut assembly = PromptAssembler::assemble(
-                    &configuration,
-                    crate::context_projection::ProjectedConversation {
-                        messages: final_messages,
-                    },
-                    current_user_input,
-                );
+                let mut assembly = loop {
+                    let mut final_messages = kept.clone();
+                    if let Some(current_msg) = &current_turn_msg {
+                        final_messages.push(current_msg.clone());
+                    }
+                    let candidate = PromptAssembler::assemble(
+                        &configuration,
+                        crate::context_projection::ProjectedConversation {
+                            messages: final_messages,
+                        },
+                        current_user_input,
+                    );
+                    let candidate_tokens = candidate
+                        .messages
+                        .iter()
+                        .map(crate::prompt::estimator::estimate_canonical_message_tokens)
+                        .sum::<u64>();
+                    if candidate_tokens.saturating_add(spec.response_reserve_tokens)
+                        <= spec.context_window_tokens
+                    {
+                        break candidate;
+                    }
+                    if kept.is_empty() {
+                        return Err(CoreError::prompt_budget_exceeded(format!(
+                            "Assembled prompt {candidate_tokens} + reserve {} exceeds context window {}",
+                            spec.response_reserve_tokens, spec.context_window_tokens
+                        )));
+                    }
+                    let removed = kept.remove(0);
+                    dropped_message_count += 1;
+                    dropped_estimated_tokens = dropped_estimated_tokens.saturating_add(
+                        crate::prompt::estimator::estimate_canonical_message_tokens(&removed),
+                    );
+                };
                 if dropped_message_count > 0 {
                     // Surface the truncation boundary in the inspection list:
                     // right before the oldest kept history entry (or, when all
@@ -884,46 +1085,21 @@ fn calculate_mandatory_and_split_history(
     messages: Vec<crate::provider::CanonicalMessage>,
     current_user_input: &str,
     current_user_message_id: Option<&str>,
+    mandatory_history_message_id: Option<&str>,
 ) -> (
     u64,
     Vec<crate::provider::CanonicalMessage>,
     Option<crate::provider::CanonicalMessage>,
 ) {
-    use crate::prompt::estimator::{
-        estimate_canonical_message_tokens, estimate_plain_block_tokens, estimate_text_tokens,
-    };
-
-    let mut mandatory = 0u64;
-
-    mandatory += estimate_plain_block_tokens(&configuration.system_prompt);
-
-    if let Some(character) = &configuration.character {
-        mandatory += estimate_plain_block_tokens(&character.definition);
-    }
-
-    if let Some(persona) = &configuration.persona {
-        mandatory += estimate_plain_block_tokens(&persona.content);
-    }
-
-    mandatory += estimate_plain_block_tokens(&configuration.scenario);
-
-    for module in &configuration.custom_modules {
-        if module.enabled {
-            mandatory += estimate_plain_block_tokens(&module.content);
-        }
-    }
-
-    for turn in &configuration.example_dialogue {
-        if !turn.content.trim().is_empty() {
-            mandatory += estimate_text_tokens(&turn.content)
-                + crate::prompt::estimator::MESSAGE_OVERHEAD_TOKENS;
-        }
-    }
-
-    if !current_user_input.trim().is_empty() {
-        mandatory += estimate_text_tokens(current_user_input.trim())
-            + crate::prompt::estimator::MESSAGE_OVERHEAD_TOKENS;
-        (mandatory, messages, None)
+    let (history, current_msg) = if let Some(target_id) = mandatory_history_message_id {
+        let mut history = messages;
+        let current_msg = history
+            .iter()
+            .position(|message| message.source_message_id.as_deref() == Some(target_id))
+            .map(|position| history.remove(position));
+        (history, current_msg)
+    } else if !current_user_input.trim().is_empty() {
+        (messages, None)
     } else {
         let mut history = messages;
         let current_msg = if let Some(target_id) = current_user_message_id {
@@ -946,24 +1122,34 @@ fn calculate_mandatory_and_split_history(
         } else {
             None
         };
+        (history, current_msg)
+    };
 
-        if let Some(ref msg) = current_msg {
-            mandatory += estimate_canonical_message_tokens(msg);
-        }
+    // Assemble the exact mandatory prompt instead of maintaining a second,
+    // approximate copy of layout, trigger, label, and placement semantics.
+    let mandatory_projection = crate::context_projection::ProjectedConversation {
+        messages: current_msg.iter().cloned().collect(),
+    };
+    let mandatory_assembly =
+        PromptAssembler::assemble(configuration, mandatory_projection, current_user_input);
+    let mandatory = mandatory_assembly
+        .messages
+        .iter()
+        .map(crate::prompt::estimator::estimate_canonical_message_tokens)
+        .sum();
 
-        (mandatory, history, current_msg)
-    }
+    (mandatory, history, current_msg)
 }
 
 impl CoreInner {
     pub fn update_conversation_profile(
-        &self,
+        self: &Arc<Self>,
         conversation_id: &str,
         character_id: Option<&str>,
         persona_id: Option<&str>,
         prompt_preset_id: &str,
     ) -> Result<(), CoreError> {
-        self.ensure_conversation_not_busy(conversation_id)?;
+        let _reservation = self.reserve_conversation(conversation_id)?;
         self.storage.update_conversation_profile(
             conversation_id,
             character_id,
@@ -986,11 +1172,11 @@ impl CoreInner {
     }
 
     pub fn set_conversation_archived(
-        &self,
+        self: &Arc<Self>,
         conversation_id: &str,
         archived: bool,
     ) -> Result<(), CoreError> {
-        self.ensure_conversation_not_busy(conversation_id)?;
+        let _reservation = self.reserve_conversation(conversation_id)?;
         self.storage
             .set_conversation_archived(conversation_id, archived)
     }
@@ -1002,8 +1188,8 @@ impl CoreInner {
         self.storage.list_conversation_summaries(archived)
     }
 
-    pub fn delete_conversation(&self, conversation_id: &str) -> Result<(), CoreError> {
-        self.ensure_conversation_not_busy(conversation_id)?;
+    pub fn delete_conversation(self: &Arc<Self>, conversation_id: &str) -> Result<(), CoreError> {
+        let _reservation = self.reserve_conversation(conversation_id)?;
         self.storage.delete_conversation(conversation_id)
     }
 
@@ -1060,20 +1246,6 @@ impl CoreInner {
             .map_err(core_tool_error)
     }
 
-    pub fn ensure_conversation_not_busy(&self, conversation_id: &str) -> Result<(), CoreError> {
-        let state = self
-            .generation_state
-            .lock()
-            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
-        if let Some(error) = &state.storage_degraded {
-            return Err(error.clone());
-        }
-        if state.active_conversation_id.as_deref() == Some(conversation_id) {
-            return Err(CoreError::conversation_busy());
-        }
-        Ok(())
-    }
-
     pub fn inspect_mutation_impact(
         &self,
         conversation_id: &str,
@@ -1084,36 +1256,19 @@ impl CoreInner {
     }
 
     pub fn prepare_conversation_export(
-        &self,
+        self: &Arc<Self>,
         conversation_id: &str,
         format: crate::export::ExportFormat,
     ) -> Result<crate::export::PreparedExport, CoreError> {
-        self.ensure_conversation_not_busy(conversation_id)?;
+        let _reservation = self.reserve_conversation(conversation_id)?;
         let export = self
             .storage
             .get_conversation_export_projection(conversation_id)?;
         crate::export::prepare_export_file(self.storage.root_dir(), &export, format)
     }
 
-    pub fn ensure_system_not_busy(&self) -> Result<(), CoreError> {
-        let state = self
-            .generation_state
-            .lock()
-            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
-        if let Some(error) = &state.storage_degraded {
-            return Err(error.clone());
-        }
-        if state.active_conversation_id.is_some()
-            || !state.sessions.is_empty()
-            || state.tool_runtime_mutation_active
-        {
-            return Err(CoreError::conversation_busy());
-        }
-        Ok(())
-    }
-
     pub fn prepare_full_backup(&self) -> Result<crate::backup::PreparedBackup, CoreError> {
-        self.ensure_system_not_busy()?;
+        let reservation = self.reserve_system_mutation()?;
 
         let created_at_ms = crate::storage::now_ms()?;
         let tmp_dir = self.storage.root_dir().join("tmp").join("backups");
@@ -1124,8 +1279,11 @@ impl CoreInner {
         let zip_filename = format!("Kevera-{created_at_ms}.kevera-backup");
         let dest_zip_path = tmp_dir.join(format!("{backup_id}_{zip_filename}"));
 
-        self.storage.create_database_snapshot(&snapshot_db_path)?;
-        let assets = self.storage.list_all_canonical_assets()?;
+        self.storage
+            .create_database_snapshot_exclusive(reservation.storage()?, &snapshot_db_path)?;
+        let assets = self
+            .storage
+            .list_all_canonical_assets_exclusive(reservation.storage()?)?;
 
         let manifest_res = crate::backup::create_backup_archive(
             &snapshot_db_path,
@@ -1148,7 +1306,7 @@ impl CoreInner {
     }
 
     pub fn apply_restore(&self, backup_archive_path: &str) -> Result<(), CoreError> {
-        self.ensure_system_not_busy()?;
+        let reservation = self.reserve_system_mutation()?;
 
         let archive_path = std::path::Path::new(backup_archive_path);
         if !archive_path.exists() {
@@ -1175,9 +1333,15 @@ impl CoreInner {
         let staged_db_path = staging_dir.join(&manifest.database.path);
         crate::backup::validate_staged_database(&staged_db_path, &manifest.assets)?;
 
-        self.ensure_system_not_busy()?;
+        self.storage
+            .apply_restore_exclusive(reservation.storage()?, &staging_dir, &manifest)?;
+        let mcp_rows = self
+            .storage
+            .list_mcp_servers_exclusive(reservation.storage()?)?;
 
-        self.storage.apply_restore(&staging_dir, &manifest)?;
+        self.reset_provider_after_restore()?;
+        self.mcp_manager
+            .sync_from_rows_and_runtime(mcp_rows, &self.tool_runtime)?;
 
         Ok(())
     }
@@ -1185,8 +1349,14 @@ impl CoreInner {
     pub fn cleanup_prepared_file(&self, local_path: &str) -> Result<(), CoreError> {
         let path = std::path::Path::new(local_path);
         let root = self.storage.root_dir().join("tmp");
-        if path.starts_with(&root) && path.is_file() {
-            let _ = std::fs::remove_file(path);
+        let Ok(canonical_root) = std::fs::canonicalize(root) else {
+            return Ok(());
+        };
+        let Ok(canonical_path) = std::fs::canonicalize(path) else {
+            return Ok(());
+        };
+        if canonical_path.starts_with(canonical_root) && canonical_path.is_file() {
+            let _ = std::fs::remove_file(canonical_path);
         }
         Ok(())
     }
@@ -1231,6 +1401,9 @@ impl Drop for CoreInner {
             state.sessions.clear();
             state.active_conversation_id = None;
             state.tool_runtime_mutation_active = false;
+            state.provider_mutation_active = false;
+            state.system_mutation_active = false;
+            state.active_moment_steps = 0;
             state.storage_degraded = None;
         }
     }

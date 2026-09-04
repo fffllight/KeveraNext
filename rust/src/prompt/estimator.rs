@@ -86,15 +86,6 @@ pub(crate) fn estimate_canonical_message_tokens(message: &CanonicalMessage) -> u
     estimate_message_tokens(message.role, &message.parts)
 }
 
-/// Helper to estimate a plain message block with text and overhead.
-pub(crate) fn estimate_plain_block_tokens(text: &str) -> u64 {
-    if text.trim().is_empty() {
-        0
-    } else {
-        estimate_text_tokens(text) + MESSAGE_OVERHEAD_TOKENS
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

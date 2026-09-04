@@ -1,22 +1,47 @@
 use crate::error::CoreError;
 
+const MAX_SSE_LINE_BYTES: usize = 1024 * 1024;
+const MAX_SSE_EVENT_BYTES: usize = 8 * 1024 * 1024;
+const MAX_SSE_PUSH_BYTES: usize = 16 * 1024 * 1024;
+
 #[derive(Default)]
 pub(super) struct SseDecoder {
     buffer: Vec<u8>,
     data_lines: Vec<Vec<u8>>,
+    data_bytes: usize,
 }
 
 impl SseDecoder {
     pub(super) fn push(&mut self, bytes: &[u8]) -> Result<Vec<String>, CoreError> {
+        if bytes.len() > MAX_SSE_PUSH_BYTES
+            || self.buffer.len().saturating_add(bytes.len()) > MAX_SSE_PUSH_BYTES
+        {
+            return Err(CoreError::protocol(
+                "SSE input chunk exceeded the size limit",
+            ));
+        }
         self.buffer.extend_from_slice(bytes);
         let mut events = Vec::new();
-        while let Some(newline) = self.buffer.iter().position(|byte| *byte == b'\n') {
-            let mut line = self.buffer.drain(..=newline).collect::<Vec<_>>();
-            line.pop();
-            if line.last() == Some(&b'\r') {
-                line.pop();
-            }
+        let mut consumed = 0;
+        while let Some(relative_newline) = self.buffer[consumed..]
+            .iter()
+            .position(|byte| *byte == b'\n')
+        {
+            let newline = consumed + relative_newline;
+            let line_end = if newline > consumed && self.buffer[newline - 1] == b'\r' {
+                newline - 1
+            } else {
+                newline
+            };
+            let line = self.buffer[consumed..line_end].to_vec();
+            consumed = newline + 1;
             self.process_line(&line, &mut events)?;
+        }
+        if consumed > 0 {
+            self.buffer.drain(..consumed);
+        }
+        if self.buffer.len() > MAX_SSE_LINE_BYTES {
+            return Err(CoreError::protocol("SSE line exceeded the size limit"));
         }
         Ok(events)
     }
@@ -37,6 +62,9 @@ impl SseDecoder {
     }
 
     fn process_line(&mut self, line: &[u8], events: &mut Vec<String>) -> Result<(), CoreError> {
+        if line.len() > MAX_SSE_LINE_BYTES {
+            return Err(CoreError::protocol("SSE line exceeded the size limit"));
+        }
         if line.is_empty() {
             self.dispatch(events)?;
             return Ok(());
@@ -54,7 +82,16 @@ impl SseDecoder {
         if value.first() == Some(&b' ') {
             value = &value[1..];
         }
+        let separator_bytes = usize::from(!self.data_lines.is_empty());
+        let next_size = self
+            .data_bytes
+            .saturating_add(separator_bytes)
+            .saturating_add(value.len());
+        if next_size > MAX_SSE_EVENT_BYTES {
+            return Err(CoreError::protocol("SSE event exceeded the size limit"));
+        }
         self.data_lines.push(value.to_vec());
+        self.data_bytes = next_size;
         Ok(())
     }
 
@@ -62,15 +99,14 @@ impl SseDecoder {
         if self.data_lines.is_empty() {
             return Ok(());
         }
-        let byte_len = self.data_lines.iter().map(Vec::len).sum::<usize>()
-            + self.data_lines.len().saturating_sub(1);
-        let mut data = Vec::with_capacity(byte_len);
+        let mut data = Vec::with_capacity(self.data_bytes);
         for (index, line) in self.data_lines.drain(..).enumerate() {
             if index > 0 {
                 data.push(b'\n');
             }
             data.extend_from_slice(&line);
         }
+        self.data_bytes = 0;
         events.push(String::from_utf8(data).map_err(|error| {
             CoreError::protocol(format!("SSE data was not valid UTF-8: {error}"))
         })?);
@@ -102,5 +138,29 @@ mod tests {
         let mut decoder = SseDecoder::default();
         assert!(decoder.push(&bytes[..split]).unwrap().is_empty());
         assert_eq!(decoder.push(&bytes[split..]).unwrap(), ["你好🙂"]);
+    }
+
+    #[test]
+    fn rejects_unbounded_lines_and_events() {
+        let mut decoder = SseDecoder::default();
+        let oversized_line = vec![b'x'; MAX_SSE_LINE_BYTES + 1];
+        assert!(decoder.push(&oversized_line).is_err());
+
+        let mut decoder = SseDecoder {
+            data_bytes: MAX_SSE_EVENT_BYTES,
+            ..Default::default()
+        };
+        decoder.data_lines.push(Vec::new());
+        assert!(decoder.process_line(b"data: x", &mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn decodes_many_short_lines_in_one_push() {
+        let input = "data: x\n\n".repeat(20_000);
+        let mut decoder = SseDecoder::default();
+        let events = decoder.push(input.as_bytes()).unwrap();
+        assert_eq!(events.len(), 20_000);
+        assert!(events.iter().all(|event| event == "x"));
+        assert!(decoder.buffer.is_empty());
     }
 }

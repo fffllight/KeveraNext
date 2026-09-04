@@ -67,6 +67,11 @@ impl GeminiInteractionsProvider {
                 "Gemini API base URL must be an HTTP(S) root without a query or fragment.",
             ));
         }
+        if !parsed_base.username().is_empty() || parsed_base.password().is_some() {
+            return Err(CoreError::invalid_input(
+                "Gemini API base URL cannot contain credentials.",
+            ));
+        }
         if parsed_base.scheme() == "http" && !config.allow_insecure_http {
             return Err(CoreError::invalid_input(
                 "This endpoint uses unencrypted HTTP. Enable insecure HTTP explicitly if this is an intentional local/LAN endpoint.",

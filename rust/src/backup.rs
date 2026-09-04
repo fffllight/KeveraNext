@@ -1,4 +1,5 @@
 use std::{
+    collections::{HashMap, HashSet},
     fs::{self, File},
     io::{Read, Write},
     path::Path,
@@ -12,6 +13,10 @@ use crate::error::CoreError;
 
 pub const CURRENT_BACKUP_FORMAT: &str = "kevera-backup";
 pub const CURRENT_BACKUP_VERSION: u32 = 1;
+const MAX_BACKUP_ENTRY_COUNT: usize = 10_002;
+const MAX_BACKUP_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_BACKUP_DATABASE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BackupManifest {
@@ -45,6 +50,77 @@ pub struct PreparedBackup {
     pub local_path: String,
     pub suggested_filename: String,
     pub mime_type: String,
+}
+
+fn validate_asset_archive_path(path: &str) -> Result<(), CoreError> {
+    let Some(file_name) = path.strip_prefix("assets/") else {
+        return Err(CoreError::invalid_input(format!(
+            "Invalid asset path in backup manifest: {path}"
+        )));
+    };
+    if file_name.is_empty()
+        || file_name.contains('/')
+        || file_name.contains('\\')
+        || file_name == "."
+        || file_name == ".."
+    {
+        return Err(CoreError::invalid_input(format!(
+            "Invalid asset path in backup manifest: {path}"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_manifest_layout(manifest: &BackupManifest) -> Result<(), CoreError> {
+    if manifest.database.path != "database.sqlite" {
+        return Err(CoreError::invalid_input(
+            "Backup manifest database path must be database.sqlite",
+        ));
+    }
+    if manifest.assets.len().saturating_add(2) > MAX_BACKUP_ENTRY_COUNT {
+        return Err(CoreError::invalid_input(
+            "Backup manifest contains too many assets",
+        ));
+    }
+    if manifest.database.size_bytes > MAX_BACKUP_DATABASE_BYTES {
+        return Err(CoreError::invalid_input(
+            "Backup database exceeds the uncompressed size limit",
+        ));
+    }
+
+    let mut asset_ids = HashSet::with_capacity(manifest.assets.len());
+    let mut archive_paths = HashSet::with_capacity(manifest.assets.len());
+    let mut total = manifest.database.size_bytes;
+    for asset in &manifest.assets {
+        validate_asset_archive_path(&asset.archive_path)?;
+        if asset.asset_id.is_empty() || !asset_ids.insert(asset.asset_id.as_str()) {
+            return Err(CoreError::invalid_input(format!(
+                "Duplicate or empty asset id in backup manifest: {}",
+                asset.asset_id
+            )));
+        }
+        if !archive_paths.insert(asset.archive_path.as_str()) {
+            return Err(CoreError::invalid_input(format!(
+                "Duplicate asset path in backup manifest: {}",
+                asset.archive_path
+            )));
+        }
+        if asset.size_bytes > crate::asset::MAX_IMAGE_BYTES {
+            return Err(CoreError::invalid_input(format!(
+                "Asset {} exceeds the uncompressed size limit",
+                asset.asset_id
+            )));
+        }
+        total = total
+            .checked_add(asset.size_bytes)
+            .ok_or_else(|| CoreError::invalid_input("Backup manifest size total overflowed"))?;
+    }
+    if total > MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES {
+        return Err(CoreError::invalid_input(
+            "Backup manifest exceeds the total uncompressed size limit",
+        ));
+    }
+    Ok(())
 }
 
 pub fn compute_sha256_hex(bytes: &[u8]) -> String {
@@ -86,6 +162,39 @@ pub fn create_sqlite_snapshot(
     backup
         .run_to_completion(100, std::time::Duration::from_millis(1), None)
         .map_err(|e| CoreError::storage(format!("SQLite online backup failed: {e}")))?;
+    drop(backup);
+
+    // Profiles created by older builds may contain URL userinfo. Keep the live
+    // database untouched, but never copy those credentials into an archive
+    // whose manifest promises that secrets are excluded.
+    dest_conn.execute_batch("PRAGMA journal_mode = DELETE;")?;
+    let mut profiles = dest_conn.prepare("SELECT id, base_url FROM provider_profiles")?;
+    let rows = profiles
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(profiles);
+    let transaction = dest_conn.transaction()?;
+    for (id, base_url) in rows {
+        let Ok(mut parsed) = reqwest::Url::parse(&base_url) else {
+            continue;
+        };
+        if parsed.username().is_empty() && parsed.password().is_none() {
+            continue;
+        }
+        parsed.set_username("").map_err(|_| {
+            CoreError::storage("Failed to remove provider URL username from backup")
+        })?;
+        parsed.set_password(None).map_err(|_| {
+            CoreError::storage("Failed to remove provider URL password from backup")
+        })?;
+        transaction.execute(
+            "UPDATE provider_profiles SET base_url = ?2 WHERE id = ?1",
+            rusqlite::params![id, parsed.as_str()],
+        )?;
+    }
+    transaction.commit()?;
     Ok(())
 }
 
@@ -101,15 +210,23 @@ pub fn create_backup_archive(
         return Err(CoreError::storage("Snapshot database file does not exist"));
     }
 
+    let db_metadata_size = fs::metadata(snapshot_db_path)?.len();
+    if db_metadata_size > MAX_BACKUP_DATABASE_BYTES {
+        return Err(CoreError::storage(
+            "Snapshot database exceeds the backup size limit",
+        ));
+    }
     let (db_sha256, db_size) = compute_file_sha256_and_size(snapshot_db_path)?;
+    if assets.len().saturating_add(2) > MAX_BACKUP_ENTRY_COUNT {
+        return Err(CoreError::storage("Backup contains too many assets"));
+    }
 
     let mut asset_metas = Vec::with_capacity(assets.len());
+    let mut total_uncompressed_bytes = db_size;
     for asset in assets {
-        let archive_path = if asset.relative_path.starts_with("assets/") {
-            asset.relative_path.clone()
-        } else {
-            format!("assets/{}", asset.relative_path)
-        };
+        crate::asset::validate_asset_relative_path(&asset.relative_path)?;
+        let archive_path = asset.relative_path.clone();
+        validate_asset_archive_path(&archive_path)?;
         let file_path = root_dir.join(&archive_path);
         if !file_path.exists() {
             return Err(CoreError::storage(format!(
@@ -118,12 +235,34 @@ pub fn create_backup_archive(
             )));
         }
 
+        let metadata = fs::symlink_metadata(&file_path)?;
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err(CoreError::storage(format!(
+                "Referenced asset path is not a regular file: {}",
+                asset.id
+            )));
+        }
+        let metadata_size = metadata.len();
+        if metadata_size > crate::asset::MAX_IMAGE_BYTES {
+            return Err(CoreError::storage(format!(
+                "Asset exceeds the backup size limit: {}",
+                asset.id
+            )));
+        }
         let (file_sha256, file_size) = compute_file_sha256_and_size(&file_path)?;
         if file_size != asset.byte_size || file_sha256 != asset.sha256 {
             return Err(CoreError::storage(format!(
                 "Asset hash or size mismatch for asset: {}",
                 asset.id
             )));
+        }
+        total_uncompressed_bytes = total_uncompressed_bytes
+            .checked_add(file_size)
+            .ok_or_else(|| CoreError::storage("Backup size total overflowed"))?;
+        if total_uncompressed_bytes > MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES {
+            return Err(CoreError::storage(
+                "Backup exceeds the total uncompressed size limit",
+            ));
         }
 
         asset_metas.push(BackupAssetMeta {
@@ -149,8 +288,21 @@ pub fn create_backup_archive(
         secrets_included: false,
     };
 
+    validate_manifest_layout(&manifest)?;
+
     let manifest_bytes = serde_json::to_vec_pretty(&manifest)
         .map_err(|e| CoreError::storage(format!("Failed to serialize backup manifest: {e}")))?;
+    if manifest_bytes.len() as u64 > MAX_BACKUP_MANIFEST_BYTES {
+        return Err(CoreError::storage("Backup manifest exceeds the size limit"));
+    }
+    if total_uncompressed_bytes
+        .checked_add(manifest_bytes.len() as u64)
+        .is_none_or(|total| total > MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES)
+    {
+        return Err(CoreError::storage(
+            "Backup exceeds the total uncompressed size limit",
+        ));
+    }
 
     if let Some(parent) = dest_zip_path.parent() {
         fs::create_dir_all(parent)?;
@@ -206,13 +358,27 @@ pub fn extract_and_validate_staging(
         .map_err(|e| CoreError::invalid_input(format!("Could not open backup archive: {e}")))?;
     let mut archive = ZipArchive::new(file)
         .map_err(|e| CoreError::invalid_input(format!("Invalid zip archive format: {e}")))?;
+    if archive.len() > MAX_BACKUP_ENTRY_COUNT {
+        return Err(CoreError::invalid_input(format!(
+            "Backup archive contains too many entries ({} > {MAX_BACKUP_ENTRY_COUNT})",
+            archive.len()
+        )));
+    }
 
+    let mut seen_entries = HashSet::new();
+    let mut seen_files = HashSet::new();
+    let mut total_uncompressed_bytes = 0u64;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| {
             CoreError::invalid_input(format!("Corrupt zip entry at index {i}: {e}"))
         })?;
 
         let entry_name = entry.name().to_owned();
+        if !seen_entries.insert(entry_name.clone()) {
+            return Err(CoreError::invalid_input(format!(
+                "Duplicate file in backup archive: {entry_name}"
+            )));
+        }
 
         // Security check: path traversal
         if entry_name.contains("..") || entry_name.starts_with('/') || entry_name.starts_with('\\')
@@ -248,12 +414,45 @@ pub fn extract_and_validate_staging(
                 "Unexpected file in backup archive: {entry_name}"
             )));
         }
+        seen_files.insert(entry_name.clone());
+
+        let entry_limit = if is_manifest {
+            MAX_BACKUP_MANIFEST_BYTES
+        } else if is_database {
+            MAX_BACKUP_DATABASE_BYTES
+        } else {
+            crate::asset::MAX_IMAGE_BYTES
+        };
+        if entry.size() > entry_limit {
+            return Err(CoreError::invalid_input(format!(
+                "Backup entry {entry_name} exceeds its uncompressed size limit of {entry_limit} bytes"
+            )));
+        }
+        if total_uncompressed_bytes.saturating_add(entry.size())
+            > MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES
+        {
+            return Err(CoreError::invalid_input(
+                "Backup archive exceeds the total uncompressed size limit",
+            ));
+        }
 
         let dest_file_path = staging_dir.join(&entry_name);
         let mut out_file = File::create(&dest_file_path)?;
-        std::io::copy(&mut entry, &mut out_file).map_err(|e| {
+        let remaining_total = MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES - total_uncompressed_bytes;
+        let actual_limit = entry_limit.min(remaining_total);
+        let extracted_bytes = std::io::copy(
+            &mut (&mut entry).take(actual_limit.saturating_add(1)),
+            &mut out_file,
+        )
+        .map_err(|e| {
             CoreError::invalid_input(format!("Failed to extract entry {entry_name}: {e}"))
         })?;
+        if extracted_bytes > actual_limit {
+            return Err(CoreError::invalid_input(format!(
+                "Backup entry {entry_name} exceeded its extraction size limit"
+            )));
+        }
+        total_uncompressed_bytes = total_uncompressed_bytes.saturating_add(extracted_bytes);
     }
 
     // Read and validate manifest.json
@@ -286,6 +485,23 @@ pub fn extract_and_validate_staging(
     if manifest.secrets_included {
         return Err(CoreError::invalid_input(
             "Backup containing secrets is strictly rejected for restoration",
+        ));
+    }
+
+    validate_manifest_layout(&manifest)?;
+
+    let expected_files: HashSet<_> = std::iter::once("manifest.json".to_owned())
+        .chain(std::iter::once(manifest.database.path.clone()))
+        .chain(
+            manifest
+                .assets
+                .iter()
+                .map(|asset| asset.archive_path.clone()),
+        )
+        .collect();
+    if seen_files != expected_files {
+        return Err(CoreError::invalid_input(
+            "Backup archive files do not exactly match its manifest",
         ));
     }
 
@@ -402,9 +618,14 @@ pub fn validate_staged_database(
     }
 
     // 4. Cross-validate assets table with expected assets from manifest
-    let mut asset_map = std::collections::HashMap::new();
+    let mut asset_map = HashMap::new();
     for asset in expected_assets {
-        asset_map.insert(asset.asset_id.as_str(), asset);
+        if asset_map.insert(asset.asset_id.as_str(), asset).is_some() {
+            return Err(CoreError::invalid_input(format!(
+                "Duplicate asset id in backup manifest: {}",
+                asset.asset_id
+            )));
+        }
     }
 
     let mut asset_stmt = conn.prepare("SELECT id, sha256, relative_path FROM assets;")?;
@@ -418,19 +639,19 @@ pub fn validate_staged_database(
 
     for row in asset_rows {
         let (id, sha256, relative_path) = row?;
-        match asset_map.get(id.as_str()) {
+        match asset_map.remove(id.as_str()) {
             Some(expected) => {
                 if expected.sha256 != sha256 {
                     return Err(CoreError::invalid_input(format!(
                         "Asset {id} in database has mismatched sha256 in archive"
                     )));
                 }
-                let expected_archive_path = if relative_path.starts_with("assets/") {
-                    relative_path
-                } else {
-                    format!("assets/{relative_path}")
-                };
-                if expected.archive_path != expected_archive_path {
+                crate::asset::validate_asset_relative_path(&relative_path).map_err(|_| {
+                    CoreError::invalid_input(format!(
+                        "Asset {id} in database has an invalid relative path"
+                    ))
+                })?;
+                if expected.archive_path != relative_path {
                     return Err(CoreError::invalid_input(format!(
                         "Asset {id} in database has mismatched path in archive"
                     )));
@@ -444,6 +665,11 @@ pub fn validate_staged_database(
         }
     }
     drop(asset_stmt);
+    if !asset_map.is_empty() {
+        return Err(CoreError::invalid_input(
+            "Backup manifest contains assets not referenced by the database",
+        ));
+    }
 
     // 5. Ensure schema is fully migrated first so recovery below can rely on
     //    the complete current schema (e.g. tool_runs may be missing in older
@@ -557,5 +783,196 @@ mod tests {
         assert!(res.is_err());
         let err = res.unwrap_err();
         assert!(err.user_message.contains("secrets"));
+    }
+
+    #[test]
+    fn zip_archive_security_rejects_oversized_entries_before_extraction() {
+        let temp = tempdir().unwrap();
+        let zip_path = temp.path().join("oversized.zip");
+        let staging_dir = temp.path().join("staging");
+
+        let zip_file = File::create(&zip_path).unwrap();
+        let mut zip = ZipWriter::new(zip_file);
+        let options =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("manifest.json", options).unwrap();
+        zip.write_all(&vec![b'x'; MAX_BACKUP_MANIFEST_BYTES as usize + 1])
+            .unwrap();
+        zip.finish().unwrap();
+
+        let error = extract_and_validate_staging(&zip_path, &staging_dir).unwrap_err();
+        assert!(error.user_message.contains("size limit"));
+        assert!(!staging_dir.join("manifest.json").exists());
+    }
+
+    #[test]
+    fn manifest_paths_cannot_escape_staging() {
+        let temp = tempdir().unwrap();
+        let zip_path = temp.path().join("absolute-db.zip");
+        let staging_dir = temp.path().join("staging");
+        let manifest = BackupManifest {
+            format: CURRENT_BACKUP_FORMAT.to_owned(),
+            format_version: CURRENT_BACKUP_VERSION,
+            created_at_ms: 0,
+            source_schema_version: 1,
+            database: BackupDatabaseMeta {
+                path: "/dev/zero".to_owned(),
+                size_bytes: 0,
+                sha256: String::new(),
+            },
+            assets: Vec::new(),
+            secrets_included: false,
+        };
+        let zip_file = File::create(&zip_path).unwrap();
+        let mut zip = ZipWriter::new(zip_file);
+        let options = SimpleFileOptions::default();
+        zip.start_file("manifest.json", options).unwrap();
+        zip.write_all(&serde_json::to_vec(&manifest).unwrap())
+            .unwrap();
+        zip.start_file("database.sqlite", options).unwrap();
+        zip.finish().unwrap();
+
+        let error = extract_and_validate_staging(&zip_path, &staging_dir).unwrap_err();
+        assert!(error.user_message.contains("database path"));
+    }
+
+    #[test]
+    fn manifest_rejects_duplicate_asset_identity() {
+        let duplicate = BackupAssetMeta {
+            asset_id: "duplicate".to_owned(),
+            archive_path: "assets/one.png".to_owned(),
+            size_bytes: 1,
+            sha256: "hash".to_owned(),
+            mime_type: "image/png".to_owned(),
+        };
+        let manifest = BackupManifest {
+            format: CURRENT_BACKUP_FORMAT.to_owned(),
+            format_version: CURRENT_BACKUP_VERSION,
+            created_at_ms: 0,
+            source_schema_version: 1,
+            database: BackupDatabaseMeta {
+                path: "database.sqlite".to_owned(),
+                size_bytes: 0,
+                sha256: String::new(),
+            },
+            assets: vec![
+                duplicate.clone(),
+                BackupAssetMeta {
+                    archive_path: "assets/two.png".to_owned(),
+                    ..duplicate
+                },
+            ],
+            secrets_included: false,
+        };
+
+        let error = validate_manifest_layout(&manifest).unwrap_err();
+        assert!(error.user_message.contains("asset id"));
+    }
+
+    #[test]
+    fn exporter_rejects_more_entries_than_restore_accepts() {
+        let temp = tempdir().unwrap();
+        let snapshot = temp.path().join("snapshot.sqlite");
+        fs::write(&snapshot, []).unwrap();
+        let asset = crate::asset::Asset {
+            id: "asset".to_owned(),
+            mime_type: "image/png".to_owned(),
+            byte_size: 0,
+            width: 1,
+            height: 1,
+            sha256: compute_sha256_hex(&[]),
+            relative_path: "asset.png".to_owned(),
+            original_file_name: None,
+            created_at_ms: 0,
+            origin: crate::asset::AssetOrigin::Upload,
+        };
+        let assets = vec![asset; MAX_BACKUP_ENTRY_COUNT - 1];
+
+        let error = create_backup_archive(
+            &snapshot,
+            &assets,
+            temp.path(),
+            &temp.path().join("backup.zip"),
+            0,
+            1,
+        )
+        .unwrap_err();
+        assert!(error.debug_context.contains("too many assets"));
+        assert!(!temp.path().join("backup.zip").exists());
+    }
+
+    #[test]
+    fn exporter_rejects_asset_paths_outside_the_assets_directory() {
+        let temp = tempdir().unwrap();
+        let snapshot = temp.path().join("snapshot.sqlite");
+        fs::write(&snapshot, []).unwrap();
+        fs::write(temp.path().join("kevera.sqlite3"), b"private database").unwrap();
+        let asset = crate::asset::Asset {
+            id: "asset".to_owned(),
+            mime_type: "image/png".to_owned(),
+            byte_size: 16,
+            width: 1,
+            height: 1,
+            sha256: compute_sha256_hex(b"private database"),
+            relative_path: "kevera.sqlite3".to_owned(),
+            original_file_name: None,
+            created_at_ms: 0,
+            origin: crate::asset::AssetOrigin::Upload,
+        };
+
+        let error = create_backup_archive(
+            &snapshot,
+            &[asset],
+            temp.path(),
+            &temp.path().join("backup.zip"),
+            0,
+            1,
+        )
+        .unwrap_err();
+        assert!(error.user_message.contains("assets directory"));
+        assert!(!temp.path().join("backup.zip").exists());
+    }
+
+    #[test]
+    fn sqlite_snapshot_strips_legacy_url_credentials_without_mutating_live_data() {
+        let temp = tempdir().unwrap();
+        let storage = crate::storage::Storage::open(temp.path()).unwrap();
+        let live_url = "https://user:secret@example.com/v1";
+        {
+            let connection = storage.lock().unwrap();
+            connection
+                .execute(
+                    "INSERT INTO provider_profiles(
+                       id, display_name, kind, base_url, model, allow_insecure_http,
+                       position, created_at_ms, updated_at_ms, use_responses_api
+                     ) VALUES ('legacy', 'Legacy', 'openai_compatible', ?1, 'model', 0, 0, 0, 0, 0)",
+                    [live_url],
+                )
+                .unwrap();
+        }
+
+        let snapshot = temp.path().join("snapshot.sqlite");
+        {
+            let connection = storage.lock().unwrap();
+            create_sqlite_snapshot(&connection, &snapshot).unwrap();
+            let still_live: String = connection
+                .query_row(
+                    "SELECT base_url FROM provider_profiles WHERE id = 'legacy'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(still_live, live_url);
+        }
+
+        let snapshot_connection = rusqlite::Connection::open(snapshot).unwrap();
+        let sanitized: String = snapshot_connection
+            .query_row(
+                "SELECT base_url FROM provider_profiles WHERE id = 'legacy'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(sanitized, "https://example.com/v1");
     }
 }

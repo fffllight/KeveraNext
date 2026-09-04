@@ -512,6 +512,43 @@ impl Default for DisplaySettings {
 
 const BUSINESS_KEY_DISPLAY: &str = "ui.display";
 
+fn validate_provider_profile_base_url(
+    kind: ProviderKindView,
+    base_url: &str,
+    allow_insecure_http: bool,
+) -> Result<(), CoreError> {
+    let base_url = base_url.trim().trim_end_matches('/');
+    if base_url.is_empty() {
+        return if kind == ProviderKindView::Gemini {
+            Ok(())
+        } else {
+            Err(CoreError::invalid_input("Base URL is required."))
+        };
+    }
+    let parsed = reqwest::Url::parse(base_url)
+        .map_err(|e| CoreError::invalid_input(format!("Provider base URL is invalid: {e}")))?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(CoreError::invalid_input(
+            "Provider base URL must be an HTTP(S) API root without a query or fragment.",
+        ));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(CoreError::invalid_input(
+            "Provider base URL cannot contain credentials.",
+        ));
+    }
+    if parsed.scheme() == "http" && !allow_insecure_http {
+        return Err(CoreError::invalid_input(
+            "This endpoint uses unencrypted HTTP. Enable insecure HTTP explicitly if this is an intentional local/LAN endpoint.",
+        ));
+    }
+    Ok(())
+}
+
 #[flutter_rust_bridge::frb(opaque)]
 pub struct KeveraCore {
     inner: Arc<CoreInner>,
@@ -1204,29 +1241,7 @@ impl KeveraCore {
         if input.model.trim().is_empty() {
             return Err(CoreError::invalid_input("Model is required."));
         }
-        if input.kind == ProviderKindView::OpenAiCompatible && input.base_url.trim().is_empty() {
-            return Err(CoreError::invalid_input("Base URL is required."));
-        }
-        if input.kind == ProviderKindView::Gemini && !input.base_url.trim().is_empty() {
-            let base_url = input.base_url.trim().trim_end_matches('/');
-            let parsed = reqwest::Url::parse(base_url).map_err(|e| {
-                CoreError::invalid_input(format!("Gemini base URL is invalid: {e}"))
-            })?;
-            if !matches!(parsed.scheme(), "http" | "https")
-                || parsed.host_str().is_none()
-                || parsed.query().is_some()
-                || parsed.fragment().is_some()
-            {
-                return Err(CoreError::invalid_input(
-                    "Gemini base URL must be an HTTP(S) API root without a query or fragment.",
-                ));
-            }
-            if parsed.scheme() == "http" && !input.allow_insecure_http {
-                return Err(CoreError::invalid_input(
-                    "This endpoint uses unencrypted HTTP. Enable insecure HTTP explicitly if this is an intentional local/LAN endpoint.",
-                ));
-            }
-        }
+        validate_provider_profile_base_url(input.kind, &input.base_url, input.allow_insecure_http)?;
         if input.use_responses_api && input.kind != ProviderKindView::OpenAiCompatible {
             return Err(CoreError::invalid_input(
                 "Responses API is only supported for OpenAI Compatible provider.",
@@ -1321,29 +1336,7 @@ impl KeveraCore {
         if input.model.trim().is_empty() {
             return Err(CoreError::invalid_input("Model is required."));
         }
-        if input.kind == ProviderKindView::OpenAiCompatible && input.base_url.trim().is_empty() {
-            return Err(CoreError::invalid_input("Base URL is required."));
-        }
-        if input.kind == ProviderKindView::Gemini && !input.base_url.trim().is_empty() {
-            let base_url = input.base_url.trim().trim_end_matches('/');
-            let parsed = reqwest::Url::parse(base_url).map_err(|e| {
-                CoreError::invalid_input(format!("Gemini base URL is invalid: {e}"))
-            })?;
-            if !matches!(parsed.scheme(), "http" | "https")
-                || parsed.host_str().is_none()
-                || parsed.query().is_some()
-                || parsed.fragment().is_some()
-            {
-                return Err(CoreError::invalid_input(
-                    "Gemini base URL must be an HTTP(S) API root without a query or fragment.",
-                ));
-            }
-            if parsed.scheme() == "http" && !input.allow_insecure_http {
-                return Err(CoreError::invalid_input(
-                    "This endpoint uses unencrypted HTTP. Enable insecure HTTP explicitly if this is an intentional local/LAN endpoint.",
-                ));
-            }
-        }
+        validate_provider_profile_base_url(input.kind, &input.base_url, input.allow_insecure_http)?;
         if input.use_responses_api && input.kind != ProviderKindView::OpenAiCompatible {
             return Err(CoreError::invalid_input(
                 "Responses API is only supported for OpenAI Compatible provider.",
@@ -2773,6 +2766,23 @@ mod tests {
             .create_provider_profile(input_gemini_insecure)
             .unwrap_err();
         assert!(err.user_message.contains("uses unencrypted HTTP"));
+
+        // Credentials must never be accepted as part of a persisted base URL.
+        let input_with_url_credentials = ProviderProfileInput {
+            display_name: "Credential URL".to_owned(),
+            kind: ProviderKindView::OpenAiCompatible,
+            base_url: "https://user:secret@example.com/v1".to_owned(),
+            model: "gpt-4o".to_owned(),
+            allow_insecure_http: false,
+            context_window_tokens: None,
+            response_reserve_tokens: None,
+            reasoning_effort: None,
+            use_responses_api: false,
+        };
+        let err = core
+            .create_provider_profile(input_with_url_credentials)
+            .unwrap_err();
+        assert!(err.user_message.contains("credentials"));
 
         // 4. Valid OpenAI profile with effort and responses api succeeds
         let input_valid_openai = ProviderProfileInput {

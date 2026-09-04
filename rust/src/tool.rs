@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     future::Future,
     pin::Pin,
     sync::{Arc, RwLock},
@@ -231,32 +231,9 @@ impl ToolRuntime {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn clear_dynamic(&self) -> Result<(), ToolError> {
         self.replace_dynamic(Vec::new())
-    }
-
-    pub(crate) fn add_dynamic(&self, tools: Vec<Arc<dyn Tool>>) -> Result<(), ToolError> {
-        let mut registry = self.registry.write().map_err(|_| {
-            ToolError::execution(
-                "Tool registry is unavailable.",
-                "tool registry write lock was poisoned",
-            )
-        })?;
-        let mut seen = HashSet::new();
-        for tool in &tools {
-            let name = tool.definition().name;
-            if !seen.insert(name.clone())
-                || registry.fixed.contains_key(&name)
-                || registry.dynamic.contains_key(&name)
-            {
-                return Err(duplicate_tool_error(&name));
-            }
-        }
-        for tool in tools {
-            let name = tool.definition().name;
-            registry.dynamic.insert(name, tool);
-        }
-        Ok(())
     }
 
     pub(crate) fn definitions(&self) -> Vec<ToolDefinition> {
@@ -299,8 +276,8 @@ impl ToolRuntime {
 }
 
 fn duplicate_tool_error(name: &str) -> ToolError {
-    ToolError::execution(
-        format!("Duplicate tool name '{name}'."),
+    ToolError::invalid_arguments(
+        format!("Duplicate tool name: {name}"),
         format!("tool registry already contains {name}"),
     )
 }

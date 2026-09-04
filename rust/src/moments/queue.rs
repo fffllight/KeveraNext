@@ -9,7 +9,7 @@ use std::{
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Notify;
+use tokio::{sync::Notify, task::AbortHandle};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -618,8 +618,8 @@ pub fn cancel_job(
         return Ok(false);
     }
 
-    if let Ok(map) = cancellations.lock()
-        && let Some(token) = map.get(job_id)
+    if let Ok(mut map) = cancellations.lock()
+        && let Some(token) = map.remove(job_id)
     {
         token.cancel();
     }
@@ -630,7 +630,7 @@ pub fn cancel_job(
         params![job_id, now],
     )?;
     connection.execute(
-        "UPDATE moment_job_steps SET state = 'cancelled' WHERE job_id = ?1 AND state = 'pending'",
+        "UPDATE moment_job_steps SET state = 'cancelled' WHERE job_id = ?1 AND state IN ('pending', 'running')",
         [job_id],
     )?;
 
@@ -866,7 +866,11 @@ fn try_claim_step(storage: &Storage, job_id: &str, character_id: &str) -> bool {
     let updated = tx
         .execute(
             "UPDATE moment_job_steps SET state = 'running'
-             WHERE job_id = ?1 AND character_id = ?2 AND state = 'pending'",
+             WHERE job_id = ?1 AND character_id = ?2 AND state = 'pending'
+               AND EXISTS (
+                 SELECT 1 FROM moment_jobs
+                 WHERE id = ?1 AND state IN ('queued', 'running')
+               )",
             params![job_id, character_id],
         )
         .unwrap_or(0);
@@ -889,6 +893,8 @@ pub struct MomentRunner {
     gate: Arc<ConcurrencyGate>,
     notify: Arc<Notify>,
     cancellations: Arc<Mutex<HashMap<String, CancellationToken>>>,
+    step_aborts: Arc<Mutex<HashMap<(String, String), AbortHandle>>>,
+    loop_abort: Mutex<Option<AbortHandle>>,
     shutdown: AtomicBool,
 }
 
@@ -899,6 +905,8 @@ impl MomentRunner {
             gate: Arc::new(ConcurrencyGate::new()),
             notify: Arc::new(Notify::new()),
             cancellations: Arc::new(Mutex::new(HashMap::new())),
+            step_aborts: Arc::new(Mutex::new(HashMap::new())),
+            loop_abort: Mutex::new(None),
             shutdown: AtomicBool::new(false),
         }
     }
@@ -923,14 +931,36 @@ impl MomentRunner {
 
     pub fn start(self: &Arc<Self>) {
         let this = Arc::clone(self);
-        self.core.async_handle().spawn(async move {
+        let task = self.core.async_handle().spawn(async move {
             this.run_loop().await;
         });
+        if let Ok(mut slot) = self.loop_abort.lock() {
+            *slot = Some(task.abort_handle());
+        } else {
+            task.abort();
+        }
     }
 
     pub fn stop(&self) {
         self.shutdown.store(true, Ordering::SeqCst);
         self.notify();
+        if let Ok(mut cancellations) = self.cancellations.lock() {
+            for cancellation in cancellations.values() {
+                cancellation.cancel();
+            }
+            cancellations.clear();
+        }
+        if let Ok(mut tasks) = self.step_aborts.lock() {
+            for task in tasks.values() {
+                task.abort();
+            }
+            tasks.clear();
+        }
+        if let Ok(mut task) = self.loop_abort.lock()
+            && let Some(task) = task.take()
+        {
+            task.abort();
+        }
     }
 
     async fn run_loop(&self) {
@@ -995,28 +1025,59 @@ impl MomentRunner {
                 }
             };
 
+            let activity = match self.core.reserve_moment_step() {
+                Ok(Some(activity)) => activity,
+                Ok(None) | Err(_) => {
+                    drop(permit);
+                    tokio::select! {
+                        _ = self.notify.notified() => {},
+                        _ = tokio::time::sleep(Duration::from_millis(200)) => {},
+                    }
+                    continue;
+                }
+            };
+            if self.shutdown.load(Ordering::SeqCst) {
+                drop(activity);
+                drop(permit);
+                continue;
+            }
+
+            // Publish cancellation before claiming so cancel_job can always
+            // stop a step once its database state becomes running.
+            let token = {
+                let Ok(mut map) = self.cancellations.lock() else {
+                    continue;
+                };
+                if self.shutdown.load(Ordering::SeqCst) {
+                    continue;
+                }
+                map.entry(step.job_id.clone()).or_default().clone()
+            };
+
             // Claim step in DB (synchronous, drops lock immediately)
             if !try_claim_step(&self.core.storage, &step.job_id, &step.character_id) {
                 continue;
             }
 
-            // Create cancellation token for job if not already present
-            let token = {
-                let mut map = self.cancellations.lock().unwrap();
-                map.entry(step.job_id.clone()).or_default().clone()
-            };
-
             // Spawn execution
             let runner_core = Arc::clone(&self.core);
             let runner_notify = Arc::clone(&self.notify);
             let runner_cancellations = Arc::clone(&self.cancellations);
+            let runner_step_aborts = Arc::clone(&self.step_aborts);
             let job_id = step.job_id;
             let character_id = step.character_id;
             let action = step.action;
             let kind = step.kind;
             let payload_json = step.payload_json;
+            let task_key = (job_id.clone(), character_id.clone());
+            let cleanup_key = task_key.clone();
+            let (start_sender, start_receiver) = tokio::sync::oneshot::channel();
 
-            tokio::spawn(async move {
+            let task = self.core.async_handle().spawn(async move {
+                if start_receiver.await.is_err() {
+                    return;
+                }
+                let _activity = activity;
                 let _permit = permit;
                 let step_result = execute_step(
                     &runner_core,
@@ -1029,29 +1090,135 @@ impl MomentRunner {
                 )
                 .await;
 
-                finish_step(
+                if let Err(error) = finish_step(
                     &runner_core,
                     &runner_cancellations,
                     &job_id,
                     &character_id,
                     &action,
                     step_result,
-                );
+                ) {
+                    tracing::error!(
+                        job_id,
+                        character_id,
+                        action,
+                        error = %error,
+                        "failed to persist moment step result"
+                    );
+                }
                 runner_notify.notify_waiters();
+                if let Ok(mut tasks) = runner_step_aborts.lock() {
+                    tasks.remove(&cleanup_key);
+                }
             });
+            if let Ok(mut tasks) = self.step_aborts.lock() {
+                if self.shutdown.load(Ordering::SeqCst) {
+                    task.abort();
+                } else {
+                    tasks.insert(task_key, task.abort_handle());
+                    let _ = start_sender.send(());
+                }
+            } else {
+                task.abort();
+            }
         }
     }
 }
 
+fn ensure_step_active(
+    connection: &Connection,
+    job_id: &str,
+    token: &CancellationToken,
+) -> Result<(), CoreError> {
+    if token.is_cancelled() {
+        return Err(CoreError::cancelled());
+    }
+    let active: bool = connection.query_row(
+        "SELECT EXISTS(
+           SELECT 1 FROM moment_jobs
+           WHERE id = ?1 AND state IN ('queued', 'running')
+         )",
+        [job_id],
+        |row| row.get(0),
+    )?;
+    if active {
+        Ok(())
+    } else {
+        Err(CoreError::cancelled())
+    }
+}
+
+fn reconcile_job_terminal_state(connection: &Connection, job_id: &str) -> Result<bool, CoreError> {
+    let mut statement =
+        connection.prepare("SELECT action, state FROM moment_job_steps WHERE job_id = ?1")?;
+    let steps = statement
+        .query_map([job_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let all_terminal = steps
+        .iter()
+        .all(|(_, state)| state == "answered" || state == "failed" || state == "cancelled");
+    if !all_terminal {
+        return Ok(false);
+    }
+
+    let core_failed = steps
+        .iter()
+        .any(|(action, state)| (action == "post" || action == "outreach") && state == "failed");
+    let any_failed = steps.iter().any(|(_, state)| state == "failed");
+    let all_failed = steps.iter().all(|(_, state)| state == "failed");
+    let all_cancelled = steps.iter().all(|(_, state)| state == "cancelled");
+    let final_state = if all_cancelled {
+        "cancelled"
+    } else if core_failed || all_failed {
+        "failed"
+    } else if any_failed {
+        "partial"
+    } else {
+        "done"
+    };
+    connection.execute(
+        "UPDATE moment_jobs
+         SET state = ?2, finished_at_ms = ?3
+         WHERE id = ?1 AND state != 'cancelled'",
+        params![job_id, final_state, now_ms()?],
+    )?;
+    Ok(true)
+}
+
+fn persist_answered_step(
+    connection: &Connection,
+    job_id: &str,
+    character_id: &str,
+    outcome_json: &str,
+) -> Result<(), CoreError> {
+    let updated = connection.execute(
+        "UPDATE moment_job_steps
+         SET state = 'answered', outcome_json = ?3, error = NULL
+         WHERE job_id = ?1 AND character_id = ?2 AND state = 'running'",
+        params![job_id, character_id, outcome_json],
+    )?;
+    if updated != 1 {
+        return Err(CoreError::cancelled());
+    }
+    reconcile_job_terminal_state(connection, job_id)?;
+    Ok(())
+}
+
 async fn execute_step(
     core: &Arc<CoreInner>,
-    _job_id: &str,
+    job_id: &str,
     character_id: &str,
     action: &str,
     _kind: &str,
     payload_json: &str,
     token: CancellationToken,
 ) -> Result<String, CoreError> {
+    if token.is_cancelled() {
+        return Err(CoreError::cancelled());
+    }
     let settings = {
         let conn = core.storage.lock()?;
         load_settings(&conn)?
@@ -1092,7 +1259,14 @@ async fn execute_step(
                 super::storage::get_post(&conn, &payload.moment_id)?
             };
             if let Some(post) = existing_post {
-                return Ok(serde_json::json!({ "body": post.body }).to_string());
+                let outcome = serde_json::json!({ "body": post.body }).to_string();
+                let conn = core.storage.lock()?;
+                let tx = conn.unchecked_transaction()?;
+                ensure_step_active(&tx, job_id, &token)?;
+                persist_answered_step(&tx, job_id, character_id, &outcome)?;
+                tx.commit()?;
+                bump_revision();
+                return Ok(outcome);
             }
 
             let recent_posts = {
@@ -1108,7 +1282,7 @@ async fn execute_step(
                 Some(&settings.post_prompt),
             );
 
-            let raw = complete_once(provider, sys, usr, Some(token)).await?;
+            let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
             let (body, image_prompt) = parse_post_reply(&raw)?;
 
             let now = now_ms()?;
@@ -1122,12 +1296,18 @@ async fn execute_step(
                 prompt_version: "moment-v1".to_owned(),
             };
 
+            let outcome = serde_json::json!({ "body": post.body }).to_string();
             {
                 let conn = core.storage.lock()?;
-                insert_post(&conn, &post)?;
+                let tx = conn.unchecked_transaction()?;
+                ensure_step_active(&tx, job_id, &token)?;
+                insert_post(&tx, &post)?;
+                persist_answered_step(&tx, job_id, character_id, &outcome)?;
+                tx.commit()?;
             }
+            bump_revision();
 
-            Ok(serde_json::json!({ "body": post.body }).to_string())
+            Ok(outcome)
         }
         "comment" => {
             let moment_id = if let Ok(p) = serde_json::from_str::<PostJobPayload>(payload_json) {
@@ -1156,43 +1336,49 @@ async fn execute_step(
                 Some(&settings.comment_prompt),
             );
 
-            let raw = complete_once(provider, sys, usr, Some(token)).await?;
+            let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
             let draft = parse_reaction_reply(&raw)?;
 
             let now = now_ms()?;
-            if draft.like {
-                let rx_like = MomentReaction {
-                    id: Uuid::new_v4().to_string(),
-                    moment_id: moment_id.clone(),
-                    author_character_id: Some(character_id.to_owned()),
-                    kind: "like".to_owned(),
-                    body: String::new(),
-                    reply_to_id: None,
-                    created_at_ms: now,
-                };
-                let conn = core.storage.lock()?;
-                insert_reaction(&conn, &rx_like)?;
-            }
-
-            if let Some(comment_body) = draft.comment.clone() {
-                let rx_comment = MomentReaction {
-                    id: Uuid::new_v4().to_string(),
-                    moment_id: moment_id.clone(),
-                    author_character_id: Some(character_id.to_owned()),
-                    kind: "comment".to_owned(),
-                    body: comment_body,
-                    reply_to_id: None,
-                    created_at_ms: now + 1,
-                };
-                let conn = core.storage.lock()?;
-                insert_reaction(&conn, &rx_comment)?;
-            }
-
-            Ok(serde_json::json!({
+            let rx_like = draft.like.then(|| MomentReaction {
+                id: Uuid::new_v4().to_string(),
+                moment_id: moment_id.clone(),
+                author_character_id: Some(character_id.to_owned()),
+                kind: "like".to_owned(),
+                body: String::new(),
+                reply_to_id: None,
+                created_at_ms: now,
+            });
+            let rx_comment = draft.comment.clone().map(|comment_body| MomentReaction {
+                id: Uuid::new_v4().to_string(),
+                moment_id: moment_id.clone(),
+                author_character_id: Some(character_id.to_owned()),
+                kind: "comment".to_owned(),
+                body: comment_body,
+                reply_to_id: None,
+                created_at_ms: now + 1,
+            });
+            let outcome = serde_json::json!({
                 "liked": draft.like,
                 "comment": draft.comment,
             })
-            .to_string())
+            .to_string();
+            {
+                let conn = core.storage.lock()?;
+                let tx = conn.unchecked_transaction()?;
+                ensure_step_active(&tx, job_id, &token)?;
+                if let Some(reaction) = rx_like.as_ref() {
+                    insert_reaction(&tx, reaction)?;
+                }
+                if let Some(reaction) = rx_comment.as_ref() {
+                    insert_reaction(&tx, reaction)?;
+                }
+                persist_answered_step(&tx, job_id, character_id, &outcome)?;
+                tx.commit()?;
+            }
+            bump_revision();
+
+            Ok(outcome)
         }
         "reply" => {
             let payload: RepliesJobPayload = serde_json::from_str(payload_json)
@@ -1223,7 +1409,7 @@ async fn execute_step(
                 Some(&settings.reply_prompt),
             );
 
-            let raw = complete_once(provider, sys, usr, Some(token)).await?;
+            let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
             let reply_text = strip_outer_quotes(&raw);
             if reply_text.is_empty() {
                 return Err(CoreError::protocol("Empty reply response"));
@@ -1239,12 +1425,18 @@ async fn execute_step(
                 reply_to_id: Some(payload.target_reaction_id),
                 created_at_ms: now,
             };
+            let outcome = serde_json::json!({ "comment": reply_text }).to_string();
             {
                 let conn = core.storage.lock()?;
-                insert_reaction(&conn, &rx)?;
+                let tx = conn.unchecked_transaction()?;
+                ensure_step_active(&tx, job_id, &token)?;
+                insert_reaction(&tx, &rx)?;
+                persist_answered_step(&tx, job_id, character_id, &outcome)?;
+                tx.commit()?;
             }
+            bump_revision();
 
-            Ok(serde_json::json!({ "comment": reply_text }).to_string())
+            Ok(outcome)
         }
         "banter" => {
             let payload: BanterJobPayload = serde_json::from_str(payload_json)
@@ -1280,7 +1472,7 @@ async fn execute_step(
                 Some(&settings.reply_prompt),
             );
 
-            let raw = complete_once(provider, sys, usr, Some(token)).await?;
+            let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
             let banter_text = strip_outer_quotes(&raw);
             if banter_text.is_empty() {
                 return Err(CoreError::protocol("Empty banter response"));
@@ -1296,12 +1488,18 @@ async fn execute_step(
                 reply_to_id: Some(target_comment_id.clone()),
                 created_at_ms: now,
             };
+            let outcome = serde_json::json!({ "comment": banter_text }).to_string();
             {
                 let conn = core.storage.lock()?;
-                insert_reaction(&conn, &rx)?;
+                let tx = conn.unchecked_transaction()?;
+                ensure_step_active(&tx, job_id, &token)?;
+                insert_reaction(&tx, &rx)?;
+                persist_answered_step(&tx, job_id, character_id, &outcome)?;
+                tx.commit()?;
             }
+            bump_revision();
 
-            Ok(serde_json::json!({ "comment": banter_text }).to_string())
+            Ok(outcome)
         }
         "regenerate" => {
             let payload: RegenerateJobPayload = serde_json::from_str(payload_json)
@@ -1339,7 +1537,7 @@ async fn execute_step(
                         &settings.user_display_name,
                         Some(&settings.reply_prompt),
                     );
-                    complete_once(provider, sys, usr, Some(token)).await?
+                    complete_once(provider, sys, usr, Some(token.clone())).await?
                 } else {
                     let (sys, usr) = build_comment_prompt(
                         &char_name,
@@ -1349,7 +1547,7 @@ async fn execute_step(
                         &settings.user_display_name,
                         Some(&settings.comment_prompt),
                     );
-                    let raw = complete_once(provider, sys, usr, Some(token)).await?;
+                    let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
                     let draft = parse_reaction_reply(&raw)?;
                     draft.comment.unwrap_or_default()
                 }
@@ -1362,7 +1560,7 @@ async fn execute_step(
                     &settings.user_display_name,
                     Some(&settings.comment_prompt),
                 );
-                let raw = complete_once(provider, sys, usr, Some(token)).await?;
+                let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
                 let draft = parse_reaction_reply(&raw)?;
                 draft.comment.unwrap_or_default()
             };
@@ -1372,12 +1570,18 @@ async fn execute_step(
                 return Err(CoreError::protocol("Regenerate produced empty comment"));
             }
 
+            let outcome = serde_json::json!({ "comment": new_comment }).to_string();
             {
                 let conn = core.storage.lock()?;
-                update_reaction_body(&conn, &payload.target_reaction_id, &new_comment)?;
+                let tx = conn.unchecked_transaction()?;
+                ensure_step_active(&tx, job_id, &token)?;
+                update_reaction_body(&tx, &payload.target_reaction_id, &new_comment)?;
+                persist_answered_step(&tx, job_id, character_id, &outcome)?;
+                tx.commit()?;
             }
+            bump_revision();
 
-            Ok(serde_json::json!({ "comment": new_comment }).to_string())
+            Ok(outcome)
         }
         "outreach" => {
             let payload: OutreachJobPayload = serde_json::from_str(payload_json)
@@ -1404,7 +1608,7 @@ async fn execute_step(
                 Some(&settings.outreach_prompt),
             );
 
-            let raw = complete_once(provider, sys, usr, Some(token)).await?;
+            let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
             let outreach_text = strip_outer_quotes(&raw);
             if outreach_text.is_empty() {
                 return Err(CoreError::protocol("Outreach produced empty message"));
@@ -1422,21 +1626,36 @@ async fn execute_step(
                 first_line.to_owned()
             };
 
-            let conv = core.storage.create_conversation_with_profile(
-                &title,
-                Some(character_id),
-                None,
-                None,
-            )?;
+            let outcome;
+            {
+                let conn = core.storage.lock()?;
+                let tx = conn.unchecked_transaction()?;
+                ensure_step_active(&tx, job_id, &token)?;
+                let conversation =
+                    crate::storage::conversation::create_conversation_with_profile_in(
+                        &tx,
+                        &title,
+                        Some(character_id),
+                        None,
+                        None,
+                    )?;
+                crate::storage::conversation::insert_outreach_message_in(
+                    &tx,
+                    &conversation.id,
+                    &outreach_text,
+                    now_ms()?,
+                )?;
+                outcome = serde_json::json!({
+                    "conversation_id": conversation.id,
+                    "message": outreach_text,
+                })
+                .to_string();
+                persist_answered_step(&tx, job_id, character_id, &outcome)?;
+                tx.commit()?;
+            }
+            bump_revision();
 
-            core.storage
-                .insert_outreach_message(&conv.id, &outreach_text)?;
-
-            Ok(serde_json::json!({
-                "conversation_id": conv.id,
-                "message": outreach_text,
-            })
-            .to_string())
+            Ok(outcome)
         }
         unknown => Err(CoreError::invalid_input(format!(
             "Unknown step action: {unknown}"
@@ -1451,10 +1670,8 @@ fn finish_step(
     character_id: &str,
     action: &str,
     result: Result<String, CoreError>,
-) {
-    let Ok(conn) = core.storage.lock() else {
-        return;
-    };
+) -> Result<(), CoreError> {
+    let conn = core.storage.lock()?;
 
     let (step_state, outcome_json, step_error) = match result {
         Ok(out) => ("answered", Some(out), None),
@@ -1462,82 +1679,238 @@ fn finish_step(
         Err(err) => ("failed", None, Some(err.to_string())),
     };
 
-    let Ok(tx) = conn.unchecked_transaction() else {
-        return;
-    };
+    let tx = conn.unchecked_transaction()?;
 
-    let _ = tx.execute(
+    tx.execute(
         "UPDATE moment_job_steps
          SET state = ?3, outcome_json = ?4, error = ?5
-         WHERE job_id = ?1 AND character_id = ?2",
+         WHERE job_id = ?1 AND character_id = ?2 AND state = 'running'",
         params![job_id, character_id, step_state, outcome_json, step_error],
-    );
+    )?;
 
     // If core step failed, fail the job immediately (unless already cancelled)
     let is_core_action = action == "post" || action == "outreach";
     if step_state == "failed" && is_core_action {
-        let now = now_ms().unwrap_or(0);
-        let _ = tx.execute(
+        tx.execute(
             "UPDATE moment_jobs SET state = 'failed', error = ?2, finished_at_ms = ?3 WHERE id = ?1 AND state != 'cancelled'",
-            params![job_id, step_error, now],
-        );
-        let _ = tx.commit();
-        let _ = prune_finished_jobs(&conn);
+            params![job_id, step_error, now_ms()?],
+        )?;
+        tx.commit()?;
+        prune_finished_jobs(&conn)?;
         if let Ok(mut map) = cancellations.lock() {
             map.remove(job_id);
         }
         bump_revision();
-        return;
+        return Ok(());
     }
 
-    // Check if all steps for this job are terminal
-    let mut stmt = match tx.prepare("SELECT action, state FROM moment_job_steps WHERE job_id = ?1")
-    {
-        Ok(s) => s,
-        Err(_) => return,
-    };
-
-    let steps = match stmt.query_map([job_id], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    }) {
-        Ok(rows) => rows.filter_map(Result::ok).collect::<Vec<_>>(),
-        Err(_) => return,
-    };
-    drop(stmt);
-
-    let all_terminal = steps
-        .iter()
-        .all(|(_, st)| st == "answered" || st == "failed" || st == "cancelled");
-
-    if all_terminal {
-        let core_failed = steps
-            .iter()
-            .any(|(act, st)| (act == "post" || act == "outreach") && st == "failed");
-        let any_failed = steps.iter().any(|(_, st)| st == "failed");
-        let all_failed = steps.iter().all(|(_, st)| st == "failed");
-        let all_cancelled = steps.iter().all(|(_, st)| st == "cancelled");
-
-        let final_state = if all_cancelled {
-            "cancelled"
-        } else if core_failed || all_failed {
-            "failed"
-        } else if any_failed {
-            "partial"
-        } else {
-            "done"
-        };
-
-        let now = now_ms().unwrap_or(0);
-        let _ = tx.execute(
-            "UPDATE moment_jobs SET state = ?2, finished_at_ms = ?3 WHERE id = ?1 AND state != 'cancelled'",
-            params![job_id, final_state, now],
-        );
-        if let Ok(mut map) = cancellations.lock() {
-            map.remove(job_id);
-        }
+    let all_terminal = reconcile_job_terminal_state(&tx, job_id)?;
+    tx.commit()?;
+    if all_terminal && let Ok(mut map) = cancellations.lock() {
+        map.remove(job_id);
     }
 
-    let _ = tx.commit();
-    let _ = prune_finished_jobs(&conn);
+    prune_finished_jobs(&conn)?;
     bump_revision();
+    Ok(())
+}
+
+#[cfg(test)]
+mod runner_shutdown_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn stop_cancels_tokens_and_aborts_tracked_steps() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = Arc::new(CoreInner::new(Storage::open(directory.path()).unwrap()).unwrap());
+        let runner = MomentRunner::new(core);
+        let cancellation = CancellationToken::new();
+        runner
+            .cancellations
+            .lock()
+            .unwrap()
+            .insert("job".to_owned(), cancellation.clone());
+
+        let task = tokio::spawn(std::future::pending::<()>());
+        runner.step_aborts.lock().unwrap().insert(
+            ("job".to_owned(), "character".to_owned()),
+            task.abort_handle(),
+        );
+
+        runner.stop();
+
+        assert!(cancellation.is_cancelled());
+        assert!(runner.cancellations.lock().unwrap().is_empty());
+        assert!(runner.step_aborts.lock().unwrap().is_empty());
+        assert!(task.await.unwrap_err().is_cancelled());
+    }
+
+    #[test]
+    fn cancellation_published_before_claim_prevents_the_step_from_starting() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let character = storage.create_character("Character", "Definition").unwrap();
+        let cancellations = Mutex::new(HashMap::new());
+        let token = CancellationToken::new();
+        cancellations
+            .lock()
+            .unwrap()
+            .insert("job".to_owned(), token.clone());
+        {
+            let conn = storage.lock().unwrap();
+            conn.execute(
+                "INSERT INTO moment_jobs(id, kind, state, payload_json, model, created_at_ms)
+                 VALUES ('job', 'outreach', 'queued', '{}', 'mock', 0)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO moment_job_steps(job_id, character_id, action, state, not_before_ms)
+                 VALUES ('job', ?1, 'outreach', 'pending', 0)",
+                [&character.id],
+            )
+            .unwrap();
+            assert!(cancel_job(&conn, "job", &cancellations).unwrap());
+        }
+
+        assert!(token.is_cancelled());
+        assert!(!try_claim_step(&storage, "job", &character.id));
+        let conn = storage.lock().unwrap();
+        let step_state: String = conn
+            .query_row(
+                "SELECT state FROM moment_job_steps WHERE job_id = 'job'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(step_state, "cancelled");
+    }
+
+    #[test]
+    fn moment_side_effect_and_answered_state_share_one_transaction() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let character = storage.create_character("Character", "Definition").unwrap();
+        let post = MomentPost {
+            id: "moment".to_owned(),
+            author_character_id: Some(character.id.clone()),
+            created_at_ms: 1,
+            body: "body".to_owned(),
+            image_prompt: None,
+            model: Some("mock".to_owned()),
+            prompt_version: "moment-v1".to_owned(),
+        };
+        let outcome = serde_json::json!({"body": "body"}).to_string();
+        let conn = storage.lock().unwrap();
+        conn.execute(
+            "INSERT INTO moment_jobs(id, kind, state, payload_json, model, created_at_ms)
+             VALUES ('job', 'post', 'running', '{}', 'mock', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO moment_job_steps(job_id, character_id, action, state, not_before_ms)
+             VALUES ('job', ?1, 'post', 'running', 0)",
+            [&character.id],
+        )
+        .unwrap();
+
+        {
+            let tx = conn.unchecked_transaction().unwrap();
+            insert_post(&tx, &post).unwrap();
+            persist_answered_step(&tx, "job", &character.id, &outcome).unwrap();
+            tx.rollback().unwrap();
+        }
+        assert!(
+            super::super::storage::get_post(&conn, "moment")
+                .unwrap()
+                .is_none()
+        );
+        let state: String = conn
+            .query_row(
+                "SELECT state FROM moment_job_steps WHERE job_id = 'job'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(state, "running");
+
+        {
+            let tx = conn.unchecked_transaction().unwrap();
+            insert_post(&tx, &post).unwrap();
+            persist_answered_step(&tx, "job", &character.id, &outcome).unwrap();
+            tx.commit().unwrap();
+        }
+        assert!(
+            super::super::storage::get_post(&conn, "moment")
+                .unwrap()
+                .is_some()
+        );
+        let states: (String, String) = conn
+            .query_row(
+                "SELECT j.state, s.state
+                 FROM moment_jobs j
+                 JOIN moment_job_steps s ON s.job_id = j.id
+                 WHERE j.id = 'job'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(states, ("done".to_owned(), "answered".to_owned()));
+    }
+
+    #[test]
+    fn outreach_conversation_message_and_step_state_roll_back_together() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let character = storage.create_character("Character", "Definition").unwrap();
+        let conn = storage.lock().unwrap();
+        conn.execute(
+            "INSERT INTO moment_jobs(id, kind, state, payload_json, model, created_at_ms)
+             VALUES ('job', 'outreach', 'running', '{}', 'mock', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO moment_job_steps(job_id, character_id, action, state, not_before_ms)
+             VALUES ('job', ?1, 'outreach', 'running', 0)",
+            [&character.id],
+        )
+        .unwrap();
+
+        let tx = conn.unchecked_transaction().unwrap();
+        let conversation = crate::storage::conversation::create_conversation_with_profile_in(
+            &tx,
+            "Outreach",
+            Some(&character.id),
+            None,
+            None,
+        )
+        .unwrap();
+        crate::storage::conversation::insert_outreach_message_in(&tx, &conversation.id, "hello", 1)
+            .unwrap();
+        persist_answered_step(
+            &tx,
+            "job",
+            &character.id,
+            &serde_json::json!({"conversation_id": conversation.id}).to_string(),
+        )
+        .unwrap();
+        tx.rollback().unwrap();
+
+        let conversations: i64 = conn
+            .query_row("SELECT COUNT(*) FROM conversations", [], |row| row.get(0))
+            .unwrap();
+        let messages: i64 = conn
+            .query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))
+            .unwrap();
+        let state: String = conn
+            .query_row(
+                "SELECT state FROM moment_job_steps WHERE job_id = 'job'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!((conversations, messages, state.as_str()), (0, 0, "running"));
+    }
 }

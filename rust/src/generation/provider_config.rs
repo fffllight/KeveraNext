@@ -86,6 +86,27 @@ pub(crate) fn build_provider_from_profile(
 }
 
 impl CoreInner {
+    pub(super) fn reset_provider_after_restore(&self) -> Result<(), CoreError> {
+        let mut provider = self
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
+        let mut prompt_budget = self
+            .prompt_budget
+            .lock()
+            .map_err(|_| CoreError::internal("prompt budget lock poisoned"))?;
+        *provider = ActiveProvider {
+            instance: Arc::new(MockProvider::default()),
+            summary: ProviderSummary {
+                kind: ProviderKind::Mock,
+                base_url: None,
+                model: "deterministic".to_owned(),
+            },
+        };
+        *prompt_budget = None;
+        Ok(())
+    }
+
     pub fn provider_summary(&self) -> Result<ProviderSummary, CoreError> {
         self.provider
             .lock()
@@ -104,6 +125,7 @@ impl CoreInner {
     }
 
     pub fn use_mock_provider(&self) -> Result<ProviderSummary, CoreError> {
+        let _reservation = self.reserve_provider_mutation()?;
         let active = ActiveProvider {
             instance: Arc::new(MockProvider::default()),
             summary: ProviderSummary {
@@ -113,15 +135,17 @@ impl CoreInner {
             },
         };
         let summary = active.summary.clone();
-        *self
+        let mut provider = self
             .provider
             .lock()
-            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? = active;
-        *self
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
+        let mut prompt_budget = self
             .prompt_budget
             .lock()
-            .map_err(|_| CoreError::internal("prompt budget lock poisoned"))? = None;
+            .map_err(|_| CoreError::internal("prompt budget lock poisoned"))?;
         self.storage.clear_active_provider_profile_id()?;
+        *provider = active;
+        *prompt_budget = None;
         Ok(summary)
     }
 
@@ -130,17 +154,13 @@ impl CoreInner {
         id: &str,
         api_key: &str,
     ) -> Result<ProviderSummary, CoreError> {
-        {
-            let state = self
-                .generation_state
-                .lock()
-                .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
-            if state.active_conversation_id.is_some() || !state.sessions.is_empty() {
-                return Err(CoreError::invalid_input(
-                    "Cannot switch providers while a generation is active.",
-                ));
+        let _reservation = self.reserve_provider_mutation().map_err(|error| {
+            if error.kind == crate::error::CoreErrorKind::ConversationBusy {
+                CoreError::invalid_input("Cannot switch providers while a generation is active.")
+            } else {
+                error
             }
-        }
+        })?;
 
         let profile = self
             .storage
@@ -148,17 +168,7 @@ impl CoreInner {
             .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
 
         let (instance, summary) = build_provider_from_profile(&profile, api_key)?;
-
-        *self
-            .provider
-            .lock()
-            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? =
-            ActiveProvider {
-                instance,
-                summary: summary.clone(),
-            };
-
-        match (
+        let budget = match (
             profile.context_window_tokens,
             profile.response_reserve_tokens,
         ) {
@@ -168,25 +178,31 @@ impl CoreInner {
                     response_reserve_tokens: reserve,
                 };
                 spec.validate()?;
-                *self
-                    .prompt_budget
-                    .lock()
-                    .map_err(|_| CoreError::internal("prompt budget lock poisoned"))? = Some(spec);
+                Some(spec)
             }
-            _ => {
-                *self
-                    .prompt_budget
-                    .lock()
-                    .map_err(|_| CoreError::internal("prompt budget lock poisoned"))? = None;
-            }
-        }
+            _ => None,
+        };
 
+        let mut provider = self
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
+        let mut prompt_budget = self
+            .prompt_budget
+            .lock()
+            .map_err(|_| CoreError::internal("prompt budget lock poisoned"))?;
         self.storage.set_active_provider_profile_id(id)?;
+        *provider = ActiveProvider {
+            instance,
+            summary: summary.clone(),
+        };
+        *prompt_budget = budget;
 
         Ok(summary)
     }
 
     pub fn delete_provider_profile(&self, id: &str) -> Result<(), CoreError> {
+        let _reservation = self.reserve_provider_mutation()?;
         let active_id = self.storage.get_active_provider_profile_id()?;
         if active_id.as_deref() == Some(id) {
             return Err(CoreError::invalid_input(
@@ -204,6 +220,7 @@ impl CoreInner {
         model: String,
         allow_insecure_http: bool,
     ) -> Result<ProviderSummary, CoreError> {
+        let _reservation = self.reserve_provider_mutation()?;
         let config = OpenAiCompatibleConfig {
             base_url,
             api_key,
@@ -233,6 +250,7 @@ impl CoreInner {
         api_key: String,
         model: String,
     ) -> Result<ProviderSummary, CoreError> {
+        let _reservation = self.reserve_provider_mutation()?;
         let config = GeminiInteractionsConfig {
             api_key,
             model,

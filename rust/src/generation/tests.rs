@@ -3644,7 +3644,7 @@ async fn phase11_3_terminal_persistence_failure_degrades_core_and_blocks_new_gen
     );
 
     // Busy guard also reports the degraded state
-    let busy_check = core.ensure_conversation_not_busy(&conv_id).unwrap_err();
+    let busy_check = core.reserve_conversation(&conv_id).err().unwrap();
     assert_eq!(busy_check.kind, CoreErrorKind::Storage);
 }
 
@@ -3775,15 +3775,27 @@ async fn prompt_budget_configuration_and_truncation_in_generation() {
     let full_count = full_assembly.messages.len();
 
     // 3. Configure a tight budget that truncates oldest message
-    let sys_tokens =
-        crate::prompt::estimator::estimate_plain_block_tokens("You are a helpful assistant.");
-    let cur_tokens = crate::prompt::estimator::estimate_text_tokens("msg2") + 4;
-    let mandatory = sys_tokens + cur_tokens;
+    let configuration = core
+        .storage
+        .resolve_prompt_configuration(&conversation_id)
+        .unwrap();
+    let projected =
+        ContextProjection::project(core.storage.load_messages(&conversation_id).unwrap(), None)
+            .unwrap();
+    let (mandatory, _, _) =
+        calculate_mandatory_and_split_history(&configuration, projected.messages, "", None, None);
 
-    core.configure_prompt_budget(Some(mandatory + 10 + 2), Some(10))
+    let context_window = mandatory + 10 + 2;
+    core.configure_prompt_budget(Some(context_window), Some(10))
         .unwrap();
     let truncated_assembly = core.assemble_prompt(&conversation_id, "", None).unwrap();
     assert!(truncated_assembly.messages.len() < full_count);
+    let actual_tokens = truncated_assembly
+        .messages
+        .iter()
+        .map(crate::prompt::estimator::estimate_canonical_message_tokens)
+        .sum::<u64>();
+    assert!(actual_tokens + 10 <= context_window);
 
     // The inspection list surfaces the truncation boundary exactly once,
     // positioned before the oldest kept conversation entry.
@@ -3852,6 +3864,137 @@ async fn prompt_budget_configuration_and_truncation_in_generation() {
     }));
 }
 
+#[test]
+fn mandatory_budget_uses_the_exact_triggered_prompt_projection() {
+    let mut configuration = crate::prompt::PromptConfiguration::default();
+    configuration
+        .custom_modules
+        .push(crate::prompt::CustomPromptModule {
+            id: "weather".to_owned(),
+            name: "Weather".to_owned(),
+            content: "x".repeat(4000),
+            enabled: true,
+            order: 0,
+            role: crate::prompt::PromptModuleRole::System,
+            placement: crate::prompt::PromptModulePlacement::Relative,
+            injection_depth: 0,
+            triggers: vec!["rain".to_owned()],
+        });
+    let current = crate::provider::CanonicalMessage {
+        source_message_id: Some("user-current".to_owned()),
+        role: crate::provider::CanonicalMessageRole::User,
+        parts: vec![crate::provider::CanonicalMessagePart::Text(
+            "clear sky".to_owned(),
+        )],
+    };
+
+    let (mandatory, history, current) = calculate_mandatory_and_split_history(
+        &configuration,
+        vec![current],
+        "",
+        Some("user-current"),
+        None,
+    );
+    assert!(history.is_empty());
+    let exact = PromptAssembler::assemble(
+        &configuration,
+        crate::context_projection::ProjectedConversation {
+            messages: vec![current.unwrap()],
+        },
+        "",
+    )
+    .messages
+    .iter()
+    .map(crate::prompt::estimator::estimate_canonical_message_tokens)
+    .sum::<u64>();
+
+    assert_eq!(mandatory, exact);
+    assert!(mandatory < 100);
+}
+
+#[test]
+fn continue_budget_keeps_the_target_assistant_as_mandatory_context() {
+    let configuration = crate::prompt::PromptConfiguration::default();
+    let old = crate::provider::CanonicalMessage {
+        source_message_id: Some("old-user".to_owned()),
+        role: crate::provider::CanonicalMessageRole::User,
+        parts: vec![crate::provider::CanonicalMessagePart::Text(
+            "old history".repeat(200),
+        )],
+    };
+    let target = crate::provider::CanonicalMessage {
+        source_message_id: Some("assistant-target".to_owned()),
+        role: crate::provider::CanonicalMessageRole::Assistant,
+        parts: vec![crate::provider::CanonicalMessagePart::Text(
+            "unfinished reply".to_owned(),
+        )],
+    };
+
+    let (_, history, mandatory) = calculate_mandatory_and_split_history(
+        &configuration,
+        vec![old.clone(), target.clone()],
+        CONTINUE_INSTRUCTION,
+        None,
+        Some("assistant-target"),
+    );
+
+    assert_eq!(history, vec![old]);
+    assert_eq!(mandatory, Some(target));
+}
+
+#[tokio::test]
+async fn restore_replaces_mcp_sessions_and_resets_the_active_provider_runtime() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = Arc::new(
+        CoreInner::new_with_debug_tools(Storage::open(directory.path()).unwrap(), false).unwrap(),
+    );
+    let restored_row = crate::storage::mcp_servers::McpServerRow {
+        id: "restored".to_owned(),
+        display_name: "Restored".to_owned(),
+        server_url: "https://restored.example/mcp".to_owned(),
+        allow_insecure_http: false,
+        enabled: true,
+        position: 0,
+        created_at_ms: 1,
+        updated_at_ms: 1,
+    };
+    core.storage.insert_mcp_server(&restored_row).unwrap();
+    core.mcp_manager.sync_from_storage(&core.storage).unwrap();
+    let backup = core.prepare_full_backup().unwrap();
+
+    core.tool_runtime
+        .replace_dynamic(vec![Arc::new(crate::tool::EchoTool::new())])
+        .unwrap();
+    core.storage.delete_mcp_server("restored").unwrap();
+    let stale_row = crate::storage::mcp_servers::McpServerRow {
+        id: "stale".to_owned(),
+        display_name: "Stale".to_owned(),
+        server_url: "https://stale.example/mcp".to_owned(),
+        ..restored_row
+    };
+    core.storage.insert_mcp_server(&stale_row).unwrap();
+    core.mcp_manager.sync_from_storage(&core.storage).unwrap();
+    core.configure_open_ai_compatible(
+        "https://example.com/v1".to_owned(),
+        "secret".to_owned(),
+        "model".to_owned(),
+        false,
+    )
+    .unwrap();
+
+    core.apply_restore(&backup.local_path).unwrap();
+
+    let statuses = core.list_mcp_servers().await;
+    assert_eq!(statuses.len(), 1);
+    assert_eq!(statuses[0].server_id, "restored");
+    assert_eq!(
+        statuses[0].state,
+        crate::mcp::McpConnectionState::Disconnected
+    );
+    assert!(core.tool_runtime.definitions().is_empty());
+    assert_eq!(core.provider_summary().unwrap().kind, ProviderKind::Mock);
+}
+
 #[tokio::test]
 async fn provider_profile_lifecycle_activation_budget_and_busy_guard() {
     let (_dir, core, conv_id) = test_core();
@@ -3912,6 +4055,10 @@ async fn provider_profile_lifecycle_activation_budget_and_busy_guard() {
         busy_err.unwrap_err().user_message,
         "Cannot switch providers while a generation is active."
     );
+    assert_eq!(
+        core.use_mock_provider().unwrap_err().kind,
+        CoreErrorKind::ConversationBusy
+    );
 
     while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
 
@@ -3959,6 +4106,34 @@ async fn provider_profile_lifecycle_activation_budget_and_busy_guard() {
     assert_eq!(core.provider_summary().unwrap().kind, ProviderKind::Mock);
     assert_eq!(core.storage.get_active_provider_profile_id().unwrap(), None);
     assert_eq!(core.get_prompt_budget().unwrap(), None);
+}
+
+#[test]
+fn system_mutation_reservation_excludes_new_generation_and_moment_work() {
+    let (_dir, core, conversation_id) = test_core();
+
+    let moment = core.reserve_moment_step().unwrap().unwrap();
+    assert!(core.reserve_system_mutation().is_err());
+    assert!(core.prepare_full_backup().is_err());
+    drop(moment);
+
+    let system_mutation = core.reserve_system_mutation().unwrap();
+    let (sender, _receiver) = mpsc::unbounded_channel();
+    assert_eq!(
+        core.start_generation(
+            conversation_id,
+            "blocked".to_owned(),
+            Vec::new(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap_err()
+        .kind,
+        CoreErrorKind::RuntimeBusy
+    );
+    assert!(core.reserve_moment_step().unwrap().is_none());
+    drop(system_mutation);
+
+    assert!(core.reserve_moment_step().unwrap().is_some());
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
-use rusqlite::{OptionalExtension, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 
-use super::Storage;
+use super::{Storage, StorageExclusiveGuard};
 use crate::{asset::Asset, error::CoreError};
 
 impl Storage {
@@ -40,39 +40,53 @@ impl Storage {
 
     pub fn list_all_canonical_assets(&self) -> Result<Vec<Asset>, CoreError> {
         let connection = self.lock()?;
-        let mut statement = connection.prepare(
+        list_all_canonical_assets_in(&connection)
+    }
+
+    pub(crate) fn list_all_canonical_assets_exclusive(
+        &self,
+        exclusive: &StorageExclusiveGuard<'_>,
+    ) -> Result<Vec<Asset>, CoreError> {
+        let connection = exclusive.lock_connection()?;
+        list_all_canonical_assets_in(&connection)
+    }
+}
+
+fn list_all_canonical_assets_in(connection: &Connection) -> Result<Vec<Asset>, CoreError> {
+    let mut statement = connection.prepare(
             "SELECT id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms, origin
              FROM assets ORDER BY created_at_ms ASC",
         )?;
-        let rows = statement.query_map([], |row| {
-            let byte_size: i64 = row.get(2)?;
-            let width: i64 = row.get(3)?;
-            let height: i64 = row.get(4)?;
-            let origin_str: String = row.get(9)?;
-            let origin = match origin_str.as_str() {
-                "generated" => crate::asset::AssetOrigin::Generated,
-                _ => crate::asset::AssetOrigin::Upload,
-            };
-            Ok(Asset {
-                id: row.get(0)?,
-                mime_type: row.get(1)?,
-                byte_size: byte_size as u64,
-                width: width as u32,
-                height: height as u32,
-                sha256: row.get(5)?,
-                relative_path: row.get(6)?,
-                original_file_name: row.get(7)?,
-                created_at_ms: row.get(8)?,
-                origin,
-            })
-        })?;
-        let mut assets = Vec::new();
-        for asset in rows {
-            assets.push(asset?);
-        }
-        Ok(assets)
+    let rows = statement.query_map([], |row| {
+        let byte_size: i64 = row.get(2)?;
+        let width: i64 = row.get(3)?;
+        let height: i64 = row.get(4)?;
+        let origin_str: String = row.get(9)?;
+        let origin = match origin_str.as_str() {
+            "generated" => crate::asset::AssetOrigin::Generated,
+            _ => crate::asset::AssetOrigin::Upload,
+        };
+        Ok(Asset {
+            id: row.get(0)?,
+            mime_type: row.get(1)?,
+            byte_size: byte_size as u64,
+            width: width as u32,
+            height: height as u32,
+            sha256: row.get(5)?,
+            relative_path: row.get(6)?,
+            original_file_name: row.get(7)?,
+            created_at_ms: row.get(8)?,
+            origin,
+        })
+    })?;
+    let mut assets = Vec::new();
+    for asset in rows {
+        assets.push(asset?);
     }
+    Ok(assets)
+}
 
+impl Storage {
     pub fn resolve_asset_file(&self, asset_id: &str) -> Result<std::path::PathBuf, CoreError> {
         use crate::provider::AssetResolver;
         self.resolve_asset(asset_id).map(|(_, path)| path)

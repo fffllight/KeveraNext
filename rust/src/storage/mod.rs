@@ -21,8 +21,9 @@ pub use tool::MutationImpact;
 
 use std::{
     fs,
+    ops::{Deref, DerefMut},
     path::Path,
-    sync::{Mutex, MutexGuard},
+    sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -31,20 +32,56 @@ use rusqlite::Connection;
 use crate::{asset::AssetStore, error::CoreError};
 
 pub struct Storage {
+    operation_gate: RwLock<()>,
     connection: Mutex<Connection>,
     pub(crate) asset_store: AssetStore,
     #[cfg(test)]
     pub(crate) fail_terminal_write: std::sync::atomic::AtomicBool,
 }
 
+pub(crate) struct StorageConnectionGuard<'a> {
+    _operation: RwLockReadGuard<'a, ()>,
+    connection: MutexGuard<'a, Connection>,
+}
+
+impl Deref for StorageConnectionGuard<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Self::Target {
+        &self.connection
+    }
+}
+
+impl DerefMut for StorageConnectionGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.connection
+    }
+}
+
+pub(crate) struct StorageExclusiveGuard<'a> {
+    storage: &'a Storage,
+    _operation: RwLockWriteGuard<'a, ()>,
+}
+
+impl StorageExclusiveGuard<'_> {
+    pub(crate) fn lock_connection(&self) -> Result<MutexGuard<'_, Connection>, CoreError> {
+        self.storage
+            .connection
+            .lock()
+            .map_err(|error| CoreError::internal(format!("storage mutex poisoned: {error}")))
+    }
+}
+
 impl Storage {
     pub fn open(data_directory: impl AsRef<Path>) -> Result<Self, CoreError> {
         fs::create_dir_all(data_directory.as_ref())?;
+        backup::recover_interrupted_restore(data_directory.as_ref())?;
         let asset_store = AssetStore::new(data_directory.as_ref())?;
         let mut connection = Connection::open(data_directory.as_ref().join("kevera.sqlite3"))?;
         schema::init_database(&mut connection)?;
 
         let storage = Self {
+            operation_gate: RwLock::new(()),
             connection: Mutex::new(connection),
             asset_store,
             #[cfg(test)]
@@ -55,10 +92,30 @@ impl Storage {
         Ok(storage)
     }
 
-    pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Connection>, CoreError> {
-        self.connection
+    pub(crate) fn lock(&self) -> Result<StorageConnectionGuard<'_>, CoreError> {
+        let operation = self
+            .operation_gate
+            .read()
+            .map_err(|error| CoreError::internal(format!("storage gate poisoned: {error}")))?;
+        let connection = self
+            .connection
             .lock()
-            .map_err(|error| CoreError::internal(format!("storage mutex poisoned: {error}")))
+            .map_err(|error| CoreError::internal(format!("storage mutex poisoned: {error}")))?;
+        Ok(StorageConnectionGuard {
+            _operation: operation,
+            connection,
+        })
+    }
+
+    pub(crate) fn reserve_exclusive(&self) -> Result<StorageExclusiveGuard<'_>, CoreError> {
+        let operation = self
+            .operation_gate
+            .write()
+            .map_err(|error| CoreError::internal(format!("storage gate poisoned: {error}")))?;
+        Ok(StorageExclusiveGuard {
+            storage: self,
+            _operation: operation,
+        })
     }
 
     pub fn persist_asset(&self, asset: &crate::asset::Asset) -> Result<(), CoreError> {
@@ -87,12 +144,35 @@ impl Storage {
         bytes: &[u8],
         original_file_name: Option<String>,
     ) -> Result<crate::asset::Asset, CoreError> {
+        let _operation = self
+            .operation_gate
+            .read()
+            .map_err(|error| CoreError::internal(format!("storage gate poisoned: {error}")))?;
         let asset = self.asset_store.import_bytes(
             bytes,
             original_file_name,
             crate::asset::AssetOrigin::Upload,
         )?;
-        self.persist_asset(&asset)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|error| CoreError::internal(format!("storage mutex poisoned: {error}")))?;
+        connection.execute(
+            "INSERT INTO assets (id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms, origin)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            rusqlite::params![
+                asset.id,
+                asset.mime_type,
+                asset.byte_size as i64,
+                asset.width as i64,
+                asset.height as i64,
+                asset.sha256,
+                asset.relative_path,
+                asset.original_file_name,
+                asset.created_at_ms,
+                asset.origin.as_str(),
+            ],
+        )?;
         Ok(asset)
     }
 
@@ -168,6 +248,14 @@ impl Storage {
 
     pub(crate) fn list_mcp_servers(&self) -> Result<Vec<mcp_servers::McpServerRow>, CoreError> {
         let conn = self.lock()?;
+        mcp_servers::list_mcp_servers(&conn)
+    }
+
+    pub(crate) fn list_mcp_servers_exclusive(
+        &self,
+        exclusive: &StorageExclusiveGuard<'_>,
+    ) -> Result<Vec<mcp_servers::McpServerRow>, CoreError> {
+        let conn = exclusive.lock_connection()?;
         mcp_servers::list_mcp_servers(&conn)
     }
 

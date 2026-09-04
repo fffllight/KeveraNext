@@ -20,85 +20,15 @@ impl Storage {
         persona_id: Option<&str>,
         prompt_preset_id: Option<&str>,
     ) -> Result<Conversation, CoreError> {
-        let title = title.trim();
-        if title.is_empty() {
-            return Err(CoreError::invalid_input(
-                "Conversation title cannot be empty.",
-            ));
-        }
-        let connection = self.lock()?;
-        if let Some(char_id) = character_id {
-            let exists: bool = connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM characters WHERE id = ?1)",
-                [char_id],
-                |row| row.get(0),
-            )?;
-            if !exists {
-                return Err(CoreError::not_found("Character not found."));
-            }
-        }
-        if let Some(p_id) = persona_id {
-            let exists: bool = connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM personas WHERE id = ?1)",
-                [p_id],
-                |row| row.get(0),
-            )?;
-            if !exists {
-                return Err(CoreError::not_found("Persona not found."));
-            }
-        }
-        let preset_id = match prompt_preset_id {
-            Some(id) => {
-                let exists: bool = connection.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM prompt_presets WHERE id = ?1)",
-                    [id],
-                    |row| row.get(0),
-                )?;
-                if !exists {
-                    return Err(CoreError::not_found("Prompt preset not found."));
-                }
-                id.to_owned()
-            }
-            None => connection.query_row(
-                "SELECT id FROM prompt_presets WHERE is_default = 1 LIMIT 1",
-                [],
-                |row| row.get(0),
-            )?,
-        };
-        let now = now_ms()?;
-        let conversation = Conversation {
-            id: Uuid::new_v4().to_string(),
-            title: title.to_owned(),
-            is_pinned: false,
-            is_archived: false,
-            created_at_ms: now,
-            updated_at_ms: now,
-            last_activity_at_ms: now,
-            character_id: character_id.map(str::to_owned),
-            persona_id: persona_id.map(str::to_owned),
-            prompt_preset_id: preset_id,
-        };
-        drop(connection);
-
         let mut connection = self.lock()?;
         let tx = connection.transaction()?;
-        tx.execute(
-            "INSERT INTO conversations(id, title, is_pinned, is_archived, created_at_ms, updated_at_ms, last_activity_at_ms, character_id, persona_id, prompt_preset_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
-                conversation.id,
-                conversation.title,
-                if conversation.is_pinned { 1 } else { 0 },
-                if conversation.is_archived { 1 } else { 0 },
-                conversation.created_at_ms,
-                conversation.updated_at_ms,
-                conversation.last_activity_at_ms,
-                conversation.character_id,
-                conversation.persona_id,
-                conversation.prompt_preset_id,
-            ],
+        let conversation = create_conversation_with_profile_in(
+            &tx,
+            title,
+            character_id,
+            persona_id,
+            prompt_preset_id,
         )?;
-        super::search::index_conversation_title(&tx, &conversation.id, &conversation.title)?;
         tx.commit()?;
         Ok(conversation)
     }
@@ -152,44 +82,6 @@ impl Storage {
         super::search::index_conversation_title(&tx, conversation_id, title)?;
         tx.commit()?;
         Ok(())
-    }
-
-    pub(crate) fn insert_outreach_message(
-        &self,
-        conversation_id: &str,
-        text: &str,
-    ) -> Result<String, CoreError> {
-        let now = now_ms()?;
-        let mut connection = self.lock()?;
-        let tx = connection.transaction()?;
-        let max_pos: i64 = tx.query_row(
-            "SELECT COALESCE(MAX(position), 0) FROM messages WHERE conversation_id = ?1",
-            [conversation_id],
-            |row| row.get(0),
-        )?;
-        let next_pos = max_pos + 1;
-        let message_id = Uuid::new_v4().to_string();
-        tx.execute(
-            "INSERT INTO messages(id, conversation_id, generation_id, role, status, position, created_at_ms, variant_group_id, variant_active)
-             VALUES (?1, ?2, NULL, 'assistant', 'complete', ?3, ?4, NULL, 1)",
-            params![message_id, conversation_id, next_pos, now],
-        )?;
-        let parts = vec![MessagePart::Text {
-            text: text.to_owned(),
-        }];
-        super::message::insert_parts(&tx, &message_id, &parts)?;
-        super::search::index_completed_assistant_message_parts(
-            &tx,
-            conversation_id,
-            &message_id,
-            &parts,
-        )?;
-        tx.execute(
-            "UPDATE conversations SET updated_at_ms = ?1, last_activity_at_ms = ?1 WHERE id = ?2",
-            params![now, conversation_id],
-        )?;
-        tx.commit()?;
-        Ok(message_id)
     }
 
     pub fn set_conversation_pinned(
@@ -593,6 +485,124 @@ impl Storage {
             &asset_metadata_map,
         ))
     }
+}
+
+pub(crate) fn create_conversation_with_profile_in(
+    connection: &rusqlite::Transaction<'_>,
+    title: &str,
+    character_id: Option<&str>,
+    persona_id: Option<&str>,
+    prompt_preset_id: Option<&str>,
+) -> Result<Conversation, CoreError> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(CoreError::invalid_input(
+            "Conversation title cannot be empty.",
+        ));
+    }
+    if let Some(char_id) = character_id {
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM characters WHERE id = ?1)",
+            [char_id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(CoreError::not_found("Character not found."));
+        }
+    }
+    if let Some(p_id) = persona_id {
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM personas WHERE id = ?1)",
+            [p_id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(CoreError::not_found("Persona not found."));
+        }
+    }
+    let preset_id = match prompt_preset_id {
+        Some(id) => {
+            let exists: bool = connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM prompt_presets WHERE id = ?1)",
+                [id],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(CoreError::not_found("Prompt preset not found."));
+            }
+            id.to_owned()
+        }
+        None => connection.query_row(
+            "SELECT id FROM prompt_presets WHERE is_default = 1 LIMIT 1",
+            [],
+            |row| row.get(0),
+        )?,
+    };
+    let now = now_ms()?;
+    let conversation = Conversation {
+        id: Uuid::new_v4().to_string(),
+        title: title.to_owned(),
+        is_pinned: false,
+        is_archived: false,
+        created_at_ms: now,
+        updated_at_ms: now,
+        last_activity_at_ms: now,
+        character_id: character_id.map(str::to_owned),
+        persona_id: persona_id.map(str::to_owned),
+        prompt_preset_id: preset_id,
+    };
+    connection.execute(
+        "INSERT INTO conversations(id, title, is_pinned, is_archived, created_at_ms, updated_at_ms, last_activity_at_ms, character_id, persona_id, prompt_preset_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            conversation.id,
+            conversation.title,
+            i64::from(conversation.is_pinned),
+            i64::from(conversation.is_archived),
+            conversation.created_at_ms,
+            conversation.updated_at_ms,
+            conversation.last_activity_at_ms,
+            conversation.character_id,
+            conversation.persona_id,
+            conversation.prompt_preset_id,
+        ],
+    )?;
+    super::search::index_conversation_title(connection, &conversation.id, &conversation.title)?;
+    Ok(conversation)
+}
+
+pub(crate) fn insert_outreach_message_in(
+    connection: &rusqlite::Transaction<'_>,
+    conversation_id: &str,
+    text: &str,
+    now: i64,
+) -> Result<String, CoreError> {
+    let max_pos: i64 = connection.query_row(
+        "SELECT COALESCE(MAX(position), 0) FROM messages WHERE conversation_id = ?1",
+        [conversation_id],
+        |row| row.get(0),
+    )?;
+    let message_id = Uuid::new_v4().to_string();
+    connection.execute(
+        "INSERT INTO messages(id, conversation_id, generation_id, role, status, position, created_at_ms, variant_group_id, variant_active)
+         VALUES (?1, ?2, NULL, 'assistant', 'complete', ?3, ?4, NULL, 1)",
+        params![message_id, conversation_id, max_pos + 1, now],
+    )?;
+    let parts = vec![MessagePart::Text {
+        text: text.to_owned(),
+    }];
+    super::message::insert_parts(connection, &message_id, &parts)?;
+    super::search::index_completed_assistant_message_parts(
+        connection,
+        conversation_id,
+        &message_id,
+        &parts,
+    )?;
+    connection.execute(
+        "UPDATE conversations SET updated_at_ms = ?1, last_activity_at_ms = ?1 WHERE id = ?2",
+        params![now, conversation_id],
+    )?;
+    Ok(message_id)
 }
 
 fn safe_image_display_name(orig_name: Option<&str>, mime_type: &str, index: usize) -> String {

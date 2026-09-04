@@ -1,4 +1,8 @@
-use std::{borrow::Cow, sync::Arc, time::Duration};
+use std::{
+    borrow::Cow,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use rmcp::{
     ClientLifecycleMode, ClientServiceExt,
@@ -12,7 +16,8 @@ use rmcp::{
     },
 };
 use serde_json::{Value, json};
-use tokio::sync::Mutex;
+#[cfg(test)]
+use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::tool::{
@@ -103,14 +108,14 @@ impl McpState {
 
 #[cfg(test)]
 pub(crate) struct McpClient {
-    state: Mutex<McpState>,
+    state: AsyncMutex<McpState>,
 }
 
 #[cfg(test)]
 impl McpClient {
     pub(crate) fn new(config: McpConfig) -> Self {
         Self {
-            state: Mutex::new(McpState::new(config)),
+            state: AsyncMutex::new(McpState::new(config)),
         }
     }
 
@@ -208,6 +213,7 @@ struct McpServerSession {
     tools: Vec<Arc<dyn Tool>>,
     protocol_version: Option<String>,
     error: Option<String>,
+    connection_revision: u64,
 }
 
 impl McpServerSession {
@@ -224,6 +230,7 @@ impl McpServerSession {
             tools: Vec::new(),
             protocol_version: None,
             error: None,
+            connection_revision: 0,
         }
     }
 
@@ -233,6 +240,7 @@ impl McpServerSession {
         }
         self.tools.clear();
         self.protocol_version = None;
+        self.connection_revision = self.connection_revision.wrapping_add(1);
     }
 
     fn status(&self) -> McpServerStatus {
@@ -257,6 +265,24 @@ pub(crate) struct McpManager {
     sessions: Mutex<std::collections::HashMap<String, McpServerSession>>,
 }
 
+fn connected_tools(
+    sessions: &std::collections::HashMap<String, McpServerSession>,
+    excluded_server_id: Option<&str>,
+) -> Vec<Arc<dyn Tool>> {
+    let mut connected: Vec<_> = sessions
+        .iter()
+        .filter(|(id, session)| {
+            excluded_server_id != Some(id.as_str())
+                && session.state == McpConnectionState::Connected
+        })
+        .collect();
+    connected.sort_by_key(|(_, session)| session.row.position);
+    connected
+        .into_iter()
+        .flat_map(|(_, session)| session.tools.iter().cloned())
+        .collect()
+}
+
 impl McpManager {
     pub(crate) fn new() -> Self {
         Self {
@@ -269,14 +295,33 @@ impl McpManager {
         storage: &crate::storage::Storage,
     ) -> Result<(), crate::error::CoreError> {
         let rows = storage.list_mcp_servers()?;
-        let mut map = match self.sessions.try_lock() {
-            Ok(guard) => guard,
-            Err(_) => {
-                return Err(crate::error::CoreError::internal(
-                    "mcp manager lock poisoned",
-                ));
-            }
-        };
+        let mut map = self.sessions.lock().map_err(|error| {
+            crate::error::CoreError::internal(format!("mcp manager lock poisoned: {error}"))
+        })?;
+        for session in map.values_mut() {
+            session.clear_connection();
+        }
+        map.clear();
+        for row in rows {
+            map.insert(row.id.clone(), McpServerSession::new(row));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn sync_from_rows_and_runtime(
+        &self,
+        rows: Vec<crate::storage::mcp_servers::McpServerRow>,
+        runtime: &ToolRuntime,
+    ) -> Result<(), crate::error::CoreError> {
+        let mut map = self.sessions.lock().map_err(|error| {
+            crate::error::CoreError::internal(format!("mcp manager lock poisoned: {error}"))
+        })?;
+        runtime
+            .replace_dynamic(Vec::new())
+            .map_err(|error| crate::error::CoreError::tool(error.message, error.debug_context))?;
+        for session in map.values_mut() {
+            session.clear_connection();
+        }
         map.clear();
         for row in rows {
             map.insert(row.id.clone(), McpServerSession::new(row));
@@ -285,14 +330,20 @@ impl McpManager {
     }
 
     pub(crate) async fn list_status(&self) -> Vec<McpServerStatus> {
-        let sessions = self.sessions.lock().await;
+        let sessions = self
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut list: Vec<_> = sessions.values().map(|s| s.status()).collect();
         list.sort_by_key(|s| (s.position, s.created_at_ms));
         list
     }
 
     pub(crate) async fn get_status(&self, id: &str) -> Option<McpServerStatus> {
-        let sessions = self.sessions.lock().await;
+        let sessions = self
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         sessions.get(id).map(|s| s.status())
     }
 
@@ -302,59 +353,98 @@ impl McpManager {
         runtime: &ToolRuntime,
         assets: &crate::asset::AssetStore,
     ) -> Result<McpServerStatus, ToolError> {
-        let mut sessions = self.sessions.lock().await;
-        let session = sessions.get_mut(id).ok_or_else(|| {
-            ToolError::invalid_arguments("MCP server not found.", format!("no server with id {id}"))
-        })?;
+        let (server_url, connection_revision) = {
+            let mut sessions = self.sessions.lock().map_err(|error| {
+                ToolError::execution(
+                    "MCP runtime is unavailable.",
+                    format!("mcp manager lock poisoned: {error}"),
+                )
+            })?;
+            let session = sessions.get_mut(id).ok_or_else(|| {
+                ToolError::invalid_arguments(
+                    "MCP server not found.",
+                    format!("no server with id {id}"),
+                )
+            })?;
 
-        if !session.row.enabled {
-            return Err(ToolError::invalid_arguments(
-                "Enable MCP before connecting.",
-                "MCP connect requested while disabled",
+            if !session.row.enabled {
+                return Err(ToolError::invalid_arguments(
+                    "Enable MCP before connecting.",
+                    "MCP connect requested while disabled",
+                ));
+            }
+            validate_server_url(&session.row.server_url, session.row.allow_insecure_http)?;
+            session.clear_connection();
+            session.state = McpConnectionState::Connecting;
+            session.error = None;
+            let server_url = session.row.server_url.clone();
+            let connection_revision = session.connection_revision;
+
+            let remaining_tools = connected_tools(&sessions, Some(id));
+            if let Err(error) = runtime.replace_dynamic(remaining_tools) {
+                if let Some(session) = sessions.get_mut(id) {
+                    session.state = McpConnectionState::Error;
+                    session.error = Some(error.message.clone());
+                }
+                return Err(error);
+            }
+            (server_url, connection_revision)
+        };
+
+        let result =
+            match tokio::time::timeout(CONNECT_TIMEOUT, establish_connection(server_url, assets))
+                .await
+            {
+                Ok(result) => result,
+                Err(_) => Err(ToolError::execution(
+                    "MCP connection timed out.",
+                    format!("MCP connect and tools/list exceeded {CONNECT_TIMEOUT:?}"),
+                )),
+            };
+
+        let mut sessions = self.sessions.lock().map_err(|error| {
+            ToolError::execution(
+                "MCP runtime is unavailable.",
+                format!("mcp manager lock poisoned: {error}"),
+            )
+        })?;
+        let is_current_attempt = sessions.get(id).is_some_and(|session| {
+            session.connection_revision == connection_revision
+                && session.state == McpConnectionState::Connecting
+        });
+        if !is_current_attempt {
+            if let Ok((connection, _, _)) = result {
+                connection.service.cancellation_token().cancel();
+            }
+            return Err(ToolError::execution(
+                "MCP connection attempt was superseded.",
+                format!("stale connection result for server {id}"),
             ));
         }
-        validate_server_url(&session.row.server_url, session.row.allow_insecure_http)?;
-        session.clear_connection();
-        session.state = McpConnectionState::Connecting;
-        session.error = None;
-
-        let result = match tokio::time::timeout(
-            CONNECT_TIMEOUT,
-            establish_connection(session.row.server_url.clone(), assets),
-        )
-        .await
-        {
-            Ok(result) => result,
-            Err(_) => Err(ToolError::execution(
-                "MCP connection timed out.",
-                format!("MCP connect and tools/list exceeded {CONNECT_TIMEOUT:?}"),
-            )),
-        };
 
         match result {
             Ok((connection, tools, protocol_version)) => {
-                let existing_defs = runtime.definitions();
-                if let Some(dup) = tools
-                    .iter()
-                    .find(|t| existing_defs.iter().any(|d| d.name == t.definition().name))
-                {
-                    let dup_name = dup.definition().name.clone();
+                let mut replacement = connected_tools(&sessions, Some(id));
+                replacement.extend(tools.iter().cloned());
+                if let Err(error) = runtime.replace_dynamic(replacement) {
                     connection.service.cancellation_token().cancel();
-                    session.state = McpConnectionState::Error;
-                    session.error = Some(format!("Duplicate tool name: {dup_name}"));
-                    return Err(ToolError::invalid_arguments(
-                        format!("Duplicate tool name: {dup_name}"),
-                        "duplicate tool name conflict",
-                    ));
-                }
-
-                if let Err(error) = runtime.add_dynamic(tools.clone()) {
-                    connection.service.cancellation_token().cancel();
+                    let session = sessions.get_mut(id).ok_or_else(|| {
+                        ToolError::execution(
+                            "MCP server disappeared during connection.",
+                            format!("server {id} missing while applying tool registry"),
+                        )
+                    })?;
                     session.state = McpConnectionState::Error;
                     session.error = Some(error.message.clone());
                     return Err(error);
                 }
 
+                let session = sessions.get_mut(id).ok_or_else(|| {
+                    ToolError::execution(
+                        "MCP server disappeared during connection.",
+                        format!("server {id} missing while storing connection"),
+                    )
+                })?;
                 session.connection = Some(connection);
                 session.tools = tools;
                 session.protocol_version = Some(protocol_version);
@@ -363,6 +453,12 @@ impl McpManager {
                 Ok(session.status())
             }
             Err(error) => {
+                let session = sessions.get_mut(id).ok_or_else(|| {
+                    ToolError::execution(
+                        "MCP server disappeared during connection.",
+                        format!("server {id} missing while storing connection error"),
+                    )
+                })?;
                 session.state = McpConnectionState::Error;
                 session.error = Some(error.message.clone());
                 Err(error)
@@ -375,7 +471,12 @@ impl McpManager {
         id: &str,
         runtime: &ToolRuntime,
     ) -> Result<McpServerStatus, ToolError> {
-        let mut sessions = self.sessions.lock().await;
+        let mut sessions = self.sessions.lock().map_err(|error| {
+            ToolError::execution(
+                "MCP runtime is unavailable.",
+                format!("mcp manager lock poisoned: {error}"),
+            )
+        })?;
         let session = sessions.get_mut(id).ok_or_else(|| {
             ToolError::invalid_arguments("MCP server not found.", format!("no server with id {id}"))
         })?;
@@ -389,17 +490,7 @@ impl McpManager {
         session.error = None;
         let status = session.status();
 
-        runtime.clear_dynamic()?;
-        let mut sorted_keys: Vec<String> = sessions
-            .iter()
-            .filter(|(_, s)| s.state == McpConnectionState::Connected)
-            .map(|(k, _)| k.clone())
-            .collect();
-        sorted_keys.sort_by_key(|k| sessions[k].row.position);
-        for other_id in sorted_keys {
-            let other = &sessions[&other_id];
-            let _ = runtime.add_dynamic(other.tools.clone());
-        }
+        runtime.replace_dynamic(connected_tools(&sessions, None))?;
 
         Ok(status)
     }
@@ -410,30 +501,24 @@ impl McpManager {
         row: Option<&crate::storage::mcp_servers::McpServerRow>,
         runtime: &ToolRuntime,
     ) {
-        let mut sessions = self.sessions.lock().await;
+        let mut sessions = self
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match row {
             None => {
                 if let Some(mut session) = sessions.remove(id) {
                     session.clear_connection();
-                    let _ = runtime.clear_dynamic();
-                    let mut sorted_keys: Vec<String> = sessions
-                        .iter()
-                        .filter(|(_, s)| s.state == McpConnectionState::Connected)
-                        .map(|(k, _)| k.clone())
-                        .collect();
-                    sorted_keys.sort_by_key(|k| sessions[k].row.position);
-                    for other_id in sorted_keys {
-                        let other = &sessions[&other_id];
-                        let _ = runtime.add_dynamic(other.tools.clone());
-                    }
+                    let _ = runtime.replace_dynamic(connected_tools(&sessions, None));
                 }
             }
             Some(row) => {
                 if let Some(session) = sessions.get_mut(id) {
                     let url_changed = session.row.server_url != row.server_url;
+                    let enabled_changed = session.row.enabled != row.enabled;
                     let disabled = !row.enabled;
                     session.row = row.clone();
-                    if disabled || url_changed {
+                    if disabled || url_changed || enabled_changed {
                         session.clear_connection();
                         session.state = if row.enabled {
                             McpConnectionState::Disconnected
@@ -441,17 +526,7 @@ impl McpManager {
                             McpConnectionState::Disabled
                         };
                         session.error = None;
-                        let _ = runtime.clear_dynamic();
-                        let mut sorted_keys: Vec<String> = sessions
-                            .iter()
-                            .filter(|(k, s)| *k != id && s.state == McpConnectionState::Connected)
-                            .map(|(k, _)| k.clone())
-                            .collect();
-                        sorted_keys.sort_by_key(|k| sessions[k].row.position);
-                        for other_id in sorted_keys {
-                            let other = &sessions[&other_id];
-                            let _ = runtime.add_dynamic(other.tools.clone());
-                        }
+                        let _ = runtime.replace_dynamic(connected_tools(&sessions, Some(id)));
                     }
                 } else {
                     sessions.insert(id.to_owned(), McpServerSession::new(row.clone()));
@@ -634,59 +709,75 @@ fn map_call_result(
     result: rmcp::model::CallToolResult,
     asset_store: &crate::asset::AssetStore,
 ) -> Result<ToolExecution, ToolError> {
-    let mut attachments = Vec::new();
-    let output = if let Some(structured) = result.structured_content {
-        structured
-    } else {
-        let mut content = Vec::with_capacity(result.content.len());
-        for block in result.content {
-            match block {
-                ContentBlock::Text(text) => {
-                    content.push(json!({"type": "text", "text": text.text}));
-                }
-                ContentBlock::Image(image) => {
-                    use base64::Engine;
-                    let bytes = base64::engine::general_purpose::STANDARD
-                        .decode(image.data.trim())
-                        .map_err(|e| {
-                            ToolError::execution(
-                                "Failed to decode MCP image content base64.",
-                                format!("base64 decode failed: {e}"),
-                            )
-                        })?;
-                    let attachment = crate::asset::materialize_image_bytes(asset_store, &bytes)
-                        .map_err(|e| {
-                            ToolError::execution(
-                                "Failed to materialize MCP image content.",
-                                e.debug_context,
-                            )
-                        })?;
-                    content.push(json!({
-                        "type": "text",
-                        "text": format!("[generated image: {}]", attachment.attachment_id),
-                    }));
-                    attachments.push(attachment);
-                }
-                ContentBlock::Audio(_)
-                | ContentBlock::Resource(_)
-                | ContentBlock::ResourceLink(_) => {
-                    return Err(ToolError::execution(
-                        "This MCP tool returned unsupported non-text content.",
-                        "MCP Audio, Resource, and ResourceLink content require the future artifact pipeline",
-                    ));
-                }
-                _ => {
-                    return Err(ToolError::execution(
-                        "This MCP tool returned an unsupported content type.",
-                        "MCP CallToolResult contained an unknown ContentBlock variant",
-                    ));
-                }
+    for block in &result.content {
+        match block {
+            ContentBlock::Text(_) | ContentBlock::Image(_) => {}
+            ContentBlock::Audio(_) | ContentBlock::Resource(_) | ContentBlock::ResourceLink(_) => {
+                return Err(ToolError::execution(
+                    "This MCP tool returned unsupported non-text content.",
+                    "MCP Audio, Resource, and ResourceLink content require the future artifact pipeline",
+                ));
+            }
+            _ => {
+                return Err(ToolError::execution(
+                    "This MCP tool returned an unsupported content type.",
+                    "MCP CallToolResult contained an unknown ContentBlock variant",
+                ));
             }
         }
-        json!({"content": content})
+    }
+
+    let is_error = result.is_error.unwrap_or(false);
+    let structured_content = result.structured_content;
+    let mut materialized = MaterializedAttachmentGuard::new(asset_store);
+    let mut content = Vec::with_capacity(result.content.len());
+    for block in result.content {
+        match block {
+            ContentBlock::Text(text) => {
+                let duplicates_structured = structured_content.as_ref().is_some_and(|structured| {
+                    serde_json::from_str::<Value>(&text.text).ok().as_ref() == Some(structured)
+                });
+                if !duplicates_structured {
+                    content.push(json!({"type": "text", "text": text.text}));
+                }
+            }
+            ContentBlock::Image(image) if !is_error => {
+                use base64::Engine;
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(image.data.trim())
+                    .map_err(|e| {
+                        ToolError::execution(
+                            "Failed to decode MCP image content base64.",
+                            format!("base64 decode failed: {e}"),
+                        )
+                    })?;
+                let attachment = crate::asset::materialize_image_bytes(asset_store, &bytes)
+                    .map_err(|e| {
+                        ToolError::execution(
+                            "Failed to materialize MCP image content.",
+                            e.debug_context,
+                        )
+                    })?;
+                content.push(json!({
+                    "type": "text",
+                    "text": format!("[generated image: {}]", attachment.attachment_id),
+                }));
+                materialized.push(attachment);
+            }
+            ContentBlock::Image(_) => {}
+            _ => unreachable!("unsupported MCP content was rejected before materialization"),
+        }
+    }
+    let output = match structured_content {
+        Some(structured_content) if content.is_empty() => structured_content,
+        Some(structured_content) => json!({
+            "structured_content": structured_content,
+            "content": content,
+        }),
+        None => json!({"content": content}),
     };
 
-    if result.is_error.unwrap_or(false) {
+    if is_error {
         let message = tool_failure_message(&output);
         Ok(ToolExecution::Result(ToolResult::Failure {
             error: ToolError::execution(message, "MCP tools/call returned isError=true"),
@@ -694,8 +785,51 @@ fn map_call_result(
     } else {
         Ok(ToolExecution::Result(ToolResult::Success {
             output,
-            attachments,
+            attachments: materialized.release(),
         }))
+    }
+}
+
+struct MaterializedAttachmentGuard<'a> {
+    asset_store: &'a crate::asset::AssetStore,
+    attachments: Vec<crate::tool::ToolAttachment>,
+    released: bool,
+}
+
+impl<'a> MaterializedAttachmentGuard<'a> {
+    fn new(asset_store: &'a crate::asset::AssetStore) -> Self {
+        Self {
+            asset_store,
+            attachments: Vec::new(),
+            released: false,
+        }
+    }
+
+    fn push(&mut self, attachment: crate::tool::ToolAttachment) {
+        self.attachments.push(attachment);
+    }
+
+    fn release(mut self) -> Vec<crate::tool::ToolAttachment> {
+        self.released = true;
+        std::mem::take(&mut self.attachments)
+    }
+}
+
+impl Drop for MaterializedAttachmentGuard<'_> {
+    fn drop(&mut self) {
+        if self.released {
+            return;
+        }
+        for attachment in &self.attachments {
+            let extension = match attachment.mime_type.as_str() {
+                "image/jpeg" => "jpg",
+                "image/webp" => "webp",
+                "image/gif" => "gif",
+                _ => "png",
+            };
+            let relative_path = format!("assets/{}.{}", attachment.attachment_id, extension);
+            let _ = self.asset_store.delete_file(&relative_path);
+        }
     }
 }
 
@@ -1153,6 +1287,57 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn structured_mcp_result_still_materializes_image_attachments() {
+        use base64::Engine;
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::asset::AssetStore::new(temp.path()).unwrap();
+        let image = base64::engine::general_purpose::STANDARD.encode(TEST_PNG_BYTES);
+        let mut call_result = CallToolResult::structured(json!({"answer": 42}));
+        call_result.content = vec![ContentBlock::image(image, "image/png")];
+
+        let execution = map_call_result(call_result, &store).unwrap();
+        match execution {
+            ToolExecution::Result(ToolResult::Success {
+                output,
+                attachments,
+            }) => {
+                assert_eq!(attachments.len(), 1);
+                assert_eq!(output["structured_content"], json!({"answer": 42}));
+                assert!(
+                    output["content"][0]["text"]
+                        .as_str()
+                        .unwrap()
+                        .contains(&attachments[0].attachment_id)
+                );
+            }
+            other => panic!("expected ToolResult::Success, got {other:?}"),
+        }
+        assert_eq!(std::fs::read_dir(store.assets_dir()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn failed_mcp_result_and_partial_decode_leave_no_asset_files() {
+        use base64::Engine;
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::asset::AssetStore::new(temp.path()).unwrap();
+        let image = base64::engine::general_purpose::STANDARD.encode(TEST_PNG_BYTES);
+
+        let failed = CallToolResult::error(vec![ContentBlock::image(image.clone(), "image/png")]);
+        assert!(matches!(
+            map_call_result(failed, &store).unwrap(),
+            ToolExecution::Result(ToolResult::Failure { .. })
+        ));
+        assert_eq!(std::fs::read_dir(store.assets_dir()).unwrap().count(), 0);
+
+        let partial = CallToolResult::success(vec![
+            ContentBlock::image(image, "image/png"),
+            ContentBlock::image("not-base64", "image/png"),
+        ]);
+        assert!(map_call_result(partial, &store).is_err());
+        assert_eq!(std::fs::read_dir(store.assets_dir()).unwrap().count(), 0);
+    }
+
+    #[test]
     fn mcp_invalid_image_bytes_fail_with_execution_error() {
         let temp = tempfile::tempdir().unwrap();
         let store = crate::asset::AssetStore::new(temp.path()).unwrap();
@@ -1252,6 +1437,30 @@ pub(crate) mod tests {
         }
     }
 
+    async fn spawn_hanging_server() -> TestServer {
+        let cancellation = CancellationToken::new();
+        let delay_started = Arc::new(Notify::new());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn({
+            let cancellation = cancellation.clone();
+            let delay_started = Arc::clone(&delay_started);
+            async move {
+                if let Ok((stream, _)) = listener.accept().await {
+                    delay_started.notify_one();
+                    cancellation.cancelled().await;
+                    drop(stream);
+                }
+            }
+        });
+        TestServer {
+            url: format!("http://{address}/mcp"),
+            cancellation,
+            delay_started,
+            task: Some(task),
+        }
+    }
+
     #[tokio::test]
     async fn two_servers_connect_aggregates_all_tools() {
         let server1 = spawn_custom_server(vec!["s1_tool_a", "s1_tool_b"]).await;
@@ -1308,6 +1517,91 @@ pub(crate) mod tests {
         assert_eq!(statuses.len(), 2);
         assert_eq!(statuses[0].tool_count, 2);
         assert_eq!(statuses[1].tool_count, 3);
+    }
+
+    #[tokio::test]
+    async fn reconnect_replaces_its_own_tools_without_a_false_collision() {
+        let server = spawn_custom_server(vec!["stable_tool"]).await;
+        let manager = McpManager::new();
+        let runtime = ToolRuntime::empty();
+        let temp = tempfile::tempdir().unwrap();
+        let assets = crate::asset::AssetStore::new(temp.path()).unwrap();
+        let row = crate::storage::mcp_servers::McpServerRow {
+            id: "server".to_owned(),
+            display_name: "Server".to_owned(),
+            server_url: server.url.clone(),
+            allow_insecure_http: true,
+            enabled: true,
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+        };
+        manager
+            .apply_config_change("server", Some(&row), &runtime)
+            .await;
+
+        manager
+            .connect_server("server", &runtime, &assets)
+            .await
+            .unwrap();
+        manager
+            .connect_server("server", &runtime, &assets)
+            .await
+            .unwrap();
+
+        assert_eq!(runtime.definitions().len(), 1);
+        assert_eq!(runtime.definitions()[0].name, "stable_tool");
+
+        server.shutdown().await;
+        assert!(
+            manager
+                .connect_server("server", &runtime, &assets)
+                .await
+                .is_err()
+        );
+        assert!(runtime.definitions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn slow_connection_does_not_block_status_reads() {
+        let server = spawn_hanging_server().await;
+        let manager = McpManager::new();
+        let runtime = ToolRuntime::empty();
+        let temp = tempfile::tempdir().unwrap();
+        let assets = crate::asset::AssetStore::new(temp.path()).unwrap();
+        let row = crate::storage::mcp_servers::McpServerRow {
+            id: "slow".to_owned(),
+            display_name: "Slow".to_owned(),
+            server_url: server.url.clone(),
+            allow_insecure_http: true,
+            enabled: true,
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+        };
+        manager
+            .apply_config_change("slow", Some(&row), &runtime)
+            .await;
+
+        {
+            let connect = manager.connect_server("slow", &runtime, &assets);
+            tokio::pin!(connect);
+            let read_status = async {
+                server.delay_started.notified().await;
+                tokio::time::timeout(Duration::from_millis(500), manager.get_status("slow"))
+                    .await
+                    .expect("status read must not wait for the network timeout")
+                    .unwrap()
+            };
+            tokio::pin!(read_status);
+            let status = tokio::select! {
+                result = &mut connect => panic!("slow connection unexpectedly finished: {result:?}"),
+                status = &mut read_status => status,
+            };
+            assert_eq!(status.state, McpConnectionState::Connecting);
+        }
+
+        server.shutdown().await;
     }
 
     #[tokio::test]
@@ -1449,5 +1743,38 @@ pub(crate) mod tests {
         assert_eq!(list[0].state, McpConnectionState::Disconnected);
         assert_eq!(list[1].state, McpConnectionState::Disconnected);
         assert_eq!(list[2].state, McpConnectionState::Disabled);
+    }
+
+    #[tokio::test]
+    async fn reenabling_same_url_transitions_from_disabled_to_disconnected() {
+        let manager = McpManager::new();
+        let runtime = ToolRuntime::empty();
+        let mut row = crate::storage::mcp_servers::McpServerRow {
+            id: "server".to_owned(),
+            display_name: "Server".to_owned(),
+            server_url: "https://example.com/mcp".to_owned(),
+            allow_insecure_http: false,
+            enabled: false,
+            position: 0,
+            created_at_ms: 1000,
+            updated_at_ms: 1000,
+        };
+        manager
+            .apply_config_change("server", Some(&row), &runtime)
+            .await;
+        assert_eq!(
+            manager.get_status("server").await.unwrap().state,
+            McpConnectionState::Disabled
+        );
+
+        row.enabled = true;
+        row.updated_at_ms += 1;
+        manager
+            .apply_config_change("server", Some(&row), &runtime)
+            .await;
+        assert_eq!(
+            manager.get_status("server").await.unwrap().state,
+            McpConnectionState::Disconnected
+        );
     }
 }

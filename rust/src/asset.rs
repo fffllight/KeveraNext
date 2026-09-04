@@ -285,31 +285,44 @@ impl AssetStore {
     }
 
     pub fn resolve_path(&self, relative_path: &str) -> Result<PathBuf, CoreError> {
-        let clean_path = relative_path.trim();
-        if clean_path.is_empty() || clean_path.contains("..") {
-            return Err(CoreError::invalid_input("Invalid asset relative path."));
-        }
-        let full_path = self.root_dir.join(clean_path);
+        let file_name = validate_asset_relative_path(relative_path)?;
+        let full_path = self.assets_dir.join(file_name);
         if !full_path.exists() || !full_path.is_file() {
             return Err(CoreError::storage(format!(
-                "Asset file is missing or unreadable: {clean_path}"
+                "Asset file is missing or unreadable: {}",
+                relative_path.trim()
             )));
         }
         Ok(full_path)
     }
 
     pub fn delete_file(&self, relative_path: &str) -> Result<(), CoreError> {
-        let clean_path = relative_path.trim();
-        if clean_path.is_empty() || clean_path.contains("..") {
-            return Err(CoreError::invalid_input("Invalid asset relative path."));
-        }
-        let full_path = self.root_dir.join(clean_path);
+        let file_name = validate_asset_relative_path(relative_path)?;
+        let full_path = self.assets_dir.join(file_name);
         if full_path.exists() {
             fs::remove_file(&full_path)
                 .map_err(|e| CoreError::storage(format!("could not delete asset file: {e}")))?;
         }
         Ok(())
     }
+}
+
+pub(crate) fn validate_asset_relative_path(relative_path: &str) -> Result<&str, CoreError> {
+    let clean_path = relative_path.trim();
+    let Some(file_name) = clean_path.strip_prefix("assets/") else {
+        return Err(CoreError::invalid_input(
+            "Asset path must be inside the assets directory.",
+        ));
+    };
+    if file_name.is_empty()
+        || file_name.contains('/')
+        || file_name.contains('\\')
+        || file_name == "."
+        || file_name == ".."
+    {
+        return Err(CoreError::invalid_input("Invalid asset relative path."));
+    }
+    Ok(file_name)
 }
 
 fn sniff_image_format(path: &Path) -> Result<(&'static str, &'static str), CoreError> {
@@ -435,6 +448,24 @@ pub(crate) mod tests {
         let resolved = store.resolve_path(&asset.relative_path).unwrap();
         assert!(resolved.exists());
         assert_eq!(fs::read(&resolved).unwrap(), MIN_PNG);
+    }
+
+    #[test]
+    fn resolve_and_delete_reject_paths_outside_assets_directory() {
+        let temp = tempdir().unwrap();
+        let store = AssetStore::new(temp.path()).unwrap();
+        let database = temp.path().join("kevera.sqlite3");
+        fs::write(&database, b"database").unwrap();
+
+        for path in [
+            "kevera.sqlite3",
+            "assets/../kevera.sqlite3",
+            "assets/sub/file.png",
+        ] {
+            assert!(store.resolve_path(path).is_err());
+            assert!(store.delete_file(path).is_err());
+        }
+        assert_eq!(fs::read(database).unwrap(), b"database");
     }
 
     #[test]

@@ -50,6 +50,12 @@ pub(super) async fn run_session(
         generation_id: generation_id.clone(),
         assistant_message_id: assistant_message_id.clone(),
     });
+    let response_prefix = request
+        .messages
+        .iter()
+        .find(|message| message.source_message_id.as_deref() == Some(&request.response_message_id))
+        .map(|message| message.parts.clone())
+        .unwrap_or_default();
     let mut parts = Vec::new();
     let mut usage = TokenUsage {
         input_tokens: None,
@@ -177,7 +183,7 @@ pub(super) async fn run_session(
                             .cloned()
                             .map(|call| MessagePart::ToolCall { call }),
                     );
-                    sync_current_response_message(&mut request, &parts);
+                    sync_current_response_message(&mut request, &response_prefix, &parts);
                     for call in calls {
                         let tool_run = match storage.create_tool_run(&generation_id, &call) {
                             Ok(tool_run) => tool_run,
@@ -310,7 +316,7 @@ pub(super) async fn run_session(
                             );
                         }
                     }
-                    sync_current_response_message(&mut request, &parts);
+                    sync_current_response_message(&mut request, &response_prefix, &parts);
                     continue 'provider_turn;
                 }
                 ProviderEvent::Completed {
@@ -361,29 +367,31 @@ pub(super) async fn run_session(
     }
 }
 
-fn sync_current_response_message(request: &mut CanonicalGenerationRequest, parts: &[MessagePart]) {
-    let canonical_parts = parts
-        .iter()
-        .filter_map(|part| match part {
-            MessagePart::Text { text } => Some(CanonicalMessagePart::Text(text.clone())),
-            MessagePart::ToolCall { call } => Some(CanonicalMessagePart::ToolCall(call.clone())),
-            MessagePart::ToolResult {
-                call_id,
-                name,
-                result,
-            } => Some(CanonicalMessagePart::ToolResult {
-                call_id: call_id.clone(),
-                name: name.clone(),
-                result: result.clone(),
-            }),
-            MessagePart::NativeReasoning { .. }
-            | MessagePart::TaggedDraft { .. }
-            | MessagePart::Image { .. }
-            | MessagePart::File { .. }
-            | MessagePart::Reference { .. }
-            | MessagePart::Error { .. } => None,
-        })
-        .collect();
+fn sync_current_response_message(
+    request: &mut CanonicalGenerationRequest,
+    response_prefix: &[CanonicalMessagePart],
+    parts: &[MessagePart],
+) {
+    let mut canonical_parts = response_prefix.to_vec();
+    canonical_parts.extend(parts.iter().filter_map(|part| match part {
+        MessagePart::Text { text } => Some(CanonicalMessagePart::Text(text.clone())),
+        MessagePart::ToolCall { call } => Some(CanonicalMessagePart::ToolCall(call.clone())),
+        MessagePart::ToolResult {
+            call_id,
+            name,
+            result,
+        } => Some(CanonicalMessagePart::ToolResult {
+            call_id: call_id.clone(),
+            name: name.clone(),
+            result: result.clone(),
+        }),
+        MessagePart::NativeReasoning { .. }
+        | MessagePart::TaggedDraft { .. }
+        | MessagePart::Image { .. }
+        | MessagePart::File { .. }
+        | MessagePart::Reference { .. }
+        | MessagePart::Error { .. } => None,
+    }));
     if let Some(message) = request
         .messages
         .iter_mut()
@@ -506,5 +514,41 @@ fn append_text_part(parts: &mut Vec<MessagePart>, delta: &str, reasoning: bool) 
         (_, true) => parts.push(MessagePart::NativeReasoning {
             text: delta.to_owned(),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_turn_sync_preserves_the_existing_continue_response() {
+        let mut request = CanonicalGenerationRequest {
+            messages: vec![CanonicalMessage {
+                source_message_id: Some("assistant-1".to_owned()),
+                role: CanonicalMessageRole::Assistant,
+                parts: vec![CanonicalMessagePart::Text("original reply".to_owned())],
+            }],
+            continuations: Vec::new(),
+            tool_definitions: Vec::new(),
+            response_message_id: "assistant-1".to_owned(),
+            asset_resolver: None,
+            cancellation: None,
+        };
+        let prefix = request.messages[0].parts.clone();
+        let current = vec![MessagePart::Text {
+            text: " continued".to_owned(),
+        }];
+
+        sync_current_response_message(&mut request, &prefix, &current);
+        sync_current_response_message(&mut request, &prefix, &current);
+
+        assert_eq!(
+            request.messages[0].parts,
+            vec![
+                CanonicalMessagePart::Text("original reply".to_owned()),
+                CanonicalMessagePart::Text(" continued".to_owned()),
+            ]
+        );
     }
 }
