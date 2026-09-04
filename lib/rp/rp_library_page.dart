@@ -16,12 +16,16 @@ class RpLibraryPage extends StatefulWidget {
     required this.core,
     this.credentialStore,
     DocumentPlatformBridge? documentBridge,
+    this.initialTab = 0,
+    this.title,
     super.key,
   }) : documentBridge = documentBridge ?? DocumentPlatformBridge.instance;
 
   final KeveraCore core;
   final ProviderCredentialStore? credentialStore;
   final DocumentPlatformBridge documentBridge;
+  final int initialTab;
+  final String? title;
 
   @override
   State<RpLibraryPage> createState() => _RpLibraryPageState();
@@ -40,7 +44,11 @@ class _RpLibraryPageState extends State<RpLibraryPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 2),
+    );
     _tabController.addListener(() {
       setState(() {});
     });
@@ -524,8 +532,10 @@ class _RpLibraryPageState extends State<RpLibraryPage>
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
-        title: 'RP Library',
-        automaticallyImplyLeading: false,
+        title:
+            widget.title ??
+            (_tabController.index == 0 ? 'Characters' : 'RP Library'),
+        automaticallyImplyLeading: Navigator.of(context).canPop(),
         actions: [
           PopupMenuButton<String>(
             key: const ValueKey('rp_library_overflow_menu'),

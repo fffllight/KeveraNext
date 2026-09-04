@@ -64,9 +64,9 @@ class _KeveraShellPageState extends State<KeveraShellPage> {
             selectedIcon: Icons.chat_bubble,
           ),
           KeTabItem(
-            label: 'RP Library',
-            icon: Icons.auto_stories_outlined,
-            selectedIcon: Icons.auto_stories,
+            label: 'Characters',
+            icon: Icons.face_outlined,
+            selectedIcon: Icons.face,
           ),
           KeTabItem(
             label: 'Discover',
