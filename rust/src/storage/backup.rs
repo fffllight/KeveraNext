@@ -19,6 +19,21 @@ fn sync_directory(path: &Path) -> Result<(), CoreError> {
     Ok(())
 }
 
+fn copy_recovery_entry(from: &Path, to: &Path) -> Result<(), CoreError> {
+    if from.is_dir() {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            copy_recovery_entry(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        sync_directory(to)?;
+    } else {
+        fs::copy(from, to)?;
+        File::open(to)?.sync_all()?;
+    }
+    Ok(())
+}
+
 pub(super) fn recover_interrupted_restore(root_dir: &Path) -> Result<(), CoreError> {
     let marker = root_dir.join(RESTORE_MARKER);
     let rollback_dir = root_dir.join("rollback_old");
@@ -51,7 +66,9 @@ pub(super) fn recover_interrupted_restore(root_dir: &Path) -> Result<(), CoreErr
                     fs::remove_file(&live_path)?;
                 }
             }
-            fs::rename(&rollback_path, &live_path)?;
+            // Keep the originals until marker removal commits recovery. A
+            // second interruption can then replay every copy from scratch.
+            copy_recovery_entry(&rollback_path, &live_path)?;
         } else if swap_started && live_path.exists() {
             if is_directory {
                 fs::remove_dir_all(&live_path)?;
@@ -151,25 +168,21 @@ impl Storage {
         let rollback_assets = rollback_dir.join("assets");
 
         let mut move_errors = Vec::new();
-        let mut moved_db = false;
-        let mut moved_wal = false;
-        let mut moved_shm = false;
-        let mut moved_assets = false;
         if live_wal.exists() {
             match fs::rename(&live_wal, &rollback_wal) {
-                Ok(()) => moved_wal = true,
+                Ok(()) => {}
                 Err(error) => move_errors.push(format!("WAL: {error}")),
             }
         }
         if live_shm.exists() {
             match fs::rename(&live_shm, &rollback_shm) {
-                Ok(()) => moved_shm = true,
+                Ok(()) => {}
                 Err(error) => move_errors.push(format!("SHM: {error}")),
             }
         }
         if live_assets.exists() {
             match fs::rename(&live_assets, &rollback_assets) {
-                Ok(()) => moved_assets = true,
+                Ok(()) => {}
                 Err(error) => move_errors.push(format!("assets: {error}")),
             }
         }
@@ -177,11 +190,10 @@ impl Storage {
         // recovery phase marker proving that every earlier move succeeded.
         if move_errors.is_empty() {
             match fs::rename(&live_db, &rollback_db) {
-                Ok(()) => moved_db = true,
+                Ok(()) => {}
                 Err(error) => move_errors.push(format!("database: {error}")),
             }
         }
-        let swap_started = move_errors.is_empty();
 
         let perform_swap = || -> Result<Connection, CoreError> {
             if !move_errors.is_empty() {
@@ -251,37 +263,10 @@ impl Storage {
             Err(swap_err) => {
                 let mut rollback_errors = Vec::new();
 
-                // Only a swap that got past all moves can have created replacement
-                // live files. On a partial move failure, untouched live files are
-                // still the originals and must never be deleted.
-                if swap_started {
-                    for (path, label) in [
-                        (&live_db, "replacement database"),
-                        (&live_wal, "replacement WAL"),
-                        (&live_shm, "replacement SHM"),
-                    ] {
-                        if path.exists()
-                            && let Err(error) = fs::remove_file(path)
-                        {
-                            rollback_errors.push(format!("remove {label}: {error}"));
-                        }
-                    }
-                    if live_assets.exists()
-                        && let Err(error) = fs::remove_dir_all(&live_assets)
-                    {
-                        rollback_errors.push(format!("remove replacement assets: {error}"));
-                    }
-                }
-
-                for (moved, from, to, label) in [
-                    (moved_db, &rollback_db, &live_db, "database"),
-                    (moved_wal, &rollback_wal, &live_wal, "WAL"),
-                    (moved_shm, &rollback_shm, &live_shm, "SHM"),
-                    (moved_assets, &rollback_assets, &live_assets, "assets"),
-                ] {
-                    if moved && let Err(error) = fs::rename(from, to) {
-                        rollback_errors.push(format!("restore {label}: {error}"));
-                    }
+                if let Err(error) = recover_interrupted_restore(root_dir) {
+                    return Err(CoreError::storage(format!(
+                        "Restore failed during swap ({swap_err}); rollback recovery failed: {error}"
+                    )));
                 }
 
                 match live_db
@@ -302,29 +287,12 @@ impl Storage {
                 }
 
                 if rollback_errors.is_empty() {
-                    if let Err(error) = sync_directory(&rollback_dir) {
-                        rollback_errors.push(format!("sync rollback directory: {error}"));
-                    }
-                    if let Err(error) = sync_directory(root_dir) {
-                        rollback_errors.push(format!("sync restored data directory: {error}"));
-                    }
-                }
-
-                if rollback_errors.is_empty() {
-                    fs::remove_file(root_dir.join(RESTORE_MARKER))?;
-                    sync_directory(root_dir)?;
-                    if let Err(error) = fs::remove_dir_all(&rollback_dir) {
-                        tracing::warn!(%error, "could not remove rolled-back restore directory");
-                    } else if let Err(error) = sync_directory(root_dir) {
-                        tracing::warn!(%error, "could not sync rolled-back restore cleanup");
-                    }
                     Err(CoreError::storage(format!(
                         "Restore failed during swap and was rolled back: {swap_err}"
                     )))
                 } else {
                     Err(CoreError::storage(format!(
-                        "Restore failed during swap ({swap_err}); rollback is incomplete and recovery files were retained at {}: {}",
-                        rollback_dir.display(),
+                        "Restore failed during swap ({swap_err}); original files were restored but the database could not be reopened: {}",
                         rollback_errors.join("; ")
                     )))
                 }
@@ -337,6 +305,69 @@ impl Storage {
 mod tests {
     use super::*;
     use std::{sync::Arc, time::Duration};
+
+    #[test]
+    fn recovery_can_restart_after_assets_were_restored() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let rollback = root.join("rollback_old");
+        fs::create_dir_all(rollback.join("assets")).unwrap();
+        fs::write(rollback.join("assets/original.png"), b"original asset").unwrap();
+        fs::write(rollback.join("kevera.sqlite3"), b"original database").unwrap();
+        create_restore_marker(root).unwrap();
+        // Force a failure after assets have been restored, before the database.
+        fs::create_dir(root.join("kevera.sqlite3")).unwrap();
+        assert!(recover_interrupted_restore(root).is_err());
+        assert_eq!(
+            fs::read(root.join("assets/original.png")).unwrap(),
+            b"original asset"
+        );
+        assert!(rollback.join("assets/original.png").exists());
+        fs::remove_dir(root.join("kevera.sqlite3")).unwrap();
+        recover_interrupted_restore(root).unwrap();
+        assert_eq!(
+            fs::read(root.join("assets/original.png")).unwrap(),
+            b"original asset"
+        );
+        assert_eq!(
+            fs::read(root.join("kevera.sqlite3")).unwrap(),
+            b"original database"
+        );
+        assert!(!root.join(RESTORE_MARKER).exists());
+    }
+
+    #[test]
+    fn asset_operation_can_commit_while_restore_waits() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Arc::new(Storage::open(directory.path()).unwrap());
+        let operation = storage.reserve_asset_operation().unwrap();
+        let asset = storage
+            .asset_store()
+            .import_bytes(
+                crate::card::png_text::MINIMAL_PNG,
+                None,
+                crate::asset::AssetOrigin::Upload,
+            )
+            .unwrap();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let worker_storage = Arc::clone(&storage);
+        let worker = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            let exclusive = worker_storage.reserve_exclusive().unwrap();
+            let conn = exclusive.lock_connection().unwrap();
+            let count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM assets", [], |row| row.get(0))
+                .unwrap();
+            done_tx.send(count).unwrap();
+        });
+        started_rx.recv().unwrap();
+        assert!(done_rx.recv_timeout(Duration::from_millis(50)).is_err());
+        storage.persist_asset(&asset).unwrap();
+        drop(operation);
+        assert_eq!(done_rx.recv_timeout(Duration::from_secs(2)).unwrap(), 1);
+        worker.join().unwrap();
+    }
 
     #[test]
     fn restore_never_overwrites_existing_recovery_files() {

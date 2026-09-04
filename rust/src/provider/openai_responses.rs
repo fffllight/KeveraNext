@@ -422,15 +422,10 @@ fn build_request(
 
     let instructions = (!instructions.is_empty()).then(|| instructions.join("\n\n"));
 
-    let reasoning = match effort {
-        Some(e) if e != ReasoningEffort::Off && e != ReasoningEffort::Auto => {
-            openai_normalize_effort(model, Some(e)).map(|normalized| ResponsesReasoning {
-                summary: "auto",
-                effort: normalized,
-            })
-        }
-        _ => None,
-    };
+    let reasoning = openai_normalize_effort(model, effort).map(|normalized| ResponsesReasoning {
+        summary: "auto",
+        effort: normalized,
+    });
 
     Ok(ResponsesApiRequest {
         model: model.to_owned(),
@@ -1171,5 +1166,30 @@ mod tests {
             }
             _ => panic!("expected Failed"),
         }
+    }
+}
+
+#[cfg(test)]
+mod regression_reasoning {
+    use super::*;
+    #[test]
+    fn regression_responses_preserves_normalized_off_effort() {
+        let model = "gpt-5.4";
+        let expected = openai_normalize_effort(model, Some(ReasoningEffort::Off));
+        assert_eq!(expected, Some("none"));
+        let request = CanonicalGenerationRequest {
+            messages: vec![],
+            continuations: vec![],
+            tool_definitions: vec![],
+            response_message_id: "audit".into(),
+            asset_resolver: None,
+            cancellation: None,
+        };
+        let body = build_request(model, Some(ReasoningEffort::Off), request).unwrap();
+        assert_eq!(
+            body.reasoning.map(|r| r.effort),
+            expected,
+            "Responses dropped the explicit Off setting before normalization"
+        );
     }
 }

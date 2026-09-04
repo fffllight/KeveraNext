@@ -81,6 +81,7 @@ pub fn import_character_card(
     bytes: &[u8],
     format: CardFileFormat,
 ) -> Result<ImportResult, CoreError> {
+    let _assets = storage.reserve_asset_operation()?;
     if bytes.len() > MAX_CARD_PAYLOAD_BYTES {
         return Err(CoreError::invalid_input(format!(
             "Card payload size ({} bytes) exceeds maximum limit of {} bytes",

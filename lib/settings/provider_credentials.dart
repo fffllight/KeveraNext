@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 
@@ -54,20 +56,57 @@ class ProviderProfileCredentialStore {
     await _storage.delete(key: key);
   }
 
-  Future<void> saveMomentsApiKey(String apiKey) {
+  static String momentsCredentialTarget(ProviderPresetView preset) =>
+      jsonEncode([
+        preset.profileId,
+        preset.kind,
+        preset.baseUrl,
+        preset.model,
+        preset.allowInsecureHttp,
+      ]);
+
+  Future<void> saveMomentsApiKey(String apiKey, {String? target}) {
     if (apiKey.trim().isEmpty) {
       return _storage.delete(key: _momentsApiKeyKey);
     }
-    return _storage.write(key: _momentsApiKeyKey, value: apiKey.trim());
+    return _storage.write(
+      key: _momentsApiKeyKey,
+      value: jsonEncode({'api_key': apiKey.trim(), 'target': target}),
+    );
   }
 
-  Future<String?> getMomentsApiKey() async {
+  Future<String?> getMomentsApiKeyTarget() async {
+    final value = await _storage.read(key: _momentsApiKeyKey);
+    if (value == null) return null;
+    try {
+      final record = jsonDecode(value);
+      return record is Map ? record['target'] as String? : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<String?> getMomentsApiKey({String? target}) async {
     var val = await _storage.read(key: _momentsApiKeyKey);
     if (val == null || val.trim().isEmpty) {
       val = await _storage.read(key: _legacyMomentsApiKeyKey);
       if (val != null && val.trim().isNotEmpty) {
         await _storage.write(key: _momentsApiKeyKey, value: val.trim());
         await _storage.delete(key: _legacyMomentsApiKeyKey);
+      }
+    }
+    if (val != null) {
+      try {
+        final record = jsonDecode(val);
+        if (record is Map) {
+          if (target != null && record['target'] != target) return null;
+          val = record['api_key'] as String?;
+        } else if (target != null) {
+          return null;
+        }
+      } on FormatException {
+        // Old unbound credentials cannot be attached to a restored target.
+        if (target != null) return null;
       }
     }
     final trimmed = val?.trim();

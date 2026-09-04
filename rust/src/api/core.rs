@@ -2320,6 +2320,7 @@ impl KeveraCore {
         body: String,
         image_paths: Vec<String>,
     ) -> Result<MomentPostView, CoreError> {
+        let _assets = self.inner.storage.reserve_asset_operation()?;
         let trimmed = body.trim();
         if trimmed.is_empty() && image_paths.is_empty() {
             return Err(CoreError::invalid_input(
@@ -2719,10 +2720,10 @@ impl KeveraCore {
             }
         }
         crate::moments::storage::save_settings(&conn, &settings)?;
-        drop(conn);
         if let Some(api_key) = next_preset_api_key {
             self.inner.set_moments_preset_api_key(api_key);
         }
+        drop(conn);
         Ok(settings.into())
     }
 
@@ -3960,5 +3961,32 @@ mod tests {
             content: "你好abcd".to_owned(),
         });
         assert_eq!(view.estimated_tokens, 3);
+    }
+}
+
+#[cfg(test)]
+mod regression_restore_secret {
+    use super::*;
+    #[test]
+    fn regression_restore_does_not_rebind_old_moments_credential() {
+        let source_dir = tempfile::tempdir().unwrap();
+        let source = KeveraCore::open(source_dir.path().to_str().unwrap().into(), false).unwrap();
+        source.update_moment_settings(serde_json::json!({"model_preset": {
+            "kind":"openai_compatible", "base_url":"https://restored.example/v1", "model":"test", "api_key":""
+        }}).to_string()).unwrap();
+        let archive = source.prepare_full_backup().unwrap();
+        let live_dir = tempfile::tempdir().unwrap();
+        let live = KeveraCore::open(live_dir.path().to_str().unwrap().into(), false).unwrap();
+        live.set_moments_preset_api_key(Some("audit-placeholder-credential".into()));
+        live.apply_restore(archive.local_path).unwrap();
+        let restored = live.get_moment_settings().unwrap().model_preset.unwrap();
+        assert_eq!(
+            restored.base_url.as_deref(),
+            Some("https://restored.example/v1")
+        );
+        assert!(
+            restored.api_key.is_empty(),
+            "restored provider inherited an unrelated pre-restore credential"
+        );
     }
 }

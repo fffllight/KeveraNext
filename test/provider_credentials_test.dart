@@ -89,6 +89,24 @@ void main() {
     },
   );
 
+  test(
+    'Moments credentials are only hydrated for their saved target',
+    () async {
+      final store = ProviderProfileCredentialStore();
+      await store.saveMomentsApiKey('test-key', target: 'original endpoint');
+      expect(
+        await store.getMomentsApiKey(target: 'original endpoint'),
+        'test-key',
+      );
+      expect(await store.getMomentsApiKey(target: 'restored endpoint'), isNull);
+      expect(await store.getMomentsApiKeyTarget(), 'original endpoint');
+      FlutterSecureStorage.setMockInitialValues({
+        'kevera.moments.preset_api_key': 'old-unbound-key',
+      });
+      expect(await store.getMomentsApiKey(target: 'restored endpoint'), isNull);
+    },
+  );
+
   test('migrates legacy credentials, activates selected profile, and is idempotent', () async {
     FlutterSecureStorage.setMockInitialValues({
       'selected_provider_kind': 'openai_compatible',

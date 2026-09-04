@@ -251,7 +251,14 @@ impl PromptAssembler {
             .custom_modules
             .iter()
             .filter(|m| {
-                m.enabled && m.placement == PromptModulePlacement::InChat && is_triggered(m)
+                m.enabled
+                    && m.placement == PromptModulePlacement::InChat
+                    && !configuration.layout.iter().any(|entry| {
+                        entry.entry_kind == LayoutEntryKind::Module
+                            && entry.entry_id == m.id
+                            && !entry.enabled
+                    })
+                    && is_triggered(m)
             })
             .collect();
         // Layout is the single ordering authority: rank in-chat modules by their

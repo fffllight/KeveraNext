@@ -53,7 +53,15 @@ pub(crate) async fn complete_once(
         cancellation: token.clone(),
     };
 
-    let mut stream = provider.generate(request).await?;
+    let mut stream = if let Some(t) = &token {
+        tokio::select! {
+            biased;
+            _ = t.cancelled() => return Err(CoreError::cancelled()),
+            result = provider.generate(request) => result?,
+        }
+    } else {
+        provider.generate(request).await?
+    };
     let mut buffer = String::new();
     let mut completed = false;
 
@@ -245,5 +253,41 @@ impl ConcurrencyGate {
 impl Drop for ConcurrencyPermit {
     fn drop(&mut self) {
         self.gate.running.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod regression_cancellation {
+    use super::*;
+    struct WaitingProvider(Arc<tokio::sync::Notify>);
+    impl Provider for WaitingProvider {
+        fn generate(&self, _: CanonicalGenerationRequest) -> crate::provider::ProviderFuture {
+            let started = Arc::clone(&self.0);
+            Box::pin(async move {
+                started.notify_one();
+                std::future::pending().await
+            })
+        }
+    }
+    #[tokio::test]
+    async fn regression_cancel_during_provider_request() {
+        let token = CancellationToken::new();
+        let started = Arc::new(tokio::sync::Notify::new());
+        let provider = Arc::new(WaitingProvider(Arc::clone(&started)));
+        let worker_token = token.clone();
+        let task = tokio::spawn(async move {
+            complete_once(provider, "sys".into(), "user".into(), Some(worker_token)).await
+        });
+        started.notified().await;
+        token.cancel();
+        let outcome = tokio::time::timeout(std::time::Duration::from_millis(150), task).await;
+        assert_eq!(
+            outcome
+                .expect("cancel did not interrupt Provider::generate")
+                .unwrap()
+                .unwrap_err()
+                .kind,
+            crate::error::CoreErrorKind::Cancelled
+        );
     }
 }

@@ -223,6 +223,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
 
       final secureStore = widget.credentialStore ?? ProviderCredentialStore();
       String? nextApiKey;
+      String? nextCredentialTarget;
 
       if (_useCustomPreset) {
         final profile = _profiles
@@ -237,6 +238,20 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
         final kindStr = profile.kind == ProviderKindView.openAiCompatible
             ? 'openai_compatible'
             : 'gemini';
+
+        nextCredentialTarget =
+            ProviderProfileCredentialStore.momentsCredentialTarget(
+              ProviderPresetView(
+                profileId: profile.id,
+                kind: kindStr,
+                baseUrl: profile.baseUrl.trim().isEmpty
+                    ? null
+                    : profile.baseUrl.trim(),
+                model: profile.model,
+                apiKey: '',
+                allowInsecureHttp: profile.allowInsecureHttp,
+              ),
+            );
 
         patch['model_preset'] = {
           'profile_id': profile.id,
@@ -273,15 +288,23 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
       }
 
       final previousApiKey = await secureStore.getMomentsApiKey();
+      final previousCredentialTarget = await secureStore
+          .getMomentsApiKeyTarget();
       var credentialUpdated = false;
       try {
-        await secureStore.saveMomentsApiKey(nextApiKey ?? '');
+        await secureStore.saveMomentsApiKey(
+          nextApiKey ?? '',
+          target: nextCredentialTarget,
+        );
         credentialUpdated = true;
         await widget.repository.updateSettings(jsonEncode(patch));
       } catch (error) {
         if (credentialUpdated) {
           try {
-            await secureStore.saveMomentsApiKey(previousApiKey ?? '');
+            await secureStore.saveMomentsApiKey(
+              previousApiKey ?? '',
+              target: previousCredentialTarget,
+            );
           } on Object catch (rollbackError) {
             throw Exception('设置保存失败，且无法恢复原凭据: $error; $rollbackError');
           }

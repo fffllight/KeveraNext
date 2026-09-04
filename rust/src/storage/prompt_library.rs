@@ -1601,3 +1601,46 @@ pub(super) fn renumber_prompt_preset_layout(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod regression_prompt_toggle {
+    use super::*;
+    #[test]
+    fn regression_disabled_in_chat_layout_is_not_injected() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+        let preset = storage
+            .create_prompt_preset("Test", "sys", "", &[])
+            .unwrap();
+        let module = storage
+            .add_custom_prompt_to_preset_v2(
+                &preset.id,
+                "Hidden",
+                "mustnotappear",
+                PromptModuleRole::System,
+                PromptModulePlacement::InChat,
+                0,
+                vec![],
+            )
+            .unwrap();
+        storage
+            .toggle_layout_entry(&preset.id, LayoutEntryKind::Module, &module.id, false)
+            .unwrap();
+        let conv = storage
+            .create_conversation_with_profile("test", None, None, Some(&preset.id))
+            .unwrap();
+        let config = storage.resolve_prompt_configuration(&conv.id).unwrap();
+        let assembly = crate::prompt::PromptAssembler::assemble(
+            &config,
+            crate::context_projection::ProjectedConversation { messages: vec![] },
+            "hello",
+        );
+        assert!(
+            !assembly
+                .inspection
+                .iter()
+                .any(|entry| entry.content.contains("mustnotappear")),
+            "disabled in-chat module still enters provider prompt"
+        );
+    }
+}

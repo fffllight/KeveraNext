@@ -56,6 +56,7 @@ pub(crate) fn insert_asset_row(
 }
 
 pub struct Storage {
+    asset_operation_gate: RwLock<()>,
     operation_gate: RwLock<()>,
     connection: Mutex<Connection>,
     pub(crate) asset_store: AssetStore,
@@ -85,6 +86,7 @@ impl DerefMut for StorageConnectionGuard<'_> {
 pub(crate) struct StorageExclusiveGuard<'a> {
     storage: &'a Storage,
     _operation: RwLockWriteGuard<'a, ()>,
+    _assets: RwLockWriteGuard<'a, ()>,
 }
 
 impl StorageExclusiveGuard<'_> {
@@ -105,6 +107,7 @@ impl Storage {
         schema::init_database(&mut connection)?;
 
         let storage = Self {
+            asset_operation_gate: RwLock::new(()),
             operation_gate: RwLock::new(()),
             connection: Mutex::new(connection),
             asset_store,
@@ -133,6 +136,11 @@ impl Storage {
     }
 
     pub(crate) fn reserve_exclusive(&self) -> Result<StorageExclusiveGuard<'_>, CoreError> {
+        // Asset imports may acquire the database gate after writing files.
+        // Wait for those whole operations before taking the database gate.
+        let assets = self.asset_operation_gate.write().map_err(|error| {
+            CoreError::internal(format!("asset operation gate poisoned: {error}"))
+        })?;
         let operation = self
             .operation_gate
             .write()
@@ -140,7 +148,14 @@ impl Storage {
         Ok(StorageExclusiveGuard {
             storage: self,
             _operation: operation,
+            _assets: assets,
         })
+    }
+
+    pub(crate) fn reserve_asset_operation(&self) -> Result<RwLockReadGuard<'_, ()>, CoreError> {
+        self.asset_operation_gate
+            .read()
+            .map_err(|error| CoreError::internal(format!("asset operation gate poisoned: {error}")))
     }
 
     pub fn persist_asset(&self, asset: &crate::asset::Asset) -> Result<(), CoreError> {

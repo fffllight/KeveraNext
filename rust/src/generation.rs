@@ -1463,6 +1463,9 @@ impl CoreInner {
         let staged_db_path = staging_dir.join(&manifest.database.path);
         crate::backup::validate_staged_database(&staged_db_path, &manifest.assets)?;
 
+        // Invalidate credentials before any restored configuration becomes live,
+        // including when a later restore finalization step fails.
+        self.set_moments_preset_api_key(None);
         self.storage
             .apply_restore_exclusive(reservation.storage()?, &staging_dir, &manifest)?;
         let mcp_rows = self

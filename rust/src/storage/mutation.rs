@@ -450,6 +450,19 @@ impl Storage {
             Some((group, group_tail)) => {
                 // Deactivate every surviving member; the new variant is the
                 // single visible reply for this turn.
+                let member_ids = {
+                    let mut statement = transaction.prepare(
+                        "SELECT id FROM messages WHERE conversation_id = ?1 AND variant_group_id = ?2",
+                    )?;
+                    statement
+                        .query_map(params![conversation_id, group], |row| {
+                            row.get::<_, String>(0)
+                        })?
+                        .collect::<Result<Vec<_>, _>>()?
+                };
+                for member_id in member_ids {
+                    super::search::delete_message_search_doc(&transaction, &member_id)?;
+                }
                 transaction.execute(
                     "UPDATE messages SET variant_active = 0
                      WHERE conversation_id = ?1 AND variant_group_id = ?2",
@@ -787,4 +800,69 @@ pub(super) fn truncate_messages_internal(
     }
 
     Ok(candidate_asset_ids)
+}
+
+#[cfg(test)]
+mod regression_search {
+    use super::*;
+    #[test]
+    fn regression_retry_removes_healed_variant_from_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+        let conv = storage.create_conversation("test").unwrap();
+        let first = storage
+            .start_generation(&conv.id, "hello", &[], "mock")
+            .unwrap();
+        storage
+            .finish_generation(
+                &first.generation_id,
+                &first.assistant_message_id,
+                GenerationStatus::Completed,
+                &[MessagePart::Text {
+                    text: "archiveduniquetext".into(),
+                }],
+                None,
+            )
+            .unwrap();
+        let second = storage
+            .prepare_regenerate_assistant_stage_a(&conv.id, &first.assistant_message_id, "mock")
+            .unwrap();
+        storage
+            .finish_generation(
+                &second.generation_id,
+                &second.assistant_message_id,
+                GenerationStatus::Failed,
+                &[],
+                None,
+            )
+            .unwrap();
+        let third = storage
+            .prepare_retry_generation_stage_a(&conv.id, &second.assistant_message_id, "mock")
+            .unwrap();
+        storage
+            .finish_generation(
+                &third.generation_id,
+                &third.assistant_message_id,
+                GenerationStatus::Completed,
+                &[MessagePart::Text {
+                    text: "current reply".into(),
+                }],
+                None,
+            )
+            .unwrap();
+        assert!(
+            !storage
+                .load_messages(&conv.id)
+                .unwrap()
+                .iter()
+                .any(|m| m.id == first.assistant_message_id)
+        );
+        assert!(
+            storage
+                .search("archiveduniquetext", None)
+                .unwrap()
+                .is_empty(),
+            "inactive variant remains searchable after retry"
+        );
+    }
 }
