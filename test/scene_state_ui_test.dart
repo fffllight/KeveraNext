@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/scene_state/scene_state_diff_sheet.dart';
 import 'package:kevera_next/scene_state/scene_state_page.dart';
 import 'package:kevera_next/scene_state/scene_state_settings_dialog.dart';
@@ -31,6 +32,10 @@ class FakeSceneStateCore implements KeveraCore {
   String? lastLockedPath;
   bool? lastLockValue;
   SceneStateInput? lastManualInput;
+  String? lastExpectedSnapshotId;
+  int? lastExpectedRevision;
+  String? lastLockExpectedSnapshotId;
+  int? lastLockExpectedRevision;
 
   @override
   Future<SceneStateSettingsView> getSceneStateSettings() async => settings;
@@ -67,37 +72,68 @@ class FakeSceneStateCore implements KeveraCore {
   }
 
   @override
-  Future<void> setSceneStateFieldLock({
+  Future<SceneStateSnapshotView> setSceneStateFieldLock({
     required String conversationId,
     required String path,
     required bool locked,
+    String? expectedSnapshotId,
+    int? expectedRevision,
   }) async {
     setLockCalled = true;
     lastLockedPath = path;
     lastLockValue = locked;
+    lastLockExpectedSnapshotId = expectedSnapshotId;
+    lastLockExpectedRevision = expectedRevision;
+    final currentSnapshot = snapshot;
+    final updatedSnapshot = SceneStateSnapshotView(
+      id: currentSnapshot?.id ?? 'snap-lock',
+      conversationId: conversationId,
+      parentSnapshotId: currentSnapshot?.parentSnapshotId,
+      anchorMessageId: currentSnapshot?.anchorMessageId,
+      revision: (currentSnapshot?.revision ?? 0) + 1,
+      state:
+          currentSnapshot?.state ??
+          const SceneStateView(
+            scene: EnvironmentStateView(),
+            characters: [],
+            variables: [],
+            lockedFields: [],
+          ),
+      createdAtMs: 1700000000000,
+    );
+    snapshot = updatedSnapshot;
+    return updatedSnapshot;
   }
 
   @override
-  Future<SceneStateView> updateSceneStateManually({
+  Future<SceneStateSnapshotView> updateSceneStateManually({
     required String conversationId,
     required SceneStateInput input,
+    String? expectedSnapshotId,
+    int? expectedRevision,
   }) async {
     updateManuallyCalled = true;
     lastManualInput = input;
+    lastExpectedSnapshotId = expectedSnapshotId;
+    lastExpectedRevision = expectedRevision;
     final updated = SceneStateView(
       scene: input.scene,
       characters: input.characters,
       variables: input.variables,
       lockedFields: input.lockedFields,
     );
-    snapshot = SceneStateSnapshotView(
-      id: 'snap-updated',
+    final currentSnapshot = snapshot;
+    final updatedSnapshot = SceneStateSnapshotView(
+      id: currentSnapshot?.id ?? 'snap-updated',
       conversationId: conversationId,
-      revision: 2,
+      parentSnapshotId: currentSnapshot?.parentSnapshotId,
+      anchorMessageId: currentSnapshot?.anchorMessageId,
+      revision: (currentSnapshot?.revision ?? 0) + 1,
       state: updated,
       createdAtMs: 1700000000000,
     );
-    return updated;
+    snapshot = updatedSnapshot;
+    return updatedSnapshot;
   }
 
   @override
@@ -320,6 +356,8 @@ void main() {
         expect(fakeCore.setLockCalled, isTrue);
         expect(fakeCore.lastLockedPath, 'characters.char-1.affect.stress');
         expect(fakeCore.lastLockValue, isTrue);
+        expect(fakeCore.lastLockExpectedSnapshotId, 'snap-1');
+        expect(fakeCore.lastLockExpectedRevision, 1);
 
         // Tap Save Changes
         await tester.tap(find.byTooltip('Save Changes'));
@@ -332,6 +370,8 @@ void main() {
           'char-2',
         ]);
         expect(fakeCore.lastManualInput?.characters[0].location, 'Near desk');
+        expect(fakeCore.lastExpectedSnapshotId, 'snap-1');
+        expect(fakeCore.lastExpectedRevision, 2);
         final variable = fakeCore.lastManualInput!.variables.single;
         expect(variable.typeName, 'integer');
         expect(variable.integerValue, 3);
@@ -339,7 +379,7 @@ void main() {
       },
     );
 
-    testWidgets('does not invent a character for an empty scene', (
+    testWidgets('does not invent a bound character for an empty scene', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(800, 1200);
@@ -352,18 +392,72 @@ void main() {
 
       await tester.pumpWidget(
         wrapWithTheme(
-          SceneStatePage(core: fakeCore, conversationId: 'conv-empty'),
+          SceneStatePage(
+            core: fakeCore,
+            conversationId: 'conv-empty',
+            characterId: 'char-1',
+          ),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Affect State (Emotion)'), findsNothing);
+      expect(find.text('Affect State (Emotion)'), findsOneWidget);
       await tester.tap(find.byTooltip('Edit Scene'));
       await tester.pump();
       await tester.tap(find.byTooltip('Save Changes'));
       await tester.pumpAndSettle();
 
       expect(fakeCore.lastManualInput?.characters, isEmpty);
+      expect(fakeCore.lastExpectedSnapshotId, isNull);
+      expect(fakeCore.lastExpectedRevision, isNull);
     });
+  });
+
+  testWidgets('scene change badge refreshes when its epoch changes', (
+    tester,
+  ) async {
+    const message = MessageView(
+      id: 'assistant-1',
+      conversationId: 'conv-1',
+      role: MessageRoleView.assistant,
+      status: MessageStatusView.complete,
+      parts: [MessagePartView(kind: MessagePartKindView.text, text: 'Hello')],
+      createdAtMs: 0,
+    );
+    final fakeCore = FakeSceneStateCore(
+      changes: const [
+        SceneStateChangeView(
+          path: 'scene.location',
+          label: 'Scene location',
+          oldValue: 'Courtyard',
+          newValue: 'Library',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      wrapWithTheme(MessageBubbleForTesting(message: message, core: fakeCore)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 scene change'), findsOneWidget);
+
+    fakeCore.settings = const SceneStateSettingsView(
+      enabled: true,
+      allowModelUpdates: true,
+      injectIntoPrompt: true,
+      showStateChanges: false,
+    );
+    await tester.pumpWidget(
+      wrapWithTheme(
+        MessageBubbleForTesting(
+          message: message,
+          core: fakeCore,
+          sceneStateRefreshEpoch: 1,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 scene change'), findsNothing);
   });
 }

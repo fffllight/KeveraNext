@@ -444,8 +444,37 @@ impl PromptAssembler {
         } else {
             let mut sorted_layout = configuration.layout.clone();
             sorted_layout.sort_by_key(|entry| entry.position);
+            let has_explicit_scene_anchor = configuration.layout.iter().any(|entry| {
+                entry.entry_kind == LayoutEntryKind::Anchor && entry.entry_id == "scene_state"
+            });
 
             for entry in sorted_layout {
+                if entry.entry_kind == LayoutEntryKind::Anchor && entry.entry_id == "scenario" {
+                    if entry.enabled {
+                        push_system_block(
+                            &mut messages,
+                            &mut inspection,
+                            PromptSource::Scenario,
+                            "Scenario",
+                            &configuration.scenario,
+                        );
+                    }
+                    if !has_explicit_scene_anchor
+                        && let Some(scene_state) = &configuration.scene_state
+                    {
+                        push_system_block(
+                            &mut messages,
+                            &mut inspection,
+                            PromptSource::SceneState {
+                                snapshot_id: configuration.scene_state_snapshot_id.clone(),
+                                anchor_message_id: configuration.scene_state_anchor_id.clone(),
+                            },
+                            "Current Scene State",
+                            scene_state,
+                        );
+                    }
+                    continue;
+                }
                 if !entry.enabled {
                     continue;
                 }
@@ -489,35 +518,6 @@ impl PromptAssembler {
                                     PromptSource::Persona,
                                     &label,
                                     &persona.content,
-                                );
-                            }
-                        }
-                        "scenario" => {
-                            push_system_block(
-                                &mut messages,
-                                &mut inspection,
-                                PromptSource::Scenario,
-                                "Scenario",
-                                &configuration.scenario,
-                            );
-                            let has_explicit_scene_anchor = configuration.layout.iter().any(|e| {
-                                e.entry_kind == LayoutEntryKind::Anchor
-                                    && e.entry_id == "scene_state"
-                            });
-                            if !has_explicit_scene_anchor
-                                && let Some(scene_state) = &configuration.scene_state
-                            {
-                                push_system_block(
-                                    &mut messages,
-                                    &mut inspection,
-                                    PromptSource::SceneState {
-                                        snapshot_id: configuration.scene_state_snapshot_id.clone(),
-                                        anchor_message_id: configuration
-                                            .scene_state_anchor_id
-                                            .clone(),
-                                    },
-                                    "Current Scene State",
-                                    scene_state,
                                 );
                             }
                         }
@@ -974,6 +974,60 @@ mod tests {
                 "[System]\nSys",
                 "input",
             ]
+        );
+    }
+
+    #[test]
+    fn custom_layout_injects_scene_state_when_scenario_is_disabled() {
+        let configuration = PromptConfiguration {
+            scenario: "Hidden scenario".to_owned(),
+            scene_state: Some("Location: Library".to_owned()),
+            scene_state_snapshot_id: Some("snapshot-1".to_owned()),
+            scene_state_anchor_id: Some("assistant-1".to_owned()),
+            layout: vec![
+                PromptLayoutEntry {
+                    entry_kind: LayoutEntryKind::Anchor,
+                    entry_id: "scenario".to_owned(),
+                    position: 0,
+                    enabled: false,
+                },
+                PromptLayoutEntry {
+                    entry_kind: LayoutEntryKind::Anchor,
+                    entry_id: "chat_history".to_owned(),
+                    position: 1,
+                    enabled: true,
+                },
+            ],
+            ..PromptConfiguration::default()
+        };
+
+        let assembly = PromptAssembler::assemble(
+            &configuration,
+            ProjectedConversation {
+                messages: vec![text(CanonicalMessageRole::User, "History")],
+            },
+            "",
+        );
+
+        assert!(
+            assembly
+                .inspection
+                .iter()
+                .any(|entry| matches!(entry.source, PromptSource::SceneState { .. }))
+        );
+        assert!(
+            !assembly
+                .inspection
+                .iter()
+                .any(|entry| matches!(entry.source, PromptSource::Scenario))
+        );
+        assert_eq!(
+            assembly
+                .messages
+                .iter()
+                .map(|message| render_parts(&message.parts))
+                .collect::<Vec<_>>(),
+            vec!["[Current Scene State]\nLocation: Library", "History"]
         );
     }
 

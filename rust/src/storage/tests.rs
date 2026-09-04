@@ -4114,8 +4114,18 @@ async fn phase12c2_full_backup_roundtrip_restores_all_state_and_assets() {
     backup_scene_state
         .locked_fields
         .insert("scene.location".to_owned());
+    let active_scene_snapshot = core.storage.get_active_scene_snapshot(&conv.id).unwrap();
     core.storage
-        .update_scene_state_manually(&conv.id, &backup_scene_state)
+        .update_scene_state_manually(
+            &conv.id,
+            &backup_scene_state,
+            active_scene_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.id.as_str()),
+            active_scene_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.revision),
+        )
         .unwrap();
 
     // Configure MCP

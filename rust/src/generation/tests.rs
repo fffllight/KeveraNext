@@ -4434,8 +4434,21 @@ async fn next_generation_receives_the_active_snapshot_and_bound_character_id() {
             ..Default::default()
         },
     );
+    let active_scene_snapshot = core
+        .storage
+        .get_active_scene_snapshot(&conversation_id)
+        .unwrap();
     core.storage
-        .update_scene_state_manually(&conversation_id, &state)
+        .update_scene_state_manually(
+            &conversation_id,
+            &state,
+            active_scene_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.id.as_str()),
+            active_scene_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.revision),
+        )
         .unwrap();
 
     let captured = Arc::new(Mutex::new(None));
@@ -4627,8 +4640,21 @@ async fn provider_error_after_scene_tool_drops_pending_state() {
         },
         ..Default::default()
     };
+    let active_scene_snapshot = core
+        .storage
+        .get_active_scene_snapshot(&conversation_id)
+        .unwrap();
     core.storage
-        .update_scene_state_manually(&conversation_id, &previous)
+        .update_scene_state_manually(
+            &conversation_id,
+            &previous,
+            active_scene_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.id.as_str()),
+            active_scene_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.revision),
+        )
         .unwrap();
     let previous_snapshot = core
         .storage

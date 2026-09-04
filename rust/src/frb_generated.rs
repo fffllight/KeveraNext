@@ -4843,6 +4843,8 @@ fn wire__crate__api__core__KeveraCore_set_scene_state_field_lock_impl(
             let api_conversation_id = <String>::sse_decode(&mut deserializer);
             let api_path = <String>::sse_decode(&mut deserializer);
             let api_locked = <bool>::sse_decode(&mut deserializer);
+            let api_expected_snapshot_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_expected_revision = <Option<i64>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -4865,6 +4867,8 @@ fn wire__crate__api__core__KeveraCore_set_scene_state_field_lock_impl(
                         api_conversation_id,
                         api_path,
                         api_locked,
+                        api_expected_snapshot_id,
+                        api_expected_revision,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -5884,6 +5888,8 @@ fn wire__crate__api__core__KeveraCore_update_scene_state_manually_impl(
             >>::sse_decode(&mut deserializer);
             let api_conversation_id = <String>::sse_decode(&mut deserializer);
             let api_input = <crate::api::core::SceneStateInput>::sse_decode(&mut deserializer);
+            let api_expected_snapshot_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_expected_revision = <Option<i64>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -5905,6 +5911,8 @@ fn wire__crate__api__core__KeveraCore_update_scene_state_manually_impl(
                         &*api_that_guard,
                         api_conversation_id,
                         api_input,
+                        api_expected_snapshot_id,
+                        api_expected_revision,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())

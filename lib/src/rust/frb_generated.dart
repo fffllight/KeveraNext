@@ -561,11 +561,13 @@ abstract class RustLibApi extends BaseApi {
     String? apiKey,
   });
 
-  Future<void> crateApiCoreKeveraCoreSetSceneStateFieldLock({
+  Future<SceneStateSnapshotView> crateApiCoreKeveraCoreSetSceneStateFieldLock({
     required KeveraCore that,
     required String conversationId,
     required String path,
     required bool locked,
+    String? expectedSnapshotId,
+    PlatformInt64? expectedRevision,
   });
 
   Future<void> crateApiCoreKeveraCoreSetSceneStateSettings({
@@ -685,10 +687,13 @@ abstract class RustLibApi extends BaseApi {
     required ProviderProfileInput input,
   });
 
-  Future<SceneStateView> crateApiCoreKeveraCoreUpdateSceneStateManually({
+  Future<SceneStateSnapshotView>
+  crateApiCoreKeveraCoreUpdateSceneStateManually({
     required KeveraCore that,
     required String conversationId,
     required SceneStateInput input,
+    String? expectedSnapshotId,
+    PlatformInt64? expectedRevision,
   });
 
   Future<ProviderSummaryView> crateApiCoreKeveraCoreUseMockProvider({
@@ -4239,11 +4244,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiCoreKeveraCoreSetSceneStateFieldLock({
+  Future<SceneStateSnapshotView> crateApiCoreKeveraCoreSetSceneStateFieldLock({
     required KeveraCore that,
     required String conversationId,
     required String path,
     required bool locked,
+    String? expectedSnapshotId,
+    PlatformInt64? expectedRevision,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -4256,6 +4263,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(conversationId, serializer);
           sse_encode_String(path, serializer);
           sse_encode_bool(locked, serializer);
+          sse_encode_opt_String(expectedSnapshotId, serializer);
+          sse_encode_opt_box_autoadd_i_64(expectedRevision, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -4264,11 +4273,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
+          decodeSuccessData: sse_decode_scene_state_snapshot_view,
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreSetSceneStateFieldLockConstMeta,
-        argValues: [that, conversationId, path, locked],
+        argValues: [
+          that,
+          conversationId,
+          path,
+          locked,
+          expectedSnapshotId,
+          expectedRevision,
+        ],
         apiImpl: this,
       ),
     );
@@ -4277,7 +4293,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreSetSceneStateFieldLockConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_set_scene_state_field_lock",
-        argNames: ["that", "conversationId", "path", "locked"],
+        argNames: [
+          "that",
+          "conversationId",
+          "path",
+          "locked",
+          "expectedSnapshotId",
+          "expectedRevision",
+        ],
       );
 
   @override
@@ -5051,10 +5074,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<SceneStateView> crateApiCoreKeveraCoreUpdateSceneStateManually({
+  Future<SceneStateSnapshotView>
+  crateApiCoreKeveraCoreUpdateSceneStateManually({
     required KeveraCore that,
     required String conversationId,
     required SceneStateInput input,
+    String? expectedSnapshotId,
+    PlatformInt64? expectedRevision,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -5066,6 +5092,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_String(conversationId, serializer);
           sse_encode_box_autoadd_scene_state_input(input, serializer);
+          sse_encode_opt_String(expectedSnapshotId, serializer);
+          sse_encode_opt_box_autoadd_i_64(expectedRevision, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -5074,11 +5102,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_scene_state_view,
+          decodeSuccessData: sse_decode_scene_state_snapshot_view,
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreUpdateSceneStateManuallyConstMeta,
-        argValues: [that, conversationId, input],
+        argValues: [
+          that,
+          conversationId,
+          input,
+          expectedSnapshotId,
+          expectedRevision,
+        ],
         apiImpl: this,
       ),
     );
@@ -5087,7 +5121,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreUpdateSceneStateManuallyConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_update_scene_state_manually",
-        argNames: ["that", "conversationId", "input"],
+        argNames: [
+          "that",
+          "conversationId",
+          "input",
+          "expectedSnapshotId",
+          "expectedRevision",
+        ],
       );
 
   @override
@@ -11161,15 +11201,19 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
   Future<void> setMomentsPresetApiKey({String? apiKey}) => RustLib.instance.api
       .crateApiCoreKeveraCoreSetMomentsPresetApiKey(that: this, apiKey: apiKey);
 
-  Future<void> setSceneStateFieldLock({
+  Future<SceneStateSnapshotView> setSceneStateFieldLock({
     required String conversationId,
     required String path,
     required bool locked,
+    String? expectedSnapshotId,
+    PlatformInt64? expectedRevision,
   }) => RustLib.instance.api.crateApiCoreKeveraCoreSetSceneStateFieldLock(
     that: this,
     conversationId: conversationId,
     path: path,
     locked: locked,
+    expectedSnapshotId: expectedSnapshotId,
+    expectedRevision: expectedRevision,
   );
 
   Future<void> setSceneStateSettings({
@@ -11352,13 +11396,17 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     input: input,
   );
 
-  Future<SceneStateView> updateSceneStateManually({
+  Future<SceneStateSnapshotView> updateSceneStateManually({
     required String conversationId,
     required SceneStateInput input,
+    String? expectedSnapshotId,
+    PlatformInt64? expectedRevision,
   }) => RustLib.instance.api.crateApiCoreKeveraCoreUpdateSceneStateManually(
     that: this,
     conversationId: conversationId,
     input: input,
+    expectedSnapshotId: expectedSnapshotId,
+    expectedRevision: expectedRevision,
   );
 
   Future<ProviderSummaryView> useMockProvider() =>

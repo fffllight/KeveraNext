@@ -26,6 +26,8 @@ class MessageBubbleForTesting extends StatelessWidget {
     this.onContinue,
     this.variantInfo,
     this.onSelectVariant,
+    this.core,
+    this.sceneStateRefreshEpoch = 0,
     super.key,
   });
 
@@ -40,6 +42,8 @@ class MessageBubbleForTesting extends StatelessWidget {
   final VoidCallback? onContinue;
   final SwipeVariantInfo? variantInfo;
   final ValueChanged<String>? onSelectVariant;
+  final KeveraCore? core;
+  final int sceneStateRefreshEpoch;
 
   @override
   Widget build(BuildContext context) {
@@ -61,6 +65,8 @@ class MessageBubbleForTesting extends StatelessWidget {
       onContinue: onContinue,
       variantInfo: variantInfo,
       onSelectVariant: onSelectVariant,
+      core: core,
+      sceneStateRefreshEpoch: sceneStateRefreshEpoch,
     );
   }
 }
@@ -89,6 +95,7 @@ class MessageBubble extends StatelessWidget {
     this.characterName,
     this.characterAssetId,
     this.tokenUsageText,
+    this.sceneStateRefreshEpoch = 0,
     super.key,
   });
 
@@ -114,6 +121,7 @@ class MessageBubble extends StatelessWidget {
   final String? characterName;
   final String? characterAssetId;
   final String? tokenUsageText;
+  final int sceneStateRefreshEpoch;
 
   String _extractText() {
     final buffer = StringBuffer();
@@ -464,6 +472,7 @@ class MessageBubble extends StatelessWidget {
                   core: core!,
                   message: message,
                   actionsEnabled: actionsEnabled,
+                  refreshEpoch: sceneStateRefreshEpoch,
                 ),
               ],
               if (!isLive && _hasActions)
@@ -651,11 +660,13 @@ class _SceneStateChangeBadge extends StatefulWidget {
     required this.core,
     required this.message,
     required this.actionsEnabled,
+    required this.refreshEpoch,
   });
 
   final KeveraCore core;
   final MessageView message;
   final bool actionsEnabled;
+  final int refreshEpoch;
 
   @override
   State<_SceneStateChangeBadge> createState() => _SceneStateChangeBadgeState();
@@ -663,6 +674,7 @@ class _SceneStateChangeBadge extends StatefulWidget {
 
 class _SceneStateChangeBadgeState extends State<_SceneStateChangeBadge> {
   List<SceneStateChangeView>? _changes;
+  int _requestEpoch = 0;
 
   @override
   void initState() {
@@ -673,16 +685,19 @@ class _SceneStateChangeBadgeState extends State<_SceneStateChangeBadge> {
   @override
   void didUpdateWidget(covariant _SceneStateChangeBadge oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.message.id != widget.message.id) {
+    if (oldWidget.message.id != widget.message.id ||
+        oldWidget.core != widget.core ||
+        oldWidget.refreshEpoch != widget.refreshEpoch) {
       _checkChanges();
     }
   }
 
   Future<void> _checkChanges() async {
+    final requestEpoch = ++_requestEpoch;
     try {
       final settings = await widget.core.getSceneStateSettings();
       if (!settings.showStateChanges || !settings.enabled) {
-        if (mounted && _changes != null) {
+        if (mounted && requestEpoch == _requestEpoch && _changes != null) {
           setState(() => _changes = null);
         }
         return;
@@ -691,7 +706,7 @@ class _SceneStateChangeBadgeState extends State<_SceneStateChangeBadge> {
         conversationId: widget.message.conversationId,
         messageId: widget.message.id,
       );
-      if (mounted) {
+      if (mounted && requestEpoch == _requestEpoch) {
         setState(() => _changes = changes);
       }
     } on Object {

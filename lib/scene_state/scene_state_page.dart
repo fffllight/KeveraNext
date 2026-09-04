@@ -219,11 +219,17 @@ class _SceneStatePageState extends State<SceneStatePage> {
     });
 
     try {
-      await widget.core.setSceneStateFieldLock(
+      final snapshot = await widget.core.setSceneStateFieldLock(
         conversationId: widget.conversationId,
         path: path,
         locked: willLock,
+        expectedSnapshotId: _snapshot?.id,
+        expectedRevision: _snapshot?.revision,
       );
+      if (!mounted) return;
+      setState(() {
+        _snapshot = snapshot;
+      });
       HapticFeedback.lightImpact();
     } on Object catch (error) {
       // Revert if failed
@@ -243,7 +249,25 @@ class _SceneStatePageState extends State<SceneStatePage> {
           ),
         );
       }
+      return;
     }
+  }
+
+  bool get _hasNewCharacterState {
+    return !_charPresent ||
+        _charLocationController.text.trim().isNotEmpty ||
+        _charOutfitController.text.trim().isNotEmpty ||
+        _charPoseController.text.trim().isNotEmpty ||
+        _charActionController.text.trim().isNotEmpty ||
+        _charExpressionController.text.trim().isNotEmpty ||
+        _charPhysicalStateController.text.trim().isNotEmpty ||
+        _charMentalContextController.text.trim().isNotEmpty ||
+        _charHeldItems.isNotEmpty ||
+        _valence.round() != 0 ||
+        _arousal.round() != 50 ||
+        _stress.round() != 0 ||
+        _control.round() != 50 ||
+        _openness.round() != 50;
   }
 
   Future<void> _saveManualChanges() async {
@@ -257,46 +281,48 @@ class _SceneStatePageState extends State<SceneStatePage> {
       _state?.characters ?? const [],
     );
     if (targetCharId != null) {
-      final updatedCharacter = CharacterRuntimeStateView(
-        characterId: targetCharId,
-        present: _charPresent,
-        location: _charLocationController.text.trim().isEmpty
-            ? null
-            : _charLocationController.text.trim(),
-        outfit: _charOutfitController.text.trim().isEmpty
-            ? null
-            : _charOutfitController.text.trim(),
-        pose: _charPoseController.text.trim().isEmpty
-            ? null
-            : _charPoseController.text.trim(),
-        action: _charActionController.text.trim().isEmpty
-            ? null
-            : _charActionController.text.trim(),
-        expression: _charExpressionController.text.trim().isEmpty
-            ? null
-            : _charExpressionController.text.trim(),
-        physicalState: _charPhysicalStateController.text.trim().isEmpty
-            ? null
-            : _charPhysicalStateController.text.trim(),
-        mentalContext: _charMentalContextController.text.trim().isEmpty
-            ? null
-            : _charMentalContextController.text.trim(),
-        heldItems: List<String>.from(_charHeldItems),
-        affect: AffectStateView(
-          valence: _valence.round().clamp(-100, 100),
-          arousal: _arousal.round().clamp(0, 100),
-          stress: _stress.round().clamp(0, 100),
-          control: _control.round().clamp(0, 100),
-          openness: _openness.round().clamp(0, 100),
-        ),
-      );
       final index = updatedCharacters.indexWhere(
         (character) => character.characterId == targetCharId,
       );
-      if (index == -1) {
-        updatedCharacters.add(updatedCharacter);
-      } else {
-        updatedCharacters[index] = updatedCharacter;
+      if (index != -1 || _hasNewCharacterState) {
+        final updatedCharacter = CharacterRuntimeStateView(
+          characterId: targetCharId,
+          present: _charPresent,
+          location: _charLocationController.text.trim().isEmpty
+              ? null
+              : _charLocationController.text.trim(),
+          outfit: _charOutfitController.text.trim().isEmpty
+              ? null
+              : _charOutfitController.text.trim(),
+          pose: _charPoseController.text.trim().isEmpty
+              ? null
+              : _charPoseController.text.trim(),
+          action: _charActionController.text.trim().isEmpty
+              ? null
+              : _charActionController.text.trim(),
+          expression: _charExpressionController.text.trim().isEmpty
+              ? null
+              : _charExpressionController.text.trim(),
+          physicalState: _charPhysicalStateController.text.trim().isEmpty
+              ? null
+              : _charPhysicalStateController.text.trim(),
+          mentalContext: _charMentalContextController.text.trim().isEmpty
+              ? null
+              : _charMentalContextController.text.trim(),
+          heldItems: List<String>.from(_charHeldItems),
+          affect: AffectStateView(
+            valence: _valence.round().clamp(-100, 100),
+            arousal: _arousal.round().clamp(0, 100),
+            stress: _stress.round().clamp(0, 100),
+            control: _control.round().clamp(0, 100),
+            openness: _openness.round().clamp(0, 100),
+          ),
+        );
+        if (index == -1) {
+          updatedCharacters.add(updatedCharacter);
+        } else {
+          updatedCharacters[index] = updatedCharacter;
+        }
       }
     }
 
@@ -335,21 +361,20 @@ class _SceneStatePageState extends State<SceneStatePage> {
     );
 
     try {
-      final updatedState = await widget.core.updateSceneStateManually(
+      final snapshot = await widget.core.updateSceneStateManually(
         conversationId: widget.conversationId,
         input: input,
-      );
-      final snapshot = await widget.core.getActiveSceneSnapshot(
-        conversationId: widget.conversationId,
+        expectedSnapshotId: _snapshot?.id,
+        expectedRevision: _snapshot?.revision,
       );
       if (!mounted) return;
       setState(() {
         _snapshot = snapshot;
-        _state = snapshot?.state ?? updatedState;
-        _lockedFields = (snapshot?.state ?? updatedState).lockedFields.toSet();
+        _state = snapshot.state;
+        _lockedFields = snapshot.state.lockedFields.toSet();
         _isEditing = false;
         _saving = false;
-        _populateEditControllers(snapshot?.state ?? updatedState);
+        _populateEditControllers(snapshot.state);
       });
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Scene state updated')));

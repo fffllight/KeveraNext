@@ -335,10 +335,12 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> setMomentsPresetApiKey({String? apiKey});
 
-  Future<void> setSceneStateFieldLock({
+  Future<SceneStateSnapshotView> setSceneStateFieldLock({
     required String conversationId,
     required String path,
     required bool locked,
+    String? expectedSnapshotId,
+    PlatformInt64? expectedRevision,
   });
 
   Future<void> setSceneStateSettings({
@@ -435,9 +437,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required ProviderProfileInput input,
   });
 
-  Future<SceneStateView> updateSceneStateManually({
+  Future<SceneStateSnapshotView> updateSceneStateManually({
     required String conversationId,
     required SceneStateInput input,
+    String? expectedSnapshotId,
+    PlatformInt64? expectedRevision,
   });
 
   Future<ProviderSummaryView> useMockProvider();

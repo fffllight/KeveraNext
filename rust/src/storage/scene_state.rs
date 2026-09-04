@@ -121,7 +121,9 @@ impl Storage {
         &self,
         conversation_id: &str,
         state: &SceneState,
-    ) -> Result<SceneState, CoreError> {
+        expected_snapshot_id: Option<&str>,
+        expected_revision: Option<i64>,
+    ) -> Result<SceneStateSnapshot, CoreError> {
         let now = now_ms()?;
         let mut connection = self.lock()?;
         let tx = connection.transaction()?;
@@ -135,6 +137,22 @@ impl Storage {
             .optional()?
             .ok_or_else(|| CoreError::invalid_input("Conversation does not exist."))?;
         let active_snapshot = get_active_scene_snapshot_conn(&tx, conversation_id)?;
+        let matches_expected_snapshot = match (
+            expected_snapshot_id,
+            expected_revision,
+            active_snapshot.as_ref(),
+        ) {
+            (None, None, None) => true,
+            (Some(expected_id), Some(expected_revision), Some(snapshot)) => {
+                snapshot.id == expected_id && snapshot.revision == expected_revision
+            }
+            _ => false,
+        };
+        if !matches_expected_snapshot {
+            return Err(CoreError::invalid_input(
+                "Scene State changed since this page was opened. Reload and try again.",
+            ));
+        }
         let mut allowed_character_ids = active_snapshot
             .as_ref()
             .map(|snapshot| {
@@ -171,7 +189,7 @@ impl Storage {
             )
             .optional()?;
 
-        if let Some(anchor_id) = active_assistant_id {
+        let updated_snapshot = if let Some(anchor_id) = active_assistant_id {
             let existing: Option<(String, Option<String>, i64)> = tx
                 .query_row(
                     "SELECT id, parent_snapshot_id, revision FROM scene_state_snapshots
@@ -181,15 +199,26 @@ impl Storage {
                 )
                 .optional()?;
 
-            if let Some((snap_id, _parent_id, rev)) = existing {
+            if let Some((snap_id, parent_snapshot_id, rev)) = existing {
                 tx.execute(
                     "UPDATE scene_state_snapshots
                      SET revision = ?2, state_json = ?3, created_at_ms = ?4
                      WHERE id = ?1",
                     params![snap_id, rev + 1, state_json, now],
                 )?;
+                SceneStateSnapshot {
+                    id: snap_id,
+                    conversation_id: conversation_id.to_owned(),
+                    parent_snapshot_id,
+                    anchor_message_id: Some(anchor_id),
+                    revision: rev + 1,
+                    state: state.clone(),
+                    created_at_ms: now,
+                }
             } else {
                 let snap_id = Uuid::new_v4().to_string();
+                let parent_snapshot_id =
+                    active_snapshot.as_ref().map(|snapshot| snapshot.id.clone());
                 tx.execute(
                     "INSERT INTO scene_state_snapshots(
                        id, conversation_id, parent_snapshot_id, anchor_message_id, revision, state_json, created_at_ms
@@ -197,12 +226,21 @@ impl Storage {
                     params![
                         snap_id,
                         conversation_id,
-                        active_snapshot.as_ref().map(|snapshot| snapshot.id.as_str()),
+                        parent_snapshot_id,
                         anchor_id,
                         state_json,
                         now
                     ],
                 )?;
+                SceneStateSnapshot {
+                    id: snap_id,
+                    conversation_id: conversation_id.to_owned(),
+                    parent_snapshot_id,
+                    anchor_message_id: Some(anchor_id),
+                    revision: 1,
+                    state: state.clone(),
+                    created_at_ms: now,
+                }
             }
         } else {
             // Conversation root snapshot (anchor_message_id IS NULL)
@@ -222,6 +260,15 @@ impl Storage {
                      WHERE id = ?1",
                     params![root_id, rev + 1, state_json, now],
                 )?;
+                SceneStateSnapshot {
+                    id: root_id,
+                    conversation_id: conversation_id.to_owned(),
+                    parent_snapshot_id: None,
+                    anchor_message_id: None,
+                    revision: rev + 1,
+                    state: state.clone(),
+                    created_at_ms: now,
+                }
             } else {
                 let root_id = Uuid::new_v4().to_string();
                 tx.execute(
@@ -230,11 +277,20 @@ impl Storage {
                      ) VALUES (?1, ?2, NULL, NULL, 1, ?3, ?4)",
                     params![root_id, conversation_id, state_json, now],
                 )?;
+                SceneStateSnapshot {
+                    id: root_id,
+                    conversation_id: conversation_id.to_owned(),
+                    parent_snapshot_id: None,
+                    anchor_message_id: None,
+                    revision: 1,
+                    state: state.clone(),
+                    created_at_ms: now,
+                }
             }
-        }
+        };
 
         tx.commit()?;
-        Ok(state.clone())
+        Ok(updated_snapshot)
     }
 
     pub fn set_scene_state_field_lock(
@@ -242,8 +298,14 @@ impl Storage {
         conversation_id: &str,
         path: &str,
         locked: bool,
-    ) -> Result<(), CoreError> {
-        let mut current_state = self.get_active_scene_state(conversation_id)?;
+        expected_snapshot_id: Option<&str>,
+        expected_revision: Option<i64>,
+    ) -> Result<SceneStateSnapshot, CoreError> {
+        let active_snapshot = self.get_active_scene_snapshot(conversation_id)?;
+        let mut current_state = match active_snapshot {
+            Some(snapshot) => snapshot.state,
+            None => SceneState::default(),
+        };
         let normalized = crate::scene_state::normalize_path(path);
         let mut allowed_character_ids =
             current_state.characters.keys().cloned().collect::<Vec<_>>();
@@ -266,8 +328,12 @@ impl Storage {
         } else {
             current_state.locked_fields.remove(&normalized);
         }
-        self.update_scene_state_manually(conversation_id, &current_state)?;
-        Ok(())
+        self.update_scene_state_manually(
+            conversation_id,
+            &current_state,
+            expected_snapshot_id,
+            expected_revision,
+        )
     }
 
     pub fn get_base_scene_state_for_generation(
@@ -600,9 +666,9 @@ mod tests {
             .insert("affinity".to_owned(), CustomVariableValue::Number(42.0));
 
         let saved = storage
-            .update_scene_state_manually(&conv.id, &state)
+            .update_scene_state_manually(&conv.id, &state, None, None)
             .unwrap();
-        assert_eq!(saved.scene.location.as_deref(), Some("Library"));
+        assert_eq!(saved.state.scene.location.as_deref(), Some("Library"));
 
         let loaded = storage.get_active_scene_state(&conv.id).unwrap();
         assert_eq!(loaded.scene.location.as_deref(), Some("Library"));
@@ -614,17 +680,141 @@ mod tests {
 
         // Lock a field
         storage
-            .set_scene_state_field_lock(&conv.id, "scene.location", true)
+            .set_scene_state_field_lock(
+                &conv.id,
+                "scene.location",
+                true,
+                Some(&saved.id),
+                Some(saved.revision),
+            )
             .unwrap();
         let locked = storage.get_active_scene_state(&conv.id).unwrap();
         assert!(locked.locked_fields.contains("scene.location"));
 
         // Unlock
+        let locked_snapshot = storage
+            .get_active_scene_snapshot(&conv.id)
+            .unwrap()
+            .unwrap();
         storage
-            .set_scene_state_field_lock(&conv.id, "scene.location", false)
+            .set_scene_state_field_lock(
+                &conv.id,
+                "scene.location",
+                false,
+                Some(&locked_snapshot.id),
+                Some(locked_snapshot.revision),
+            )
             .unwrap();
         let unlocked = storage.get_active_scene_state(&conv.id).unwrap();
         assert!(!unlocked.locked_fields.contains("scene.location"));
+    }
+
+    #[test]
+    fn manual_scene_state_edit_rejects_stale_snapshot_identity_and_revision() {
+        let temp = tempfile::tempdir().unwrap();
+        let storage = Storage::open(temp.path()).unwrap();
+        let conversation = storage.create_conversation("Test").unwrap();
+
+        let mut initial = SceneState::default();
+        initial.scene.location = Some("Library".to_owned());
+        let first_generation = storage
+            .start_generation(&conversation.id, "Start", &[], "mock")
+            .unwrap();
+        storage
+            .finish_generation_with_continuation(
+                &first_generation.generation_id,
+                &first_generation.assistant_message_id,
+                crate::domain::GenerationStatus::Completed,
+                &[MessagePart::Text {
+                    text: "First reply".to_owned(),
+                }],
+                None,
+                None,
+                Some((&initial, None)),
+            )
+            .unwrap();
+        let stale_snapshot = storage
+            .get_active_scene_snapshot(&conversation.id)
+            .unwrap()
+            .unwrap();
+
+        let mut latest = initial.clone();
+        latest.scene.location = Some("Courtyard".to_owned());
+        let second_generation = storage
+            .start_generation(&conversation.id, "Continue", &[], "mock")
+            .unwrap();
+        storage
+            .finish_generation_with_continuation(
+                &second_generation.generation_id,
+                &second_generation.assistant_message_id,
+                crate::domain::GenerationStatus::Completed,
+                &[MessagePart::Text {
+                    text: "Second reply".to_owned(),
+                }],
+                None,
+                None,
+                Some((&latest, Some(&stale_snapshot.id))),
+            )
+            .unwrap();
+        let latest_snapshot = storage
+            .get_active_scene_snapshot(&conversation.id)
+            .unwrap()
+            .unwrap();
+        assert_ne!(latest_snapshot.id, stale_snapshot.id);
+        assert_eq!(latest_snapshot.revision, stale_snapshot.revision);
+
+        let mut stale_edit = initial;
+        stale_edit.scene.location = Some("Tower".to_owned());
+        let error = storage
+            .update_scene_state_manually(
+                &conversation.id,
+                &stale_edit,
+                Some(&stale_snapshot.id),
+                Some(stale_snapshot.revision),
+            )
+            .unwrap_err();
+
+        assert!(error.user_message.contains("changed"));
+        assert_eq!(
+            storage
+                .get_active_scene_state(&conversation.id)
+                .unwrap()
+                .scene
+                .location
+                .as_deref(),
+            Some("Courtyard")
+        );
+
+        let mut revised = latest;
+        revised.scene.location = Some("Garden".to_owned());
+        let revised_snapshot = storage
+            .update_scene_state_manually(
+                &conversation.id,
+                &revised,
+                Some(&latest_snapshot.id),
+                Some(latest_snapshot.revision),
+            )
+            .unwrap();
+        assert_eq!(revised_snapshot.revision, latest_snapshot.revision + 1);
+
+        let revision_error = storage
+            .update_scene_state_manually(
+                &conversation.id,
+                &stale_edit,
+                Some(&latest_snapshot.id),
+                Some(latest_snapshot.revision),
+            )
+            .unwrap_err();
+        assert!(revision_error.user_message.contains("changed"));
+        assert_eq!(
+            storage
+                .get_active_scene_state(&conversation.id)
+                .unwrap()
+                .scene
+                .location
+                .as_deref(),
+            Some("Garden")
+        );
     }
 
     #[test]
@@ -1099,7 +1289,7 @@ mod tests {
             .insert("not-bound".to_owned(), Default::default());
         assert!(
             storage
-                .update_scene_state_manually(&conversation.id, &invalid_character)
+                .update_scene_state_manually(&conversation.id, &invalid_character, None, None,)
                 .is_err()
         );
 
@@ -1116,12 +1306,18 @@ mod tests {
         );
         assert!(
             storage
-                .update_scene_state_manually(&conversation.id, &invalid_affect)
+                .update_scene_state_manually(&conversation.id, &invalid_affect, None, None)
                 .is_err()
         );
         assert!(
             storage
-                .set_scene_state_field_lock(&conversation.id, "characters.fake.action", false)
+                .set_scene_state_field_lock(
+                    &conversation.id,
+                    "characters.fake.action",
+                    false,
+                    None,
+                    None,
+                )
                 .is_err()
         );
     }

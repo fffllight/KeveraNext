@@ -2494,13 +2494,17 @@ impl KeveraCore {
         &self,
         conversation_id: String,
         input: SceneStateInput,
-    ) -> Result<SceneStateView, CoreError> {
+        expected_snapshot_id: Option<String>,
+        expected_revision: Option<i64>,
+    ) -> Result<SceneStateSnapshotView, CoreError> {
         let _reservation = self.inner.reserve_conversation(&conversation_id)?;
         let state = crate::scene_state::SceneState::try_from(input)?;
-        let updated = self
-            .inner
-            .storage
-            .update_scene_state_manually(&conversation_id, &state)?;
+        let updated = self.inner.storage.update_scene_state_manually(
+            &conversation_id,
+            &state,
+            expected_snapshot_id.as_deref(),
+            expected_revision,
+        )?;
         Ok(updated.into())
     }
 
@@ -2509,11 +2513,18 @@ impl KeveraCore {
         conversation_id: String,
         path: String,
         locked: bool,
-    ) -> Result<(), CoreError> {
+        expected_snapshot_id: Option<String>,
+        expected_revision: Option<i64>,
+    ) -> Result<SceneStateSnapshotView, CoreError> {
         let _reservation = self.inner.reserve_conversation(&conversation_id)?;
-        self.inner
-            .storage
-            .set_scene_state_field_lock(&conversation_id, &path, locked)
+        let snapshot = self.inner.storage.set_scene_state_field_lock(
+            &conversation_id,
+            &path,
+            locked,
+            expected_snapshot_id.as_deref(),
+            expected_revision,
+        )?;
+        Ok(snapshot.into())
     }
 
     pub fn list_scene_state_changes(

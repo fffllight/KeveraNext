@@ -85,6 +85,7 @@ class _ChatPageState extends State<ChatPage> {
   GenerationPresentation? _currentPresentation;
   int _projectionEpoch = 0;
   int _reloadRevision = 0;
+  int _sceneStateRefreshEpoch = 0;
   String? _highlightedMessageId;
 
   @override
@@ -857,6 +858,11 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ),
     );
+    if (mounted) {
+      setState(() {
+        _sceneStateRefreshEpoch++;
+      });
+    }
   }
 
   Future<void> _showPromptPreview() async {
@@ -1115,7 +1121,7 @@ class _ChatPageState extends State<ChatPage> {
           IconButton(
             tooltip: 'Scene State',
             icon: const Icon(Icons.wb_twilight_outlined),
-            onPressed: (!_loading && _conversation != null)
+            onPressed: (!_generating && !_loading && _conversation != null)
                 ? () => unawaited(_showSceneState())
                 : null,
           ),
@@ -1149,6 +1155,7 @@ class _ChatPageState extends State<ChatPage> {
                   characterName: _characterName,
                   characterAssetId: _characterAssetId,
                   tokenUsageText: _tokenUsageText(),
+                  sceneStateRefreshEpoch: _sceneStateRefreshEpoch,
                   onQuote: _quoteMessage,
                   onEdit: _startEditing,
                   onRegenerate: _regenerateAssistant,
