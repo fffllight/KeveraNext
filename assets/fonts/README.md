@@ -16,7 +16,7 @@ or outline changes using FontTools.
 
 `NotoSansCJKsc-VF.ttf` is the Google Fonts variable release of
 Noto Sans SC (same design source as Noto Sans CJK SC / Source Han Sans SC),
-covering wght 100–900 in a single 5.2 MB file. Downloaded from
+covering wght 100–900 in a single 17.0 MB (17,772,300 bytes) file. Downloaded from
 `https://fonts.google.com/noto/specimen/Noto+Sans+SC` (variable TTF
 `NotoSansSC[wght].ttf`).
 
