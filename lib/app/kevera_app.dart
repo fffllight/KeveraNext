@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:kevera_next/moments/moment_job_monitor.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/display_settings_scope.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
@@ -6,7 +9,7 @@ import 'package:kevera_next/shell/kevera_shell_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
-class KeveraApp extends StatelessWidget {
+class KeveraApp extends StatefulWidget {
   const KeveraApp({
     required this.core,
     required this.credentialStore,
@@ -19,24 +22,44 @@ class KeveraApp extends StatelessWidget {
   final DisplaySettingsController displaySettings;
 
   @override
+  State<KeveraApp> createState() => _KeveraAppState();
+}
+
+class _KeveraAppState extends State<KeveraApp> {
+  late final MomentJobMonitor _momentJobMonitor;
+
+  @override
+  void initState() {
+    super.initState();
+    _momentJobMonitor = MomentJobMonitor(core: widget.core);
+    unawaited(_momentJobMonitor.start());
+  }
+
+  @override
+  void dispose() {
+    _momentJobMonitor.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: displaySettings,
+      listenable: widget.displaySettings,
       builder: (context, _) {
         return MaterialApp(
           title: 'Kevera Next',
           debugShowCheckedModeBanner: false,
           theme: KeveraTheme.light(),
           darkTheme: KeveraTheme.dark(),
-          themeMode: displaySettings.themeMode,
+          themeMode: widget.displaySettings.themeMode,
           builder: (context, child) => DisplaySettingsScope(
-            notifier: displaySettings,
+            notifier: widget.displaySettings,
             child: child ?? const SizedBox.shrink(),
           ),
           home: KeveraShellPage(
-            core: core,
-            credentialStore: credentialStore,
-            displaySettings: displaySettings,
+            core: widget.core,
+            credentialStore: widget.credentialStore,
+            displaySettings: widget.displaySettings,
           ),
         );
       },

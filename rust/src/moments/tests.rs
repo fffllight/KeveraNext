@@ -4,14 +4,15 @@ use rusqlite::{Connection, params};
 
 use super::{
     domain::{MomentAuthorView, MomentPost, MomentReaction},
-    settings::{BanterLevel, MomentSettings},
+    settings::{BanterLevel, ImageToolPreset, MomentSettings},
     storage::{
         bump_revision, get_character_recent_posts, get_feed, get_post, get_reaction, insert_post,
-        insert_reaction, load_settings, save_settings, subscribe_watch, toggle_user_like,
-        update_reaction_body,
+        insert_post_with_assets, insert_reaction, load_settings, save_settings, subscribe_watch,
+        toggle_user_like, update_reaction_body,
     },
 };
 use crate::{
+    asset::{Asset, AssetOrigin},
     generation::CoreInner,
     storage::{Storage, schema::init_database},
 };
@@ -33,6 +34,7 @@ fn schema_migration_is_idempotent() {
         "moment_reactions",
         "moment_jobs",
         "moment_job_steps",
+        "moment_attachments",
         "business_settings",
     ];
     for table in tables {
@@ -45,6 +47,86 @@ fn schema_migration_is_idempotent() {
             .unwrap();
         assert!(exists, "table {table} should exist");
     }
+}
+
+#[test]
+fn image_tool_preset_validates_and_renders_typed_placeholders() {
+    let preset = ImageToolPreset {
+        server_id: "image-server".to_owned(),
+        tool_name: "generate".to_owned(),
+        arguments: serde_json::json!({
+            "prompt": "{{prompt}}",
+            "seed": "{{seed}}",
+            "negative": "no text for {{prompt}}"
+        }),
+    };
+
+    preset.validate().unwrap();
+    assert_eq!(
+        preset.render_arguments("a rainy street", 42),
+        serde_json::json!({
+            "prompt": "a rainy street",
+            "seed": 42,
+            "negative": "no text for a rainy street"
+        })
+    );
+
+    let invalid = ImageToolPreset {
+        arguments: serde_json::json!({"{{prompt}}": "not a value placeholder"}),
+        ..preset
+    };
+    assert!(invalid.validate().is_err());
+}
+
+#[test]
+fn moment_assets_are_loaded_in_position_order() {
+    let conn = create_test_conn();
+    let post = MomentPost {
+        id: "post-with-images".to_owned(),
+        author_character_id: None,
+        created_at_ms: 1000,
+        body: "Two photos".to_owned(),
+        image_prompt: None,
+        model: None,
+        prompt_version: "moment-v1".to_owned(),
+    };
+    let assets = [
+        Asset {
+            id: "image-a".to_owned(),
+            mime_type: "image/png".to_owned(),
+            byte_size: 10,
+            width: 100,
+            height: 80,
+            sha256: "a".repeat(64),
+            relative_path: "assets/image-a.png".to_owned(),
+            original_file_name: None,
+            created_at_ms: 1000,
+            origin: AssetOrigin::Generated,
+        },
+        Asset {
+            id: "image-b".to_owned(),
+            mime_type: "image/jpeg".to_owned(),
+            byte_size: 20,
+            width: 200,
+            height: 160,
+            sha256: "b".repeat(64),
+            relative_path: "assets/image-b.jpg".to_owned(),
+            original_file_name: None,
+            created_at_ms: 1001,
+            origin: AssetOrigin::Upload,
+        },
+    ];
+
+    insert_post_with_assets(&conn, &post, &assets).unwrap();
+    let feed = get_feed(&conn, "我").unwrap();
+    assert_eq!(
+        feed[0]
+            .images
+            .iter()
+            .map(|image| image.asset_id.as_str())
+            .collect::<Vec<_>>(),
+        ["image-a", "image-b"]
+    );
 }
 
 #[test]
@@ -443,6 +525,7 @@ fn prompt_builders_and_budget_truncations() {
         image_prompt: Some("golden hour over mountains".to_string()),
         model: None,
         prompt_version: "v1".to_string(),
+        images: vec![],
         likes: vec![],
         user_liked: false,
         comments: vec![],
@@ -984,7 +1067,7 @@ fn test_cancel_retry_and_pruning() {
 }
 
 #[test]
-fn test_runner_starts_from_std_thread_without_ambient_tokio_runtime() {
+fn test_runner_waits_for_explicit_start_without_ambient_tokio_runtime() {
     let handle = std::thread::spawn(|| {
         assert!(tokio::runtime::Handle::try_current().is_err());
         let temp = tempfile::tempdir().unwrap();
@@ -996,6 +1079,18 @@ fn test_runner_starts_from_std_thread_without_ambient_tokio_runtime() {
             .create_character("Alice".to_owned(), "system".to_owned())
             .unwrap();
         let job_id = core.create_moment_post_job(character.id, vec![]).unwrap();
+
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let queued = core
+            .list_moment_jobs()
+            .unwrap()
+            .into_iter()
+            .find(|job| job.id == job_id)
+            .unwrap();
+        assert_eq!(queued.state, "queued");
+
+        core.start_moment_runner();
+        core.start_moment_runner();
 
         let mut completed = false;
         for _ in 0..100 {

@@ -94,6 +94,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  ImageToolPresetView dco_decode_box_autoadd_image_tool_preset_view(
+    dynamic raw,
+  );
+
+  @protected
   McpServerInput dco_decode_box_autoadd_mcp_server_input(dynamic raw);
 
   @protected
@@ -162,6 +167,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  ImageToolPresetView dco_decode_image_tool_preset_view(dynamic raw);
+
+  @protected
   LayoutEntryKindView dco_decode_layout_entry_kind_view(dynamic raw);
 
   @protected
@@ -203,6 +211,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<McpServerView> dco_decode_list_mcp_server_view(dynamic raw);
 
   @protected
+  List<McpToolView> dco_decode_list_mcp_tool_view(dynamic raw);
+
+  @protected
   List<MessagePartView> dco_decode_list_message_part_view(dynamic raw);
 
   @protected
@@ -210,6 +221,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MomentAuthorView> dco_decode_list_moment_author_view(dynamic raw);
+
+  @protected
+  List<MomentImageView> dco_decode_list_moment_image_view(dynamic raw);
 
   @protected
   List<MomentJobStepView> dco_decode_list_moment_job_step_view(dynamic raw);
@@ -269,6 +283,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   McpServerView dco_decode_mcp_server_view(dynamic raw);
 
   @protected
+  McpToolView dco_decode_mcp_tool_view(dynamic raw);
+
+  @protected
   MessagePartKindView dco_decode_message_part_kind_view(dynamic raw);
 
   @protected
@@ -285,6 +302,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MomentAuthorView dco_decode_moment_author_view(dynamic raw);
+
+  @protected
+  MomentImageView dco_decode_moment_image_view(dynamic raw);
 
   @protected
   MomentJobStepView dco_decode_moment_job_step_view(dynamic raw);
@@ -321,6 +341,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  ImageToolPresetView? dco_decode_opt_box_autoadd_image_tool_preset_view(
+    dynamic raw,
+  );
 
   @protected
   PersonaView? dco_decode_opt_box_autoadd_persona_view(dynamic raw);
@@ -501,6 +526,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  ImageToolPresetView sse_decode_box_autoadd_image_tool_preset_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   McpServerInput sse_decode_box_autoadd_mcp_server_input(
     SseDeserializer deserializer,
   );
@@ -587,6 +617,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
+  ImageToolPresetView sse_decode_image_tool_preset_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   LayoutEntryKindView sse_decode_layout_entry_kind_view(
     SseDeserializer deserializer,
   );
@@ -640,6 +675,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<McpToolView> sse_decode_list_mcp_tool_view(SseDeserializer deserializer);
+
+  @protected
   List<MessagePartView> sse_decode_list_message_part_view(
     SseDeserializer deserializer,
   );
@@ -649,6 +687,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MomentAuthorView> sse_decode_list_moment_author_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<MomentImageView> sse_decode_list_moment_image_view(
     SseDeserializer deserializer,
   );
 
@@ -728,6 +771,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   McpServerView sse_decode_mcp_server_view(SseDeserializer deserializer);
 
   @protected
+  McpToolView sse_decode_mcp_tool_view(SseDeserializer deserializer);
+
+  @protected
   MessagePartKindView sse_decode_message_part_kind_view(
     SseDeserializer deserializer,
   );
@@ -748,6 +794,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MomentAuthorView sse_decode_moment_author_view(SseDeserializer deserializer);
+
+  @protected
+  MomentImageView sse_decode_moment_image_view(SseDeserializer deserializer);
 
   @protected
   MomentJobStepView sse_decode_moment_job_step_view(
@@ -798,6 +847,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  ImageToolPresetView? sse_decode_opt_box_autoadd_image_tool_preset_view(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PersonaView? sse_decode_opt_box_autoadd_persona_view(
@@ -1036,6 +1090,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_image_tool_preset_view(
+    ImageToolPresetView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_mcp_server_input(
     McpServerInput self,
     SseSerializer serializer,
@@ -1147,6 +1207,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_image_tool_preset_view(
+    ImageToolPresetView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_layout_entry_kind_view(
     LayoutEntryKindView self,
     SseSerializer serializer,
@@ -1210,6 +1276,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_mcp_tool_view(
+    List<McpToolView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_message_part_view(
     List<MessagePartView> self,
     SseSerializer serializer,
@@ -1224,6 +1296,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_moment_author_view(
     List<MomentAuthorView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_moment_image_view(
+    List<MomentImageView> self,
     SseSerializer serializer,
   );
 
@@ -1324,6 +1402,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_mcp_server_view(McpServerView self, SseSerializer serializer);
 
   @protected
+  void sse_encode_mcp_tool_view(McpToolView self, SseSerializer serializer);
+
+  @protected
   void sse_encode_message_part_kind_view(
     MessagePartKindView self,
     SseSerializer serializer,
@@ -1353,6 +1434,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_moment_author_view(
     MomentAuthorView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_moment_image_view(
+    MomentImageView self,
     SseSerializer serializer,
   );
 
@@ -1419,6 +1506,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_image_tool_preset_view(
+    ImageToolPresetView? self,
     SseSerializer serializer,
   );
 

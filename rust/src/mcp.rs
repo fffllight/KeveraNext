@@ -268,7 +268,7 @@ pub(crate) struct McpManager {
 fn connected_tools(
     sessions: &std::collections::HashMap<String, McpServerSession>,
     excluded_server_id: Option<&str>,
-) -> Vec<Arc<dyn Tool>> {
+) -> Vec<(String, Arc<dyn Tool>)> {
     let mut connected: Vec<_> = sessions
         .iter()
         .filter(|(id, session)| {
@@ -279,7 +279,14 @@ fn connected_tools(
     connected.sort_by_key(|(_, session)| session.row.position);
     connected
         .into_iter()
-        .flat_map(|(_, session)| session.tools.iter().cloned())
+        .flat_map(|(id, session)| {
+            session
+                .tools
+                .iter()
+                .cloned()
+                .map(|tool| (id.clone(), tool))
+                .collect::<Vec<_>>()
+        })
         .collect()
 }
 
@@ -381,7 +388,7 @@ impl McpManager {
             let connection_revision = session.connection_revision;
 
             let remaining_tools = connected_tools(&sessions, Some(id));
-            if let Err(error) = runtime.replace_dynamic(remaining_tools) {
+            if let Err(error) = runtime.replace_dynamic_from_sources(remaining_tools) {
                 if let Some(session) = sessions.get_mut(id) {
                     session.state = McpConnectionState::Error;
                     session.error = Some(error.message.clone());
@@ -425,8 +432,8 @@ impl McpManager {
         match result {
             Ok((connection, tools, protocol_version)) => {
                 let mut replacement = connected_tools(&sessions, Some(id));
-                replacement.extend(tools.iter().cloned());
-                if let Err(error) = runtime.replace_dynamic(replacement) {
+                replacement.extend(tools.iter().cloned().map(|tool| (id.to_owned(), tool)));
+                if let Err(error) = runtime.replace_dynamic_from_sources(replacement) {
                     connection.service.cancellation_token().cancel();
                     let session = sessions.get_mut(id).ok_or_else(|| {
                         ToolError::execution(
@@ -490,7 +497,7 @@ impl McpManager {
         session.error = None;
         let status = session.status();
 
-        runtime.replace_dynamic(connected_tools(&sessions, None))?;
+        runtime.replace_dynamic_from_sources(connected_tools(&sessions, None))?;
 
         Ok(status)
     }
@@ -509,7 +516,7 @@ impl McpManager {
             None => {
                 if let Some(mut session) = sessions.remove(id) {
                     session.clear_connection();
-                    let _ = runtime.replace_dynamic(connected_tools(&sessions, None));
+                    let _ = runtime.replace_dynamic_from_sources(connected_tools(&sessions, None));
                 }
             }
             Some(row) => {
@@ -526,7 +533,8 @@ impl McpManager {
                             McpConnectionState::Disabled
                         };
                         session.error = None;
-                        let _ = runtime.replace_dynamic(connected_tools(&sessions, Some(id)));
+                        let _ = runtime
+                            .replace_dynamic_from_sources(connected_tools(&sessions, Some(id)));
                     }
                 } else {
                     sessions.insert(id.to_owned(), McpServerSession::new(row.clone()));
@@ -827,13 +835,7 @@ impl Drop for MaterializedAttachmentGuard<'_> {
             return;
         }
         for attachment in &self.attachments {
-            let extension = match attachment.mime_type.as_str() {
-                "image/jpeg" => "jpg",
-                "image/webp" => "webp",
-                "image/gif" => "gif",
-                _ => "png",
-            };
-            let relative_path = format!("assets/{}.{}", attachment.attachment_id, extension);
+            let relative_path = crate::asset::tool_attachment_relative_path(attachment);
             let _ = self.asset_store.delete_file(&relative_path);
         }
     }

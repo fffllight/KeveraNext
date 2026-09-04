@@ -6,6 +6,8 @@ import 'package:kevera_next/chat/generation_presentation.dart';
 
 typedef GenerationCancelHandler = void Function(String generationId);
 
+enum GenerationPresentationLane { chat, moments }
+
 class GenerationPlatformBridge {
   GenerationPlatformBridge({MethodChannel? channel})
     : _channel =
@@ -17,11 +19,12 @@ class GenerationPlatformBridge {
   static final GenerationPlatformBridge instance = GenerationPlatformBridge();
 
   final MethodChannel _channel;
-  GenerationCancelHandler? _cancelHandler;
+  final Map<Object, GenerationCancelHandler> _cancelHandlers = {};
+  final Map<GenerationPresentationLane, GenerationPresentation> _presentations =
+      {};
   GenerationPresentation? _lastSuccessfullySentPresentation;
-  GenerationPresentation? _inFlightPresentation;
-  GenerationPresentation? _pendingLatestPresentation;
-  int _currentEpoch = 0;
+  int _stateRevision = 0;
+  bool _needsFlush = false;
   bool _isFlushing = false;
 
   GenerationPresentation? get lastSuccessfullySentPresentation =>
@@ -31,20 +34,32 @@ class GenerationPlatformBridge {
 
   bool _notificationPermissionRequested = false;
 
-  void setCancelHandler(GenerationCancelHandler? handler) {
-    _cancelHandler = handler;
+  void setCancelHandler({
+    required Object owner,
+    GenerationCancelHandler? handler,
+  }) {
+    if (handler == null) {
+      _cancelHandlers.remove(owner);
+    } else {
+      _cancelHandlers[owner] = handler;
+    }
   }
 
-  Future<void> updatePresentation(GenerationPresentation presentation) async {
-    if (_lastSuccessfullySentPresentation == presentation &&
-        _inFlightPresentation == null &&
-        _pendingLatestPresentation == null) {
+  Future<void> updatePresentation(
+    GenerationPresentation presentation, {
+    GenerationPresentationLane lane = GenerationPresentationLane.chat,
+  }) async {
+    final unchanged = _presentations[lane] == presentation;
+    if (unchanged &&
+        (_selectedLane != lane ||
+            _lastSuccessfullySentPresentation == presentation)) {
       return;
     }
-    _pendingLatestPresentation = presentation;
-    if (_isFlushing) {
-      return;
+    if (!unchanged) {
+      _presentations[lane] = presentation;
+      _stateRevision++;
     }
+    _needsFlush = true;
     await _flushQueue();
   }
 
@@ -52,63 +67,124 @@ class GenerationPlatformBridge {
     if (_isFlushing) return;
     _isFlushing = true;
     try {
-      while (_pendingLatestPresentation != null) {
-        final presentation = _pendingLatestPresentation!;
-        _pendingLatestPresentation = null;
+      while (_needsFlush) {
+        _needsFlush = false;
+        final lane = _selectedLane;
+        if (lane == null) {
+          final active = _lastSuccessfullySentPresentation;
+          if (active != null && await _sendClear(active.generationId)) {
+            _lastSuccessfullySentPresentation = null;
+          }
+          continue;
+        }
+
+        final presentation = _presentations[lane]!;
         if (presentation == _lastSuccessfullySentPresentation) {
           continue;
         }
-        _inFlightPresentation = presentation;
-        final startEpoch = _currentEpoch;
-        var success = false;
-        try {
-          await _channel.invokeMethod<void>(
-            'updatePresentation',
-            presentation.toMap(),
-          );
-          success = true;
-        } on Object catch (error) {
-          debugPrint(
-            'GenerationPlatformBridge: updatePresentation failed: $error, retrying once',
-          );
-          if (startEpoch == _currentEpoch) {
-            try {
-              await _channel.invokeMethod<void>(
-                'updatePresentation',
-                presentation.toMap(),
-              );
-              success = true;
-            } on Object catch (retryError) {
-              debugPrint(
-                'GenerationPlatformBridge: updatePresentation retry failed: $retryError',
-              );
-            }
+
+        if (presentation.terminal &&
+            lane == GenerationPresentationLane.chat &&
+            _presentations.containsKey(GenerationPresentationLane.moments)) {
+          if (_presentations[lane] == presentation) {
+            _presentations.remove(lane);
           }
+          _needsFlush = true;
+          continue;
         }
-        _inFlightPresentation = null;
-        if (startEpoch == _currentEpoch && success) {
-          _lastSuccessfullySentPresentation = presentation;
+
+        if (!await _sendUpdate(presentation)) {
+          continue;
+        }
+        _lastSuccessfullySentPresentation = presentation;
+
+        if (presentation.terminal) {
+          if (_presentations[lane] == presentation) {
+            _presentations.remove(lane);
+          }
+          _lastSuccessfullySentPresentation = null;
+          if (_selectedLane != null) {
+            _needsFlush = true;
+          }
         }
       }
     } finally {
       _isFlushing = false;
+      if (_needsFlush) {
+        unawaited(_flushQueue());
+      }
     }
   }
 
-  Future<void> clearPresentation(String generationId) async {
-    _currentEpoch++;
-    _inFlightPresentation = null;
-    _pendingLatestPresentation = null;
-    if (_lastSuccessfullySentPresentation?.generationId == generationId) {
-      _lastSuccessfullySentPresentation = null;
+  GenerationPresentationLane? get _selectedLane {
+    if (_presentations.containsKey(GenerationPresentationLane.chat)) {
+      return GenerationPresentationLane.chat;
     }
+    if (_presentations.containsKey(GenerationPresentationLane.moments)) {
+      return GenerationPresentationLane.moments;
+    }
+    return null;
+  }
+
+  Future<bool> _sendUpdate(GenerationPresentation presentation) async {
+    final startRevision = _stateRevision;
+    try {
+      await _channel.invokeMethod<void>(
+        'updatePresentation',
+        presentation.toMap(),
+      );
+      return true;
+    } on Object catch (error) {
+      debugPrint(
+        'GenerationPlatformBridge: updatePresentation failed: $error, retrying once',
+      );
+      if (startRevision != _stateRevision) {
+        return false;
+      }
+      try {
+        await _channel.invokeMethod<void>(
+          'updatePresentation',
+          presentation.toMap(),
+        );
+        return true;
+      } on Object catch (retryError) {
+        debugPrint(
+          'GenerationPlatformBridge: updatePresentation retry failed: $retryError',
+        );
+        return false;
+      }
+    }
+  }
+
+  Future<bool> _sendClear(String generationId) async {
     try {
       await _channel.invokeMethod<void>('clearPresentation', {
         'generationId': generationId,
       });
+      return true;
     } on Object catch (error) {
       debugPrint('GenerationPlatformBridge: clearPresentation failed: $error');
+      return false;
     }
+  }
+
+  Future<void> clearPresentation(
+    String generationId, {
+    GenerationPresentationLane lane = GenerationPresentationLane.chat,
+  }) async {
+    final presentation = _presentations[lane];
+    if (presentation == null || presentation.generationId != generationId) {
+      if (_selectedLane == null &&
+          _lastSuccessfullySentPresentation?.generationId == generationId) {
+        _needsFlush = true;
+        await _flushQueue();
+      }
+      return;
+    }
+    _presentations.remove(lane);
+    _stateRevision++;
+    _needsFlush = true;
+    await _flushQueue();
   }
 
   Future<bool> requestNotificationPermission() async {
@@ -140,7 +216,11 @@ class GenerationPlatformBridge {
           generationId = args;
         }
         if (generationId != null && generationId.isNotEmpty) {
-          _cancelHandler?.call(generationId);
+          for (final handler in List<GenerationCancelHandler>.of(
+            _cancelHandlers.values,
+          )) {
+            handler(generationId);
+          }
         }
         return null;
       default:
@@ -150,10 +230,11 @@ class GenerationPlatformBridge {
 
   @visibleForTesting
   void resetForTesting() {
+    _cancelHandlers.clear();
+    _presentations.clear();
     _lastSuccessfullySentPresentation = null;
-    _inFlightPresentation = null;
-    _pendingLatestPresentation = null;
-    _currentEpoch++;
+    _stateRevision++;
+    _needsFlush = false;
     _isFlushing = false;
     _notificationPermissionRequested = false;
   }

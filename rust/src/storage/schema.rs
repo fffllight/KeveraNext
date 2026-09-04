@@ -766,6 +766,19 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
           );",
     )?;
 
+    // Phase 20: canonical managed-image references for Moments.
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS moment_attachments (
+           moment_id TEXT NOT NULL REFERENCES moments(id) ON DELETE CASCADE,
+           asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+           position INTEGER NOT NULL,
+           PRIMARY KEY(moment_id, asset_id),
+           UNIQUE(moment_id, position)
+         );
+         CREATE INDEX IF NOT EXISTS idx_moment_attachments_asset
+           ON moment_attachments(asset_id);",
+    )?;
+
     let mut profile_stmt = connection.prepare("PRAGMA table_info(provider_profiles)")?;
     let profile_cols = profile_stmt
         .query_map([], |row| row.get::<_, String>(1))?

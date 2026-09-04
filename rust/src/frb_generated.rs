@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1115090505;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2002067387;
 
 // Section: executor
 
@@ -795,6 +795,7 @@ fn wire__crate__api__core__KeveraCore_compose_user_moment_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
             >>::sse_decode(&mut deserializer);
             let api_body = <String>::sse_decode(&mut deserializer);
+            let api_image_paths = <Vec<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -815,6 +816,7 @@ fn wire__crate__api__core__KeveraCore_compose_user_moment_impl(
                     let output_ok = crate::api::core::KeveraCore::compose_user_moment(
                         &*api_that_guard,
                         api_body,
+                        api_image_paths,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -2895,6 +2897,60 @@ fn wire__crate__api__core__KeveraCore_list_conversations_impl(
         },
     )
 }
+fn wire__crate__api__core__KeveraCore_list_mcp_server_tools_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_list_mcp_server_tools",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        Ok::<_, ()>(crate::api::core::KeveraCore::list_mcp_server_tools(
+                            &*api_that_guard,
+                            api_id,
+                        ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__core__KeveraCore_list_mcp_servers_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -4712,6 +4768,57 @@ fn wire__crate__api__core__KeveraCore_start_moment_outreach_impl(
         },
     )
 }
+fn wire__crate__api__core__KeveraCore_start_moment_runner_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_start_moment_runner",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = Ok::<_, ()>({
+                        crate::api::core::KeveraCore::start_moment_runner(&*api_that_guard);
+                    })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__core__KeveraCore_test_provider_profile_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -6168,6 +6275,20 @@ impl SseDecode for i64 {
     }
 }
 
+impl SseDecode for crate::api::core::ImageToolPresetView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_serverId = <String>::sse_decode(deserializer);
+        let mut var_toolName = <String>::sse_decode(deserializer);
+        let mut var_argumentsJson = <String>::sse_decode(deserializer);
+        return crate::api::core::ImageToolPresetView {
+            server_id: var_serverId,
+            tool_name: var_toolName,
+            arguments_json: var_argumentsJson,
+        };
+    }
+}
+
 impl SseDecode for crate::api::core::LayoutEntryKindView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6312,6 +6433,18 @@ impl SseDecode for Vec<crate::api::core::McpServerView> {
     }
 }
 
+impl SseDecode for Vec<crate::api::core::McpToolView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::core::McpToolView>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::core::MessagePartView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6345,6 +6478,20 @@ impl SseDecode for Vec<crate::moments::domain::MomentAuthorView> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::moments::domain::MomentAuthorView>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::moments::domain::MomentImageView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::moments::domain::MomentImageView>::sse_decode(
                 deserializer,
             ));
         }
@@ -6591,6 +6738,22 @@ impl SseDecode for crate::api::core::McpServerView {
     }
 }
 
+impl SseDecode for crate::api::core::McpToolView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_description = <String>::sse_decode(deserializer);
+        let mut var_inputSchemaJson = <String>::sse_decode(deserializer);
+        let mut var_suggestedArgumentsJson = <String>::sse_decode(deserializer);
+        return crate::api::core::McpToolView {
+            name: var_name,
+            description: var_description,
+            input_schema_json: var_inputSchemaJson,
+            suggested_arguments_json: var_suggestedArgumentsJson,
+        };
+    }
+}
+
 impl SseDecode for crate::api::core::MessagePartKindView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6705,6 +6868,22 @@ impl SseDecode for crate::moments::domain::MomentAuthorView {
     }
 }
 
+impl SseDecode for crate::moments::domain::MomentImageView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_assetId = <String>::sse_decode(deserializer);
+        let mut var_mimeType = <String>::sse_decode(deserializer);
+        let mut var_width = <u32>::sse_decode(deserializer);
+        let mut var_height = <u32>::sse_decode(deserializer);
+        return crate::moments::domain::MomentImageView {
+            asset_id: var_assetId,
+            mime_type: var_mimeType,
+            width: var_width,
+            height: var_height,
+        };
+    }
+}
+
 impl SseDecode for crate::moments::domain::MomentJobStepView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6766,6 +6945,8 @@ impl SseDecode for crate::moments::domain::MomentPostView {
         let mut var_createdAtMs = <i64>::sse_decode(deserializer);
         let mut var_body = <String>::sse_decode(deserializer);
         let mut var_imagePrompt = <Option<String>>::sse_decode(deserializer);
+        let mut var_images =
+            <Vec<crate::moments::domain::MomentImageView>>::sse_decode(deserializer);
         let mut var_model = <Option<String>>::sse_decode(deserializer);
         let mut var_promptVersion = <String>::sse_decode(deserializer);
         let mut var_likes =
@@ -6779,6 +6960,7 @@ impl SseDecode for crate::moments::domain::MomentPostView {
             created_at_ms: var_createdAtMs,
             body: var_body,
             image_prompt: var_imagePrompt,
+            images: var_images,
             model: var_model,
             prompt_version: var_promptVersion,
             likes: var_likes,
@@ -6817,6 +6999,8 @@ impl SseDecode for crate::api::core::MomentSettingsView {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_modelPreset =
             <Option<crate::api::core::ProviderPresetView>>::sse_decode(deserializer);
+        let mut var_imageTool =
+            <Option<crate::api::core::ImageToolPresetView>>::sse_decode(deserializer);
         let mut var_postPrompt = <String>::sse_decode(deserializer);
         let mut var_commentPrompt = <String>::sse_decode(deserializer);
         let mut var_replyPrompt = <String>::sse_decode(deserializer);
@@ -6829,6 +7013,7 @@ impl SseDecode for crate::api::core::MomentSettingsView {
         let mut var_userDisplayName = <String>::sse_decode(deserializer);
         return crate::api::core::MomentSettingsView {
             model_preset: var_modelPreset,
+            image_tool: var_imageTool,
             post_prompt: var_postPrompt,
             comment_prompt: var_commentPrompt,
             reply_prompt: var_replyPrompt,
@@ -6914,6 +7099,19 @@ impl SseDecode for Option<i64> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<i64>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::core::ImageToolPresetView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::core::ImageToolPresetView>::sse_decode(
+                deserializer,
+            ));
         } else {
             return None;
         }
@@ -7720,285 +7918,297 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        53 => wire__crate__api__core__KeveraCore_list_mcp_servers_impl(
+        53 => wire__crate__api__core__KeveraCore_list_mcp_server_tools_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        54 => wire__crate__api__core__KeveraCore_list_moment_jobs_impl(
+        54 => wire__crate__api__core__KeveraCore_list_mcp_servers_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        55 => {
+        55 => wire__crate__api__core__KeveraCore_list_moment_jobs_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        56 => {
             wire__crate__api__core__KeveraCore_list_personas_impl(port, ptr, rust_vec_len, data_len)
         }
-        56 => wire__crate__api__core__KeveraCore_list_prompt_presets_impl(
+        57 => wire__crate__api__core__KeveraCore_list_prompt_presets_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        57 => wire__crate__api__core__KeveraCore_list_provider_profiles_impl(
+        58 => wire__crate__api__core__KeveraCore_list_provider_profiles_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        58 => wire__crate__api__core__KeveraCore_list_swipe_groups_impl(
+        59 => wire__crate__api__core__KeveraCore_list_swipe_groups_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        59 => {
+        60 => {
             wire__crate__api__core__KeveraCore_load_messages_impl(port, ptr, rust_vec_len, data_len)
         }
-        60 => {
+        61 => {
             wire__crate__api__core__KeveraCore_moment_feed_impl(port, ptr, rust_vec_len, data_len)
         }
-        61 => wire__crate__api__core__KeveraCore_open_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__core__KeveraCore_open_album_asset_impl(
+        62 => wire__crate__api__core__KeveraCore_open_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__core__KeveraCore_open_album_asset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        63 => wire__crate__api__core__KeveraCore_prepare_conversation_export_impl(
+        64 => wire__crate__api__core__KeveraCore_prepare_conversation_export_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        64 => wire__crate__api__core__KeveraCore_prepare_full_backup_impl(
+        65 => wire__crate__api__core__KeveraCore_prepare_full_backup_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        65 => wire__crate__api__core__KeveraCore_preview_prompt_impl(
+        66 => wire__crate__api__core__KeveraCore_preview_prompt_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        66 => wire__crate__api__core__KeveraCore_provider_summary_impl(
+        67 => wire__crate__api__core__KeveraCore_provider_summary_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        67 => wire__crate__api__core__KeveraCore_regenerate_assistant_impl(
+        68 => wire__crate__api__core__KeveraCore_regenerate_assistant_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        68 => wire__crate__api__core__KeveraCore_regenerate_moment_reaction_impl(
+        69 => wire__crate__api__core__KeveraCore_regenerate_moment_reaction_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        69 => wire__crate__api__core__KeveraCore_rename_conversation_impl(
+        70 => wire__crate__api__core__KeveraCore_rename_conversation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        70 => wire__crate__api__core__KeveraCore_reorder_custom_prompts_in_preset_impl(
+        71 => wire__crate__api__core__KeveraCore_reorder_custom_prompts_in_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        71 => wire__crate__api__core__KeveraCore_reorder_prompt_preset_layout_impl(
+        72 => wire__crate__api__core__KeveraCore_reorder_prompt_preset_layout_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        72 => wire__crate__api__core__KeveraCore_retry_generation_impl(
+        73 => wire__crate__api__core__KeveraCore_retry_generation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        73 => wire__crate__api__core__KeveraCore_retry_moment_job_impl(
+        74 => wire__crate__api__core__KeveraCore_retry_moment_job_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        74 => wire__crate__api__core__KeveraCore_scan_unmaterialized_tool_images_impl(
+        75 => wire__crate__api__core__KeveraCore_scan_unmaterialized_tool_images_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        75 => wire__crate__api__core__KeveraCore_search_impl(port, ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__core__KeveraCore_select_variant_impl(
+        76 => wire__crate__api__core__KeveraCore_search_impl(port, ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__core__KeveraCore_select_variant_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        77 => {
+        78 => {
             wire__crate__api__core__KeveraCore_send_message_impl(port, ptr, rust_vec_len, data_len)
         }
-        78 => wire__crate__api__core__KeveraCore_set_album_asset_favorite_impl(
+        79 => wire__crate__api__core__KeveraCore_set_album_asset_favorite_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        79 => wire__crate__api__core__KeveraCore_set_album_asset_hidden_impl(
+        80 => wire__crate__api__core__KeveraCore_set_album_asset_hidden_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        80 => wire__crate__api__core__KeveraCore_set_character_image_asset_id_impl(
+        81 => wire__crate__api__core__KeveraCore_set_character_image_asset_id_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        81 => wire__crate__api__core__KeveraCore_set_conversation_archived_impl(
+        82 => wire__crate__api__core__KeveraCore_set_conversation_archived_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        82 => wire__crate__api__core__KeveraCore_set_conversation_pinned_impl(
+        83 => wire__crate__api__core__KeveraCore_set_conversation_pinned_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        83 => wire__crate__api__core__KeveraCore_set_display_settings_impl(
+        84 => wire__crate__api__core__KeveraCore_set_display_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        84 => wire__crate__api__core__KeveraCore_set_moments_preset_api_key_impl(
+        85 => wire__crate__api__core__KeveraCore_set_moments_preset_api_key_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        85 => wire__crate__api__core__KeveraCore_start_moment_banter_impl(
+        86 => wire__crate__api__core__KeveraCore_start_moment_banter_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        86 => wire__crate__api__core__KeveraCore_start_moment_outreach_impl(
+        87 => wire__crate__api__core__KeveraCore_start_moment_outreach_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        87 => wire__crate__api__core__KeveraCore_test_provider_profile_impl(
+        88 => wire__crate__api__core__KeveraCore_start_moment_runner_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        88 => wire__crate__api__core__KeveraCore_toggle_layout_entry_impl(
+        89 => wire__crate__api__core__KeveraCore_test_provider_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        89 => wire__crate__api__core__KeveraCore_toggle_user_moment_like_impl(
+        90 => wire__crate__api__core__KeveraCore_toggle_layout_entry_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        90 => wire__crate__api__core__KeveraCore_truncate_conversation_after_impl(
+        91 => wire__crate__api__core__KeveraCore_toggle_user_moment_like_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        91 => wire__crate__api__core__KeveraCore_update_character_impl(
+        92 => wire__crate__api__core__KeveraCore_truncate_conversation_after_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        92 => wire__crate__api__core__KeveraCore_update_character_full_impl(
+        93 => wire__crate__api__core__KeveraCore_update_character_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        93 => wire__crate__api__core__KeveraCore_update_conversation_profile_impl(
+        94 => wire__crate__api__core__KeveraCore_update_character_full_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        94 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_impl(
+        95 => wire__crate__api__core__KeveraCore_update_conversation_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        95 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_v2_impl(
+        96 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        96 => wire__crate__api__core__KeveraCore_update_mcp_server_impl(
+        97 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_v2_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        97 => wire__crate__api__core__KeveraCore_update_moment_settings_impl(
+        98 => wire__crate__api__core__KeveraCore_update_mcp_server_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        98 => wire__crate__api__core__KeveraCore_update_persona_impl(
+        99 => wire__crate__api__core__KeveraCore_update_moment_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        99 => wire__crate__api__core__KeveraCore_update_prompt_preset_impl(
+        100 => wire__crate__api__core__KeveraCore_update_persona_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        100 => wire__crate__api__core__KeveraCore_update_provider_profile_impl(
+        101 => wire__crate__api__core__KeveraCore_update_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        101 => wire__crate__api__core__KeveraCore_use_mock_provider_impl(
+        102 => wire__crate__api__core__KeveraCore_update_provider_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        102 => {
+        103 => wire__crate__api__core__KeveraCore_use_mock_provider_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        104 => {
             wire__crate__api__core__KeveraCore_watch_moments_impl(port, ptr, rust_vec_len, data_len)
         }
-        103 => {
+        105 => {
             wire__crate__api__core__display_settings_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        104 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
+        106 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -8488,6 +8698,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core::GenerationEvent>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::ImageToolPresetView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.server_id.into_into_dart().into_dart(),
+            self.tool_name.into_into_dart().into_dart(),
+            self.arguments_json.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::ImageToolPresetView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::ImageToolPresetView>
+    for crate::api::core::ImageToolPresetView
+{
+    fn into_into_dart(self) -> crate::api::core::ImageToolPresetView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::core::LayoutEntryKindView {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -8583,6 +8815,26 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core::McpServerView>
     for crate::api::core::McpServerView
 {
     fn into_into_dart(self) -> crate::api::core::McpServerView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::McpToolView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.description.into_into_dart().into_dart(),
+            self.input_schema_json.into_into_dart().into_dart(),
+            self.suggested_arguments_json.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::core::McpToolView {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::McpToolView>
+    for crate::api::core::McpToolView
+{
+    fn into_into_dart(self) -> crate::api::core::McpToolView {
         self
     }
 }
@@ -8744,6 +8996,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::moments::domain::MomentAuthorView>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::moments::domain::MomentImageView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.asset_id.into_into_dart().into_dart(),
+            self.mime_type.into_into_dart().into_dart(),
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::moments::domain::MomentImageView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::moments::domain::MomentImageView>
+    for crate::moments::domain::MomentImageView
+{
+    fn into_into_dart(self) -> crate::moments::domain::MomentImageView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::moments::domain::MomentJobStepView {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -8808,6 +9083,7 @@ impl flutter_rust_bridge::IntoDart for crate::moments::domain::MomentPostView {
             self.created_at_ms.into_into_dart().into_dart(),
             self.body.into_into_dart().into_dart(),
             self.image_prompt.into_into_dart().into_dart(),
+            self.images.into_into_dart().into_dart(),
             self.model.into_into_dart().into_dart(),
             self.prompt_version.into_into_dart().into_dart(),
             self.likes.into_into_dart().into_dart(),
@@ -8860,6 +9136,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::MomentSettingsView {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.model_preset.into_into_dart().into_dart(),
+            self.image_tool.into_into_dart().into_dart(),
             self.post_prompt.into_into_dart().into_dart(),
             self.comment_prompt.into_into_dart().into_dart(),
             self.reply_prompt.into_into_dart().into_dart(),
@@ -9840,6 +10117,15 @@ impl SseEncode for i64 {
     }
 }
 
+impl SseEncode for crate::api::core::ImageToolPresetView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.server_id, serializer);
+        <String>::sse_encode(self.tool_name, serializer);
+        <String>::sse_encode(self.arguments_json, serializer);
+    }
+}
+
 impl SseEncode for crate::api::core::LayoutEntryKindView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9956,6 +10242,16 @@ impl SseEncode for Vec<crate::api::core::McpServerView> {
     }
 }
 
+impl SseEncode for Vec<crate::api::core::McpToolView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::core::McpToolView>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::core::MessagePartView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9982,6 +10278,16 @@ impl SseEncode for Vec<crate::moments::domain::MomentAuthorView> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::moments::domain::MomentAuthorView>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::moments::domain::MomentImageView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::moments::domain::MomentImageView>::sse_encode(item, serializer);
         }
     }
 }
@@ -10163,6 +10469,16 @@ impl SseEncode for crate::api::core::McpServerView {
     }
 }
 
+impl SseEncode for crate::api::core::McpToolView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.description, serializer);
+        <String>::sse_encode(self.input_schema_json, serializer);
+        <String>::sse_encode(self.suggested_arguments_json, serializer);
+    }
+}
+
 impl SseEncode for crate::api::core::MessagePartKindView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -10272,6 +10588,16 @@ impl SseEncode for crate::moments::domain::MomentAuthorView {
     }
 }
 
+impl SseEncode for crate::moments::domain::MomentImageView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.asset_id, serializer);
+        <String>::sse_encode(self.mime_type, serializer);
+        <u32>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.height, serializer);
+    }
+}
+
 impl SseEncode for crate::moments::domain::MomentJobStepView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -10310,6 +10636,7 @@ impl SseEncode for crate::moments::domain::MomentPostView {
         <i64>::sse_encode(self.created_at_ms, serializer);
         <String>::sse_encode(self.body, serializer);
         <Option<String>>::sse_encode(self.image_prompt, serializer);
+        <Vec<crate::moments::domain::MomentImageView>>::sse_encode(self.images, serializer);
         <Option<String>>::sse_encode(self.model, serializer);
         <String>::sse_encode(self.prompt_version, serializer);
         <Vec<crate::moments::domain::MomentAuthorView>>::sse_encode(self.likes, serializer);
@@ -10336,6 +10663,7 @@ impl SseEncode for crate::api::core::MomentSettingsView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<crate::api::core::ProviderPresetView>>::sse_encode(self.model_preset, serializer);
+        <Option<crate::api::core::ImageToolPresetView>>::sse_encode(self.image_tool, serializer);
         <String>::sse_encode(self.post_prompt, serializer);
         <String>::sse_encode(self.comment_prompt, serializer);
         <String>::sse_encode(self.reply_prompt, serializer);
@@ -10409,6 +10737,16 @@ impl SseEncode for Option<i64> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <i64>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::core::ImageToolPresetView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::core::ImageToolPresetView>::sse_encode(value, serializer);
         }
     }
 }

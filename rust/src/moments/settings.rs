@@ -12,6 +12,77 @@ pub const DEFAULT_USER_DISPLAY_NAME: &str = "我";
 pub const DEFAULT_CONCURRENCY: u32 = 2;
 pub const MIN_CONCURRENCY: u32 = 1;
 pub const MAX_CONCURRENCY: u32 = 6;
+pub const IMAGE_PROMPT_PLACEHOLDER: &str = "{{prompt}}";
+pub const IMAGE_SEED_PLACEHOLDER: &str = "{{seed}}";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageToolPreset {
+    pub server_id: String,
+    pub tool_name: String,
+    pub arguments: serde_json::Value,
+}
+
+impl ImageToolPreset {
+    pub fn validate(&self) -> Result<(), crate::error::CoreError> {
+        if self.server_id.trim().is_empty() || self.tool_name.trim().is_empty() {
+            return Err(crate::error::CoreError::invalid_input(
+                "Image server and tool are required.",
+            ));
+        }
+        if !self.arguments.is_object() {
+            return Err(crate::error::CoreError::invalid_input(
+                "Image tool arguments must be a JSON object.",
+            ));
+        }
+        fn contains_prompt(value: &serde_json::Value) -> bool {
+            match value {
+                serde_json::Value::String(value) => value.contains(IMAGE_PROMPT_PLACEHOLDER),
+                serde_json::Value::Array(values) => values.iter().any(contains_prompt),
+                serde_json::Value::Object(values) => values.values().any(contains_prompt),
+                _ => false,
+            }
+        }
+        if !contains_prompt(&self.arguments) {
+            return Err(crate::error::CoreError::invalid_input(format!(
+                "Image tool arguments must contain {IMAGE_PROMPT_PLACEHOLDER}."
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn render_arguments(&self, prompt: &str, seed: u32) -> serde_json::Value {
+        fn render(value: &serde_json::Value, prompt: &str, seed: u32) -> serde_json::Value {
+            match value {
+                serde_json::Value::String(value) if value == IMAGE_PROMPT_PLACEHOLDER => {
+                    serde_json::Value::String(prompt.to_owned())
+                }
+                serde_json::Value::String(value) if value == IMAGE_SEED_PLACEHOLDER => {
+                    serde_json::Value::Number(seed.into())
+                }
+                serde_json::Value::String(value) => serde_json::Value::String(
+                    value
+                        .replace(IMAGE_PROMPT_PLACEHOLDER, prompt)
+                        .replace(IMAGE_SEED_PLACEHOLDER, &seed.to_string()),
+                ),
+                serde_json::Value::Array(values) => serde_json::Value::Array(
+                    values
+                        .iter()
+                        .map(|value| render(value, prompt, seed))
+                        .collect(),
+                ),
+                serde_json::Value::Object(values) => serde_json::Value::Object(
+                    values
+                        .iter()
+                        .map(|(key, value)| (key.clone(), render(value, prompt, seed)))
+                        .collect(),
+                ),
+                value => value.clone(),
+            }
+        }
+
+        render(&self.arguments, prompt, seed)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -38,6 +109,8 @@ pub struct ProviderPreset {
 pub struct MomentSettings {
     #[serde(default)]
     pub model_preset: Option<ProviderPreset>,
+    #[serde(default)]
+    pub image_tool: Option<ImageToolPreset>,
     #[serde(default = "default_post_prompt")]
     pub post_prompt: String,
     #[serde(default = "default_comment_prompt")]
@@ -103,6 +176,7 @@ impl Default for MomentSettings {
     fn default() -> Self {
         Self {
             model_preset: None,
+            image_tool: None,
             post_prompt: default_post_prompt(),
             comment_prompt: default_comment_prompt(),
             reply_prompt: default_reply_prompt(),
@@ -122,6 +196,13 @@ impl MomentSettings {
         self.concurrency = self.concurrency.clamp(MIN_CONCURRENCY, MAX_CONCURRENCY);
         if self.user_display_name.trim().is_empty() {
             self.user_display_name = DEFAULT_USER_DISPLAY_NAME.to_owned();
+        }
+        if self
+            .image_tool
+            .as_ref()
+            .is_some_and(|preset| preset.validate().is_err())
+        {
+            self.image_tool = None;
         }
     }
 }

@@ -372,6 +372,16 @@ pub fn materialize_image_bytes(
     })
 }
 
+pub fn tool_attachment_relative_path(attachment: &crate::tool::ToolAttachment) -> String {
+    let extension = match attachment.mime_type.as_str() {
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        _ => "png",
+    };
+    format!("assets/{}.{extension}", attachment.attachment_id)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

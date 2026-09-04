@@ -1,8 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:kevera_next/chat/generation_presentation.dart';
-import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/moments/domain.dart';
 
@@ -52,9 +50,14 @@ class MomentRepository {
     return core.momentFeed();
   }
 
-  Future<MomentPostView> composeUserMoment(String body) async {
-    return core.composeUserMoment(body: body);
+  Future<MomentPostView> composeUserMoment(
+    String body, {
+    List<String> imagePaths = const [],
+  }) async {
+    return core.composeUserMoment(body: body, imagePaths: imagePaths);
   }
+
+  Future<AssetView?> getAsset(String assetId) => core.getAsset(id: assetId);
 
   Future<String> createPostJob({
     required String characterId,
@@ -111,9 +114,7 @@ class MomentRepository {
   }
 
   Future<List<MomentJobView>> listJobs() async {
-    final jobs = await core.listMomentJobs();
-    _syncForegroundPresentation(jobs);
-    return jobs;
+    return core.listMomentJobs();
   }
 
   Future<bool> cancelJob(String jobId) async {
@@ -135,39 +136,5 @@ class MomentRepository {
 
   Future<MomentSettingsView> updateSettings(String patchJson) async {
     return core.updateMomentSettings(patchJson: patchJson);
-  }
-
-  void setMomentsPresetApiKey(String? apiKey) {
-    core.setMomentsPresetApiKey(apiKey: apiKey);
-  }
-
-  void clearForegroundPresentation() {
-    GenerationPlatformBridge.instance.clearPresentation('moments-active');
-  }
-
-  void _syncForegroundPresentation(List<MomentJobView> jobs) {
-    final active = jobs
-        .where((j) => j.state == 'queued' || j.state == 'running')
-        .toList();
-
-    if (active.isEmpty) {
-      clearForegroundPresentation();
-      return;
-    }
-
-    final topJob = active.first;
-    GenerationPlatformBridge.instance.updatePresentation(
-      GenerationPresentation(
-        version: 1,
-        generationId: 'moments-active',
-        phase: GenerationPhase.generating,
-        title: 'Moments (朋友圈)',
-        subtitle: '${active.length} 个任务进行中',
-        detail: '${topJob.kind}: ${topJob.progressLabel}',
-        progressMode: GenerationProgressMode.indeterminate,
-        progress: null,
-        terminal: false,
-      ),
-    );
   }
 }

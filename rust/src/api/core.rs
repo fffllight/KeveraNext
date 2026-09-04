@@ -12,7 +12,7 @@ use crate::{
     moments::{
         domain::MomentPost,
         queue::MomentRunner,
-        settings::{BanterLevel, MomentSettings, ProviderPreset},
+        settings::{BanterLevel, ImageToolPreset, MomentSettings, ProviderPreset},
         storage::{load_business_setting, save_business_setting},
     },
     prompt::{
@@ -33,6 +33,87 @@ pub struct ProviderPresetView {
     pub model: String,
     pub allow_insecure_http: bool,
     pub profile_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ImageToolPresetView {
+    pub server_id: String,
+    pub tool_name: String,
+    pub arguments_json: String,
+}
+
+impl TryFrom<ImageToolPresetView> for ImageToolPreset {
+    type Error = CoreError;
+
+    fn try_from(view: ImageToolPresetView) -> Result<Self, Self::Error> {
+        let preset = Self {
+            server_id: view.server_id,
+            tool_name: view.tool_name,
+            arguments: serde_json::from_str(&view.arguments_json).map_err(|error| {
+                CoreError::invalid_input(format!("Image tool arguments are invalid JSON: {error}"))
+            })?,
+        };
+        preset.validate()?;
+        Ok(preset)
+    }
+}
+
+impl From<ImageToolPreset> for ImageToolPresetView {
+    fn from(preset: ImageToolPreset) -> Self {
+        Self {
+            server_id: preset.server_id,
+            tool_name: preset.tool_name,
+            arguments_json: preset.arguments.to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpToolView {
+    pub name: String,
+    pub description: String,
+    pub input_schema_json: String,
+    pub suggested_arguments_json: String,
+}
+
+fn suggest_image_arguments(schema: &serde_json::Value) -> serde_json::Value {
+    const PROMPT_KEYS: &[&str] = &[
+        "prompt",
+        "positive_prompt",
+        "description",
+        "text",
+        "query",
+        "input",
+    ];
+    let properties = schema
+        .get("properties")
+        .and_then(serde_json::Value::as_object);
+    let prompt_key = properties
+        .and_then(|properties| {
+            PROMPT_KEYS
+                .iter()
+                .find(|key| properties.contains_key(**key))
+                .copied()
+                .or_else(|| {
+                    schema
+                        .get("required")
+                        .and_then(serde_json::Value::as_array)
+                        .and_then(|required| {
+                            required
+                                .iter()
+                                .filter_map(serde_json::Value::as_str)
+                                .find(|key| {
+                                    properties
+                                        .get(*key)
+                                        .and_then(|value| value.get("type"))
+                                        .and_then(serde_json::Value::as_str)
+                                        == Some("string")
+                                })
+                        })
+                })
+        })
+        .unwrap_or("prompt");
+    serde_json::json!({prompt_key: crate::moments::settings::IMAGE_PROMPT_PLACEHOLDER})
 }
 
 impl From<ProviderPreset> for ProviderPresetView {
@@ -81,6 +162,7 @@ impl From<crate::storage::album::ScanReport> for ScanReportView {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MomentSettingsView {
     pub model_preset: Option<ProviderPresetView>,
+    pub image_tool: Option<ImageToolPresetView>,
     pub post_prompt: String,
     pub comment_prompt: String,
     pub reply_prompt: String,
@@ -97,6 +179,7 @@ impl From<MomentSettings> for MomentSettingsView {
     fn from(s: MomentSettings) -> Self {
         Self {
             model_preset: s.model_preset.map(Into::into),
+            image_tool: s.image_tool.map(Into::into),
             post_prompt: s.post_prompt,
             comment_prompt: s.comment_prompt,
             reply_prompt: s.reply_prompt,
@@ -566,11 +649,14 @@ impl KeveraCore {
             enable_debug_tools,
         )?);
         let moment_runner = Arc::new(MomentRunner::new(Arc::clone(&inner)));
-        moment_runner.start();
         Ok(Self {
             inner,
             moment_runner,
         })
+    }
+
+    pub fn start_moment_runner(&self) {
+        self.moment_runner.start();
     }
 
     pub fn create_conversation(&self, title: String) -> Result<ConversationView, CoreError> {
@@ -1583,6 +1669,21 @@ impl KeveraCore {
         self.inner.disconnect_mcp_server(&id).await.map(Into::into)
     }
 
+    pub fn list_mcp_server_tools(&self, id: String) -> Vec<McpToolView> {
+        self.inner
+            .tool_runtime
+            .definitions_from(&id)
+            .into_iter()
+            .map(|definition| McpToolView {
+                name: definition.name,
+                description: definition.description,
+                input_schema_json: definition.input_schema.to_string(),
+                suggested_arguments_json: suggest_image_arguments(&definition.input_schema)
+                    .to_string(),
+            })
+            .collect()
+    }
+
     pub fn preview_prompt(
         &self,
         conversation_id: String,
@@ -1804,7 +1905,19 @@ impl KeveraCore {
             revision: initial_rev,
         });
         self.inner.async_handle().spawn(async move {
-            while let Ok(event) = rx.recv().await {
+            let mut last_revision = initial_rev;
+            loop {
+                let event = match rx.recv().await {
+                    Ok(event) => event,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => MomentWatchEvent {
+                        revision: crate::moments::storage::current_revision(),
+                    },
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                };
+                if event.revision <= last_revision {
+                    continue;
+                }
+                last_revision = event.revision;
                 if sink.add(event).is_err() {
                     break;
                 }
@@ -1813,12 +1926,45 @@ impl KeveraCore {
         Ok(())
     }
 
-    pub fn compose_user_moment(&self, body: String) -> Result<MomentPostView, CoreError> {
+    pub fn compose_user_moment(
+        &self,
+        body: String,
+        image_paths: Vec<String>,
+    ) -> Result<MomentPostView, CoreError> {
         let trimmed = body.trim();
-        if trimmed.is_empty() {
-            return Err(CoreError::invalid_input("Moment body cannot be empty."));
+        if trimmed.is_empty() && image_paths.is_empty() {
+            return Err(CoreError::invalid_input(
+                "A Moment needs text or at least one image.",
+            ));
+        }
+        if image_paths.len() > 9 {
+            return Err(CoreError::invalid_input(
+                "A Moment can contain at most 9 images.",
+            ));
         }
         let now = crate::storage::now_ms()?;
+        let mut imported = Vec::with_capacity(image_paths.len());
+        for path in image_paths {
+            match self.inner.storage.asset_store().import_file(
+                &path,
+                std::path::Path::new(&path)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned()),
+                crate::asset::AssetOrigin::Upload,
+            ) {
+                Ok(asset) => imported.push(asset),
+                Err(error) => {
+                    for asset in &imported {
+                        let _ = self
+                            .inner
+                            .storage
+                            .asset_store()
+                            .delete_file(&asset.relative_path);
+                    }
+                    return Err(error);
+                }
+            }
+        }
         let post = MomentPost {
             id: uuid::Uuid::new_v4().to_string(),
             author_character_id: None,
@@ -1828,23 +1974,28 @@ impl KeveraCore {
             model: None,
             prompt_version: "moment-v1".to_owned(),
         };
+        let persist_result = (|| {
+            let conn = self.inner.storage.lock()?;
+            let tx = conn.unchecked_transaction()?;
+            crate::moments::storage::insert_post_with_assets(&tx, &post, &imported)?;
+            tx.commit()?;
+            Ok::<(), CoreError>(())
+        })();
+        if let Err(error) = persist_result {
+            for asset in &imported {
+                let _ = self
+                    .inner
+                    .storage
+                    .asset_store()
+                    .delete_file(&asset.relative_path);
+            }
+            return Err(error);
+        }
+        crate::moments::storage::bump_revision();
         let conn = self.inner.storage.lock()?;
-        crate::moments::storage::insert_post(&conn, &post)?;
         let settings = crate::moments::storage::load_settings(&conn)?;
-        Ok(MomentPostView {
-            id: post.id,
-            author: MomentAuthorView::User {
-                name: settings.user_display_name,
-            },
-            created_at_ms: post.created_at_ms,
-            body: post.body,
-            image_prompt: None,
-            model: None,
-            prompt_version: post.prompt_version,
-            likes: Vec::new(),
-            user_liked: false,
-            comments: Vec::new(),
-        })
+        crate::moments::storage::get_post_view(&conn, &post.id, &settings.user_display_name)?
+            .ok_or_else(|| CoreError::internal("new Moment was not readable after commit"))
     }
 
     pub fn create_moment_post_job(
@@ -2049,6 +2200,7 @@ impl KeveraCore {
     ) -> Result<MomentSettingsView, CoreError> {
         let conn = self.inner.storage.lock()?;
         let mut settings = crate::moments::storage::load_settings(&conn)?;
+        let mut next_preset_api_key = None;
 
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&patch_json) {
             if let Some(name) = val.get("user_display_name").and_then(|v| v.as_str()) {
@@ -2088,20 +2240,35 @@ impl KeveraCore {
             if let Some(preset_val) = val.get("model_preset") {
                 if preset_val.is_null() {
                     settings.model_preset = None;
-                    self.inner.set_moments_preset_api_key(None);
+                    next_preset_api_key = Some(None);
                 } else if let Ok(preset) =
                     serde_json::from_value::<ProviderPreset>(preset_val.clone())
                 {
-                    if !preset.api_key.is_empty() {
-                        self.inner
-                            .set_moments_preset_api_key(Some(preset.api_key.clone()));
-                    }
+                    next_preset_api_key =
+                        Some((!preset.api_key.trim().is_empty()).then(|| preset.api_key.clone()));
                     settings.model_preset = Some(preset);
+                }
+            }
+            if let Some(image_tool) = val.get("image_tool") {
+                if image_tool.is_null() {
+                    settings.image_tool = None;
+                } else {
+                    let view: ImageToolPresetView = serde_json::from_value(image_tool.clone())
+                        .map_err(|error| {
+                            CoreError::invalid_input(format!(
+                                "Image tool configuration is invalid: {error}"
+                            ))
+                        })?;
+                    settings.image_tool = Some(view.try_into()?);
                 }
             }
         }
 
         crate::moments::storage::save_settings(&conn, &settings)?;
+        drop(conn);
+        if let Some(api_key) = next_preset_api_key {
+            self.inner.set_moments_preset_api_key(api_key);
+        }
         Ok(settings.into())
     }
 
@@ -2706,6 +2873,39 @@ mod tests {
 
         let report = core.scan_unmaterialized_tool_images().unwrap();
         assert_eq!(report.materialized_images, 0);
+    }
+
+    #[test]
+    fn user_moment_imports_images_into_canonical_assets() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("source.png");
+        std::fs::write(&source, crate::asset::tests::MIN_PNG).unwrap();
+        let core = KeveraCore::open(
+            temp.path().join("data").to_string_lossy().into_owned(),
+            false,
+        )
+        .unwrap();
+
+        let post = core
+            .compose_user_moment(String::new(), vec![source.to_string_lossy().into_owned()])
+            .unwrap();
+        assert_eq!(post.images.len(), 1);
+
+        let asset = core
+            .get_asset(post.images[0].asset_id.clone())
+            .unwrap()
+            .expect("Moment image asset exists");
+        assert_eq!(asset.mime_type, "image/png");
+        assert!(std::path::Path::new(&asset.display_path).is_file());
+        let conn = core.inner.storage.lock().unwrap();
+        let origin: String = conn
+            .query_row(
+                "SELECT origin FROM assets WHERE id = ?1",
+                [post.images[0].asset_id.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(origin, "upload");
     }
 
     #[test]

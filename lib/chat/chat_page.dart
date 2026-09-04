@@ -82,6 +82,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _generating = false;
   _PendingSubmission? _pendingSubmission;
   final _presentationProjector = const GenerationPresentationProjector();
+  final Object _cancelHandlerOwner = Object();
   GenerationPresentation? _currentPresentation;
   int _projectionEpoch = 0;
   int _reloadRevision = 0;
@@ -99,11 +100,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _eventCoalescer = FrameEventCoalescer<GenerationEvent>(
       onFlush: _applyGenerationEvents,
     );
-    GenerationPlatformBridge.instance.setCancelHandler((generationId) {
-      if (_generationId == generationId) {
-        unawaited(widget.core.cancelGeneration(generationId: generationId));
-      }
-    });
+    GenerationPlatformBridge.instance.setCancelHandler(
+      owner: _cancelHandlerOwner,
+      handler: (generationId) {
+        if (_generationId == generationId) {
+          unawaited(widget.core.cancelGeneration(generationId: generationId));
+        }
+      },
+    );
     unawaited(_loadInitialConversation());
   }
 
@@ -144,7 +148,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
-    GenerationPlatformBridge.instance.setCancelHandler(null);
+    GenerationPlatformBridge.instance.setCancelHandler(
+      owner: _cancelHandlerOwner,
+    );
     final generationId = _generationId;
     if (generationId != null) {
       unawaited(widget.core.cancelGeneration(generationId: generationId));
