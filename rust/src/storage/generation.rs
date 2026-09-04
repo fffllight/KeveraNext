@@ -370,9 +370,11 @@ impl Storage {
             parts,
             error,
             None,
+            None,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn finish_generation_with_continuation(
         &self,
         generation_id: &str,
@@ -381,6 +383,7 @@ impl Storage {
         parts: &[MessagePart],
         error: Option<&CoreError>,
         continuation: Option<&ProviderContinuation>,
+        scene_state_commit: Option<(&crate::scene_state::SceneState, Option<&str>)>,
     ) -> Result<(), CoreError> {
         if status == GenerationStatus::Created || status == GenerationStatus::Generating {
             return Err(CoreError::internal(
@@ -457,6 +460,16 @@ impl Storage {
                         &all_parts,
                     )?;
                     write_provider_continuation(&transaction, assistant_message_id, continuation)?;
+                    if let Some((scene_state, parent_snap_id)) = scene_state_commit {
+                        super::scene_state::save_scene_snapshot_in_tx(
+                            &transaction,
+                            &conversation_id,
+                            parent_snap_id,
+                            assistant_message_id,
+                            scene_state,
+                            now,
+                        )?;
+                    }
                 }
                 transaction.execute(
                     "UPDATE generations
@@ -515,6 +528,16 @@ impl Storage {
                         assistant_message_id,
                         parts,
                     )?;
+                    if let Some((scene_state, parent_snap_id)) = scene_state_commit {
+                        super::scene_state::save_scene_snapshot_in_tx(
+                            &transaction,
+                            &conversation_id,
+                            parent_snap_id,
+                            assistant_message_id,
+                            scene_state,
+                            now,
+                        )?;
+                    }
                 } else {
                     super::search::delete_message_search_doc(&transaction, assistant_message_id)?;
                 }

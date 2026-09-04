@@ -722,7 +722,13 @@ fn production_core_has_no_debug_tools() {
     let directory = tempfile::tempdir().unwrap();
     let core =
         CoreInner::new_with_debug_tools(Storage::open(directory.path()).unwrap(), false).unwrap();
-    assert!(core.tool_runtime.definitions().is_empty());
+    assert!(
+        !core
+            .tool_runtime
+            .definitions()
+            .iter()
+            .any(|d| d.name == "echo")
+    );
 }
 
 #[tokio::test]
@@ -2891,6 +2897,7 @@ async fn gemini_continuation_invalidation_on_regenerate_and_edit() {
             &[MessagePart::Text { text: "A1".into() }],
             None,
             Some(&cont1),
+            None,
         )
         .unwrap();
 
@@ -2923,6 +2930,7 @@ async fn gemini_continuation_invalidation_on_regenerate_and_edit() {
             &[MessagePart::Text { text: "A2".into() }],
             None,
             Some(&cont2),
+            None,
         )
         .unwrap();
 
@@ -3016,6 +3024,7 @@ async fn provider_switch_after_mutation() {
             &[MessagePart::Text { text: "A1".into() }],
             None,
             Some(&cont),
+            None,
         )
         .unwrap();
 
@@ -4023,7 +4032,13 @@ async fn restore_replaces_mcp_sessions_and_resets_the_active_provider_runtime() 
         statuses[0].state,
         crate::mcp::McpConnectionState::Disconnected
     );
-    assert!(core.tool_runtime.definitions().is_empty());
+    assert!(
+        !core
+            .tool_runtime
+            .definitions()
+            .iter()
+            .any(|d| d.name == "echo")
+    );
     assert_eq!(core.provider_summary().unwrap().kind, ProviderKind::Mock);
 }
 
@@ -4326,5 +4341,526 @@ async fn core_open_with_mcp_servers_loads_disconnected_status() {
     assert_eq!(
         statuses[1].state,
         crate::mcp::McpConnectionState::Disconnected
+    );
+}
+
+struct SceneUpdateProvider(AtomicUsize);
+
+impl Provider for SceneUpdateProvider {
+    fn generate(&self, _request: CanonicalGenerationRequest) -> ProviderFuture {
+        let step = self.0.fetch_add(1, Ordering::SeqCst);
+        let events = if step == 0 {
+            vec![ProviderEvent::ToolCallsRequested {
+                calls: vec![crate::tool::ToolCall {
+                    id: "call-1".to_owned(),
+                    name: "update_scene_state".to_owned(),
+                    arguments: serde_json::json!({
+                        "ops": [
+                            {
+                                "op": "set",
+                                "path": "scene.location",
+                                "value": "Enchanted Forest"
+                            },
+                            {
+                                "op": "set",
+                                "path": "scene.weather",
+                                "value": "Misty"
+                            },
+                            {
+                                "op": "set",
+                                "path": "variables.danger_level",
+                                "value": 5
+                            }
+                        ]
+                    }),
+                }],
+                continuation: None,
+            }]
+        } else {
+            vec![
+                ProviderEvent::TextDelta("We have entered the forest.".to_owned()),
+                ProviderEvent::Completed {
+                    finish_reason: crate::provider::ProviderFinishReason::Stop,
+                    continuation: None,
+                },
+            ]
+        };
+        Box::pin(async move { Ok(Box::pin(futures_util::stream::iter(events)) as ProviderStream) })
+    }
+}
+
+struct CaptureSceneRequestProvider {
+    captured: Arc<Mutex<Option<(String, serde_json::Value)>>>,
+}
+
+impl Provider for CaptureSceneRequestProvider {
+    fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+        let prompt_text = request
+            .messages
+            .iter()
+            .flat_map(|message| &message.parts)
+            .filter_map(|part| match part {
+                crate::provider::CanonicalMessagePart::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let scene_schema = request
+            .tool_definitions
+            .iter()
+            .find(|definition| definition.name == "update_scene_state")
+            .map(|definition| definition.input_schema.clone())
+            .unwrap_or(serde_json::Value::Null);
+        *self.captured.lock().unwrap() = Some((prompt_text, scene_schema));
+        Box::pin(async move {
+            Ok(
+                Box::pin(futures_util::stream::iter(vec![ProviderEvent::Completed {
+                    finish_reason: crate::provider::ProviderFinishReason::Stop,
+                    continuation: None,
+                }])) as ProviderStream,
+            )
+        })
+    }
+}
+
+#[tokio::test]
+async fn next_generation_receives_the_active_snapshot_and_bound_character_id() {
+    let (_directory, core, conversation_id) = test_core();
+    let character = core
+        .storage
+        .create_character("Alice", "A test character")
+        .unwrap();
+    let conversation = core
+        .storage
+        .get_conversation(&conversation_id)
+        .unwrap()
+        .unwrap();
+    core.storage
+        .update_conversation_profile(
+            &conversation_id,
+            Some(&character.id),
+            None,
+            &conversation.prompt_preset_id,
+        )
+        .unwrap();
+
+    let (first_sender, mut first_receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        conversation_id.clone(),
+        "Start".to_owned(),
+        Arc::new(ChannelSink(first_sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut first_receiver).await;
+    let mut state = crate::scene_state::SceneState {
+        scene: crate::scene_state::EnvironmentState {
+            location: Some("Moonlit Library".to_owned()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    state.characters.insert(
+        character.id.clone(),
+        crate::scene_state::CharacterRuntimeState {
+            action: Some("reading".to_owned()),
+            ..Default::default()
+        },
+    );
+    let active_scene_snapshot = core
+        .storage
+        .get_active_scene_snapshot(&conversation_id)
+        .unwrap();
+    core.storage
+        .update_scene_state_manually(
+            &conversation_id,
+            &state,
+            active_scene_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.id.as_str()),
+            active_scene_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.revision),
+        )
+        .unwrap();
+
+    let captured = Arc::new(Mutex::new(None));
+    *core.provider.lock().unwrap() = ActiveProvider {
+        instance: Arc::new(CaptureSceneRequestProvider {
+            captured: Arc::clone(&captured),
+        }),
+        summary: ProviderSummary {
+            kind: ProviderKind::Mock,
+            base_url: None,
+            model: "capture-scene".to_owned(),
+        },
+    };
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        conversation_id,
+        "What happens next?".to_owned(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+
+    let (prompt_text, schema) = captured.lock().unwrap().clone().unwrap();
+    assert!(prompt_text.contains("Moonlit Library"));
+    assert!(prompt_text.contains("Alice"));
+    assert!(prompt_text.contains("reading"));
+    assert_eq!(
+        schema["properties"]["ops"]["items"]["properties"]["character_id"]["enum"],
+        serde_json::json!([character.id])
+    );
+}
+
+#[tokio::test]
+async fn generation_with_scene_state_tool_persists_snapshot_atomically() {
+    let (_directory, core, conversation_id) = test_core();
+    // Swap provider
+    *core.provider.lock().unwrap() = ActiveProvider {
+        instance: Arc::new(SceneUpdateProvider(AtomicUsize::new(0))),
+        summary: ProviderSummary {
+            kind: ProviderKind::Mock,
+            base_url: None,
+            model: "scene-updater".to_owned(),
+        },
+    };
+
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let _gen_id = core
+        .start_text_generation(
+            conversation_id.clone(),
+            "Look around".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+
+    loop {
+        let evt = next_event(&mut receiver).await;
+        eprintln!("EVENT: {evt:?}");
+        if matches!(evt, GenerationEvent::Completed { .. }) {
+            break;
+        }
+    }
+
+    // Verify snapshot committed to SQLite
+    let active_snap = core
+        .storage
+        .get_active_scene_snapshot(&conversation_id)
+        .unwrap()
+        .expect("active snapshot committed");
+    assert_eq!(
+        active_snap.state.scene.location.as_deref(),
+        Some("Enchanted Forest")
+    );
+    assert_eq!(active_snap.state.scene.weather.as_deref(), Some("Misty"));
+    assert_eq!(
+        active_snap.state.variables.get("danger_level"),
+        Some(&crate::scene_state::CustomVariableValue::Integer(5))
+    );
+
+    // Verify changes diff
+    let changes = core
+        .storage
+        .list_scene_state_changes(
+            &conversation_id,
+            active_snap.anchor_message_id.as_deref().unwrap(),
+        )
+        .unwrap();
+    assert!(!changes.is_empty());
+    assert!(changes.iter().any(|c| c.path == "scene.location"));
+
+    // Verify prompt inspection now includes scene state
+    let inspection = core
+        .inspect_prompt(&conversation_id, "Next action")
+        .unwrap();
+    assert!(
+        inspection
+            .iter()
+            .any(|e| matches!(e.source, crate::prompt::PromptSource::SceneState { .. }))
+    );
+}
+
+#[tokio::test]
+async fn terminal_write_failure_rolls_back_both_assistant_and_scene_snapshot() {
+    let (_directory, core, conversation_id) = test_core();
+    *core.provider.lock().unwrap() = ActiveProvider {
+        instance: Arc::new(SceneUpdateProvider(AtomicUsize::new(0))),
+        summary: ProviderSummary {
+            kind: ProviderKind::Mock,
+            base_url: None,
+            model: "scene-updater".to_owned(),
+        },
+    };
+    core.storage.fail_next_terminal_write();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let errors = Arc::new(Mutex::new(Vec::new()));
+    core.start_text_generation(
+        conversation_id.clone(),
+        "Look around".to_owned(),
+        Arc::new(SafeChannelSink {
+            events: sender,
+            errors: Arc::clone(&errors),
+        }),
+    )
+    .unwrap();
+
+    while receiver.recv().await.is_some() {}
+
+    assert_eq!(errors.lock().unwrap().len(), 1);
+    assert!(
+        core.storage
+            .get_active_scene_snapshot(&conversation_id)
+            .unwrap()
+            .is_none()
+    );
+    let messages = core.storage.load_messages(&conversation_id).unwrap();
+    assert_eq!(messages.last().unwrap().status, MessageStatus::Generating);
+    assert!(messages.last().unwrap().parts.is_empty());
+}
+
+struct CancelSceneUpdateProvider {
+    step: AtomicUsize,
+    phase2_started: Arc<tokio::sync::Notify>,
+}
+
+struct ErrorSceneUpdateProvider(AtomicUsize);
+
+impl Provider for ErrorSceneUpdateProvider {
+    fn generate(&self, _request: CanonicalGenerationRequest) -> ProviderFuture {
+        let step = self.0.fetch_add(1, Ordering::SeqCst);
+        if step == 0 {
+            Box::pin(async move {
+                Ok(Box::pin(futures_util::stream::iter(vec![
+                    ProviderEvent::ToolCallsRequested {
+                        calls: vec![crate::tool::ToolCall {
+                            id: "call-error".to_owned(),
+                            name: "update_scene_state".to_owned(),
+                            arguments: serde_json::json!({
+                                "ops": [{
+                                    "op": "set",
+                                    "path": "scene.location",
+                                    "value": "Should Not Commit"
+                                }]
+                            }),
+                        }],
+                        continuation: None,
+                    },
+                ])) as ProviderStream)
+            })
+        } else {
+            Box::pin(async move { Err(CoreError::provider("injected provider failure")) })
+        }
+    }
+}
+
+#[tokio::test]
+async fn provider_error_after_scene_tool_drops_pending_state() {
+    let (_directory, core, conversation_id) = test_core();
+    let (first_sender, mut first_receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        conversation_id.clone(),
+        "Start".to_owned(),
+        Arc::new(ChannelSink(first_sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut first_receiver).await;
+    let previous = crate::scene_state::SceneState {
+        scene: crate::scene_state::EnvironmentState {
+            location: Some("Stable Room".to_owned()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let active_scene_snapshot = core
+        .storage
+        .get_active_scene_snapshot(&conversation_id)
+        .unwrap();
+    core.storage
+        .update_scene_state_manually(
+            &conversation_id,
+            &previous,
+            active_scene_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.id.as_str()),
+            active_scene_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.revision),
+        )
+        .unwrap();
+    let previous_snapshot = core
+        .storage
+        .get_active_scene_snapshot(&conversation_id)
+        .unwrap()
+        .unwrap();
+
+    *core.provider.lock().unwrap() = ActiveProvider {
+        instance: Arc::new(ErrorSceneUpdateProvider(AtomicUsize::new(0))),
+        summary: ProviderSummary {
+            kind: ProviderKind::Mock,
+            base_url: None,
+            model: "error-scene".to_owned(),
+        },
+    };
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        conversation_id.clone(),
+        "Fail after tool".to_owned(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    loop {
+        if matches!(
+            next_event(&mut receiver).await,
+            GenerationEvent::Failed { .. }
+        ) {
+            break;
+        }
+    }
+
+    let active = core
+        .storage
+        .get_active_scene_snapshot(&conversation_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(active.id, previous_snapshot.id);
+    assert_eq!(active.state, previous);
+    let snapshot_count: i64 = core
+        .storage
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM scene_state_snapshots WHERE conversation_id = ?1",
+            [&conversation_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(snapshot_count, 1);
+}
+
+impl Provider for CancelSceneUpdateProvider {
+    fn generate(&self, _request: CanonicalGenerationRequest) -> ProviderFuture {
+        let step = self.step.fetch_add(1, Ordering::SeqCst);
+        if step == 0 {
+            let events = vec![ProviderEvent::ToolCallsRequested {
+                calls: vec![crate::tool::ToolCall {
+                    id: "call-cancel".to_owned(),
+                    name: "update_scene_state".to_owned(),
+                    arguments: serde_json::json!({
+                        "ops": [
+                            {
+                                "op": "set",
+                                "path": "scene.location",
+                                "value": "Cancelled Castle"
+                            }
+                        ]
+                    }),
+                }],
+                continuation: None,
+            }];
+            Box::pin(
+                async move { Ok(Box::pin(futures_util::stream::iter(events)) as ProviderStream) },
+            )
+        } else {
+            let notify = Arc::clone(&self.phase2_started);
+            Box::pin(async move {
+                notify.notify_waiters();
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                let events = vec![ProviderEvent::TextDelta("Halfway through...".to_owned())];
+                Ok(Box::pin(futures_util::stream::iter(events)) as ProviderStream)
+            })
+        }
+    }
+}
+
+#[tokio::test]
+async fn generation_cancellation_drops_pending_scene_state() {
+    let (_directory, core, conversation_id) = test_core();
+    let phase2_started = Arc::new(tokio::sync::Notify::new());
+    *core.provider.lock().unwrap() = ActiveProvider {
+        instance: Arc::new(CancelSceneUpdateProvider {
+            step: AtomicUsize::new(0),
+            phase2_started: Arc::clone(&phase2_started),
+        }),
+        summary: ProviderSummary {
+            kind: ProviderKind::Mock,
+            base_url: None,
+            model: "cancel-updater".to_owned(),
+        },
+    };
+
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let gen_id = core
+        .start_text_generation(
+            conversation_id.clone(),
+            "Go inside".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+
+    phase2_started.notified().await;
+
+    assert!(core.cancel_generation(&gen_id).unwrap());
+    loop {
+        if matches!(
+            next_event(&mut receiver).await,
+            GenerationEvent::Cancelled { .. }
+        ) {
+            break;
+        }
+    }
+
+    // Ensure NO scene snapshot was committed!
+    let active_snap = core
+        .storage
+        .get_active_scene_snapshot(&conversation_id)
+        .unwrap();
+    assert!(active_snap.is_none());
+}
+
+#[tokio::test]
+async fn scene_state_disabled_strips_tool_and_injection() {
+    let (_directory, core, conversation_id) = test_core();
+    // Disable scene state feature
+    let mut settings = core.storage.get_scene_state_settings().unwrap();
+    settings.enabled = false;
+    core.storage.set_scene_state_settings(&settings).unwrap();
+
+    // Verify prompt inspection does NOT include scene state
+    let inspection = core.inspect_prompt(&conversation_id, "Hello").unwrap();
+    assert!(
+        !inspection
+            .iter()
+            .any(|e| matches!(e.source, crate::prompt::PromptSource::SceneState { .. }))
+    );
+
+    let captured = Arc::new(Mutex::new(None));
+    *core.provider.lock().unwrap() = ActiveProvider {
+        instance: Arc::new(CaptureSceneRequestProvider {
+            captured: Arc::clone(&captured),
+        }),
+        summary: ProviderSummary {
+            kind: ProviderKind::Mock,
+            base_url: None,
+            model: "capture-disabled".to_owned(),
+        },
+    };
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        conversation_id.clone(),
+        "Hello".to_owned(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+
+    let (prompt, schema) = captured.lock().unwrap().clone().unwrap();
+    assert!(!prompt.contains("Current Scene State"));
+    assert_eq!(schema, serde_json::Value::Null);
+    assert!(
+        core.storage
+            .get_active_scene_snapshot(&conversation_id)
+            .unwrap()
+            .is_none()
     );
 }

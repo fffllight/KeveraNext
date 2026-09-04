@@ -15,6 +15,7 @@ import 'package:kevera_next/chat/widgets/prompt_context_quick_switch_sheet.dart'
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/rp/conversation_profile_dialog.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
+import 'package:kevera_next/scene_state/scene_state_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -89,6 +90,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   GenerationPresentation? _currentPresentation;
   int _projectionEpoch = 0;
   int _reloadRevision = 0;
+  int _sceneStateRefreshEpoch = 0;
   String? _highlightedMessageId;
   String? _selectedMessageId;
   List<ProviderProfileView> _providerProfiles = const [];
@@ -997,6 +999,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _showSceneState() async {
+    final conversation = _conversation;
+    if (conversation == null) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => SceneStatePage(
+          core: widget.core,
+          conversationId: conversation.id,
+          characterId: conversation.characterId,
+        ),
+      ),
+    );
+    if (mounted) {
+      setState(() {
+        _sceneStateRefreshEpoch++;
+      });
+    }
+  }
+
   Future<void> _showPromptPreview() async {
     final conversation = _conversation;
     if (conversation == null || _generating) {
@@ -1356,6 +1380,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ),
             onSelected: (value) {
               switch (value) {
+                case 'scene_state':
+                  unawaited(_showSceneState());
                 case 'prompt_preview':
                   unawaited(_showPromptPreview());
                 case 'settings':
@@ -1365,6 +1391,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               }
             },
             itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'scene_state',
+                child: Row(
+                  children: [
+                    Icon(Icons.wb_twilight_outlined, size: 20),
+                    SizedBox(width: 12),
+                    Expanded(child: Text('Scene State')),
+                  ],
+                ),
+              ),
               PopupMenuItem(
                 value: 'prompt_preview',
                 child: Row(
@@ -1440,6 +1476,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     characterName: _characterName,
                     characterAssetId: _characterAssetId,
                     tokenUsageText: _tokenUsageText(),
+                    sceneStateRefreshEpoch: _sceneStateRefreshEpoch,
                     onQuote: _quoteMessage,
                     onEdit: _startEditing,
                     onRegenerate: _regenerateAssistant,

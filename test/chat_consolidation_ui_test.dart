@@ -66,13 +66,14 @@ class FakeConsolidationCore implements KeveraCore {
   Future<PromptInspectionView> previewPrompt({
     required String conversationId,
     String? currentUserInput,
-  }) async => const PromptInspectionView(
+  }) async => PromptInspectionView(
     entries: [
       PromptInspectionEntryView(
         role: PromptMessageRoleView.system,
         source: 'character',
         sourceName: 'Aria the Bard',
         content: 'You are Aria, a friendly assistant.',
+        estimatedTokens: BigInt.from(9),
       ),
     ],
   );
@@ -136,6 +137,7 @@ void main() {
         await tester.tap(conversationOptions);
         await tester.pumpAndSettle();
 
+        expect(find.text('Scene State'), findsOneWidget);
         expect(find.text('Prompt Preview'), findsOneWidget);
         expect(find.text('Conversation Settings'), findsOneWidget);
         expect(find.text('Export Conversation'), findsOneWidget);

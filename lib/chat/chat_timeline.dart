@@ -31,6 +31,7 @@ class ChatTimeline extends StatelessWidget {
     this.highlightedMessageId,
     this.selectedMessageId,
     this.onSelectMessage,
+    this.sceneStateRefreshEpoch = 0,
     super.key,
   });
 
@@ -59,6 +60,7 @@ class ChatTimeline extends StatelessWidget {
   final ValueChanged<MessageView>? onContinue;
   final Map<String, SwipeVariantInfo> variantInfoByMessage;
   final ValueChanged<String>? onSelectVariant;
+  final int sceneStateRefreshEpoch;
 
   int? _findLastAssistantIndex() {
     for (int i = messages.length - 1; i >= 0; i--) {
@@ -121,6 +123,7 @@ class ChatTimeline extends StatelessWidget {
           tokenUsageText: (isLastAssistant || message.id == liveAssistantId)
               ? tokenUsageText
               : null,
+          sceneStateRefreshEpoch: sceneStateRefreshEpoch,
           onEdit: message.role == MessageRoleView.user
               ? () => onEdit(message)
               : null,

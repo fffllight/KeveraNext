@@ -8,6 +8,7 @@ pub mod message;
 pub mod mutation;
 pub mod prompt_library;
 pub mod provider_profiles;
+pub mod scene_state;
 pub mod schema;
 pub mod search;
 pub mod tool;

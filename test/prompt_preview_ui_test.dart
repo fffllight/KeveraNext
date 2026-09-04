@@ -7,35 +7,39 @@ void main() {
   testWidgets(
     'PromptPreviewEntriesView renders history truncation banner in place',
     (tester) async {
-      const entries = [
+      final entries = [
         PromptInspectionEntryView(
           role: PromptMessageRoleView.system,
           source: 'system',
           sourceName: null,
           content: 'You are a helpful assistant.',
+          estimatedTokens: BigInt.from(7),
         ),
         PromptInspectionEntryView(
           role: PromptMessageRoleView.system,
           source: 'history_truncation',
           sourceName: '2',
           content: '已截断 2 条最旧历史消息（估算 96 tokens）',
+          estimatedTokens: BigInt.from(24),
         ),
         PromptInspectionEntryView(
           role: PromptMessageRoleView.user,
           source: 'conversation',
           sourceName: 'msg-3',
           content: 'latest kept message',
+          estimatedTokens: BigInt.from(5),
         ),
         PromptInspectionEntryView(
           role: PromptMessageRoleView.user,
           source: 'current_user',
           sourceName: null,
           content: 'current draft',
+          estimatedTokens: BigInt.from(4),
         ),
       ];
 
       await tester.pumpWidget(
-        const MaterialApp(
+        MaterialApp(
           home: Scaffold(body: PromptPreviewEntriesView(entries: entries)),
         ),
       );
@@ -52,6 +56,7 @@ void main() {
       expect(find.text('You are a helpful assistant.'), findsOneWidget);
       expect(find.text('latest kept message'), findsOneWidget);
       expect(find.text('current draft'), findsOneWidget);
+      expect(find.text('~7 tokens'), findsOneWidget);
     },
   );
 }

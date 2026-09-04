@@ -85,6 +85,7 @@ class PromptPreviewEntriesView extends StatelessWidget {
                 children: [
                   Chip(label: Text(_roleLabel(entry.role))),
                   Chip(label: Text(_sourceLabel(entry))),
+                  Chip(label: Text('~${entry.estimatedTokens} tokens')),
                 ],
               ),
               SizedBox(height: tokens.spacing.sm),
@@ -140,6 +141,7 @@ class PromptPreviewEntriesView extends StatelessWidget {
       'character' => 'Character',
       'persona' => 'Persona',
       'scenario' => 'Scenario',
+      'scene_state' => 'Scene State',
       'custom' => 'Custom prompt',
       'example_dialogue' => 'Example dialogue',
       'conversation' => 'Conversation',

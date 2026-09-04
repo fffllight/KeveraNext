@@ -83,7 +83,24 @@ pub fn init_database(connection: &mut Connection) -> Result<(), CoreError> {
                result_json TEXT,
                created_at_ms INTEGER NOT NULL,
                completed_at_ms INTEGER
-             );",
+             );
+             CREATE TABLE IF NOT EXISTS scene_state_snapshots (
+               id TEXT PRIMARY KEY,
+               conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+               parent_snapshot_id TEXT REFERENCES scene_state_snapshots(id) ON DELETE SET NULL,
+               anchor_message_id TEXT REFERENCES messages(id) ON DELETE CASCADE,
+               revision INTEGER NOT NULL DEFAULT 1,
+               state_json TEXT NOT NULL,
+               created_at_ms INTEGER NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_scene_snapshots_conv
+               ON scene_state_snapshots(conversation_id, created_at_ms ASC);
+             CREATE UNIQUE INDEX IF NOT EXISTS idx_scene_snapshots_anchor
+               ON scene_state_snapshots(conversation_id, anchor_message_id)
+               WHERE anchor_message_id IS NOT NULL;
+             CREATE UNIQUE INDEX IF NOT EXISTS idx_scene_snapshots_root
+               ON scene_state_snapshots(conversation_id)
+               WHERE anchor_message_id IS NULL;",
     )?;
 
     migrate_schema(connection)?;
@@ -763,7 +780,24 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
             position INTEGER NOT NULL DEFAULT 0,
             created_at_ms INTEGER NOT NULL,
             updated_at_ms INTEGER NOT NULL
-          );",
+          );
+          CREATE TABLE IF NOT EXISTS scene_state_snapshots (
+            id TEXT PRIMARY KEY,
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            parent_snapshot_id TEXT REFERENCES scene_state_snapshots(id) ON DELETE SET NULL,
+            anchor_message_id TEXT REFERENCES messages(id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL DEFAULT 1,
+            state_json TEXT NOT NULL,
+            created_at_ms INTEGER NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_scene_snapshots_conv
+            ON scene_state_snapshots(conversation_id, created_at_ms ASC);
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_scene_snapshots_anchor
+            ON scene_state_snapshots(conversation_id, anchor_message_id)
+            WHERE anchor_message_id IS NOT NULL;
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_scene_snapshots_root
+            ON scene_state_snapshots(conversation_id)
+            WHERE anchor_message_id IS NULL;",
     )?;
 
     // Phase 20: canonical managed-image references for Moments.

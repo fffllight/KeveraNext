@@ -11,9 +11,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'core.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `message_to_view`, `suggest_image_arguments`, `text`, `validate_provider_profile_base_url`
+// These functions are ignored because they are not marked as `pub`: `message_to_view`, `moment_queue_context`, `suggest_image_arguments`, `text`, `validate_moment_provider_preset`, `validate_provider_profile_base_url`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `try_from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `try_from`, `try_from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
@@ -168,6 +168,10 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String destPath,
   });
 
+  Future<SceneStateSnapshotView?> getActiveSceneSnapshot({
+    required String conversationId,
+  });
+
   Future<AssetView?> getAsset({required String id});
 
   Future<CharacterView?> getCharacter({required String id});
@@ -179,6 +183,10 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<PersonaView?> getPersona({required String id});
 
   Future<PromptPresetView?> getPromptPreset({required String id});
+
+  Future<SceneStateView> getSceneState({required String conversationId});
+
+  Future<SceneStateSettingsView> getSceneStateSettings();
 
   /// Phase 17 impersonate: streams a draft of the user's next message
   /// (events carry no message id; the draft is a composer-side artifact and
@@ -221,6 +229,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<List<PromptPresetSummaryView>> listPromptPresets();
 
   Future<List<ProviderProfileView>> listProviderProfiles();
+
+  Future<List<SceneStateChangeView>> listSceneStateChanges({
+    required String conversationId,
+    required String messageId,
+  });
 
   /// Phase 17: lists every swipe group of the conversation (all variants,
   /// visible and archived) so the UI can render variant navigation.
@@ -327,6 +340,18 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> setMomentsPresetApiKey({String? apiKey});
 
+  Future<SceneStateSnapshotView> setSceneStateFieldLock({
+    required String conversationId,
+    required String path,
+    required bool locked,
+    String? expectedSnapshotId,
+    PlatformInt64? expectedRevision,
+  });
+
+  Future<void> setSceneStateSettings({
+    required SceneStateSettingsView settings,
+  });
+
   Future<String> startMomentBanter({required String momentId});
 
   Future<String> startMomentOutreach({
@@ -419,9 +444,54 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required ProviderProfileInput input,
   });
 
+  Future<SceneStateSnapshotView> updateSceneStateManually({
+    required String conversationId,
+    required SceneStateInput input,
+    String? expectedSnapshotId,
+    PlatformInt64? expectedRevision,
+  });
+
   Future<ProviderSummaryView> useMockProvider();
 
   Stream<MomentWatchEvent> watchMoments();
+}
+
+class AffectStateView {
+  final int valence;
+  final int arousal;
+  final int stress;
+  final int control;
+  final int openness;
+
+  const AffectStateView({
+    required this.valence,
+    required this.arousal,
+    required this.stress,
+    required this.control,
+    required this.openness,
+  });
+
+  static Future<AffectStateView> default_() =>
+      RustLib.instance.api.crateApiCoreAffectStateViewDefault();
+
+  @override
+  int get hashCode =>
+      valence.hashCode ^
+      arousal.hashCode ^
+      stress.hashCode ^
+      control.hashCode ^
+      openness.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AffectStateView &&
+          runtimeType == other.runtimeType &&
+          valence == other.valence &&
+          arousal == other.arousal &&
+          stress == other.stress &&
+          control == other.control &&
+          openness == other.openness;
 }
 
 class AlbumBucketView {
@@ -547,6 +617,65 @@ class AssetView {
           width == other.width &&
           height == other.height &&
           displayPath == other.displayPath;
+}
+
+class CharacterRuntimeStateView {
+  final String characterId;
+  final bool present;
+  final String? location;
+  final String? outfit;
+  final String? pose;
+  final String? action;
+  final String? expression;
+  final String? physicalState;
+  final String? mentalContext;
+  final List<String> heldItems;
+  final AffectStateView affect;
+
+  const CharacterRuntimeStateView({
+    required this.characterId,
+    required this.present,
+    this.location,
+    this.outfit,
+    this.pose,
+    this.action,
+    this.expression,
+    this.physicalState,
+    this.mentalContext,
+    required this.heldItems,
+    required this.affect,
+  });
+
+  @override
+  int get hashCode =>
+      characterId.hashCode ^
+      present.hashCode ^
+      location.hashCode ^
+      outfit.hashCode ^
+      pose.hashCode ^
+      action.hashCode ^
+      expression.hashCode ^
+      physicalState.hashCode ^
+      mentalContext.hashCode ^
+      heldItems.hashCode ^
+      affect.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CharacterRuntimeStateView &&
+          runtimeType == other.runtimeType &&
+          characterId == other.characterId &&
+          present == other.present &&
+          location == other.location &&
+          outfit == other.outfit &&
+          pose == other.pose &&
+          action == other.action &&
+          expression == other.expression &&
+          physicalState == other.physicalState &&
+          mentalContext == other.mentalContext &&
+          heldItems == other.heldItems &&
+          affect == other.affect;
 }
 
 class CharacterView {
@@ -769,6 +898,45 @@ class CustomPromptModuleView {
           triggers == other.triggers;
 }
 
+class CustomVariableView {
+  final String key;
+  final String typeName;
+  final String? stringValue;
+  final double? numberValue;
+  final PlatformInt64? integerValue;
+  final bool? boolValue;
+
+  const CustomVariableView({
+    required this.key,
+    required this.typeName,
+    this.stringValue,
+    this.numberValue,
+    this.integerValue,
+    this.boolValue,
+  });
+
+  @override
+  int get hashCode =>
+      key.hashCode ^
+      typeName.hashCode ^
+      stringValue.hashCode ^
+      numberValue.hashCode ^
+      integerValue.hashCode ^
+      boolValue.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CustomVariableView &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          typeName == other.typeName &&
+          stringValue == other.stringValue &&
+          numberValue == other.numberValue &&
+          integerValue == other.integerValue &&
+          boolValue == other.boolValue;
+}
+
 class DisplaySettings {
   /// "system" | "light" | "dark"
   final String themeMode;
@@ -814,6 +982,37 @@ class DisplaySettings {
           autoCollapseCodeBlock == other.autoCollapseCodeBlock &&
           autoCollapseCodeBlockLines == other.autoCollapseCodeBlockLines &&
           codeBlockWrap == other.codeBlockWrap;
+}
+
+class EnvironmentStateView {
+  final String? location;
+  final String? time;
+  final String? weather;
+  final String? situation;
+
+  const EnvironmentStateView({
+    this.location,
+    this.time,
+    this.weather,
+    this.situation,
+  });
+
+  static Future<EnvironmentStateView> default_() =>
+      RustLib.instance.api.crateApiCoreEnvironmentStateViewDefault();
+
+  @override
+  int get hashCode =>
+      location.hashCode ^ time.hashCode ^ weather.hashCode ^ situation.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EnvironmentStateView &&
+          runtimeType == other.runtimeType &&
+          location == other.location &&
+          time == other.time &&
+          weather == other.weather &&
+          situation == other.situation;
 }
 
 enum ExampleDialogueRoleView { user, assistant }
@@ -1324,17 +1523,23 @@ class PromptInspectionEntryView {
   final String source;
   final String? sourceName;
   final String content;
+  final BigInt estimatedTokens;
 
   const PromptInspectionEntryView({
     required this.role,
     required this.source,
     this.sourceName,
     required this.content,
+    required this.estimatedTokens,
   });
 
   @override
   int get hashCode =>
-      role.hashCode ^ source.hashCode ^ sourceName.hashCode ^ content.hashCode;
+      role.hashCode ^
+      source.hashCode ^
+      sourceName.hashCode ^
+      content.hashCode ^
+      estimatedTokens.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1344,7 +1549,8 @@ class PromptInspectionEntryView {
           role == other.role &&
           source == other.source &&
           sourceName == other.sourceName &&
-          content == other.content;
+          content == other.content &&
+          estimatedTokens == other.estimatedTokens;
 }
 
 class PromptInspectionView {
@@ -1750,6 +1956,176 @@ class ScanReportView {
           scannedMessages == other.scannedMessages &&
           materializedImages == other.materializedImages &&
           failedImages == other.failedImages;
+}
+
+class SceneStateChangeView {
+  final String path;
+  final String label;
+  final String oldValue;
+  final String newValue;
+
+  const SceneStateChangeView({
+    required this.path,
+    required this.label,
+    required this.oldValue,
+    required this.newValue,
+  });
+
+  @override
+  int get hashCode =>
+      path.hashCode ^ label.hashCode ^ oldValue.hashCode ^ newValue.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SceneStateChangeView &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          label == other.label &&
+          oldValue == other.oldValue &&
+          newValue == other.newValue;
+}
+
+class SceneStateInput {
+  final EnvironmentStateView scene;
+  final List<CharacterRuntimeStateView> characters;
+  final List<CustomVariableView> variables;
+  final List<String> lockedFields;
+
+  const SceneStateInput({
+    required this.scene,
+    required this.characters,
+    required this.variables,
+    required this.lockedFields,
+  });
+
+  static Future<SceneStateInput> default_() =>
+      RustLib.instance.api.crateApiCoreSceneStateInputDefault();
+
+  @override
+  int get hashCode =>
+      scene.hashCode ^
+      characters.hashCode ^
+      variables.hashCode ^
+      lockedFields.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SceneStateInput &&
+          runtimeType == other.runtimeType &&
+          scene == other.scene &&
+          characters == other.characters &&
+          variables == other.variables &&
+          lockedFields == other.lockedFields;
+}
+
+class SceneStateSettingsView {
+  final bool enabled;
+  final bool allowModelUpdates;
+  final bool injectIntoPrompt;
+  final bool showStateChanges;
+
+  const SceneStateSettingsView({
+    required this.enabled,
+    required this.allowModelUpdates,
+    required this.injectIntoPrompt,
+    required this.showStateChanges,
+  });
+
+  @override
+  int get hashCode =>
+      enabled.hashCode ^
+      allowModelUpdates.hashCode ^
+      injectIntoPrompt.hashCode ^
+      showStateChanges.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SceneStateSettingsView &&
+          runtimeType == other.runtimeType &&
+          enabled == other.enabled &&
+          allowModelUpdates == other.allowModelUpdates &&
+          injectIntoPrompt == other.injectIntoPrompt &&
+          showStateChanges == other.showStateChanges;
+}
+
+class SceneStateSnapshotView {
+  final String id;
+  final String conversationId;
+  final String? parentSnapshotId;
+  final String? anchorMessageId;
+  final PlatformInt64 revision;
+  final SceneStateView state;
+  final PlatformInt64 createdAtMs;
+
+  const SceneStateSnapshotView({
+    required this.id,
+    required this.conversationId,
+    this.parentSnapshotId,
+    this.anchorMessageId,
+    required this.revision,
+    required this.state,
+    required this.createdAtMs,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      conversationId.hashCode ^
+      parentSnapshotId.hashCode ^
+      anchorMessageId.hashCode ^
+      revision.hashCode ^
+      state.hashCode ^
+      createdAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SceneStateSnapshotView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          conversationId == other.conversationId &&
+          parentSnapshotId == other.parentSnapshotId &&
+          anchorMessageId == other.anchorMessageId &&
+          revision == other.revision &&
+          state == other.state &&
+          createdAtMs == other.createdAtMs;
+}
+
+class SceneStateView {
+  final EnvironmentStateView scene;
+  final List<CharacterRuntimeStateView> characters;
+  final List<CustomVariableView> variables;
+  final List<String> lockedFields;
+
+  const SceneStateView({
+    required this.scene,
+    required this.characters,
+    required this.variables,
+    required this.lockedFields,
+  });
+
+  static Future<SceneStateView> default_() =>
+      RustLib.instance.api.crateApiCoreSceneStateViewDefault();
+
+  @override
+  int get hashCode =>
+      scene.hashCode ^
+      characters.hashCode ^
+      variables.hashCode ^
+      lockedFields.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SceneStateView &&
+          runtimeType == other.runtimeType &&
+          scene == other.scene &&
+          characters == other.characters &&
+          variables == other.variables &&
+          lockedFields == other.lockedFields;
 }
 
 enum SearchResultSourceView {

@@ -20,9 +20,15 @@ pub(super) const MAX_TOOL_ITERATIONS: usize = 8;
 
 pub(super) struct SessionContext {
     pub(super) generation_id: String,
+    pub(super) conversation_id: String,
     pub(super) assistant_message_id: String,
     pub(super) provider_name: String,
     pub(super) provider_model: String,
+    pub(super) base_scene_state: crate::scene_state::SceneState,
+    pub(super) parent_snapshot_id: Option<String>,
+    pub(super) allowed_character_ids: Vec<String>,
+    pub(super) scene_state_tool: Option<Arc<crate::scene_state::UpdateSceneStateTool>>,
+    pub(super) scene_state_enabled: bool,
 }
 
 #[derive(Debug)]
@@ -42,14 +48,33 @@ pub(super) async fn run_session(
 ) -> SessionExit {
     let SessionContext {
         generation_id,
+        conversation_id,
         assistant_message_id,
         provider_name,
         provider_model,
+        base_scene_state,
+        parent_snapshot_id,
+        allowed_character_ids,
+        scene_state_tool,
+        scene_state_enabled,
     } = context;
     sink.add(GenerationEvent::Started {
         generation_id: generation_id.clone(),
         assistant_message_id: assistant_message_id.clone(),
     });
+    let pending_scene_state = Arc::new(std::sync::Mutex::new(base_scene_state.clone()));
+    let _scene_guard = if scene_state_enabled {
+        scene_state_tool.as_ref().map(|tool| {
+            tool.bind_session(
+                generation_id.clone(),
+                conversation_id.clone(),
+                allowed_character_ids,
+                Arc::clone(&pending_scene_state),
+            )
+        })
+    } else {
+        None
+    };
     let response_prefix = request
         .messages
         .iter()
@@ -332,6 +357,16 @@ pub(super) async fn run_session(
                         schema_version: continuation.schema_version,
                         payload: continuation.payload,
                     });
+                    let scene_state_commit = if scene_state_enabled {
+                        let final_state = pending_scene_state
+                            .lock()
+                            .ok()
+                            .map(|s| s.clone())
+                            .unwrap_or_else(|| base_scene_state.clone());
+                        Some((final_state, parent_snapshot_id.clone()))
+                    } else {
+                        None
+                    };
                     match storage.finish_generation_with_continuation(
                         &generation_id,
                         &assistant_message_id,
@@ -339,6 +374,9 @@ pub(super) async fn run_session(
                         &parts,
                         None,
                         continuation.as_ref(),
+                        scene_state_commit
+                            .as_ref()
+                            .map(|(state, parent_id)| (state, parent_id.as_deref())),
                     ) {
                         Ok(()) => {
                             sink.add(GenerationEvent::Completed {

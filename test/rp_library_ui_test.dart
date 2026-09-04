@@ -170,27 +170,31 @@ void main() {
       tester,
     ) async {
       final entries = [
-        const PromptInspectionEntryView(
+        PromptInspectionEntryView(
           role: PromptMessageRoleView.system,
           source: 'system',
           content: 'You are helpful assistant.',
+          estimatedTokens: BigInt.from(7),
         ),
-        const PromptInspectionEntryView(
+        PromptInspectionEntryView(
           role: PromptMessageRoleView.system,
           source: 'character',
           sourceName: 'Sherlock',
           content: 'Character: Sherlock Holmes.',
+          estimatedTokens: BigInt.from(7),
         ),
-        const PromptInspectionEntryView(
+        PromptInspectionEntryView(
           role: PromptMessageRoleView.system,
           source: 'persona',
           sourceName: 'Watson',
           content: 'User: Dr. John Watson.',
+          estimatedTokens: BigInt.from(6),
         ),
-        const PromptInspectionEntryView(
+        PromptInspectionEntryView(
           role: PromptMessageRoleView.user,
           source: 'current_user',
           content: 'What is the case?',
+          estimatedTokens: BigInt.from(5),
         ),
       ];
 
