@@ -4,7 +4,8 @@ Kevera Next is a from-scratch Android LLM chat/RP app for HyperOS 4 and
 Android 17. It intentionally does not migrate or translate the legacy Kevera
 backend.
 
-The current Phase 9A slice is deliberately narrow:
+The latest numbered delivery is Phase 24, and the app keeps one deliberately
+narrow runtime path:
 
 ```text
 Flutter chat UI + Photo Picker
@@ -127,20 +128,21 @@ and [thinking guide](https://ai.google.dev/gemini-api/docs/thinking).
 
 ## MCP
 
-The MCP settings dialog configures one user-selected `http://` or `https://`
-Streamable HTTP endpoint, such as `http://10.0.2.2:8000/mcp` from the Android
-emulator. Connect completes only after the official `rmcp` client establishes
-its lifecycle and retrieves every `tools/list` page. Disconnect removes only
-the remote tool snapshot; existing conversations and ToolRun history remain.
+The MCP settings pages configure multiple independently managed `http://` or
+`https://` Streamable HTTP endpoints, such as `http://10.0.2.2:8000/mcp` from
+the Android emulator. Each connection completes only after the official `rmcp`
+client establishes its lifecycle and retrieves every `tools/list` page. A
+server failure is isolated from healthy servers; disconnecting removes only
+that server's tool snapshot while conversation and ToolRun history remain.
 
 Kevera prefers MCP `2026-07-28` discovery and uses the SDK's automatic fallback
 to the `2025-11-25` initialize lifecycle. MCP is a ToolRuntime backend, not a
 Provider feature: OpenAI-compatible and Gemini receive the same canonical tool
 definitions and neither adapter knows the tools came from MCP.
 
-This first slice has no OAuth, multiple servers, stdio, resources, prompts,
-sampling, elicitation/MRTR fulfillment, tasks, subscriptions, automatic
-reconnection, or raw image/audio/resource result projection. Cancellation
+The current implementation has no OAuth, stdio, resources, prompts, sampling,
+elicitation/MRTR fulfillment, tasks, subscriptions, automatic reconnection, or
+raw audio/resource result projection. Cancellation
 stops Kevera waiting, sends the SDK request-cancellation signal, and suppresses
 late Provider continuation; a remote server may still complete side effects if
 it does not honor cancellation.
@@ -150,7 +152,7 @@ it does not honor cancellation.
 Configure provider profiles in Settings > Provider Profiles:
 
 ```text
-Protocol:  OpenAI-compatible chat completions
+Protocol:  OpenAI-compatible chat completions or Responses API
 API root:  Custom endpoint (e.g. https://api.openai.com/v1)
 API key:   Android secure storage (entered per provider profile)
 Model:     User-specified model identifier

@@ -11,6 +11,10 @@
 > "pixel buffer used directly"而是必然 Jimp 重编码；JSON 导出信封并非恒为
 > v2）已被修正后吸收。两份审计仅存的设计判断分歧（round-trip 策略 A/B）
 > 在 §21 显式标注，决策权归 Phase 14 kickoff。
+>
+> **Roadmap note (2026-09-04):** §22–§23 中的 Phase 15/16 编号是实施前的历史提案。
+> 实际 Phase 15 用于 Prompt Engine V2，Phase 16 用于 Liquid Glass UI；World Book
+> 仍是未编号的延期项，不属于 Phase 16。
 
 ---
 
@@ -611,7 +615,7 @@ Phase 14 落地后与 ST 行为的实测差异（测试证据：
 | `data:` URI 资产 | spec 允许；ST core 不消费 | 限制长度与 mime；不当 vision 输入 |
 | 畸形 PNG chunk / 重复 chunk | `read()` 取第一个 `ccv3`（findIndex），`write()` 先删后写 | 解析器严格校验 CRC 与 chunk 顺序；取首个有效 chunk |
 | 重复 archive 路径 | zip 解析依赖条目顺序 | 拒绝重复路径或取首个并告警 |
-| regex 内容（WI keys、regex 扩展） | ST WI keys 恒为 regex（`use_regex: true`）——ReDoS 面 | Phase 16 若实现 WB：限制正则复杂度/超时，或先按字面量匹配 |
+| regex 内容（WI keys、regex 扩展） | ST WI keys 恒为 regex（`use_regex: true`）——ReDoS 面 | 未来实现 WB 时：限制正则复杂度/超时，或先按字面量匹配 |
 | HTML/Markdown creator notes | ST 编辑面板渲染文本 | Flutter 侧纯文本/安全 markdown，禁 raw HTML |
 | extension script-like payload | ST 卡内 extension 是**数据**，扩展代码来自独立安装的扩展 repo，不从卡执行 | Kevera 原则：**preserve inert，永不自动执行** |
 
@@ -670,7 +674,7 @@ Must not auto-map。
 | `data.source` | ✘（opaque 保存） | **No current representation** | 规范禁止编辑；round-trip 保留 |
 | `creation_date/modification_date` | `created_at_ms/updated_at_ms` | **Reasonable** | 秒→ms 换算；语义近似 |
 | `data.extensions` | ✘（opaque 保存） | **No current representation** | depth_prompt 等 known 键将来 typed adapter |
-| `data.character_book` | ✘ | **No current representation** | **Phase 16**，禁止塞 Custom Module |
+| `data.character_book` | ✘ | **No current representation** | **Deferred / unassigned**，禁止塞 Custom Module |
 | `data.assets` | Asset domain（无绑定语义） | **Partial** | 仅头像类可复用 AssetStore；精灵/背景/UI 图标缺消费端（§20-C） |
 | `data.nickname` | ✘ | **No current representation** | 不映射；保留 |
 
@@ -745,7 +749,7 @@ B 的双状态复杂度可接受，因为 Phase 14 可编辑面极小（name 等
 遵循 minimum sufficient 原则，丢弃外部扩展元数据可避免双状态同步隐患，
 且功能字段（prompt/对话）不受影响。本审计维持 B 的判断依据是：
 （a）任务书给定的用户故事本身就是 import→edit→export 全链路；
-（b）Phase 16 World Book 需要 `character_book` 在 Phase 14 导入期就保留，
+（b）后续 World Book 实现需要 `character_book` 在 Phase 14 导入期就保留，
 否则用户届时须重新导卡；（c）ST 自身即采用 B 模型（整卡 JSON 原样
 存储），merge 语义已被生态验证。**若最终选 A，必须**：导入时明确告知
 用户未知字段将被丢弃、检测到 `character_book`/大体积 extensions 时
@@ -787,8 +791,8 @@ B 的双状态复杂度可接受，因为 Phase 14 可编辑面极小（name 等
    验收 harness 先行亦成立，代价是 RP 闭环多等一个大阶段——已评估，
    维持卡先行。
 
-World Book 相应顺延为 **Phase 16**（§23 原文按任务书称 "Phase 15
-candidate"，编号顺延，内容不变）。
+World Book 在该历史路线中曾被顺延为 “Phase 16”；该编号已被实际的
+Liquid Glass UI 里程碑占用。World Book 现保持未编号延期，不再自动顺延。
 
 ### 22.1 Phase 14 Must / Should / Defer
 
@@ -809,7 +813,7 @@ candidate"，编号顺延，内容不变）。
   - `first_mes/alternate_greetings` domain 扩展（若 A 的 greeting
     路线被批准）
   - `mes_example` 解析器（`<START>` 块 → `ExampleDialogueTurn`）
-- **C. Defer（→ Phase 16 World Book，编号按 §22.0 顺延）**
+- **C. Defer（→ World Book，未编号）**
   - `character_book` 完整支持（含 ST 双向转换语义、`use_regex`、
     position 0/1 与 extensions 溢出字段、decorator 保留）
   - lorebook_v3 独立文件
@@ -845,9 +849,9 @@ input, not Kevera's internal domain model。
 
 ---
 
-## 23. Deferred World Book Scope（Phase 16，编号按 §22.0 顺延）
+## 23. Deferred World Book Scope（未编号）
 
-Phase 16 输入要点（本报告已备齐资料）：
+后续 World Book 阶段的输入要点（本报告已备齐资料）：
 
 - 采纳 CCv3 Lorebook schema 为 wire format；内部模型需覆盖 ST 8 种
   position + 概率/sticky/cooldown/递归/预算（ST 条目模板
@@ -877,9 +881,9 @@ Phase 16 输入要点（本报告已备齐资料）：
 - **D. Recommended Phase 14**：§22 的 Must 集（JSON/PNG 双向 + raw
   payload 保留 + 最小字段摄取 + 可选 greeting domain 扩展），
   CHARX 导入为 Should，其余延后。
-- **D+. Roadmap（2026-09-03 批准）**：Phase 15 = marker 排序系统
+- **D+. Historical roadmap（2026-09-03 批准，编号已于 2026-09-04 失效）**：Phase 15 = marker 排序系统
   （设计输入=卡字段需求 §9/§10，验收 harness=ST 预设导入，同阶段点亮
-  卡高级字段）；Phase 16 = World Book（§23）。
+  卡高级字段）；World Book 现为未编号延期项（§23）。
 - **E. Deferred until World Book**：`character_book`、lorebook_v3、
   WI 激活引擎、regex key 语义。
 - **F. Never auto-execute**：一切 extension 数据（regex 脚本、TavernHelper
@@ -913,7 +917,7 @@ Phase 16 输入要点（本报告已备齐资料）：
 | `data.source` | string[] | opt | — | ✘ | ✘ | 来源追踪 | opaque 保留 |
 | `data.creation_date` | number | opt | — | ✘ | ✘ | ST 不实现 | ms 换算 |
 | `data.modification_date` | number | opt | — | ✘ | ✘ | ST 不实现 | opaque |
-| `data.character_book` | Lorebook? | opt | — | ✔（激活后） | ✔ | WI before/after 注入 | Phase 16 |
+| `data.character_book` | Lorebook? | opt | — | ✔（激活后） | ✔ | WI before/after 注入 | Deferred / unassigned |
 | `data.assets` | Asset[]? | opt | ccdefault icon | ✘ | ✘ | CHARX 导入落盘 | AssetStore（部分） |
 | `data.nickname` | string? | opt | — | ✘（spec ✔） | ✘ | ST 不实现 | ✘ |
 | `data.extensions` | Record | MUST | {} | 部分 | 部分 | depth_prompt 消费 | opaque 保留 |

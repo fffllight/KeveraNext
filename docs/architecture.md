@@ -262,7 +262,7 @@ the certificate chain and hostname. This avoids relying on the Android
 platform verifier's OCSP behavior for short-lived certificates; certificate
 verification is never disabled.
 
-### Multi-Provider profiles and credential separation
+### Multi-Provider profiles and credential separation (Phase 21)
 
 ```text
 ProviderProfile (id, display_name, kind, base_url, model, allow_insecure_http, budget, reasoning_effort, use_responses_api, position)
@@ -279,6 +279,12 @@ Provider configuration supports multiple named profiles ordered by `position`:
 - **Deletion guard**: Deleting the active provider profile is rejected with `CoreError::invalid_input("Activate another provider before deleting this one.")`.
 - **Mock provider**: Mock is not a row in `provider_profiles`; selecting Mock clears the active profile pointer.
 - **Legacy migration**: `ProviderProfileCredentialStore.migrateLegacyCredentialsIfPresent` idempotently migrates legacy single-slot credentials to profile rows and securely migrates keys without data loss.
+
+### Provider capability controls (Phase 22)
+
+Phase 22 extends provider profiles while keeping the same canonical Provider
+boundary:
+
 - **Reasoning Effort Domain & Clamping**: Profiles optionally configure `reasoning_effort` (`off | auto | minimal | low | medium | high | xhigh | max`, default `NULL = auto`). The ladder is `minimal < low < medium < high < xhigh < max`. If a model family supports a subset of the ladder, clamping searches upward first for the nearest supported level, then downward.
   - *OpenAI family normalization*: Models like DeepSeek map `off` to `None`; Mimo-v2 maps `off` to `"none"`; Kimi-k3 and Grok map `off` to `"low"`; GPT-5.x/o1/o3/o4 and other families are mapped strictly according to their documented capabilities.
   - *Gemini family normalization*: Configured reasoning effort is clamped and translated into `generation_config.thinking_level` (`minimal | low | medium | high`). No numerical token budget is sent.
@@ -288,7 +294,7 @@ Provider configuration supports multiple named profiles ordered by `position`:
   - Decodes SSE event types (`response.output_item.added`, `response.text.delta`, `response.reasoning.delta`, `response.function_call_arguments.delta`, `response.output_item.done`, `response.completed`, `response.incomplete`, `response.failed`).
   - Handles DashScope endpoint rewriting automatically when host contains `dashscope` (`/api/v2/apps/protocols/compatible-mode/v1/responses`).
 
-### Multi-Server MCP tool backend
+### Multi-Server MCP tool backend (Phase 21)
 
 ```text
 mcp_servers table
@@ -449,7 +455,7 @@ Key invariants:
 
 ## Generation interactions (swipe / continue / impersonate)
 
-Phase 17 extends the durable generation session model with three interaction kinds on branch `phase17-generation-interactions`:
+Phase 17 extends the durable generation session model with three interaction kinds, now merged into `main`:
 
 ```text
 Swipe group (messages table)                generations.kind
@@ -592,6 +598,26 @@ Key invariants:
 - **UI Kit Ownership**: `lib/ui_kit/` primitives (`KeButton`, `KeIconButton`, `KeCard`, `KeListGroup`/`KeListRow`, `KeSwitch`, `KeSegmentedControl`, `KeContextMenu`, `KeAppBar`) are the shared widget vocabulary; feature pages compose them instead of re-deriving Material styling.
 - **Restyle-Only Migration**: migrating remaining surfaces to tokens/ui_kit changes presentation only — no `flutter_rust_bridge` call path, state coordination, or domain logic may change during the migration.
 
+## Display and Rendering Settings (Phases 23–24)
+
+Phase 23 establishes one persisted display-settings model and Phase 24 consumes
+its rendering fields without changing the schema:
+
+```text
+Rust DisplaySettings -> business_settings["ui.display"]
+        -> thin FRB get/set methods
+        -> DisplaySettingsController (serialized optimistic writes + rollback)
+        -> DisplaySettingsScope
+        -> app ThemeMode + chat Markdown / reasoning / code-block rendering
+```
+
+Key invariants:
+- **Single durable owner**: Rust-owned `business_settings` stores the seven-field settings snapshot. Flutter holds only the active UI projection.
+- **Stable schema boundary**: Phase 23 defines color mode and all Phase 24 rendering fields together; Phase 24 adds consumers, not another persistence model.
+- **Ordered writes**: controller updates are serialized so a failed older write cannot roll back a newer successful setting.
+- **Independent rendering controls**: user, assistant/live, and reasoning Markdown switches do not alter canonical message content.
+- **Code preservation**: collapsing changes presentation only. Expansion and copy always retain the complete code block, while wrapping selects soft wrap or horizontal scrolling.
+
 ## SillyTavern Character Card v3 Interoperability (CCv3)
 
 Phase 14 implements CCv3 character card JSON and PNG interoperability in Rust Core (`rust/src/card/`):
@@ -689,4 +715,13 @@ Key invariants:
 
 ## Current boundary
 
-Phase 19 (Moments text domain) is complete: SQLite schema and storage, prompt assembly, one-shot provider engine with concurrency gating, durable background queue and runner, FRB API surface, and Flutter UI (feed, jobs queue, settings, compose dialog, repository) are implemented and verified. Phase 18 (character-based album) is complete. Phase 17 (generation interactions) is complete. Phase 16 (Liquid Glass UI refresh) foundation is merged. Anthropic is a reserved provider extension point. Super Island, HyperOS focus/promoted notifications, CVW, and freeform windowing remain future work.
+The latest numbered delivery on `main` is Phase 24: Phase 18 delivered the
+character-based album, Phase 19 the Moments text domain, Phase 21 multi-provider
+profiles and multi-server MCP, Phase 22 provider capability controls, Phase 23
+the display-settings foundation and color mode, and Phase 24 rendering controls.
+Phase 20 remains reserved for the Moments image pipeline and is not implemented.
+Phase 17 generation interactions are merged. Phase 16's Liquid Glass
+foundation is merged, while its remaining surface migration and HyperOS 4
+real-device validation are still pending. Anthropic is a reserved Provider
+extension point. Super Island, HyperOS focus/promoted notifications, CVW, and
+freeform windowing remain future work.

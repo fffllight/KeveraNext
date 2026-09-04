@@ -4,7 +4,31 @@ Repository: <https://github.com/fffllight/KeveraNext>
 
 ## Current milestone
 
-Phase 0-17 established the following (Phase 16 Liquid Glass UI migration of remaining surfaces is queued; Phase 17 generation interactions land on branch `phase17-generation-interactions`):
+The latest numbered delivery on `main` is Phase 24. The numbers in the long
+list below index capabilities; only explicit `Phase` labels identify delivery
+batches.
+
+### Phase registry
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 14 | SillyTavern CCv3 character card interoperability | Complete |
+| 15 | Prompt Engine V2 | Complete |
+| 16 | Liquid Glass UI migration | Foundation merged; remaining surfaces queued |
+| 17 | Generation interactions (swipe, continue, impersonate) | Complete; merged into `main` |
+| 18 | Character-based album | Complete |
+| 19 | Moments text domain | Complete |
+| 20 | Moments image pipeline | Reserved; not delivered |
+| 21 | Multi-provider profiles and multi-server MCP | Complete |
+| 22 | Provider capability controls | Complete |
+| 23 | Display settings foundation and color mode | Complete |
+| 24 | Rendering settings | Complete |
+
+Phase 0–13 labels remain historical; their sub-phase names and acceptance
+records are not renumbered. Phase 20 remains reserved for its named scope;
+unscheduled work such as World Book remains unassigned.
+
+### Implemented capabilities
 
 1. Android-only Flutter app targeting SDK 37 on HyperOS 4.
 2. Rust canonical conversation/message domain, attachment domain, and SQLite storage.
@@ -197,6 +221,19 @@ Phase 0-17 established the following (Phase 16 Liquid Glass UI migration of rema
     - OpenAI Responses API adapter: full `/v1/responses` provider implementation with SSE event parser (`output_item.added`, `text.delta`, `reasoning.delta`, `function_call_arguments.delta`, `output_item.done`, `completed`, `incomplete`, `failed`) and DashScope path rewriting.
     - Storage & API: `reasoning_effort` and `use_responses_api` columns added to `provider_profiles`, exposed through FRB in `ProviderProfileView`/`ProviderProfileInput`.
     - Flutter UI: Reasoning effort dropdown, custom Gemini base URL field, and Responses API switch in `ProviderProfileEditPage`.
+82. Phase 23 Display Settings Foundation and Color Mode:
+    - Rust-owned `DisplaySettings` persisted as structured JSON in `business_settings` under `ui.display`, with defaults for the complete Phase 23–24 settings schema.
+    - Thin FRB methods expose display settings reads and writes without creating a second Flutter business-state source.
+    - `DisplaySettingsController` loads at startup, applies optimistic serialized writes with rollback on failure, and drives `ThemeMode.system`, light, or dark immediately.
+    - Flutter adds the Display & Appearance settings entry and token-driven display settings page.
+83. Phase 24 Rendering Settings:
+    - `DisplaySettingsScope` projects the controller snapshot through the Flutter tree and rebuilds rendering consumers on changes.
+    - Independent Markdown switches control user, assistant/live, and reasoning text rendering.
+    - Long code blocks support a configurable 1–200 line collapse threshold, expansion, and full-content copy; code wrapping switches between soft wrap and horizontal scrolling.
+    - Controller, settings UI, message rendering, reasoning, and code-block behavior are covered by focused Flutter tests.
+
+Phase 20 is intentionally absent from the implemented-capabilities list: its
+reserved Moments image-pipeline scope has not been delivered.
 
 ## Acceptance
 
@@ -227,7 +264,7 @@ The milestone is accepted when:
 - main conversation list sorts pinned items first, then by activity descending, with stable tie-breaking;
 - archiving clears pin, unarchiving keeps pin cleared, and archived conversations are filtered from main list;
 - active generation blocks archive and delete with `ConversationBusy`, but permits rename and pin;
-- no legacy Kevera backend code, branching trees, candidate swiping, DAGs, or secondary Flutter domain models exist;
+- no legacy Kevera backend code, branching conversation trees, DAGs, or secondary Flutter domain models exist; swipe variants preserve one strictly linear visible transcript;
 - full-text search accurately matches conversation titles, bound character names, user messages, and completed assistant messages;
 - private reasoning, tools, drafts, errors, presets, and uncompleted generations remain completely unsearchable;
 - conversational mutations (edit, regenerate, retry, truncate, delete) maintain synchronous search index consistency;
@@ -267,6 +304,13 @@ Phase 17 (generation interactions) additionally requires:
 - startup and backup-restore recovery handle all three generation kinds without clobbering continue target text;
 - swipe browsing and mutations are blocked while a generation is active (`ConversationBusy`).
 
+Phase 23–24 display and rendering settings additionally require:
+- display settings persist in Rust-owned storage and survive Core reopen;
+- system, light, and dark modes apply immediately through the single app-level controller;
+- failed writes roll back optimistic UI state without allowing older writes to clobber newer settings;
+- Markdown switches independently control user, assistant/live, and reasoning rendering;
+- code-block collapse thresholds are clamped to 1–200, expansion preserves full-copy behavior, and wrapping restores horizontal scrolling when disabled.
+
 Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
@@ -292,7 +336,7 @@ Current Phase 16 status (foundation complete, migration in progress):
 
 HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.
 
-Current Phase 17 validation passes (branch `phase17-generation-interactions`):
+Phase 17 validation record (now merged into `main`):
 - Rust regression gates: `cargo fmt --check`, `cargo test -p kevera_core` (251 passed, 0 failed, 1 ignored),
   `cargo clippy -p kevera_core --all-targets --all-features -- -D warnings` — all green after FRB codegen regeneration;
 - Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib test`
@@ -303,7 +347,7 @@ Current Phase 17 validation passes (branch `phase17-generation-interactions`):
 - Provider scope confirmed: OpenAI-compatible (both endpoint shapes) and Gemini Interactions (v1beta family)
   are the primary adapters; Anthropic remains a reserved `Provider` trait extension point, not implemented.
 
-Current Phase 18–22 cumulative regression validation (2026-09-04, branch `main`,
+Current post-Phase 17 cumulative regression validation (2026-09-04, branch `main`,
 base revision `6272f90d60ab5c846423db0bdb7d0a08d2d24e90`, including the formatter-only
 working-tree corrections recorded below):
 - Rust full gate: `(cd rust && cargo fmt --all -- --check)` passed;
@@ -314,9 +358,8 @@ working-tree corrections recorded below):
   `flutter analyze` passed with no issues; `flutter test` passed all 126 tests.
 - The first Dart format check found 7 unformatted files. They were changed only by `dart format`, then the
   format check, analyzer, and full Flutter test suite were rerun successfully.
-- The repository has no independently labelled Phase 20 scope or validation record; this is a cumulative
-  current-working-tree gate covering the implemented Phase 18, Phase 19, Phase 21, and Phase 22 code paths rather
-  than an invented Phase 20 milestone.
+- This cumulative current-working-tree gate covers the implemented Phase 18, Phase 19,
+  and Phase 21–24 code paths. Phase 20 remains reserved and is not claimed as implemented.
 
 ## 外部项目参考策略
 
