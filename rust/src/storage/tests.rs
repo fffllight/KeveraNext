@@ -549,6 +549,196 @@ fn delete_conversation_cleans_up_orphaned_asset_file_and_row() {
 }
 
 #[test]
+fn delete_conversation_prunes_file_and_tool_result_attachments() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let file_asset = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("file.png".to_owned()))
+        .unwrap();
+    let tool_asset = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("tool.png".to_owned()))
+        .unwrap();
+    let file_path = storage.resolve_asset_file(&file_asset.id).unwrap();
+    let tool_path = storage.resolve_asset_file(&tool_asset.id).unwrap();
+    let conversation = storage.create_conversation("Attachments").unwrap();
+    let started = storage
+        .start_generation(
+            &conversation.id,
+            "attachments",
+            &[file_asset.clone(), tool_asset.clone()],
+            "mock",
+        )
+        .unwrap();
+    let user_message_id = started.user_message_id.unwrap();
+    let parts = vec![
+        MessagePart::File {
+            attachment_id: file_asset.id.clone(),
+            reference: file_asset.relative_path.clone(),
+            name: "file.png".to_owned(),
+            mime_type: file_asset.mime_type.clone(),
+            size_bytes: file_asset.byte_size,
+        },
+        MessagePart::ToolResult {
+            call_id: "call-image".to_owned(),
+            name: "image_tool".to_owned(),
+            result: ToolResult::Success {
+                output: json!({"ok": true}),
+                attachments: vec![crate::tool::ToolAttachment {
+                    attachment_id: tool_asset.id.clone(),
+                    mime_type: tool_asset.mime_type.clone(),
+                    width: tool_asset.width,
+                    height: tool_asset.height,
+                    byte_size: tool_asset.byte_size,
+                    sha256: tool_asset.sha256.clone(),
+                }],
+            },
+        },
+    ];
+    {
+        let mut connection = storage.lock().unwrap();
+        let tx = connection.transaction().unwrap();
+        tx.execute(
+            "DELETE FROM message_parts WHERE message_id = ?1",
+            [&user_message_id],
+        )
+        .unwrap();
+        super::message::insert_parts(&tx, &user_message_id, &parts).unwrap();
+        super::message::reindex_message_attachments(
+            &tx,
+            &user_message_id,
+            &conversation.id,
+            &parts,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
+
+    storage.delete_conversation(&conversation.id).unwrap();
+
+    for (asset, path) in [(file_asset, file_path), (tool_asset, tool_path)] {
+        assert!(storage.get_asset(&asset.id).unwrap().is_none());
+        assert!(!path.exists());
+    }
+}
+
+#[test]
+fn truncate_conversation_prunes_indexed_file_attachments() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation = storage.create_conversation("Truncate attachments").unwrap();
+    let first = storage
+        .start_generation(&conversation.id, "first", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &first.generation_id,
+            &first.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "first reply".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let asset = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("downstream.png".to_owned()))
+        .unwrap();
+    let path = storage.resolve_asset_file(&asset.id).unwrap();
+    let second = storage
+        .start_generation(
+            &conversation.id,
+            "second",
+            std::slice::from_ref(&asset),
+            "mock",
+        )
+        .unwrap();
+    let second_user_id = second.user_message_id.unwrap();
+    let parts = [MessagePart::File {
+        attachment_id: asset.id.clone(),
+        reference: asset.relative_path.clone(),
+        name: "downstream.png".to_owned(),
+        mime_type: asset.mime_type.clone(),
+        size_bytes: asset.byte_size,
+    }];
+    {
+        let mut connection = storage.lock().unwrap();
+        let tx = connection.transaction().unwrap();
+        tx.execute(
+            "DELETE FROM message_parts WHERE message_id = ?1",
+            [&second_user_id],
+        )
+        .unwrap();
+        super::message::insert_parts(&tx, &second_user_id, &parts).unwrap();
+        super::message::reindex_message_attachments(&tx, &second_user_id, &conversation.id, &parts)
+            .unwrap();
+        tx.commit().unwrap();
+    }
+
+    storage
+        .truncate_conversation_after(&conversation.id, &first.assistant_message_id)
+        .unwrap();
+
+    assert!(storage.get_asset(&asset.id).unwrap().is_none());
+    assert!(!path.exists());
+}
+
+#[test]
+fn character_image_ownership_preserves_shared_assets_and_prunes_orphans() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let first_asset = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("first.png".to_owned()))
+        .unwrap();
+    let replacement_asset = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("replacement.png".to_owned()))
+        .unwrap();
+    let first_path = storage.resolve_asset_file(&first_asset.id).unwrap();
+    let replacement_path = storage.resolve_asset_file(&replacement_asset.id).unwrap();
+
+    let first_character = storage.create_character("First", "Definition").unwrap();
+    storage
+        .set_character_image_asset_id(&first_character.id, Some(&first_asset.id))
+        .unwrap();
+    let second_character = storage.duplicate_character(&first_character.id).unwrap();
+    let conversation = storage.create_conversation("Shared image").unwrap();
+    storage
+        .start_generation(
+            &conversation.id,
+            "shared",
+            std::slice::from_ref(&first_asset),
+            "mock",
+        )
+        .unwrap();
+
+    storage.delete_conversation(&conversation.id).unwrap();
+    assert!(storage.get_asset(&first_asset.id).unwrap().is_some());
+    assert!(first_path.exists());
+    assert_eq!(
+        storage
+            .get_character(&second_character.id)
+            .unwrap()
+            .unwrap()
+            .card_image_asset_id
+            .as_deref(),
+        Some(first_asset.id.as_str())
+    );
+
+    storage.delete_character(&first_character.id).unwrap();
+    assert!(storage.get_asset(&first_asset.id).unwrap().is_some());
+    storage
+        .set_character_image_asset_id(&second_character.id, Some(&replacement_asset.id))
+        .unwrap();
+    assert!(storage.get_asset(&first_asset.id).unwrap().is_none());
+    assert!(!first_path.exists());
+    assert!(replacement_path.exists());
+
+    storage.delete_character(&second_character.id).unwrap();
+    assert!(storage.get_asset(&replacement_asset.id).unwrap().is_none());
+    assert!(!replacement_path.exists());
+}
+
+#[test]
 fn truncate_primitive_cleans_up_downstream_state_and_preserves_prefix() {
     let directory = tempfile::tempdir().unwrap();
     let storage = Storage::open(directory.path()).unwrap();
@@ -3457,6 +3647,15 @@ fn phase12b_search_is_read_only() {
 }
 
 #[test]
+fn phase12b_snippet_maps_expanding_unicode_case_fold_to_original_characters() {
+    let content = format!("İé {}", "tail ".repeat(80));
+    let snippet = super::search::build_snippet(&content, "é", 40);
+
+    assert!(snippet.contains("İé"));
+    assert!(snippet.chars().count() <= 41);
+}
+
+#[test]
 fn phase12b_rebuild_equivalence() {
     let directory = tempfile::tempdir().unwrap();
     let storage = Storage::open(directory.path()).unwrap();
@@ -4929,13 +5128,20 @@ fn album_index_backfill_rebuilds_from_existing_parts() {
             size_bytes: 500,
         })
         .unwrap();
-        // ToolResult part (legacy style, no attachments)
+        // ToolResult part with a structured generated attachment
         let tool_result_json = serde_json::to_string(&MessagePart::ToolResult {
             call_id: "call-1".to_owned(),
             name: "calculator".to_owned(),
             result: ToolResult::Success {
                 output: serde_json::json!({"result": 42}),
-                attachments: Vec::new(),
+                attachments: vec![crate::tool::ToolAttachment {
+                    attachment_id: "tool-asset-1".to_owned(),
+                    mime_type: "image/png".to_owned(),
+                    width: 100,
+                    height: 100,
+                    byte_size: 123,
+                    sha256: "tool-sha".to_owned(),
+                }],
             },
         })
         .unwrap();
@@ -4979,8 +5185,8 @@ fn album_index_backfill_rebuilds_from_existing_parts() {
 
     assert_eq!(
         rows.len(),
-        2,
-        "only image and file should produce attachments"
+        3,
+        "image, file, and tool-result attachments should be indexed"
     );
     assert_eq!(
         rows[0],
@@ -5000,6 +5206,15 @@ fn album_index_backfill_rebuilds_from_existing_parts() {
             "image".to_owned()
         )
     );
+    assert_eq!(
+        rows[2],
+        (
+            "m1".to_owned(),
+            "c1".to_owned(),
+            "tool-asset-1".to_owned(),
+            "image".to_owned()
+        )
+    );
 
     // Idempotent re-run
     drop(conn);
@@ -5011,7 +5226,7 @@ fn album_index_backfill_rebuilds_from_existing_parts() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(count, 2);
+    assert_eq!(count, 3);
 }
 
 #[test]

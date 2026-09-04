@@ -110,7 +110,9 @@ pub(super) fn prune_unreferenced_assets(
     let mut unreferenced_paths = Vec::new();
     for asset_id in asset_ids {
         let count: i64 = transaction.query_row(
-            "SELECT COUNT(*) FROM message_attachments WHERE attachment_id = ?1",
+            "SELECT
+               (SELECT COUNT(*) FROM message_attachments WHERE attachment_id = ?1) +
+               (SELECT COUNT(*) FROM characters WHERE card_image_asset_id = ?1)",
             [asset_id],
             |row| row.get(0),
         )?;

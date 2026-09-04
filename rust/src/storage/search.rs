@@ -240,7 +240,14 @@ pub(crate) fn build_snippet(content: &str, query: &str, max_chars: usize) -> Str
     let collapsed_lower = collapsed.to_lowercase();
 
     if let Some(byte_idx) = collapsed_lower.find(&query_lower) {
-        let char_match_start = collapsed[..byte_idx].chars().count();
+        let mut lowercase_byte_end = 0;
+        let char_match_start = collapsed
+            .chars()
+            .position(|character| {
+                lowercase_byte_end += character.to_lowercase().map(char::len_utf8).sum::<usize>();
+                byte_idx < lowercase_byte_end
+            })
+            .unwrap_or_else(|| collapsed.chars().count());
         let total_chars = collapsed.chars().count();
 
         let prefix_budget = 30;

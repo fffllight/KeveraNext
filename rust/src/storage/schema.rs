@@ -620,8 +620,7 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
            ON album_favorite_assets(favorited_at_ms DESC);",
     )?;
 
-    // Backfill message_attachments from existing message_parts:
-    // Only inspect structured Image and File parts; ToolResult and other parts do not produce rows.
+    // Backfill message_attachments from existing structured message parts.
     {
         let tx = connection.transaction()?;
         let mut parts_stmt = tx.prepare(
@@ -629,28 +628,48 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
              FROM message_parts mp
              JOIN messages m ON mp.message_id = m.id",
         )?;
-        let items: Vec<(String, String, String, String)> = parts_stmt
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            })?
-            .filter_map(|res| {
-                let (msg_id, conv_id, part_json) = res.ok()?;
-                let part: MessagePart = serde_json::from_str(&part_json).ok()?;
-                match part {
-                    MessagePart::Image { attachment_id, .. } => {
-                        Some((msg_id, conv_id, attachment_id, "image".to_owned()))
-                    }
-                    MessagePart::File { attachment_id, .. } => {
-                        Some((msg_id, conv_id, attachment_id, "file".to_owned()))
-                    }
-                    _ => None,
+        let rows = parts_stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut items = Vec::new();
+        for row in rows {
+            let (message_id, conversation_id, part_json) = row?;
+            let Ok(part) = serde_json::from_str::<MessagePart>(&part_json) else {
+                continue;
+            };
+            match part {
+                MessagePart::Image { attachment_id, .. } => items.push((
+                    message_id,
+                    conversation_id,
+                    attachment_id,
+                    "image".to_owned(),
+                )),
+                MessagePart::File { attachment_id, .. } => items.push((
+                    message_id,
+                    conversation_id,
+                    attachment_id,
+                    "file".to_owned(),
+                )),
+                MessagePart::ToolResult {
+                    result: crate::tool::ToolResult::Success { attachments, .. },
+                    ..
+                } => {
+                    items.extend(attachments.into_iter().map(|attachment| {
+                        (
+                            message_id.clone(),
+                            conversation_id.clone(),
+                            attachment.attachment_id,
+                            "image".to_owned(),
+                        )
+                    }));
                 }
-            })
-            .collect();
+                _ => {}
+            }
+        }
         drop(parts_stmt);
 
         for (msg_id, conv_id, att_id, part_kind) in items {

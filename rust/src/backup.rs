@@ -164,38 +164,69 @@ pub fn create_sqlite_snapshot(
         .map_err(|e| CoreError::storage(format!("SQLite online backup failed: {e}")))?;
     drop(backup);
 
-    // Profiles created by older builds may contain URL userinfo. Keep the live
-    // database untouched, but never copy those credentials into an archive
+    // Rows created by older builds may contain secrets in persisted URLs. Keep
+    // the live database untouched, but never copy those values into an archive
     // whose manifest promises that secrets are excluded.
     dest_conn.execute_batch("PRAGMA journal_mode = DELETE;")?;
     let mut profiles = dest_conn.prepare("SELECT id, base_url FROM provider_profiles")?;
-    let rows = profiles
+    let provider_rows = profiles
         .query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     drop(profiles);
+    let mut mcp_servers = dest_conn.prepare("SELECT id, server_url FROM mcp_servers")?;
+    let mcp_rows = mcp_servers
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(mcp_servers);
+
     let transaction = dest_conn.transaction()?;
-    for (id, base_url) in rows {
-        let Ok(mut parsed) = reqwest::Url::parse(&base_url) else {
-            continue;
-        };
-        if parsed.username().is_empty() && parsed.password().is_none() {
-            continue;
+    for (id, base_url) in provider_rows {
+        if let Some(sanitized) = sanitize_persisted_url_for_backup(&base_url)? {
+            transaction.execute(
+                "UPDATE provider_profiles SET base_url = ?2 WHERE id = ?1",
+                rusqlite::params![id, sanitized],
+            )?;
         }
-        parsed.set_username("").map_err(|_| {
-            CoreError::storage("Failed to remove provider URL username from backup")
-        })?;
-        parsed.set_password(None).map_err(|_| {
-            CoreError::storage("Failed to remove provider URL password from backup")
-        })?;
-        transaction.execute(
-            "UPDATE provider_profiles SET base_url = ?2 WHERE id = ?1",
-            rusqlite::params![id, parsed.as_str()],
-        )?;
+    }
+    for (id, server_url) in mcp_rows {
+        if let Some(sanitized) = sanitize_persisted_url_for_backup(&server_url)? {
+            transaction.execute(
+                "UPDATE mcp_servers SET server_url = ?2 WHERE id = ?1",
+                rusqlite::params![id, sanitized],
+            )?;
+        }
     }
     transaction.commit()?;
     Ok(())
+}
+
+fn sanitize_persisted_url_for_backup(value: &str) -> Result<Option<String>, CoreError> {
+    let Ok(mut parsed) = reqwest::Url::parse(value) else {
+        return Ok(None);
+    };
+    let mut changed = false;
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        parsed
+            .set_username("")
+            .map_err(|_| CoreError::storage("Failed to remove URL username from backup"))?;
+        parsed
+            .set_password(None)
+            .map_err(|_| CoreError::storage("Failed to remove URL password from backup"))?;
+        changed = true;
+    }
+    if parsed.query().is_some() {
+        parsed.set_query(None);
+        changed = true;
+    }
+    if parsed.fragment().is_some() {
+        parsed.set_fragment(None);
+        changed = true;
+    }
+    Ok(changed.then(|| parsed.as_str().to_owned()))
 }
 
 pub fn create_backup_archive(
@@ -934,10 +965,11 @@ mod tests {
     }
 
     #[test]
-    fn sqlite_snapshot_strips_legacy_url_credentials_without_mutating_live_data() {
+    fn sqlite_snapshot_strips_legacy_url_secrets_without_mutating_live_data() {
         let temp = tempdir().unwrap();
         let storage = crate::storage::Storage::open(temp.path()).unwrap();
-        let live_url = "https://user:secret@example.com/v1";
+        let live_provider_url = "https://user:secret@example.com/v1?token=provider#private";
+        let live_mcp_url = "https://mcp-user:mcp-pass@example.com/mcp?token=mcp#private";
         {
             let connection = storage.lock().unwrap();
             connection
@@ -946,7 +978,16 @@ mod tests {
                        id, display_name, kind, base_url, model, allow_insecure_http,
                        position, created_at_ms, updated_at_ms, use_responses_api
                      ) VALUES ('legacy', 'Legacy', 'openai_compatible', ?1, 'model', 0, 0, 0, 0, 0)",
-                    [live_url],
+                    [live_provider_url],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "INSERT INTO mcp_servers(
+                       id, display_name, server_url, allow_insecure_http, enabled,
+                       position, created_at_ms, updated_at_ms
+                     ) VALUES ('legacy-mcp', 'Legacy MCP', ?1, 0, 1, 0, 0, 0)",
+                    [live_mcp_url],
                 )
                 .unwrap();
         }
@@ -962,17 +1003,33 @@ mod tests {
                     |row| row.get(0),
                 )
                 .unwrap();
-            assert_eq!(still_live, live_url);
+            assert_eq!(still_live, live_provider_url);
+            let still_live_mcp: String = connection
+                .query_row(
+                    "SELECT server_url FROM mcp_servers WHERE id = 'legacy-mcp'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(still_live_mcp, live_mcp_url);
         }
 
         let snapshot_connection = rusqlite::Connection::open(snapshot).unwrap();
-        let sanitized: String = snapshot_connection
+        let sanitized_provider: String = snapshot_connection
             .query_row(
                 "SELECT base_url FROM provider_profiles WHERE id = 'legacy'",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(sanitized, "https://example.com/v1");
+        assert_eq!(sanitized_provider, "https://example.com/v1");
+        let sanitized_mcp: String = snapshot_connection
+            .query_row(
+                "SELECT server_url FROM mcp_servers WHERE id = 'legacy-mcp'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(sanitized_mcp, "https://example.com/mcp");
     }
 }

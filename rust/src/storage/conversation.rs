@@ -318,20 +318,12 @@ impl Storage {
         let transaction = connection.transaction()?;
 
         let mut statement = transaction.prepare(
-            "SELECT part_json FROM message_parts
-             JOIN messages ON messages.id = message_parts.message_id
-             WHERE messages.conversation_id = ?1",
+            "SELECT DISTINCT attachment_id FROM message_attachments
+             WHERE conversation_id = ?1",
         )?;
-        let rows = statement.query_map([conversation_id], |row| row.get::<_, String>(0))?;
-        let mut asset_ids = Vec::new();
-        for row in rows {
-            let part_json = row?;
-            if let Ok(MessagePart::Image { attachment_id, .. }) =
-                serde_json::from_str::<MessagePart>(&part_json)
-            {
-                asset_ids.push(attachment_id);
-            }
-        }
+        let asset_ids = statement
+            .query_map([conversation_id], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
         drop(statement);
 
         let deleted =

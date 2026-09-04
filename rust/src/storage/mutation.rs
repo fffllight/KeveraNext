@@ -148,17 +148,14 @@ impl Storage {
 
         let mut candidate_asset_ids = Vec::new();
         {
-            let mut statement =
-                transaction.prepare("SELECT part_json FROM message_parts WHERE message_id = ?1")?;
-            let rows = statement.query_map([user_message_id], |row| row.get::<_, String>(0))?;
-            for row in rows {
-                let part_json = row?;
-                if let Ok(MessagePart::Image { attachment_id, .. }) =
-                    serde_json::from_str::<MessagePart>(&part_json)
-                {
-                    candidate_asset_ids.push(attachment_id);
-                }
-            }
+            let mut statement = transaction.prepare(
+                "SELECT DISTINCT attachment_id FROM message_attachments WHERE message_id = ?1",
+            )?;
+            candidate_asset_ids.extend(
+                statement
+                    .query_map([user_message_id], |row| row.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?,
+            );
         }
 
         let downstream_asset_ids =
@@ -701,24 +698,18 @@ pub(super) fn truncate_messages_internal(
     inclusive: bool,
 ) -> Result<Vec<String>, CoreError> {
     let op = if inclusive { ">=" } else { ">" };
-    let sql_parts = format!(
-        "SELECT part_json FROM message_parts
-         JOIN messages ON messages.id = message_parts.message_id
+    let sql_attachments = format!(
+        "SELECT DISTINCT message_attachments.attachment_id
+         FROM message_attachments
+         JOIN messages ON messages.id = message_attachments.message_id
          WHERE messages.conversation_id = ?1 AND messages.position {op} ?2"
     );
-    let mut statement = transaction.prepare(&sql_parts)?;
-    let rows = statement.query_map(params![conversation_id, threshold_position], |row| {
-        row.get::<_, String>(0)
-    })?;
-    let mut candidate_asset_ids = Vec::new();
-    for row in rows {
-        let part_json = row?;
-        if let Ok(MessagePart::Image { attachment_id, .. }) =
-            serde_json::from_str::<MessagePart>(&part_json)
-        {
-            candidate_asset_ids.push(attachment_id);
-        }
-    }
+    let mut statement = transaction.prepare(&sql_attachments)?;
+    let candidate_asset_ids = statement
+        .query_map(params![conversation_id, threshold_position], |row| {
+            row.get::<_, String>(0)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
     drop(statement);
 
     let sql_clear_surviving = format!(

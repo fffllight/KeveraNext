@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
-use super::{Storage, now_ms};
+use super::{Storage, asset::prune_unreferenced_assets, now_ms};
 use crate::{
     error::CoreError,
     prompt::{
@@ -401,6 +401,14 @@ impl Storage {
     pub fn delete_character(&self, id: &str) -> Result<(), CoreError> {
         let mut connection = self.lock()?;
         let tx = connection.transaction()?;
+        let card_image_asset_id = tx
+            .query_row(
+                "SELECT card_image_asset_id FROM characters WHERE id = ?1",
+                [id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::not_found("Character not found."))?;
         tx.execute(
             "DELETE FROM character_card_raw WHERE character_id = ?1",
             [id],
@@ -413,7 +421,13 @@ impl Storage {
         if deleted == 0 {
             return Err(CoreError::not_found("Character not found."));
         }
+        let unreferenced_paths = prune_unreferenced_assets(&tx, card_image_asset_id.as_slice())?;
         tx.commit()?;
+        drop(connection);
+
+        for path in unreferenced_paths {
+            let _ = self.asset_store.delete_file(&path);
+        }
         Ok(())
     }
 
@@ -464,12 +478,30 @@ impl Storage {
         asset_id: Option<&str>,
     ) -> Result<(), CoreError> {
         let now = now_ms()?;
-        let count = self.lock()?.execute(
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        let previous_asset_id = tx
+            .query_row(
+                "SELECT card_image_asset_id FROM characters WHERE id = ?1",
+                [id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::not_found("Character not found."))?;
+        tx.execute(
             "UPDATE characters SET card_image_asset_id = ?2, updated_at_ms = ?3 WHERE id = ?1",
             params![id, asset_id, now],
         )?;
-        if count == 0 {
-            return Err(CoreError::not_found("Character not found."));
+        let unreferenced_paths = if previous_asset_id.as_deref() == asset_id {
+            Vec::new()
+        } else {
+            prune_unreferenced_assets(&tx, previous_asset_id.as_slice())?
+        };
+        tx.commit()?;
+        drop(connection);
+
+        for path in unreferenced_paths {
+            let _ = self.asset_store.delete_file(&path);
         }
         Ok(())
     }

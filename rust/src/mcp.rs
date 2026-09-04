@@ -620,6 +620,12 @@ pub(crate) fn validate_server_url(
             "MCP server URL included userinfo that would be persisted as ordinary configuration",
         ));
     }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(ToolError::invalid_arguments(
+            "MCP server URL cannot contain query parameters or fragments.",
+            "MCP server URL included query or fragment data that would be persisted as ordinary configuration",
+        ));
+    }
     Ok(())
 }
 
@@ -1050,6 +1056,8 @@ pub(crate) mod tests {
         assert!(validate_server_url("file:///tmp/mcp", true).is_err());
         assert!(validate_server_url("javascript:alert(1)", true).is_err());
         assert!(validate_server_url("https://secret@example.com/mcp", false).is_err());
+        assert!(validate_server_url("https://example.com/mcp?token=secret", false).is_err());
+        assert!(validate_server_url("https://example.com/mcp#secret", false).is_err());
     }
 
     #[test]
