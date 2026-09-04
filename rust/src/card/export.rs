@@ -26,7 +26,11 @@ pub fn export_character_card(
     let merged_val = match raw_opt {
         Some(raw_bytes) => {
             let raw_val: serde_json::Value =
-                serde_json::from_slice(&raw_bytes).unwrap_or_else(|_| json!({}));
+                serde_json::from_slice(&raw_bytes).map_err(|error| {
+                    CoreError::storage(format!(
+                        "stored character card JSON is invalid for {character_id}: {error}"
+                    ))
+                })?;
             merge_card(&raw_val, &character)
         }
         None => synthesize_card(&character),
@@ -49,9 +53,17 @@ pub fn export_character_card(
                 match storage.get_asset(asset_id)? {
                     Some(asset) => {
                         let full_path = storage.asset_store().resolve_path(&asset.relative_path)?;
-                        fs::read(&full_path).unwrap_or_else(|_| png_text::MINIMAL_PNG.to_vec())
+                        fs::read(&full_path).map_err(|error| {
+                            CoreError::storage(format!(
+                                "could not read card image asset {asset_id}: {error}"
+                            ))
+                        })?
                     }
-                    None => png_text::MINIMAL_PNG.to_vec(),
+                    None => {
+                        return Err(CoreError::storage(format!(
+                            "card image asset is missing from the database: {asset_id}"
+                        )));
+                    }
                 }
             } else {
                 png_text::MINIMAL_PNG.to_vec()
@@ -82,6 +94,7 @@ pub fn export_character_card(
 mod tests {
     use super::*;
     use crate::card::{import::import_character_card, parse::parse_card};
+    use crate::error::CoreErrorKind;
 
     const V3_RAW: &str = r#"{"spec":"chara_card_v3","spec_version":"3.0","data":{
         "name":"Sera","description":"A guard","personality":"brave","scenario":"night",
@@ -358,5 +371,62 @@ mod tests {
             content["data"]["scenario"],
             serde_json::json!("night shift")
         );
+    }
+
+    #[test]
+    fn export_rejects_corrupt_stored_card_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+        let character = storage.create_character("Corrupt", "Definition").unwrap();
+        {
+            let conn = storage.lock().unwrap();
+            conn.execute(
+                "INSERT INTO character_card_raw(character_id, raw_json, imported_at_ms, format)
+                 VALUES (?1, '{', 0, 'json')",
+                [&character.id],
+            )
+            .unwrap();
+        }
+        let export_path = dir.path().join("corrupt.json");
+
+        let error =
+            export_character_card(&storage, &character.id, CardFileFormat::Json, &export_path)
+                .unwrap_err();
+
+        assert_eq!(error.kind, CoreErrorKind::Storage);
+        assert!(!export_path.exists());
+    }
+
+    #[test]
+    fn png_export_rejects_missing_stored_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+        let input_png = png_text::write_card_chunk(
+            png_text::MINIMAL_PNG,
+            "ccv3",
+            br#"{"spec":"chara_card_v3","spec_version":"3.0","data":{"name":"Missing"}}"#,
+        )
+        .unwrap();
+        let imported = import_character_card(&storage, &input_png, CardFileFormat::Png).unwrap();
+        let character = storage
+            .get_character(&imported.character_id)
+            .unwrap()
+            .unwrap();
+        let asset = storage
+            .get_asset(character.card_image_asset_id.as_deref().unwrap())
+            .unwrap()
+            .unwrap();
+        storage
+            .asset_store()
+            .delete_file(&asset.relative_path)
+            .unwrap();
+        let export_path = dir.path().join("missing.png");
+
+        let error =
+            export_character_card(&storage, &character.id, CardFileFormat::Png, &export_path)
+                .unwrap_err();
+
+        assert_eq!(error.kind, CoreErrorKind::Storage);
+        assert!(!export_path.exists());
     }
 }

@@ -5274,6 +5274,35 @@ const SAMPLE_PNG: &[u8] = &[
 ];
 
 #[test]
+fn failed_asset_row_insert_removes_materialized_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    {
+        let conn = storage.lock().unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER fail_asset_insert
+             BEFORE INSERT ON assets
+             BEGIN
+               SELECT RAISE(ABORT, 'asset write failed');
+             END;",
+        )
+        .unwrap();
+    }
+
+    assert!(
+        storage
+            .import_asset_from_bytes(SAMPLE_PNG, Some("failed.png".to_owned()))
+            .is_err()
+    );
+    assert!(
+        fs::read_dir(storage.asset_store().assets_dir())
+            .unwrap()
+            .next()
+            .is_none()
+    );
+}
+
+#[test]
 fn mutation_index_writes_attachment_rows_in_same_transaction() {
     let directory = tempfile::tempdir().unwrap();
     let storage = Storage::open(directory.path()).unwrap();

@@ -31,6 +31,29 @@ use rusqlite::Connection;
 
 use crate::{asset::AssetStore, error::CoreError};
 
+pub(crate) fn insert_asset_row(
+    connection: &Connection,
+    asset: &crate::asset::Asset,
+) -> Result<(), CoreError> {
+    connection.execute(
+        "INSERT INTO assets (id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms, origin)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        rusqlite::params![
+            asset.id,
+            asset.mime_type,
+            asset.byte_size as i64,
+            asset.width as i64,
+            asset.height as i64,
+            asset.sha256,
+            asset.relative_path,
+            asset.original_file_name,
+            asset.created_at_ms,
+            asset.origin.as_str(),
+        ],
+    )?;
+    Ok(())
+}
+
 pub struct Storage {
     operation_gate: RwLock<()>,
     connection: Mutex<Connection>,
@@ -120,23 +143,7 @@ impl Storage {
 
     pub fn persist_asset(&self, asset: &crate::asset::Asset) -> Result<(), CoreError> {
         let connection = self.lock()?;
-        connection.execute(
-            "INSERT INTO assets (id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms, origin)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            rusqlite::params![
-                asset.id,
-                asset.mime_type,
-                asset.byte_size as i64,
-                asset.width as i64,
-                asset.height as i64,
-                asset.sha256,
-                asset.relative_path,
-                asset.original_file_name,
-                asset.created_at_ms,
-                asset.origin.as_str(),
-            ],
-        )?;
-        Ok(())
+        insert_asset_row(&connection, asset)
     }
 
     pub fn import_asset_from_bytes(
@@ -153,26 +160,23 @@ impl Storage {
             original_file_name,
             crate::asset::AssetOrigin::Upload,
         )?;
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|error| CoreError::internal(format!("storage mutex poisoned: {error}")))?;
-        connection.execute(
-            "INSERT INTO assets (id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms, origin)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            rusqlite::params![
-                asset.id,
-                asset.mime_type,
-                asset.byte_size as i64,
-                asset.width as i64,
-                asset.height as i64,
-                asset.sha256,
-                asset.relative_path,
-                asset.original_file_name,
-                asset.created_at_ms,
-                asset.origin.as_str(),
-            ],
-        )?;
+        let persist_result = (|| {
+            let connection = self
+                .connection
+                .lock()
+                .map_err(|error| CoreError::internal(format!("storage mutex poisoned: {error}")))?;
+            insert_asset_row(&connection, &asset)
+        })();
+        if let Err(error) = persist_result {
+            if let Err(cleanup_error) = self.asset_store.delete_file(&asset.relative_path) {
+                tracing::warn!(
+                    asset_id = %asset.id,
+                    %cleanup_error,
+                    "failed to remove unpersisted asset file"
+                );
+            }
+            return Err(error);
+        }
         Ok(asset)
     }
 

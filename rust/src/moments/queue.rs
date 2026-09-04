@@ -26,8 +26,8 @@ use super::{
     settings::{BanterLevel, ImageToolPreset, MomentSettings},
     storage::{
         assets_from_tool_attachments, bump_revision, count_moment_comments,
-        get_character_recent_posts, get_reaction, insert_post_with_assets, insert_reaction,
-        load_settings, update_reaction_body,
+        get_character_recent_posts, get_reaction, insert_post_with_assets,
+        insert_reaction_in_transaction, load_settings, update_reaction_body_in_transaction,
     },
 };
 use crate::{
@@ -916,36 +916,30 @@ fn find_next_pending_step(storage: &Storage) -> Option<PendingCandidate> {
     .unwrap_or(None)
 }
 
-fn try_claim_step(storage: &Storage, job_id: &str, character_id: &str) -> bool {
-    let Ok(conn) = storage.lock() else {
-        return false;
-    };
-    let Ok(tx) = conn.unchecked_transaction() else {
-        return false;
-    };
+fn try_claim_step(storage: &Storage, job_id: &str, character_id: &str) -> Result<bool, CoreError> {
+    let conn = storage.lock()?;
+    let tx = conn.unchecked_transaction()?;
 
-    let updated = tx
-        .execute(
-            "UPDATE moment_job_steps SET state = 'running'
-             WHERE job_id = ?1 AND character_id = ?2 AND state = 'pending'
-               AND EXISTS (
-                 SELECT 1 FROM moment_jobs
-                 WHERE id = ?1 AND state IN ('queued', 'running')
-               )",
-            params![job_id, character_id],
-        )
-        .unwrap_or(0);
+    let updated = tx.execute(
+        "UPDATE moment_job_steps SET state = 'running'
+         WHERE job_id = ?1 AND character_id = ?2 AND state = 'pending'
+           AND EXISTS (
+             SELECT 1 FROM moment_jobs
+             WHERE id = ?1 AND state IN ('queued', 'running')
+           )",
+        params![job_id, character_id],
+    )?;
 
     if updated > 0 {
-        let _ = tx.execute(
+        tx.execute(
             "UPDATE moment_jobs SET state = 'running' WHERE id = ?1 AND state = 'queued'",
             params![job_id],
-        );
-        let _ = tx.commit();
+        )?;
+        tx.commit()?;
         bump_revision();
-        true
+        Ok(true)
     } else {
-        false
+        Ok(false)
     }
 }
 
@@ -1125,8 +1119,19 @@ impl MomentRunner {
             };
 
             // Claim step in DB (synchronous, drops lock immediately)
-            if !try_claim_step(&self.core.storage, &step.job_id, &step.character_id) {
-                continue;
+            match try_claim_step(&self.core.storage, &step.job_id, &step.character_id) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(error) => {
+                    tracing::error!(
+                        job_id = %step.job_id,
+                        character_id = %step.character_id,
+                        operation = "moment_step_claim",
+                        %error,
+                        "failed to claim Moment step"
+                    );
+                    continue;
+                }
             }
 
             // Spawn execution
@@ -1469,10 +1474,10 @@ async fn execute_step(
                 let tx = conn.unchecked_transaction()?;
                 ensure_step_active(&tx, job_id, &token)?;
                 if let Some(reaction) = rx_like.as_ref() {
-                    insert_reaction(&tx, reaction)?;
+                    insert_reaction_in_transaction(&tx, reaction)?;
                 }
                 if let Some(reaction) = rx_comment.as_ref() {
-                    insert_reaction(&tx, reaction)?;
+                    insert_reaction_in_transaction(&tx, reaction)?;
                 }
                 persist_answered_step(&tx, job_id, character_id, &outcome)?;
                 tx.commit()?;
@@ -1531,7 +1536,7 @@ async fn execute_step(
                 let conn = core.storage.lock()?;
                 let tx = conn.unchecked_transaction()?;
                 ensure_step_active(&tx, job_id, &token)?;
-                insert_reaction(&tx, &rx)?;
+                insert_reaction_in_transaction(&tx, &rx)?;
                 persist_answered_step(&tx, job_id, character_id, &outcome)?;
                 tx.commit()?;
             }
@@ -1594,7 +1599,7 @@ async fn execute_step(
                 let conn = core.storage.lock()?;
                 let tx = conn.unchecked_transaction()?;
                 ensure_step_active(&tx, job_id, &token)?;
-                insert_reaction(&tx, &rx)?;
+                insert_reaction_in_transaction(&tx, &rx)?;
                 persist_answered_step(&tx, job_id, character_id, &outcome)?;
                 tx.commit()?;
             }
@@ -1676,7 +1681,11 @@ async fn execute_step(
                 let conn = core.storage.lock()?;
                 let tx = conn.unchecked_transaction()?;
                 ensure_step_active(&tx, job_id, &token)?;
-                update_reaction_body(&tx, &payload.target_reaction_id, &new_comment)?;
+                update_reaction_body_in_transaction(
+                    &tx,
+                    &payload.target_reaction_id,
+                    &new_comment,
+                )?;
                 persist_answered_step(&tx, job_id, character_id, &outcome)?;
                 tx.commit()?;
             }
@@ -1875,7 +1884,7 @@ mod runner_shutdown_tests {
         }
 
         assert!(token.is_cancelled());
-        assert!(!try_claim_step(&storage, "job", &character.id));
+        assert!(!try_claim_step(&storage, "job", &character.id).unwrap());
         let conn = storage.lock().unwrap();
         let step_state: String = conn
             .query_row(
@@ -1885,6 +1894,50 @@ mod runner_shutdown_tests {
             )
             .unwrap();
         assert_eq!(step_state, "cancelled");
+    }
+
+    #[test]
+    fn failed_claim_transaction_does_not_start_or_persist_the_step() {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let character = storage.create_character("Character", "Definition").unwrap();
+        {
+            let conn = storage.lock().unwrap();
+            conn.execute(
+                "INSERT INTO moment_jobs(id, kind, state, payload_json, model, created_at_ms)
+                 VALUES ('job', 'outreach', 'queued', '{}', 'mock', 0)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO moment_job_steps(job_id, character_id, action, state, not_before_ms)
+                 VALUES ('job', ?1, 'outreach', 'pending', 0)",
+                [&character.id],
+            )
+            .unwrap();
+            conn.execute_batch(
+                "CREATE TRIGGER fail_moment_job_claim
+                 BEFORE UPDATE ON moment_jobs
+                 BEGIN
+                   SELECT RAISE(ABORT, 'claim write failed');
+                 END;",
+            )
+            .unwrap();
+        }
+
+        assert!(try_claim_step(&storage, "job", &character.id).is_err());
+        let conn = storage.lock().unwrap();
+        let states: (String, String) = conn
+            .query_row(
+                "SELECT j.state, s.state
+                 FROM moment_jobs j
+                 JOIN moment_job_steps s ON s.job_id = j.id
+                 WHERE j.id = 'job'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(states, ("queued".to_owned(), "pending".to_owned()));
     }
 
     #[test]

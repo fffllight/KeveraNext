@@ -13,6 +13,7 @@ use super::{
 };
 use crate::{
     asset::{Asset, AssetOrigin},
+    error::CoreErrorKind,
     generation::CoreInner,
     storage::{Storage, schema::init_database},
 };
@@ -331,6 +332,16 @@ async fn engine_complete_once_and_cancellation() {
     )
     .await;
     assert!(cancelled_res.is_err());
+
+    let partial_eof = complete_once(
+        provider.clone(),
+        "You are helpful.".to_string(),
+        "/partial-eof".to_string(),
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(partial_eof.kind, CoreErrorKind::Protocol);
 
     // 3. Resolve active provider from CoreInner
     let temp = tempfile::tempdir().unwrap();

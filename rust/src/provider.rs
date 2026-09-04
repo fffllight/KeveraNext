@@ -162,6 +162,14 @@ impl Provider for MockProvider {
         if user_text == "/eof" {
             return Box::pin(async { Ok(Box::pin(stream::empty()) as ProviderStream) });
         }
+        #[cfg(test)]
+        if user_text == "/partial-eof" {
+            return Box::pin(async {
+                Ok(Box::pin(stream::iter([ProviderEvent::TextDelta(
+                    "partial".to_owned(),
+                )])) as ProviderStream)
+            });
+        }
         if let Some(result) = tool_result {
             let text = match result {
                 ToolResult::Success { output, .. } => output

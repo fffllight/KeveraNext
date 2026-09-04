@@ -269,6 +269,15 @@ pub fn insert_reaction(
     connection: &Connection,
     reaction: &MomentReaction,
 ) -> Result<(), CoreError> {
+    insert_reaction_in_transaction(connection, reaction)?;
+    bump_revision();
+    Ok(())
+}
+
+pub(crate) fn insert_reaction_in_transaction(
+    connection: &Connection,
+    reaction: &MomentReaction,
+) -> Result<(), CoreError> {
     let sql = if reaction.kind == "like" {
         "INSERT INTO moment_reactions(id, moment_id, author_character_id, kind, body, reply_to_id, created_at_ms)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -289,7 +298,6 @@ pub fn insert_reaction(
             reaction.created_at_ms,
         ],
     )?;
-    bump_revision();
     Ok(())
 }
 
@@ -298,11 +306,20 @@ pub fn update_reaction_body(
     reaction_id: &str,
     new_body: &str,
 ) -> Result<(), CoreError> {
+    update_reaction_body_in_transaction(connection, reaction_id, new_body)?;
+    bump_revision();
+    Ok(())
+}
+
+pub(crate) fn update_reaction_body_in_transaction(
+    connection: &Connection,
+    reaction_id: &str,
+    new_body: &str,
+) -> Result<(), CoreError> {
     connection.execute(
         "UPDATE moment_reactions SET body = ?2 WHERE id = ?1",
         params![reaction_id, new_body],
     )?;
-    bump_revision();
     Ok(())
 }
 

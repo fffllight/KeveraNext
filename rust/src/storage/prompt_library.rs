@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use super::{Storage, asset::prune_unreferenced_assets, now_ms};
 use crate::{
+    asset::Asset,
     error::CoreError,
     prompt::{
         Character, CharacterPrompt, CustomPromptModule, ExampleDialogueTurn, LayoutEntryKind,
@@ -12,6 +13,76 @@ use crate::{
         PromptModuleRole, PromptPreset, PromptPresetSummary,
     },
 };
+
+pub(crate) struct CharacterCardImport<'a> {
+    pub name: &'a str,
+    pub definition: &'a str,
+    pub first_message: Option<String>,
+    pub alternate_greetings: Vec<String>,
+    pub card_image_asset: Option<&'a Asset>,
+    pub raw_bytes: &'a [u8],
+    pub format: &'a str,
+}
+
+fn insert_character_in(
+    connection: &Connection,
+    name: &str,
+    definition: &str,
+    first_message: Option<String>,
+    alternate_greetings: Vec<String>,
+    card_image_asset_id: Option<String>,
+) -> Result<Character, CoreError> {
+    let name = validate_entity_name(name, "Character")?;
+    let id = Uuid::new_v4().to_string();
+    let now = now_ms()?;
+    let greetings_json = serde_json::to_string(&alternate_greetings)
+        .map_err(|error| CoreError::internal(format!("failed to serialize greetings: {error}")))?;
+    connection.execute(
+        "INSERT INTO characters(id, name, definition, first_message, alternate_greetings_json, card_image_asset_id, created_at_ms, updated_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            id,
+            name,
+            definition,
+            first_message,
+            greetings_json,
+            card_image_asset_id,
+            now,
+            now
+        ],
+    )?;
+    Ok(Character {
+        id,
+        name,
+        definition: definition.to_owned(),
+        first_message,
+        alternate_greetings,
+        card_image_asset_id,
+        created_at_ms: now,
+        updated_at_ms: now,
+    })
+}
+
+fn upsert_character_card_raw_in(
+    connection: &Connection,
+    character_id: &str,
+    raw_bytes: &[u8],
+    format: &str,
+) -> Result<(), CoreError> {
+    let now = now_ms()?;
+    let raw_json = String::from_utf8(raw_bytes.to_vec())
+        .unwrap_or_else(|_| String::from_utf8_lossy(raw_bytes).into_owned());
+    connection.execute(
+        "INSERT INTO character_card_raw (character_id, raw_json, imported_at_ms, format)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(character_id) DO UPDATE SET
+            raw_json = excluded.raw_json,
+            imported_at_ms = excluded.imported_at_ms,
+            format = excluded.format",
+        params![character_id, raw_json, now, format],
+    )?;
+    Ok(())
+}
 
 impl Storage {
     pub fn resolve_prompt_configuration(
@@ -208,35 +279,37 @@ impl Storage {
         alternate_greetings: Vec<String>,
         card_image_asset_id: Option<String>,
     ) -> Result<Character, CoreError> {
-        let name = validate_entity_name(name, "Character")?;
-        let id = Uuid::new_v4().to_string();
-        let now = now_ms()?;
-        let greetings_json =
-            serde_json::to_string(&alternate_greetings).unwrap_or_else(|_| "[]".to_string());
-        self.lock()?.execute(
-            "INSERT INTO characters(id, name, definition, first_message, alternate_greetings_json, card_image_asset_id, created_at_ms, updated_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                id,
-                name,
-                definition,
-                first_message,
-                greetings_json,
-                card_image_asset_id,
-                now,
-                now
-            ],
-        )?;
-        Ok(Character {
-            id,
+        let connection = self.lock()?;
+        insert_character_in(
+            &connection,
             name,
-            definition: definition.to_owned(),
+            definition,
             first_message,
             alternate_greetings,
             card_image_asset_id,
-            created_at_ms: now,
-            updated_at_ms: now,
-        })
+        )
+    }
+
+    pub(crate) fn import_character_card_atomic(
+        &self,
+        import: CharacterCardImport<'_>,
+    ) -> Result<Character, CoreError> {
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+        if let Some(asset) = import.card_image_asset {
+            super::insert_asset_row(&transaction, asset)?;
+        }
+        let character = insert_character_in(
+            &transaction,
+            import.name,
+            import.definition,
+            import.first_message,
+            import.alternate_greetings,
+            import.card_image_asset.map(|asset| asset.id.clone()),
+        )?;
+        upsert_character_card_raw_in(&transaction, &character.id, import.raw_bytes, import.format)?;
+        transaction.commit()?;
+        Ok(character)
     }
 
     pub fn create_character(&self, name: &str, definition: &str) -> Result<Character, CoreError> {
@@ -445,19 +518,8 @@ impl Storage {
         raw_bytes: &[u8],
         format: &str,
     ) -> Result<(), CoreError> {
-        let now = now_ms()?;
-        let raw_json = String::from_utf8(raw_bytes.to_vec())
-            .unwrap_or_else(|_| String::from_utf8_lossy(raw_bytes).into_owned());
-        self.lock()?.execute(
-            "INSERT INTO character_card_raw (character_id, raw_json, imported_at_ms, format)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(character_id) DO UPDATE SET
-                raw_json = excluded.raw_json,
-                imported_at_ms = excluded.imported_at_ms,
-                format = excluded.format",
-            params![character_id, raw_json, now, format],
-        )?;
-        Ok(())
+        let connection = self.lock()?;
+        upsert_character_card_raw_in(&connection, character_id, raw_bytes, format)
     }
 
     pub fn get_character_card_raw(&self, character_id: &str) -> Result<Option<Vec<u8>>, CoreError> {

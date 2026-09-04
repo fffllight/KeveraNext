@@ -2202,68 +2202,106 @@ impl KeveraCore {
         let mut settings = crate::moments::storage::load_settings(&conn)?;
         let mut next_preset_api_key = None;
 
-        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&patch_json) {
-            if let Some(name) = val.get("user_display_name").and_then(|v| v.as_str()) {
-                settings.user_display_name = name.to_owned();
+        let value: serde_json::Value = serde_json::from_str(&patch_json).map_err(|error| {
+            CoreError::invalid_input(format!("Moment settings patch is invalid JSON: {error}"))
+        })?;
+        let patch = value.as_object().ok_or_else(|| {
+            CoreError::invalid_input("Moment settings patch must be a JSON object.")
+        })?;
+        let invalid_field = |name: &str| {
+            CoreError::invalid_input(format!(
+                "Moment setting `{name}` has an invalid type or value."
+            ))
+        };
+
+        if let Some(value) = patch.get("user_display_name") {
+            settings.user_display_name = value
+                .as_str()
+                .ok_or_else(|| invalid_field("user_display_name"))?
+                .to_owned();
+        }
+        if let Some(value) = patch.get("concurrency") {
+            let concurrency = value.as_u64().ok_or_else(|| invalid_field("concurrency"))?;
+            settings.concurrency =
+                u32::try_from(concurrency).map_err(|_| invalid_field("concurrency"))?;
+        }
+        if let Some(value) = patch.get("auto_reply") {
+            settings.auto_reply = value.as_bool().ok_or_else(|| invalid_field("auto_reply"))?;
+        }
+        if let Some(value) = patch.get("stagger_enabled") {
+            settings.stagger_enabled = value
+                .as_bool()
+                .ok_or_else(|| invalid_field("stagger_enabled"))?;
+        }
+        if let Some(value) = patch.get("pull_to_post") {
+            settings.pull_to_post = value
+                .as_bool()
+                .ok_or_else(|| invalid_field("pull_to_post"))?;
+        }
+        if let Some(value) = patch.get("post_prompt") {
+            settings.post_prompt = value
+                .as_str()
+                .ok_or_else(|| invalid_field("post_prompt"))?
+                .to_owned();
+        }
+        if let Some(value) = patch.get("comment_prompt") {
+            settings.comment_prompt = value
+                .as_str()
+                .ok_or_else(|| invalid_field("comment_prompt"))?
+                .to_owned();
+        }
+        if let Some(value) = patch.get("reply_prompt") {
+            settings.reply_prompt = value
+                .as_str()
+                .ok_or_else(|| invalid_field("reply_prompt"))?
+                .to_owned();
+        }
+        if let Some(value) = patch.get("outreach_prompt") {
+            settings.outreach_prompt = value
+                .as_str()
+                .ok_or_else(|| invalid_field("outreach_prompt"))?
+                .to_owned();
+        }
+        if let Some(value) = patch.get("banter_level") {
+            settings.banter_level = match value
+                .as_str()
+                .ok_or_else(|| invalid_field("banter_level"))?
+            {
+                "off" => BanterLevel::Off,
+                "normal" => BanterLevel::Normal,
+                "lively" => BanterLevel::Lively,
+                _ => return Err(invalid_field("banter_level")),
+            };
+        }
+        if let Some(preset_value) = patch.get("model_preset") {
+            if preset_value.is_null() {
+                settings.model_preset = None;
+                next_preset_api_key = Some(None);
+            } else {
+                let preset = serde_json::from_value::<ProviderPreset>(preset_value.clone())
+                    .map_err(|error| {
+                        CoreError::invalid_input(format!("Moment model preset is invalid: {error}"))
+                    })?;
+                next_preset_api_key =
+                    Some((!preset.api_key.trim().is_empty()).then(|| preset.api_key.clone()));
+                settings.model_preset = Some(preset);
             }
-            if let Some(c) = val.get("concurrency").and_then(|v| v.as_u64()) {
-                settings.concurrency = c as u32;
-            }
-            if let Some(b) = val.get("auto_reply").and_then(|v| v.as_bool()) {
-                settings.auto_reply = b;
-            }
-            if let Some(b) = val.get("stagger_enabled").and_then(|v| v.as_bool()) {
-                settings.stagger_enabled = b;
-            }
-            if let Some(b) = val.get("pull_to_post").and_then(|v| v.as_bool()) {
-                settings.pull_to_post = b;
-            }
-            if let Some(s) = val.get("post_prompt").and_then(|v| v.as_str()) {
-                settings.post_prompt = s.to_owned();
-            }
-            if let Some(s) = val.get("comment_prompt").and_then(|v| v.as_str()) {
-                settings.comment_prompt = s.to_owned();
-            }
-            if let Some(s) = val.get("reply_prompt").and_then(|v| v.as_str()) {
-                settings.reply_prompt = s.to_owned();
-            }
-            if let Some(s) = val.get("outreach_prompt").and_then(|v| v.as_str()) {
-                settings.outreach_prompt = s.to_owned();
-            }
-            if let Some(lvl) = val.get("banter_level").and_then(|v| v.as_str()) {
-                settings.banter_level = match lvl {
-                    "off" => BanterLevel::Off,
-                    "lively" => BanterLevel::Lively,
-                    _ => BanterLevel::Normal,
-                };
-            }
-            if let Some(preset_val) = val.get("model_preset") {
-                if preset_val.is_null() {
-                    settings.model_preset = None;
-                    next_preset_api_key = Some(None);
-                } else if let Ok(preset) =
-                    serde_json::from_value::<ProviderPreset>(preset_val.clone())
-                {
-                    next_preset_api_key =
-                        Some((!preset.api_key.trim().is_empty()).then(|| preset.api_key.clone()));
-                    settings.model_preset = Some(preset);
-                }
-            }
-            if let Some(image_tool) = val.get("image_tool") {
-                if image_tool.is_null() {
-                    settings.image_tool = None;
-                } else {
-                    let view: ImageToolPresetView = serde_json::from_value(image_tool.clone())
-                        .map_err(|error| {
-                            CoreError::invalid_input(format!(
-                                "Image tool configuration is invalid: {error}"
-                            ))
-                        })?;
-                    settings.image_tool = Some(view.try_into()?);
-                }
+        }
+        if let Some(image_tool) = patch.get("image_tool") {
+            if image_tool.is_null() {
+                settings.image_tool = None;
+            } else {
+                let view: ImageToolPresetView = serde_json::from_value(image_tool.clone())
+                    .map_err(|error| {
+                        CoreError::invalid_input(format!(
+                            "Image tool configuration is invalid: {error}"
+                        ))
+                    })?;
+                settings.image_tool = Some(view.try_into()?);
             }
         }
 
+        settings.sanitize();
         crate::moments::storage::save_settings(&conn, &settings)?;
         drop(conn);
         if let Some(api_key) = next_preset_api_key {
@@ -2859,6 +2897,43 @@ impl MessagePartView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moment_settings_reject_invalid_patches_without_mutation() {
+        let temp = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
+        let initial = core.get_moment_settings().unwrap();
+
+        for patch in [
+            "{".to_owned(),
+            "[]".to_owned(),
+            serde_json::json!({"auto_reply": "yes"}).to_string(),
+            serde_json::json!({"banter_level": "unknown"}).to_string(),
+            serde_json::json!({"concurrency": u64::from(u32::MAX) + 1}).to_string(),
+            serde_json::json!({"model_preset": {"kind": 3}}).to_string(),
+        ] {
+            let error = core.update_moment_settings(patch).unwrap_err();
+            assert_eq!(error.kind, crate::error::CoreErrorKind::InvalidInput);
+            assert_eq!(core.get_moment_settings().unwrap(), initial);
+        }
+
+        let updated = core
+            .update_moment_settings(
+                serde_json::json!({
+                    "auto_reply": false,
+                    "banter_level": "lively",
+                    "concurrency": 9
+                })
+                .to_string(),
+            )
+            .unwrap();
+        assert!(!updated.auto_reply);
+        assert_eq!(updated.banter_level, "lively");
+        assert_eq!(
+            updated.concurrency,
+            crate::moments::settings::MAX_CONCURRENCY
+        );
+    }
 
     #[test]
     fn album_api_roundtrip_and_photo_loader() {

@@ -187,16 +187,16 @@ impl AssetStore {
         let asset_id = Uuid::new_v4().to_string();
         let asset_filename = format!("{asset_id}.{ext}");
         let final_path = self.assets_dir.join(&asset_filename);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| CoreError::internal(format!("system clock error: {e}")))?
+            .as_millis() as i64;
 
         fs::rename(&temp_path, &final_path)
             .map_err(|e| CoreError::storage(format!("could not finalize asset file: {e}")))?;
         guard.disarm();
 
         let relative_path = format!("assets/{asset_filename}");
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|e| CoreError::internal(format!("system clock error: {e}")))?
-            .as_millis() as i64;
 
         Ok(Asset {
             id: asset_id,
@@ -259,16 +259,16 @@ impl AssetStore {
         let asset_id = Uuid::new_v4().to_string();
         let asset_filename = format!("{asset_id}.{ext}");
         let final_path = self.assets_dir.join(&asset_filename);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| CoreError::internal(format!("system clock error: {e}")))?
+            .as_millis() as i64;
 
         fs::rename(&temp_path, &final_path)
             .map_err(|e| CoreError::storage(format!("could not finalize asset file: {e}")))?;
         guard.disarm();
 
         let relative_path = format!("assets/{asset_filename}");
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|e| CoreError::internal(format!("system clock error: {e}")))?
-            .as_millis() as i64;
 
         Ok(Asset {
             id: asset_id,
@@ -325,7 +325,7 @@ pub(crate) fn validate_asset_relative_path(relative_path: &str) -> Result<&str, 
     Ok(file_name)
 }
 
-fn sniff_image_format(path: &Path) -> Result<(&'static str, &'static str), CoreError> {
+pub(crate) fn sniff_image_format(path: &Path) -> Result<(&'static str, &'static str), CoreError> {
     let mut file = File::open(path).map_err(|e| {
         CoreError::invalid_input(format!("Could not open file to verify header: {e}"))
     })?;

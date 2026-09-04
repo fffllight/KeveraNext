@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 
 use crate::{
+    asset::AssetOrigin,
     card::{parse::parse_card, png_text},
     error::{CoreError, CoreErrorKind},
-    storage::Storage,
+    storage::{Storage, prompt_library::CharacterCardImport},
 };
 
 pub const MAX_CARD_PAYLOAD_BYTES: usize = 10 * 1024 * 1024; // 10 MiB
@@ -88,34 +89,15 @@ pub fn import_character_card(
         )));
     }
 
-    let (card_data, format_str, card_image_asset_id) = match format {
+    let (card_data, format_str) = match format {
         CardFileFormat::Png => {
             let (_keyword, json_bytes) = png_text::read_card_chunk(bytes)?;
             let data = parse_card(&json_bytes)?;
-            let asset_name = format!("{}.png", sanitize_name(&data.name));
-            let asset_id = match storage.import_asset_from_bytes(bytes, Some(asset_name)) {
-                Ok(asset) => Some(asset.id),
-                // A structurally valid card chunk may still embed an image
-                // that cannot be stored as an asset (corrupt pixels, zero
-                // dimensions, unknown format). The card itself remains
-                // importable; the UI reports the missing card image.
-                Err(error) if error.kind == CoreErrorKind::InvalidInput => {
-                    tracing::warn!(
-                        target: "card::import",
-                        error = %error,
-                        "card image could not be stored as an asset"
-                    );
-                    None
-                }
-                // Storage or system failures must fail the import instead of
-                // silently dropping the card image.
-                Err(error) => return Err(error),
-            };
-            (data, "png", asset_id)
+            (data, "png")
         }
         CardFileFormat::Json => {
             let data = parse_card(bytes)?;
-            (data, "json", None)
+            (data, "json")
         }
     };
 
@@ -126,15 +108,6 @@ pub fn import_character_card(
         &card_data.personality,
         &card_data.scenario,
     );
-
-    let character = storage.create_character_full(
-        &final_name,
-        &definition,
-        card_data.first_message,
-        card_data.alternate_greetings,
-        card_image_asset_id,
-    )?;
-
     let raw_bytes = serde_json::to_vec(&card_data.raw).map_err(|e| {
         CoreError::card_parse(
             format!("Failed to serialize raw card JSON: {e}"),
@@ -142,7 +115,54 @@ pub fn import_character_card(
         )
     })?;
 
-    storage.set_character_card_raw_with_format(&character.id, &raw_bytes, format_str)?;
+    let card_image_asset = if format == CardFileFormat::Png {
+        let asset_name = format!("{}.png", sanitize_name(&card_data.name));
+        match storage
+            .asset_store()
+            .import_bytes(bytes, Some(asset_name), AssetOrigin::Upload)
+        {
+            Ok(asset) => Some(asset),
+            // A structurally valid card chunk may still embed an image that
+            // cannot be stored as an asset. The card remains importable and
+            // the UI reports that it has no card image.
+            Err(error) if error.kind == CoreErrorKind::InvalidInput => {
+                tracing::warn!(
+                    target: "card::import",
+                    error = %error,
+                    "card image could not be stored as an asset"
+                );
+                None
+            }
+            Err(error) => return Err(error),
+        }
+    } else {
+        None
+    };
+
+    let character = match storage.import_character_card_atomic(CharacterCardImport {
+        name: &final_name,
+        definition: &definition,
+        first_message: card_data.first_message,
+        alternate_greetings: card_data.alternate_greetings,
+        card_image_asset: card_image_asset.as_ref(),
+        raw_bytes: &raw_bytes,
+        format: format_str,
+    }) {
+        Ok(character) => character,
+        Err(error) => {
+            if let Some(asset) = &card_image_asset
+                && let Err(cleanup_error) = storage.asset_store().delete_file(&asset.relative_path)
+            {
+                tracing::warn!(
+                    asset_id = %asset.id,
+                    operation = "card_import_rollback",
+                    %cleanup_error,
+                    "failed to remove rolled-back card image"
+                );
+            }
+            return Err(error);
+        }
+    };
 
     Ok(ImportResult {
         character_id: character.id,
@@ -276,5 +296,47 @@ mod tests {
             .unwrap();
         let raw_val: serde_json::Value = serde_json::from_slice(&raw).unwrap();
         assert_eq!(raw_val["name"], serde_json::json!("NoImg"));
+    }
+
+    #[test]
+    fn import_failure_rolls_back_database_rows_and_materialized_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+        {
+            let conn = storage.lock().unwrap();
+            conn.execute_batch(
+                "CREATE TRIGGER fail_card_raw_insert
+                 BEFORE INSERT ON character_card_raw
+                 BEGIN
+                   SELECT RAISE(ABORT, 'raw write failed');
+                 END;",
+            )
+            .unwrap();
+        }
+        let png = png_text::write_card_chunk(
+            png_text::MINIMAL_PNG,
+            "ccv3",
+            br#"{"spec":"chara_card_v3","spec_version":"3.0","data":{"name":"Atomic"}}"#,
+        )
+        .unwrap();
+
+        assert!(import_character_card(&storage, &png, CardFileFormat::Png).is_err());
+
+        let conn = storage.lock().unwrap();
+        for table in ["assets", "characters", "character_card_raw"] {
+            let count: i64 = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0, "{table} should have rolled back");
+        }
+        drop(conn);
+        assert!(
+            std::fs::read_dir(storage.asset_store().assets_dir())
+                .unwrap()
+                .next()
+                .is_none()
+        );
     }
 }

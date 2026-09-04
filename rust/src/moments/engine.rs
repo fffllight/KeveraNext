@@ -92,11 +92,11 @@ pub(crate) async fn complete_once(
         }
     }
 
-    if completed || !buffer.trim().is_empty() {
+    if completed {
         Ok(buffer)
     } else {
         Err(CoreError::protocol(
-            "Provider stream terminated without completing or returning text",
+            "Provider stream terminated without a completion event",
         ))
     }
 }

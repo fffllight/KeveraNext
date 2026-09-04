@@ -596,6 +596,9 @@ pub fn validate_staged_database(
     staging_db_path: &Path,
     expected_assets: &[BackupAssetMeta],
 ) -> Result<(), CoreError> {
+    let staging_dir = staging_db_path.parent().ok_or_else(|| {
+        CoreError::invalid_input("Staged database path must have a parent directory")
+    })?;
     let mut conn = rusqlite::Connection::open(staging_db_path)
         .map_err(|e| CoreError::invalid_input(format!("Could not open staged database: {e}")))?;
 
@@ -659,17 +662,23 @@ pub fn validate_staged_database(
         }
     }
 
-    let mut asset_stmt = conn.prepare("SELECT id, sha256, relative_path FROM assets;")?;
+    let mut asset_stmt = conn.prepare(
+        "SELECT id, sha256, relative_path, byte_size, mime_type, width, height FROM assets;",
+    )?;
     let asset_rows = asset_stmt.query_map([], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, i64>(5)?,
+            row.get::<_, i64>(6)?,
         ))
     })?;
 
     for row in asset_rows {
-        let (id, sha256, relative_path) = row?;
+        let (id, sha256, relative_path, byte_size, mime_type, width, height) = row?;
         match asset_map.remove(id.as_str()) {
             Some(expected) => {
                 if expected.sha256 != sha256 {
@@ -685,6 +694,57 @@ pub fn validate_staged_database(
                 if expected.archive_path != relative_path {
                     return Err(CoreError::invalid_input(format!(
                         "Asset {id} in database has mismatched path in archive"
+                    )));
+                }
+                let byte_size = u64::try_from(byte_size).map_err(|_| {
+                    CoreError::invalid_input(format!(
+                        "Asset {id} in database has an invalid byte size"
+                    ))
+                })?;
+                if expected.size_bytes != byte_size {
+                    return Err(CoreError::invalid_input(format!(
+                        "Asset {id} in database has mismatched byte size in archive"
+                    )));
+                }
+                if expected.mime_type != mime_type {
+                    return Err(CoreError::invalid_input(format!(
+                        "Asset {id} in database has mismatched MIME type in archive"
+                    )));
+                }
+
+                let asset_path = staging_dir.join(&expected.archive_path);
+                let (actual_mime_type, _) =
+                    crate::asset::sniff_image_format(&asset_path).map_err(|error| {
+                        CoreError::invalid_input(format!(
+                            "Asset {id} has invalid image content: {}",
+                            error.user_message
+                        ))
+                    })?;
+                if actual_mime_type != mime_type {
+                    return Err(CoreError::invalid_input(format!(
+                        "Asset {id} MIME type does not match its file content"
+                    )));
+                }
+
+                if width <= 0
+                    || height <= 0
+                    || width > i64::from(crate::asset::MAX_IMAGE_DIMENSION)
+                    || height > i64::from(crate::asset::MAX_IMAGE_DIMENSION)
+                {
+                    return Err(CoreError::invalid_input(format!(
+                        "Asset {id} in database has invalid dimensions"
+                    )));
+                }
+                let actual_dimensions = imagesize::size(&asset_path).map_err(|error| {
+                    CoreError::invalid_input(format!(
+                        "Asset {id} dimensions could not be read: {error}"
+                    ))
+                })?;
+                if actual_dimensions.width != width as usize
+                    || actual_dimensions.height != height as usize
+                {
+                    return Err(CoreError::invalid_input(format!(
+                        "Asset {id} dimensions do not match its file content"
                     )));
                 }
             }
@@ -1031,5 +1091,61 @@ mod tests {
             )
             .unwrap();
         assert_eq!(sanitized_mcp, "https://example.com/mcp");
+    }
+
+    #[test]
+    fn staged_database_rejects_asset_metadata_that_disagrees_with_the_file() {
+        let temp = tempdir().unwrap();
+        let storage = crate::storage::Storage::open(temp.path()).unwrap();
+        let asset = storage
+            .import_asset_from_bytes(crate::asset::tests::MIN_PNG, Some("asset.png".to_owned()))
+            .unwrap();
+        let expected = BackupAssetMeta {
+            asset_id: asset.id.clone(),
+            archive_path: asset.relative_path.clone(),
+            size_bytes: asset.byte_size,
+            sha256: asset.sha256.clone(),
+            mime_type: asset.mime_type.clone(),
+        };
+        let database_path = temp.path().join("kevera.sqlite3");
+        drop(storage);
+
+        validate_staged_database(&database_path, std::slice::from_ref(&expected)).unwrap();
+
+        let connection = rusqlite::Connection::open(&database_path).unwrap();
+        connection
+            .execute(
+                "UPDATE assets SET byte_size = -1 WHERE id = ?1",
+                [&asset.id],
+            )
+            .unwrap();
+        drop(connection);
+        let invalid_size =
+            validate_staged_database(&database_path, std::slice::from_ref(&expected)).unwrap_err();
+        assert!(invalid_size.user_message.contains("byte size"));
+
+        let connection = rusqlite::Connection::open(&database_path).unwrap();
+        connection
+            .execute(
+                "UPDATE assets SET byte_size = ?2, mime_type = 'image/jpeg' WHERE id = ?1",
+                rusqlite::params![asset.id, asset.byte_size as i64],
+            )
+            .unwrap();
+        drop(connection);
+        let invalid_mime =
+            validate_staged_database(&database_path, std::slice::from_ref(&expected)).unwrap_err();
+        assert!(invalid_mime.user_message.contains("MIME type"));
+
+        let connection = rusqlite::Connection::open(&database_path).unwrap();
+        connection
+            .execute(
+                "UPDATE assets SET mime_type = ?2, width = -1 WHERE id = ?1",
+                rusqlite::params![asset.id, asset.mime_type],
+            )
+            .unwrap();
+        drop(connection);
+        let invalid_dimensions =
+            validate_staged_database(&database_path, std::slice::from_ref(&expected)).unwrap_err();
+        assert!(invalid_dimensions.user_message.contains("dimensions"));
     }
 }
