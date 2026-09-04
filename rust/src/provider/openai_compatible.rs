@@ -964,6 +964,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bom_and_cr_framing_preserve_text_and_completion() {
+        let body = concat!(
+            "\u{feff}data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\r\r",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\r\r",
+            "data: [DONE]\r\r",
+        );
+        let chunks = body.bytes().map(|byte| Ok::<_, reqwest::Error>(vec![byte]));
+        let events: Vec<_> = decode_stream(stream::iter(chunks)).collect().await;
+        assert!(
+            matches!(events.as_slice(), [ProviderEvent::TextDelta(text), ProviderEvent::Completed { finish_reason: ProviderFinishReason::Stop, .. }] if text == "hello")
+        );
+    }
+
+    #[tokio::test]
     async fn refusal_delta_is_visible_text() {
         let events = collect_events(stream_data(&[
             r#"{"choices":[{"delta":{"refusal":"I cannot help with that."}}]}"#,

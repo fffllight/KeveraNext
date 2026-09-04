@@ -9,6 +9,8 @@ pub(super) struct SseDecoder {
     buffer: Vec<u8>,
     data_lines: Vec<Vec<u8>>,
     data_bytes: usize,
+    skip_lf: bool,
+    first_line_processed: bool,
 }
 
 impl SseDecoder {
@@ -23,17 +25,23 @@ impl SseDecoder {
         self.buffer.extend_from_slice(bytes);
         let mut events = Vec::new();
         let mut consumed = 0;
-        while let Some(relative_newline) = self.buffer[consumed..]
-            .iter()
-            .position(|byte| *byte == b'\n')
-        {
-            let newline = consumed + relative_newline;
-            let line_end = if newline > consumed && self.buffer[newline - 1] == b'\r' {
-                newline - 1
-            } else {
-                newline
+        while consumed < self.buffer.len() {
+            if self.skip_lf {
+                self.skip_lf = false;
+                if self.buffer[consumed] == b'\n' {
+                    consumed += 1;
+                    continue;
+                }
+            }
+            let Some(relative_newline) = self.buffer[consumed..]
+                .iter()
+                .position(|byte| matches!(byte, b'\r' | b'\n'))
+            else {
+                break;
             };
-            let line = self.buffer[consumed..line_end].to_vec();
+            let newline = consumed + relative_newline;
+            let line = self.buffer[consumed..newline].to_vec();
+            self.skip_lf = self.buffer[newline] == b'\r';
             consumed = newline + 1;
             self.process_line(&line, &mut events)?;
         }
@@ -62,6 +70,12 @@ impl SseDecoder {
     }
 
     fn process_line(&mut self, line: &[u8], events: &mut Vec<String>) -> Result<(), CoreError> {
+        let line = if !self.first_line_processed {
+            self.first_line_processed = true;
+            line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line)
+        } else {
+            line
+        };
         if line.len() > MAX_SSE_LINE_BYTES {
             return Err(CoreError::protocol("SSE line exceeded the size limit"));
         }
@@ -117,6 +131,27 @@ impl SseDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frames_cr_and_split_crlf_without_delaying_dispatch() {
+        let mut decoder = SseDecoder::default();
+        assert_eq!(decoder.push(b"data: first\r\r").unwrap(), ["first"]);
+        assert!(decoder.push(b"\ndata: second\r").unwrap().is_empty());
+        assert!(decoder.push(b"\ndata: third\r").unwrap().is_empty());
+        assert_eq!(decoder.push(b"\n\r").unwrap(), ["second\nthird"]);
+        assert!(decoder.push(b"\n").unwrap().is_empty());
+        assert!(decoder.finish().unwrap().is_empty());
+    }
+
+    #[test]
+    fn strips_only_initial_bom_even_when_fragmented() {
+        let mut decoder = SseDecoder::default();
+        let mut events = Vec::new();
+        for byte in "\u{feff}data: first\n\ndata: \u{feff}second\n\n".as_bytes() {
+            events.extend(decoder.push(&[*byte]).unwrap());
+        }
+        assert_eq!(events, ["first", "\u{feff}second"]);
+    }
 
     #[test]
     fn frames_fragmented_crlf_comments_and_multiple_events() {
