@@ -117,7 +117,7 @@ fn decode_card_payload(text_bytes: &[u8]) -> Result<Vec<u8>, CoreError> {
             if let Some(&first) = cleaned.first()
                 && first == b'{'
             {
-                return Ok(cleaned);
+                return Ok(text_bytes.to_vec());
             }
             Err(CoreError::card_parse(
                 format!("Failed to decode base64 card chunk: {err}"),
@@ -132,28 +132,23 @@ fn decode_card_payload(text_bytes: &[u8]) -> Result<Vec<u8>, CoreError> {
 pub fn read_card_chunk(png: &[u8]) -> Result<(String, Vec<u8>), CoreError> {
     let chunks = parse_png_chunks(png)?;
 
-    let mut first_ccv3: Option<(String, Vec<u8>)> = None;
-    let mut first_chara: Option<(String, Vec<u8>)> = None;
+    let mut first_ccv3 = None;
+    let mut first_chara = None;
 
     for chunk in chunks {
         if &chunk.chunk_type == b"tEXt"
             && let Some((keyword, text)) = parse_text_chunk(chunk.data)
         {
             if keyword.eq_ignore_ascii_case("ccv3") && first_ccv3.is_none() {
-                let decoded = decode_card_payload(text)?;
-                first_ccv3 = Some((keyword.to_string(), decoded));
+                first_ccv3 = Some((keyword, text));
             } else if keyword.eq_ignore_ascii_case("chara") && first_chara.is_none() {
-                let decoded = decode_card_payload(text)?;
-                first_chara = Some((keyword.to_string(), decoded));
+                first_chara = Some((keyword, text));
             }
         }
     }
 
-    if let Some(ccv3) = first_ccv3 {
-        return Ok(ccv3);
-    }
-    if let Some(chara) = first_chara {
-        return Ok(chara);
+    if let Some((keyword, text)) = first_ccv3.or(first_chara) {
+        return Ok((keyword.to_owned(), decode_card_payload(text)?));
     }
 
     Err(CoreError::card_parse(
@@ -244,6 +239,36 @@ pub fn write_card_dual_chunks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raw_json_payload_preserves_string_whitespace() {
+        let json = br#" {"name":"Alice Smith","description":"two words"} "#;
+        let decoded = decode_card_payload(json).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&decoded).unwrap(),
+            serde_json::from_slice::<serde_json::Value>(json).unwrap()
+        );
+    }
+
+    #[test]
+    fn valid_ccv3_ignores_invalid_lower_priority_chara() {
+        let json = br#"{"spec":"chara_card_v3","data":{"name":"Alice"}}"#;
+        let valid = write_card_chunk(MINIMAL_PNG, "ccv3", json).unwrap();
+        let data = b"chara\0invalid base64!";
+        let mut chunk = Vec::new();
+        chunk.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        chunk.extend_from_slice(b"tEXt");
+        chunk.extend_from_slice(data);
+        chunk.extend_from_slice(&crc32(&chunk[4..]).to_be_bytes());
+
+        for offset in [33, valid.len() - 12] {
+            let mut png = valid.clone();
+            png.splice(offset..offset, chunk.iter().copied());
+            let (keyword, payload) = read_card_chunk(&png).unwrap();
+            assert_eq!(keyword, "ccv3");
+            assert_eq!(payload, json);
+        }
+    }
 
     #[test]
     fn read_prefers_ccv3_over_chara() {
