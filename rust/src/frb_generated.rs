@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1115090505;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2072541240;
 
 // Section: executor
 
@@ -2217,6 +2217,59 @@ fn wire__crate__api__core__KeveraCore_export_character_card_impl(
         },
     )
 }
+fn wire__crate__api__core__KeveraCore_get_active_scene_snapshot_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_get_active_scene_snapshot",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            let api_conversation_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::error::CoreError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::core::KeveraCore::get_active_scene_snapshot(
+                        &*api_that_guard,
+                        api_conversation_id,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__core__KeveraCore_get_asset_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2515,6 +2568,109 @@ fn wire__crate__api__core__KeveraCore_get_prompt_preset_impl(
                     let api_that_guard = api_that_guard.unwrap();
                     let output_ok =
                         crate::api::core::KeveraCore::get_prompt_preset(&*api_that_guard, api_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__core__KeveraCore_get_scene_state_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_get_scene_state",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            let api_conversation_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::error::CoreError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::core::KeveraCore::get_scene_state(
+                        &*api_that_guard,
+                        api_conversation_id,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__core__KeveraCore_get_scene_state_settings_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_get_scene_state_settings",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::error::CoreError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::api::core::KeveraCore::get_scene_state_settings(&*api_that_guard)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -3145,6 +3301,61 @@ fn wire__crate__api__core__KeveraCore_list_provider_profiles_impl(
                     let api_that_guard = api_that_guard.unwrap();
                     let output_ok =
                         crate::api::core::KeveraCore::list_provider_profiles(&*api_that_guard)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__core__KeveraCore_list_scene_state_changes_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_list_scene_state_changes",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            let api_conversation_id = <String>::sse_decode(&mut deserializer);
+            let api_message_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::error::CoreError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::core::KeveraCore::list_scene_state_changes(
+                        &*api_that_guard,
+                        api_conversation_id,
+                        api_message_id,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -4604,6 +4815,117 @@ fn wire__crate__api__core__KeveraCore_set_moments_preset_api_key_impl(
         },
     )
 }
+fn wire__crate__api__core__KeveraCore_set_scene_state_field_lock_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_set_scene_state_field_lock",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            let api_conversation_id = <String>::sse_decode(&mut deserializer);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_locked = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::error::CoreError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::core::KeveraCore::set_scene_state_field_lock(
+                        &*api_that_guard,
+                        api_conversation_id,
+                        api_path,
+                        api_locked,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__core__KeveraCore_set_scene_state_settings_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_set_scene_state_settings",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            let api_settings =
+                <crate::api::core::SceneStateSettingsView>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::error::CoreError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::core::KeveraCore::set_scene_state_settings(
+                        &*api_that_guard,
+                        api_settings,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__core__KeveraCore_start_moment_banter_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -5535,6 +5857,61 @@ fn wire__crate__api__core__KeveraCore_update_provider_profile_impl(
         },
     )
 }
+fn wire__crate__api__core__KeveraCore_update_scene_state_manually_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_update_scene_state_manually",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            let api_conversation_id = <String>::sse_decode(&mut deserializer);
+            let api_input = <crate::api::core::SceneStateInput>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::error::CoreError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::core::KeveraCore::update_scene_state_manually(
+                        &*api_that_guard,
+                        api_conversation_id,
+                        api_input,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__core__KeveraCore_use_mock_provider_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -5639,6 +6016,38 @@ fn wire__crate__api__core__KeveraCore_watch_moments_impl(
         },
     )
 }
+fn wire__crate__api__core__affect_state_view_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "affect_state_view_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::core::AffectStateView::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__core__display_settings_default_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -5665,6 +6074,38 @@ fn wire__crate__api__core__display_settings_default_impl(
             move |context| {
                 transform_result_sse::<_, ()>((move || {
                     let output_ok = Ok::<_, ()>(crate::api::core::DisplaySettings::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__core__environment_state_view_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "environment_state_view_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::core::EnvironmentStateView::default())?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -5699,6 +6140,70 @@ fn wire__crate__api__core__init_app_impl(
                     let output_ok = Ok::<_, ()>({
                         crate::api::core::init_app();
                     })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__core__scene_state_input_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scene_state_input_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::core::SceneStateInput::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__core__scene_state_view_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scene_state_view_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::core::SceneStateView::default())?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -5773,6 +6278,24 @@ impl SseDecode for String {
     }
 }
 
+impl SseDecode for crate::api::core::AffectStateView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_valence = <i32>::sse_decode(deserializer);
+        let mut var_arousal = <i32>::sse_decode(deserializer);
+        let mut var_stress = <i32>::sse_decode(deserializer);
+        let mut var_control = <i32>::sse_decode(deserializer);
+        let mut var_openness = <i32>::sse_decode(deserializer);
+        return crate::api::core::AffectStateView {
+            valence: var_valence,
+            arousal: var_arousal,
+            stress: var_stress,
+            control: var_control,
+            openness: var_openness,
+        };
+    }
+}
+
 impl SseDecode for crate::api::core::AlbumBucketView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5841,6 +6364,36 @@ impl SseDecode for bool {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         deserializer.cursor.read_u8().unwrap() != 0
+    }
+}
+
+impl SseDecode for crate::api::core::CharacterRuntimeStateView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_characterId = <String>::sse_decode(deserializer);
+        let mut var_present = <bool>::sse_decode(deserializer);
+        let mut var_location = <Option<String>>::sse_decode(deserializer);
+        let mut var_outfit = <Option<String>>::sse_decode(deserializer);
+        let mut var_pose = <Option<String>>::sse_decode(deserializer);
+        let mut var_action = <Option<String>>::sse_decode(deserializer);
+        let mut var_expression = <Option<String>>::sse_decode(deserializer);
+        let mut var_physicalState = <Option<String>>::sse_decode(deserializer);
+        let mut var_mentalContext = <Option<String>>::sse_decode(deserializer);
+        let mut var_heldItems = <Vec<String>>::sse_decode(deserializer);
+        let mut var_affect = <crate::api::core::AffectStateView>::sse_decode(deserializer);
+        return crate::api::core::CharacterRuntimeStateView {
+            character_id: var_characterId,
+            present: var_present,
+            location: var_location,
+            outfit: var_outfit,
+            pose: var_pose,
+            action: var_action,
+            expression: var_expression,
+            physical_state: var_physicalState,
+            mental_context: var_mentalContext,
+            held_items: var_heldItems,
+            affect: var_affect,
+        };
     }
 }
 
@@ -5994,6 +6547,26 @@ impl SseDecode for crate::api::core::CustomPromptModuleView {
     }
 }
 
+impl SseDecode for crate::api::core::CustomVariableView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_key = <String>::sse_decode(deserializer);
+        let mut var_typeName = <String>::sse_decode(deserializer);
+        let mut var_stringValue = <Option<String>>::sse_decode(deserializer);
+        let mut var_numberValue = <Option<f64>>::sse_decode(deserializer);
+        let mut var_integerValue = <Option<i64>>::sse_decode(deserializer);
+        let mut var_boolValue = <Option<bool>>::sse_decode(deserializer);
+        return crate::api::core::CustomVariableView {
+            key: var_key,
+            type_name: var_typeName,
+            string_value: var_stringValue,
+            number_value: var_numberValue,
+            integer_value: var_integerValue,
+            bool_value: var_boolValue,
+        };
+    }
+}
+
 impl SseDecode for crate::api::core::DisplaySettings {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6012,6 +6585,22 @@ impl SseDecode for crate::api::core::DisplaySettings {
             auto_collapse_code_block: var_autoCollapseCodeBlock,
             auto_collapse_code_block_lines: var_autoCollapseCodeBlockLines,
             code_block_wrap: var_codeBlockWrap,
+        };
+    }
+}
+
+impl SseDecode for crate::api::core::EnvironmentStateView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_location = <Option<String>>::sse_decode(deserializer);
+        let mut var_time = <Option<String>>::sse_decode(deserializer);
+        let mut var_weather = <Option<String>>::sse_decode(deserializer);
+        let mut var_situation = <Option<String>>::sse_decode(deserializer);
+        return crate::api::core::EnvironmentStateView {
+            location: var_location,
+            time: var_time,
+            weather: var_weather,
+            situation: var_situation,
         };
     }
 }
@@ -6061,6 +6650,13 @@ impl SseDecode for crate::api::core::ExportFormatView {
             1 => crate::api::core::ExportFormatView::Json,
             _ => unreachable!("Invalid variant for ExportFormatView: {}", inner),
         };
+    }
+}
+
+impl SseDecode for f64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_f64::<NativeEndian>().unwrap()
     }
 }
 
@@ -6218,6 +6814,20 @@ impl SseDecode for Vec<crate::api::core::AlbumPhotoView> {
     }
 }
 
+impl SseDecode for Vec<crate::api::core::CharacterRuntimeStateView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::core::CharacterRuntimeStateView>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::core::CharacterView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6265,6 +6875,20 @@ impl SseDecode for Vec<crate::api::core::CustomPromptModuleView> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::core::CustomPromptModuleView>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::core::CustomVariableView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::core::CustomVariableView>::sse_decode(
                 deserializer,
             ));
         }
@@ -6481,6 +7105,20 @@ impl SseDecode for Vec<crate::api::core::ProviderProfileView> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::core::ProviderProfileView>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::core::SceneStateChangeView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::core::SceneStateChangeView>::sse_decode(
                 deserializer,
             ));
         }
@@ -6898,11 +7536,33 @@ impl SseDecode for Option<crate::api::core::AssetView> {
     }
 }
 
+impl SseDecode for Option<bool> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<bool>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::core::CharacterView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::core::CharacterView>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<f64>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -6949,6 +7609,19 @@ impl SseDecode for Option<crate::api::core::ProviderPresetView> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::core::ProviderPresetView>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::core::SceneStateSnapshotView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::core::SceneStateSnapshotView>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -7032,11 +7705,13 @@ impl SseDecode for crate::api::core::PromptInspectionEntryView {
         let mut var_source = <String>::sse_decode(deserializer);
         let mut var_sourceName = <Option<String>>::sse_decode(deserializer);
         let mut var_content = <String>::sse_decode(deserializer);
+        let mut var_estimatedTokens = <u64>::sse_decode(deserializer);
         return crate::api::core::PromptInspectionEntryView {
             role: var_role,
             source: var_source,
             source_name: var_sourceName,
             content: var_content,
+            estimated_tokens: var_estimatedTokens,
         };
     }
 }
@@ -7303,6 +7978,96 @@ impl SseDecode for crate::api::core::ScanReportView {
             scanned_messages: var_scannedMessages,
             materialized_images: var_materializedImages,
             failed_images: var_failedImages,
+        };
+    }
+}
+
+impl SseDecode for crate::api::core::SceneStateChangeView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_path = <String>::sse_decode(deserializer);
+        let mut var_label = <String>::sse_decode(deserializer);
+        let mut var_oldValue = <String>::sse_decode(deserializer);
+        let mut var_newValue = <String>::sse_decode(deserializer);
+        return crate::api::core::SceneStateChangeView {
+            path: var_path,
+            label: var_label,
+            old_value: var_oldValue,
+            new_value: var_newValue,
+        };
+    }
+}
+
+impl SseDecode for crate::api::core::SceneStateInput {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_scene = <crate::api::core::EnvironmentStateView>::sse_decode(deserializer);
+        let mut var_characters =
+            <Vec<crate::api::core::CharacterRuntimeStateView>>::sse_decode(deserializer);
+        let mut var_variables =
+            <Vec<crate::api::core::CustomVariableView>>::sse_decode(deserializer);
+        let mut var_lockedFields = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::core::SceneStateInput {
+            scene: var_scene,
+            characters: var_characters,
+            variables: var_variables,
+            locked_fields: var_lockedFields,
+        };
+    }
+}
+
+impl SseDecode for crate::api::core::SceneStateSettingsView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_enabled = <bool>::sse_decode(deserializer);
+        let mut var_allowModelUpdates = <bool>::sse_decode(deserializer);
+        let mut var_injectIntoPrompt = <bool>::sse_decode(deserializer);
+        let mut var_showStateChanges = <bool>::sse_decode(deserializer);
+        return crate::api::core::SceneStateSettingsView {
+            enabled: var_enabled,
+            allow_model_updates: var_allowModelUpdates,
+            inject_into_prompt: var_injectIntoPrompt,
+            show_state_changes: var_showStateChanges,
+        };
+    }
+}
+
+impl SseDecode for crate::api::core::SceneStateSnapshotView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_conversationId = <String>::sse_decode(deserializer);
+        let mut var_parentSnapshotId = <Option<String>>::sse_decode(deserializer);
+        let mut var_anchorMessageId = <Option<String>>::sse_decode(deserializer);
+        let mut var_revision = <i64>::sse_decode(deserializer);
+        let mut var_state = <crate::api::core::SceneStateView>::sse_decode(deserializer);
+        let mut var_createdAtMs = <i64>::sse_decode(deserializer);
+        return crate::api::core::SceneStateSnapshotView {
+            id: var_id,
+            conversation_id: var_conversationId,
+            parent_snapshot_id: var_parentSnapshotId,
+            anchor_message_id: var_anchorMessageId,
+            revision: var_revision,
+            state: var_state,
+            created_at_ms: var_createdAtMs,
+        };
+    }
+}
+
+impl SseDecode for crate::api::core::SceneStateView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_scene = <crate::api::core::EnvironmentStateView>::sse_decode(deserializer);
+        let mut var_characters =
+            <Vec<crate::api::core::CharacterRuntimeStateView>>::sse_decode(deserializer);
+        let mut var_variables =
+            <Vec<crate::api::core::CustomVariableView>>::sse_decode(deserializer);
+        let mut var_lockedFields = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::core::SceneStateView {
+            scene: var_scene,
+            characters: var_characters,
+            variables: var_variables,
+            locked_fields: var_lockedFields,
         };
     }
 }
@@ -7653,352 +8418,415 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        40 => wire__crate__api__core__KeveraCore_get_asset_impl(port, ptr, rust_vec_len, data_len),
-        41 => {
+        40 => wire__crate__api__core__KeveraCore_get_active_scene_snapshot_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        41 => wire__crate__api__core__KeveraCore_get_asset_impl(port, ptr, rust_vec_len, data_len),
+        42 => {
             wire__crate__api__core__KeveraCore_get_character_impl(port, ptr, rust_vec_len, data_len)
         }
-        42 => wire__crate__api__core__KeveraCore_get_display_settings_impl(
+        43 => wire__crate__api__core__KeveraCore_get_display_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        43 => wire__crate__api__core__KeveraCore_get_moment_settings_impl(
+        44 => wire__crate__api__core__KeveraCore_get_moment_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        44 => {
+        45 => {
             wire__crate__api__core__KeveraCore_get_persona_impl(port, ptr, rust_vec_len, data_len)
         }
-        45 => wire__crate__api__core__KeveraCore_get_prompt_preset_impl(
+        46 => wire__crate__api__core__KeveraCore_get_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        46 => wire__crate__api__core__KeveraCore_impersonate_next_user_message_impl(
+        47 => wire__crate__api__core__KeveraCore_get_scene_state_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        47 => wire__crate__api__core__KeveraCore_import_character_card_impl(
+        48 => wire__crate__api__core__KeveraCore_get_scene_state_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        48 => wire__crate__api__core__KeveraCore_inspect_mutation_impact_impl(
+        49 => wire__crate__api__core__KeveraCore_impersonate_next_user_message_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        49 => wire__crate__api__core__KeveraCore_invite_moment_reactions_impl(
+        50 => wire__crate__api__core__KeveraCore_import_character_card_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        50 => wire__crate__api__core__KeveraCore_list_characters_impl(
+        51 => wire__crate__api__core__KeveraCore_inspect_mutation_impact_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        51 => wire__crate__api__core__KeveraCore_list_conversation_summaries_impl(
+        52 => wire__crate__api__core__KeveraCore_invite_moment_reactions_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        52 => wire__crate__api__core__KeveraCore_list_conversations_impl(
+        53 => wire__crate__api__core__KeveraCore_list_characters_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        53 => wire__crate__api__core__KeveraCore_list_mcp_servers_impl(
+        54 => wire__crate__api__core__KeveraCore_list_conversation_summaries_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        54 => wire__crate__api__core__KeveraCore_list_moment_jobs_impl(
+        55 => wire__crate__api__core__KeveraCore_list_conversations_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        55 => {
+        56 => wire__crate__api__core__KeveraCore_list_mcp_servers_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        57 => wire__crate__api__core__KeveraCore_list_moment_jobs_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        58 => {
             wire__crate__api__core__KeveraCore_list_personas_impl(port, ptr, rust_vec_len, data_len)
         }
-        56 => wire__crate__api__core__KeveraCore_list_prompt_presets_impl(
+        59 => wire__crate__api__core__KeveraCore_list_prompt_presets_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        57 => wire__crate__api__core__KeveraCore_list_provider_profiles_impl(
+        60 => wire__crate__api__core__KeveraCore_list_provider_profiles_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        58 => wire__crate__api__core__KeveraCore_list_swipe_groups_impl(
+        61 => wire__crate__api__core__KeveraCore_list_scene_state_changes_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        59 => {
+        62 => wire__crate__api__core__KeveraCore_list_swipe_groups_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        63 => {
             wire__crate__api__core__KeveraCore_load_messages_impl(port, ptr, rust_vec_len, data_len)
         }
-        60 => {
+        64 => {
             wire__crate__api__core__KeveraCore_moment_feed_impl(port, ptr, rust_vec_len, data_len)
         }
-        61 => wire__crate__api__core__KeveraCore_open_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__core__KeveraCore_open_album_asset_impl(
+        65 => wire__crate__api__core__KeveraCore_open_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__api__core__KeveraCore_open_album_asset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        63 => wire__crate__api__core__KeveraCore_prepare_conversation_export_impl(
+        67 => wire__crate__api__core__KeveraCore_prepare_conversation_export_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        64 => wire__crate__api__core__KeveraCore_prepare_full_backup_impl(
+        68 => wire__crate__api__core__KeveraCore_prepare_full_backup_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        65 => wire__crate__api__core__KeveraCore_preview_prompt_impl(
+        69 => wire__crate__api__core__KeveraCore_preview_prompt_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        66 => wire__crate__api__core__KeveraCore_provider_summary_impl(
+        70 => wire__crate__api__core__KeveraCore_provider_summary_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        67 => wire__crate__api__core__KeveraCore_regenerate_assistant_impl(
+        71 => wire__crate__api__core__KeveraCore_regenerate_assistant_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        68 => wire__crate__api__core__KeveraCore_regenerate_moment_reaction_impl(
+        72 => wire__crate__api__core__KeveraCore_regenerate_moment_reaction_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        69 => wire__crate__api__core__KeveraCore_rename_conversation_impl(
+        73 => wire__crate__api__core__KeveraCore_rename_conversation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        70 => wire__crate__api__core__KeveraCore_reorder_custom_prompts_in_preset_impl(
+        74 => wire__crate__api__core__KeveraCore_reorder_custom_prompts_in_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        71 => wire__crate__api__core__KeveraCore_reorder_prompt_preset_layout_impl(
+        75 => wire__crate__api__core__KeveraCore_reorder_prompt_preset_layout_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        72 => wire__crate__api__core__KeveraCore_retry_generation_impl(
+        76 => wire__crate__api__core__KeveraCore_retry_generation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        73 => wire__crate__api__core__KeveraCore_retry_moment_job_impl(
+        77 => wire__crate__api__core__KeveraCore_retry_moment_job_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        74 => wire__crate__api__core__KeveraCore_scan_unmaterialized_tool_images_impl(
+        78 => wire__crate__api__core__KeveraCore_scan_unmaterialized_tool_images_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        75 => wire__crate__api__core__KeveraCore_search_impl(port, ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__core__KeveraCore_select_variant_impl(
+        79 => wire__crate__api__core__KeveraCore_search_impl(port, ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__core__KeveraCore_select_variant_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        77 => {
+        81 => {
             wire__crate__api__core__KeveraCore_send_message_impl(port, ptr, rust_vec_len, data_len)
         }
-        78 => wire__crate__api__core__KeveraCore_set_album_asset_favorite_impl(
+        82 => wire__crate__api__core__KeveraCore_set_album_asset_favorite_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        79 => wire__crate__api__core__KeveraCore_set_album_asset_hidden_impl(
+        83 => wire__crate__api__core__KeveraCore_set_album_asset_hidden_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        80 => wire__crate__api__core__KeveraCore_set_character_image_asset_id_impl(
+        84 => wire__crate__api__core__KeveraCore_set_character_image_asset_id_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        81 => wire__crate__api__core__KeveraCore_set_conversation_archived_impl(
+        85 => wire__crate__api__core__KeveraCore_set_conversation_archived_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        82 => wire__crate__api__core__KeveraCore_set_conversation_pinned_impl(
+        86 => wire__crate__api__core__KeveraCore_set_conversation_pinned_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        83 => wire__crate__api__core__KeveraCore_set_display_settings_impl(
+        87 => wire__crate__api__core__KeveraCore_set_display_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        84 => wire__crate__api__core__KeveraCore_set_moments_preset_api_key_impl(
+        88 => wire__crate__api__core__KeveraCore_set_moments_preset_api_key_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        85 => wire__crate__api__core__KeveraCore_start_moment_banter_impl(
+        89 => wire__crate__api__core__KeveraCore_set_scene_state_field_lock_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        86 => wire__crate__api__core__KeveraCore_start_moment_outreach_impl(
+        90 => wire__crate__api__core__KeveraCore_set_scene_state_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        87 => wire__crate__api__core__KeveraCore_test_provider_profile_impl(
+        91 => wire__crate__api__core__KeveraCore_start_moment_banter_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        88 => wire__crate__api__core__KeveraCore_toggle_layout_entry_impl(
+        92 => wire__crate__api__core__KeveraCore_start_moment_outreach_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        89 => wire__crate__api__core__KeveraCore_toggle_user_moment_like_impl(
+        93 => wire__crate__api__core__KeveraCore_test_provider_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        90 => wire__crate__api__core__KeveraCore_truncate_conversation_after_impl(
+        94 => wire__crate__api__core__KeveraCore_toggle_layout_entry_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        91 => wire__crate__api__core__KeveraCore_update_character_impl(
+        95 => wire__crate__api__core__KeveraCore_toggle_user_moment_like_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        92 => wire__crate__api__core__KeveraCore_update_character_full_impl(
+        96 => wire__crate__api__core__KeveraCore_truncate_conversation_after_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        93 => wire__crate__api__core__KeveraCore_update_conversation_profile_impl(
+        97 => wire__crate__api__core__KeveraCore_update_character_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        94 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_impl(
+        98 => wire__crate__api__core__KeveraCore_update_character_full_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        95 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_v2_impl(
+        99 => wire__crate__api__core__KeveraCore_update_conversation_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        96 => wire__crate__api__core__KeveraCore_update_mcp_server_impl(
+        100 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        97 => wire__crate__api__core__KeveraCore_update_moment_settings_impl(
+        101 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_v2_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        98 => wire__crate__api__core__KeveraCore_update_persona_impl(
+        102 => wire__crate__api__core__KeveraCore_update_mcp_server_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        99 => wire__crate__api__core__KeveraCore_update_prompt_preset_impl(
+        103 => wire__crate__api__core__KeveraCore_update_moment_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        100 => wire__crate__api__core__KeveraCore_update_provider_profile_impl(
+        104 => wire__crate__api__core__KeveraCore_update_persona_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        101 => wire__crate__api__core__KeveraCore_use_mock_provider_impl(
+        105 => wire__crate__api__core__KeveraCore_update_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        102 => {
+        106 => wire__crate__api__core__KeveraCore_update_provider_profile_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        107 => wire__crate__api__core__KeveraCore_update_scene_state_manually_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        108 => wire__crate__api__core__KeveraCore_use_mock_provider_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        109 => {
             wire__crate__api__core__KeveraCore_watch_moments_impl(port, ptr, rust_vec_len, data_len)
         }
-        103 => {
+        110 => wire__crate__api__core__affect_state_view_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        111 => {
             wire__crate__api__core__display_settings_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        104 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
+        112 => wire__crate__api__core__environment_state_view_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        113 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
+        114 => wire__crate__api__core__scene_state_input_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        115 => {
+            wire__crate__api__core__scene_state_view_default_impl(port, ptr, rust_vec_len, data_len)
+        }
         _ => unreachable!(),
     }
 }
@@ -8032,6 +8860,30 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<KeveraCore>> for KeveraCore {
     }
 }
 
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::AffectStateView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.valence.into_into_dart().into_dart(),
+            self.arousal.into_into_dart().into_dart(),
+            self.stress.into_into_dart().into_dart(),
+            self.control.into_into_dart().into_dart(),
+            self.openness.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::AffectStateView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::AffectStateView>
+    for crate::api::core::AffectStateView
+{
+    fn into_into_dart(self) -> crate::api::core::AffectStateView {
+        self
+    }
+}
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::core::AlbumBucketView {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
@@ -8103,6 +8955,36 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core::AssetView>
     for crate::api::core::AssetView
 {
     fn into_into_dart(self) -> crate::api::core::AssetView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::CharacterRuntimeStateView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.character_id.into_into_dart().into_dart(),
+            self.present.into_into_dart().into_dart(),
+            self.location.into_into_dart().into_dart(),
+            self.outfit.into_into_dart().into_dart(),
+            self.pose.into_into_dart().into_dart(),
+            self.action.into_into_dart().into_dart(),
+            self.expression.into_into_dart().into_dart(),
+            self.physical_state.into_into_dart().into_dart(),
+            self.mental_context.into_into_dart().into_dart(),
+            self.held_items.into_into_dart().into_dart(),
+            self.affect.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::CharacterRuntimeStateView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::CharacterRuntimeStateView>
+    for crate::api::core::CharacterRuntimeStateView
+{
+    fn into_into_dart(self) -> crate::api::core::CharacterRuntimeStateView {
         self
     }
 }
@@ -8269,6 +9151,31 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core::CustomPromptModuleView>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::CustomVariableView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.key.into_into_dart().into_dart(),
+            self.type_name.into_into_dart().into_dart(),
+            self.string_value.into_into_dart().into_dart(),
+            self.number_value.into_into_dart().into_dart(),
+            self.integer_value.into_into_dart().into_dart(),
+            self.bool_value.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::CustomVariableView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::CustomVariableView>
+    for crate::api::core::CustomVariableView
+{
+    fn into_into_dart(self) -> crate::api::core::CustomVariableView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::core::DisplaySettings {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -8293,6 +9200,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core::DisplaySettings>
     for crate::api::core::DisplaySettings
 {
     fn into_into_dart(self) -> crate::api::core::DisplaySettings {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::EnvironmentStateView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.location.into_into_dart().into_dart(),
+            self.time.into_into_dart().into_dart(),
+            self.weather.into_into_dart().into_dart(),
+            self.situation.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::EnvironmentStateView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::EnvironmentStateView>
+    for crate::api::core::EnvironmentStateView
+{
+    fn into_into_dart(self) -> crate::api::core::EnvironmentStateView {
         self
     }
 }
@@ -8992,6 +9922,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::PromptInspectionEntryVi
             self.source.into_into_dart().into_dart(),
             self.source_name.into_into_dart().into_dart(),
             self.content.into_into_dart().into_dart(),
+            self.estimated_tokens.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -9362,6 +10293,124 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core::ScanReportView>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::SceneStateChangeView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.path.into_into_dart().into_dart(),
+            self.label.into_into_dart().into_dart(),
+            self.old_value.into_into_dart().into_dart(),
+            self.new_value.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::SceneStateChangeView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::SceneStateChangeView>
+    for crate::api::core::SceneStateChangeView
+{
+    fn into_into_dart(self) -> crate::api::core::SceneStateChangeView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::SceneStateInput {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.scene.into_into_dart().into_dart(),
+            self.characters.into_into_dart().into_dart(),
+            self.variables.into_into_dart().into_dart(),
+            self.locked_fields.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::SceneStateInput
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::SceneStateInput>
+    for crate::api::core::SceneStateInput
+{
+    fn into_into_dart(self) -> crate::api::core::SceneStateInput {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::SceneStateSettingsView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.enabled.into_into_dart().into_dart(),
+            self.allow_model_updates.into_into_dart().into_dart(),
+            self.inject_into_prompt.into_into_dart().into_dart(),
+            self.show_state_changes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::SceneStateSettingsView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::SceneStateSettingsView>
+    for crate::api::core::SceneStateSettingsView
+{
+    fn into_into_dart(self) -> crate::api::core::SceneStateSettingsView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::SceneStateSnapshotView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.conversation_id.into_into_dart().into_dart(),
+            self.parent_snapshot_id.into_into_dart().into_dart(),
+            self.anchor_message_id.into_into_dart().into_dart(),
+            self.revision.into_into_dart().into_dart(),
+            self.state.into_into_dart().into_dart(),
+            self.created_at_ms.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::SceneStateSnapshotView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::SceneStateSnapshotView>
+    for crate::api::core::SceneStateSnapshotView
+{
+    fn into_into_dart(self) -> crate::api::core::SceneStateSnapshotView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::SceneStateView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.scene.into_into_dart().into_dart(),
+            self.characters.into_into_dart().into_dart(),
+            self.variables.into_into_dart().into_dart(),
+            self.locked_fields.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::SceneStateView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::SceneStateView>
+    for crate::api::core::SceneStateView
+{
+    fn into_into_dart(self) -> crate::api::core::SceneStateView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::core::SearchResultSourceView {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -9531,6 +10580,17 @@ impl SseEncode for String {
     }
 }
 
+impl SseEncode for crate::api::core::AffectStateView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.valence, serializer);
+        <i32>::sse_encode(self.arousal, serializer);
+        <i32>::sse_encode(self.stress, serializer);
+        <i32>::sse_encode(self.control, serializer);
+        <i32>::sse_encode(self.openness, serializer);
+    }
+}
+
 impl SseEncode for crate::api::core::AlbumBucketView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9573,6 +10633,23 @@ impl SseEncode for bool {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_u8(self as _).unwrap();
+    }
+}
+
+impl SseEncode for crate::api::core::CharacterRuntimeStateView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.character_id, serializer);
+        <bool>::sse_encode(self.present, serializer);
+        <Option<String>>::sse_encode(self.location, serializer);
+        <Option<String>>::sse_encode(self.outfit, serializer);
+        <Option<String>>::sse_encode(self.pose, serializer);
+        <Option<String>>::sse_encode(self.action, serializer);
+        <Option<String>>::sse_encode(self.expression, serializer);
+        <Option<String>>::sse_encode(self.physical_state, serializer);
+        <Option<String>>::sse_encode(self.mental_context, serializer);
+        <Vec<String>>::sse_encode(self.held_items, serializer);
+        <crate::api::core::AffectStateView>::sse_encode(self.affect, serializer);
     }
 }
 
@@ -9676,6 +10753,18 @@ impl SseEncode for crate::api::core::CustomPromptModuleView {
     }
 }
 
+impl SseEncode for crate::api::core::CustomVariableView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.key, serializer);
+        <String>::sse_encode(self.type_name, serializer);
+        <Option<String>>::sse_encode(self.string_value, serializer);
+        <Option<f64>>::sse_encode(self.number_value, serializer);
+        <Option<i64>>::sse_encode(self.integer_value, serializer);
+        <Option<bool>>::sse_encode(self.bool_value, serializer);
+    }
+}
+
 impl SseEncode for crate::api::core::DisplaySettings {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9686,6 +10775,16 @@ impl SseEncode for crate::api::core::DisplaySettings {
         <bool>::sse_encode(self.auto_collapse_code_block, serializer);
         <i64>::sse_encode(self.auto_collapse_code_block_lines, serializer);
         <bool>::sse_encode(self.code_block_wrap, serializer);
+    }
+}
+
+impl SseEncode for crate::api::core::EnvironmentStateView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.location, serializer);
+        <Option<String>>::sse_encode(self.time, serializer);
+        <Option<String>>::sse_encode(self.weather, serializer);
+        <Option<String>>::sse_encode(self.situation, serializer);
     }
 }
 
@@ -9734,6 +10833,13 @@ impl SseEncode for crate::api::core::ExportFormatView {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for f64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_f64::<NativeEndian>(self).unwrap();
     }
 }
 
@@ -9886,6 +10992,16 @@ impl SseEncode for Vec<crate::api::core::AlbumPhotoView> {
     }
 }
 
+impl SseEncode for Vec<crate::api::core::CharacterRuntimeStateView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::core::CharacterRuntimeStateView>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::core::CharacterView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9922,6 +11038,16 @@ impl SseEncode for Vec<crate::api::core::CustomPromptModuleView> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::core::CustomPromptModuleView>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::core::CustomVariableView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::core::CustomVariableView>::sse_encode(item, serializer);
         }
     }
 }
@@ -10082,6 +11208,16 @@ impl SseEncode for Vec<crate::api::core::ProviderProfileView> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::core::ProviderProfileView>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::core::SceneStateChangeView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::core::SceneStateChangeView>::sse_encode(item, serializer);
         }
     }
 }
@@ -10393,12 +11529,32 @@ impl SseEncode for Option<crate::api::core::AssetView> {
     }
 }
 
+impl SseEncode for Option<bool> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <bool>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::core::CharacterView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::core::CharacterView>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <f64>::sse_encode(value, serializer);
         }
     }
 }
@@ -10439,6 +11595,16 @@ impl SseEncode for Option<crate::api::core::ProviderPresetView> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::core::ProviderPresetView>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::core::SceneStateSnapshotView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::core::SceneStateSnapshotView>::sse_encode(value, serializer);
         }
     }
 }
@@ -10499,6 +11665,7 @@ impl SseEncode for crate::api::core::PromptInspectionEntryView {
         <String>::sse_encode(self.source, serializer);
         <Option<String>>::sse_encode(self.source_name, serializer);
         <String>::sse_encode(self.content, serializer);
+        <u64>::sse_encode(self.estimated_tokens, serializer);
     }
 }
 
@@ -10702,6 +11869,59 @@ impl SseEncode for crate::api::core::ScanReportView {
         <usize>::sse_encode(self.scanned_messages, serializer);
         <usize>::sse_encode(self.materialized_images, serializer);
         <usize>::sse_encode(self.failed_images, serializer);
+    }
+}
+
+impl SseEncode for crate::api::core::SceneStateChangeView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.path, serializer);
+        <String>::sse_encode(self.label, serializer);
+        <String>::sse_encode(self.old_value, serializer);
+        <String>::sse_encode(self.new_value, serializer);
+    }
+}
+
+impl SseEncode for crate::api::core::SceneStateInput {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::core::EnvironmentStateView>::sse_encode(self.scene, serializer);
+        <Vec<crate::api::core::CharacterRuntimeStateView>>::sse_encode(self.characters, serializer);
+        <Vec<crate::api::core::CustomVariableView>>::sse_encode(self.variables, serializer);
+        <Vec<String>>::sse_encode(self.locked_fields, serializer);
+    }
+}
+
+impl SseEncode for crate::api::core::SceneStateSettingsView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.enabled, serializer);
+        <bool>::sse_encode(self.allow_model_updates, serializer);
+        <bool>::sse_encode(self.inject_into_prompt, serializer);
+        <bool>::sse_encode(self.show_state_changes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::core::SceneStateSnapshotView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.conversation_id, serializer);
+        <Option<String>>::sse_encode(self.parent_snapshot_id, serializer);
+        <Option<String>>::sse_encode(self.anchor_message_id, serializer);
+        <i64>::sse_encode(self.revision, serializer);
+        <crate::api::core::SceneStateView>::sse_encode(self.state, serializer);
+        <i64>::sse_encode(self.created_at_ms, serializer);
+    }
+}
+
+impl SseEncode for crate::api::core::SceneStateView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::core::EnvironmentStateView>::sse_encode(self.scene, serializer);
+        <Vec<crate::api::core::CharacterRuntimeStateView>>::sse_encode(self.characters, serializer);
+        <Vec<crate::api::core::CustomVariableView>>::sse_encode(self.variables, serializer);
+        <Vec<String>>::sse_encode(self.locked_fields, serializer);
     }
 }
 

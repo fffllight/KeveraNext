@@ -53,6 +53,7 @@ pub struct CoreInner {
     pub storage: Arc<Storage>,
     executor: GenerationExecutor,
     pub(crate) tool_runtime: Arc<ToolRuntime>,
+    pub(crate) scene_state_tool: Arc<crate::scene_state::UpdateSceneStateTool>,
     pub(crate) mcp_manager: McpManager,
     provider: Mutex<ActiveProvider>,
     generation_state: Mutex<GenerationState>,
@@ -169,14 +170,20 @@ impl CoreInner {
     ) -> Result<Self, CoreError> {
         let mcp_manager = McpManager::new();
         mcp_manager.sync_from_storage(&storage)?;
+        let tool_runtime = if enable_debug_tools {
+            ToolRuntime::with_echo()
+        } else {
+            ToolRuntime::empty()
+        };
+        let scene_state_tool = Arc::new(crate::scene_state::UpdateSceneStateTool::new());
+        tool_runtime
+            .register_fixed(Arc::clone(&scene_state_tool) as Arc<dyn crate::tool::Tool>)
+            .map_err(|e| CoreError::internal(e.message))?;
         Ok(Self {
             storage: Arc::new(storage),
             executor: GenerationExecutor::new()?,
-            tool_runtime: Arc::new(if enable_debug_tools {
-                ToolRuntime::with_echo()
-            } else {
-                ToolRuntime::empty()
-            }),
+            tool_runtime: Arc::new(tool_runtime),
+            scene_state_tool,
             mcp_manager,
             provider: Mutex::new(ActiveProvider {
                 instance: Arc::new(MockProvider::default()),
@@ -845,10 +852,43 @@ impl CoreInner {
         };
         let cancellation = CancellationToken::new();
         let task_cancellation = cancellation.clone();
+        let scene_settings = self.storage.get_scene_state_settings()?;
+        let (base_scene_state, parent_snapshot_id) =
+            self.storage.get_base_scene_state_for_generation(
+                &conversation_id,
+                &generation_id,
+                &assistant_message_id,
+            )?;
+        let mut scene_characters = Vec::new();
+        if let Some(conv) = self.storage.get_conversation(&conversation_id)?
+            && let Some(character_id) = conv.character_id
+        {
+            let character_name = self
+                .storage
+                .get_character(&character_id)?
+                .map(|character| character.name)
+                .unwrap_or_else(|| character_id.clone());
+            scene_characters.push((character_id, character_name));
+        }
+        let allowed_character_ids = scene_characters
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
+        let mut tool_definitions = self.tool_runtime.definitions();
+        if !scene_settings.enabled || !scene_settings.allow_model_updates {
+            tool_definitions.retain(|t| t.name != "update_scene_state");
+        } else if let Some(definition) = tool_definitions
+            .iter_mut()
+            .find(|definition| definition.name == "update_scene_state")
+        {
+            *definition = self
+                .scene_state_tool
+                .definition_for_characters(&scene_characters);
+        }
         let request = CanonicalGenerationRequest {
             messages: prompt.messages,
             continuations,
-            tool_definitions: self.tool_runtime.definitions(),
+            tool_definitions,
             response_message_id: assistant_message_id.clone(),
             asset_resolver: Some(Arc::clone(&self.storage) as Arc<dyn AssetResolver>),
             cancellation: Some(task_cancellation.clone()),
@@ -857,6 +897,7 @@ impl CoreInner {
         let (start_sender, start_receiver) = tokio::sync::oneshot::channel();
         let storage = Arc::clone(&self.storage);
         let tool_runtime = Arc::clone(&self.tool_runtime);
+        let scene_state_tool = Arc::clone(&self.scene_state_tool);
         let weak_inner = Arc::downgrade(self);
         let task_generation_id = generation_id.clone();
         let task_conversation_id = conversation_id.clone();
@@ -872,9 +913,19 @@ impl CoreInner {
                     tool_runtime,
                     SessionContext {
                         generation_id: task_generation_id.clone(),
+                        conversation_id: task_conversation_id.clone(),
                         assistant_message_id,
                         provider_name: provider_name.to_owned(),
                         provider_model: task_provider_model,
+                        base_scene_state,
+                        parent_snapshot_id,
+                        allowed_character_ids,
+                        scene_state_tool: if scene_settings.enabled && scene_settings.allow_model_updates {
+                            Some(scene_state_tool)
+                        } else {
+                            None
+                        },
+                        scene_state_enabled: scene_settings.enabled,
                     },
                     task_cancellation,
                     sink,
@@ -960,7 +1011,27 @@ impl CoreInner {
         current_user_message_id: Option<&str>,
         mandatory_history_message_id: Option<&str>,
     ) -> Result<PromptAssembly, CoreError> {
-        let configuration = self.storage.resolve_prompt_configuration(conversation_id)?;
+        let mut configuration = self.storage.resolve_prompt_configuration(conversation_id)?;
+        let scene_settings = self.storage.get_scene_state_settings()?;
+        if scene_settings.enabled
+            && scene_settings.inject_into_prompt
+            && let Some(snapshot) = self.storage.get_active_scene_snapshot(conversation_id)?
+        {
+            let mut character_names = std::collections::HashMap::new();
+            if let Some(ref char_prompt) = configuration.character
+                && let Some(conv) = self.storage.get_conversation(conversation_id)?
+                && let Some(cid) = conv.character_id
+            {
+                character_names.insert(cid, char_prompt.name.clone());
+            }
+            let projected_text =
+                crate::scene_state::project_to_prompt(&snapshot.state, &character_names);
+            if !projected_text.is_empty() {
+                configuration.scene_state = Some(projected_text);
+                configuration.scene_state_snapshot_id = Some(snapshot.id);
+                configuration.scene_state_anchor_id = snapshot.anchor_message_id;
+            }
+        }
         let messages = self.storage.load_messages(conversation_id)?;
         let projected = ContextProjection::project(messages, None)?;
         if mandatory_history_message_id.is_some_and(|target_id| {

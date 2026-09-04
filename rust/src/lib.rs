@@ -12,5 +12,6 @@ mod mcp;
 pub mod moments;
 mod prompt;
 mod provider;
+pub mod scene_state;
 mod storage;
 pub mod tool;

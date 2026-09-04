@@ -13,6 +13,7 @@ import 'package:kevera_next/chat/swipe_variant_info.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/rp/conversation_profile_dialog.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
+import 'package:kevera_next/scene_state/scene_state_page.dart';
 import 'package:kevera_next/settings/mcp_servers_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
@@ -841,6 +842,23 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Future<void> _showSceneState() async {
+    final conversation = _conversation;
+    if (conversation == null) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => SceneStatePage(
+          core: widget.core,
+          conversationId: conversation.id,
+          characterId: conversation.characterId,
+        ),
+      ),
+    );
+  }
+
   Future<void> _showPromptPreview() async {
     final conversation = _conversation;
     if (conversation == null || _generating) {
@@ -1094,6 +1112,13 @@ class _ChatPageState extends State<ChatPage> {
         title: conversation?.title ?? 'Kevera Next',
         subtitle: _characterName,
         actions: [
+          IconButton(
+            tooltip: 'Scene State',
+            icon: const Icon(Icons.wb_twilight_outlined),
+            onPressed: (!_loading && _conversation != null)
+                ? () => unawaited(_showSceneState())
+                : null,
+          ),
           IconButton(
             tooltip: 'Character settings',
             icon: const Icon(Icons.manage_accounts_outlined),

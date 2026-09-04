@@ -7,6 +7,7 @@ import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/chat/widgets/ke_markdown.dart';
 import 'package:kevera_next/chat/widgets/reasoning_drawer.dart';
 import 'package:kevera_next/chat/widgets/tool_run_card.dart';
+import 'package:kevera_next/scene_state/scene_state_diff_sheet.dart';
 import 'package:kevera_next/settings/display_settings_scope.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -455,6 +456,16 @@ class MessageBubble extends StatelessWidget {
                   ),
                 ),
               ],
+              if (!isUser &&
+                  !isLive &&
+                  core != null &&
+                  message.status == MessageStatusView.complete) ...[
+                _SceneStateChangeBadge(
+                  core: core!,
+                  message: message,
+                  actionsEnabled: actionsEnabled,
+                ),
+              ],
               if (!isLive && _hasActions)
                 Align(
                   alignment: Alignment.centerRight,
@@ -630,6 +641,113 @@ class _ErrorPart extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SceneStateChangeBadge extends StatefulWidget {
+  const _SceneStateChangeBadge({
+    required this.core,
+    required this.message,
+    required this.actionsEnabled,
+  });
+
+  final KeveraCore core;
+  final MessageView message;
+  final bool actionsEnabled;
+
+  @override
+  State<_SceneStateChangeBadge> createState() => _SceneStateChangeBadgeState();
+}
+
+class _SceneStateChangeBadgeState extends State<_SceneStateChangeBadge> {
+  List<SceneStateChangeView>? _changes;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkChanges();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SceneStateChangeBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.message.id != widget.message.id) {
+      _checkChanges();
+    }
+  }
+
+  Future<void> _checkChanges() async {
+    try {
+      final settings = await widget.core.getSceneStateSettings();
+      if (!settings.showStateChanges || !settings.enabled) {
+        if (mounted && _changes != null) {
+          setState(() => _changes = null);
+        }
+        return;
+      }
+      final changes = await widget.core.listSceneStateChanges(
+        conversationId: widget.message.conversationId,
+        messageId: widget.message.id,
+      );
+      if (mounted) {
+        setState(() => _changes = changes);
+      }
+    } on Object {
+      // Ignore background badge fetch error
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final changes = _changes;
+    if (changes == null || changes.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final tokens = context.keTokens;
+    final colors = tokens.colors;
+
+    return Padding(
+      padding: EdgeInsets.only(top: tokens.spacing.xs),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.actionsEnabled
+            ? () => SceneStateDiffSheet.show(
+                context: context,
+                core: widget.core,
+                conversationId: widget.message.conversationId,
+                messageId: widget.message.id,
+                initialChanges: changes,
+              )
+            : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: colors.accent.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(tokens.radii.full),
+            border: Border.all(
+              color: colors.accent.withValues(alpha: 0.25),
+              width: 0.5,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.auto_awesome_outlined, size: 13, color: colors.accent),
+              const SizedBox(width: 4),
+              Text(
+                '${changes.length} scene ${changes.length == 1 ? 'change' : 'changes'}',
+                style: tokens.typography.caption.copyWith(
+                  color: colors.accent,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

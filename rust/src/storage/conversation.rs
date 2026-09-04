@@ -33,6 +33,35 @@ impl Storage {
         Ok(conversation)
     }
 
+    pub fn get_conversation(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Option<Conversation>, CoreError> {
+        let connection = self.lock()?;
+        let conv = connection
+            .query_row(
+                "SELECT id, title, is_pinned, is_archived, created_at_ms, updated_at_ms, last_activity_at_ms, character_id, persona_id, prompt_preset_id
+                 FROM conversations WHERE id = ?1",
+                [conversation_id],
+                |row| {
+                    Ok(Conversation {
+                        id: row.get(0)?,
+                        title: row.get(1)?,
+                        is_pinned: row.get::<_, i64>(2)? != 0,
+                        is_archived: row.get::<_, i64>(3)? != 0,
+                        created_at_ms: row.get(4)?,
+                        updated_at_ms: row.get(5)?,
+                        last_activity_at_ms: row.get(6)?,
+                        character_id: row.get(7)?,
+                        persona_id: row.get(8)?,
+                        prompt_preset_id: row.get(9)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(conv)
+    }
+
     pub fn list_conversations(&self) -> Result<Vec<Conversation>, CoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(

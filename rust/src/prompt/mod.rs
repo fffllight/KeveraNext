@@ -153,6 +153,9 @@ pub struct PromptConfiguration {
     pub character: Option<CharacterPrompt>,
     pub persona: Option<PersonaPrompt>,
     pub scenario: String,
+    pub scene_state: Option<String>,
+    pub scene_state_snapshot_id: Option<String>,
+    pub scene_state_anchor_id: Option<String>,
     pub example_dialogue: Vec<ExampleDialogueTurn>,
     pub custom_modules: Vec<CustomPromptModule>,
     pub layout: Vec<PromptLayoutEntry>,
@@ -165,6 +168,9 @@ impl Default for PromptConfiguration {
             character: None,
             persona: None,
             scenario: String::new(),
+            scene_state: None,
+            scene_state_snapshot_id: None,
+            scene_state_anchor_id: None,
             example_dialogue: Vec::new(),
             custom_modules: Vec::new(),
             layout: Vec::new(),
@@ -178,6 +184,10 @@ pub(crate) enum PromptSource {
     Character,
     Persona,
     Scenario,
+    SceneState {
+        snapshot_id: Option<String>,
+        anchor_message_id: Option<String>,
+    },
     Custom {
         name: String,
     },
@@ -339,6 +349,18 @@ impl PromptAssembler {
                 "Scenario",
                 &configuration.scenario,
             );
+            if let Some(scene_state) = &configuration.scene_state {
+                push_system_block(
+                    &mut messages,
+                    &mut inspection,
+                    PromptSource::SceneState {
+                        snapshot_id: configuration.scene_state_snapshot_id.clone(),
+                        anchor_message_id: configuration.scene_state_anchor_id.clone(),
+                    },
+                    "Current Scene State",
+                    scene_state,
+                );
+            }
 
             let mut custom_modules = configuration.custom_modules.iter().collect::<Vec<_>>();
             custom_modules.sort_by_key(|module| (module.order, module.id.as_str()));
@@ -478,6 +500,42 @@ impl PromptAssembler {
                                 "Scenario",
                                 &configuration.scenario,
                             );
+                            let has_explicit_scene_anchor = configuration.layout.iter().any(|e| {
+                                e.entry_kind == LayoutEntryKind::Anchor
+                                    && e.entry_id == "scene_state"
+                            });
+                            if !has_explicit_scene_anchor
+                                && let Some(scene_state) = &configuration.scene_state
+                            {
+                                push_system_block(
+                                    &mut messages,
+                                    &mut inspection,
+                                    PromptSource::SceneState {
+                                        snapshot_id: configuration.scene_state_snapshot_id.clone(),
+                                        anchor_message_id: configuration
+                                            .scene_state_anchor_id
+                                            .clone(),
+                                    },
+                                    "Current Scene State",
+                                    scene_state,
+                                );
+                            }
+                        }
+                        "scene_state" => {
+                            if let Some(scene_state) = &configuration.scene_state {
+                                push_system_block(
+                                    &mut messages,
+                                    &mut inspection,
+                                    PromptSource::SceneState {
+                                        snapshot_id: configuration.scene_state_snapshot_id.clone(),
+                                        anchor_message_id: configuration
+                                            .scene_state_anchor_id
+                                            .clone(),
+                                    },
+                                    "Current Scene State",
+                                    scene_state,
+                                );
+                            }
                         }
                         "example_dialogue" => {
                             for turn in &configuration.example_dialogue {
@@ -708,6 +766,9 @@ mod tests {
                 content: "P".to_owned(),
             }),
             scenario: "X".to_owned(),
+            scene_state: None,
+            scene_state_snapshot_id: None,
+            scene_state_anchor_id: None,
             example_dialogue: vec![
                 ExampleDialogueTurn {
                     role: ExampleDialogueRole::User,
@@ -782,6 +843,9 @@ mod tests {
             character: None,
             persona: None,
             scenario: "  ".to_owned(),
+            scene_state: None,
+            scene_state_snapshot_id: None,
+            scene_state_anchor_id: None,
             example_dialogue: vec![ExampleDialogueTurn {
                 role: ExampleDialogueRole::User,
                 content: String::new(),
@@ -854,6 +918,9 @@ mod tests {
             character: None,
             persona: None,
             scenario: "Scen".to_owned(),
+            scene_state: None,
+            scene_state_snapshot_id: None,
+            scene_state_anchor_id: None,
             example_dialogue: vec![],
             custom_modules: vec![CustomPromptModule {
                 id: "mod1".to_owned(),
@@ -917,6 +984,9 @@ mod tests {
             character: None,
             persona: None,
             scenario: String::new(),
+            scene_state: None,
+            scene_state_snapshot_id: None,
+            scene_state_anchor_id: None,
             example_dialogue: vec![],
             custom_modules: vec![
                 CustomPromptModule {
@@ -975,6 +1045,9 @@ mod tests {
             character: None,
             persona: None,
             scenario: String::new(),
+            scene_state: None,
+            scene_state_snapshot_id: None,
+            scene_state_anchor_id: None,
             example_dialogue: vec![],
             custom_modules: vec![
                 CustomPromptModule {
@@ -1050,6 +1123,9 @@ mod tests {
             character: None,
             persona: None,
             scenario: String::new(),
+            scene_state: None,
+            scene_state_snapshot_id: None,
+            scene_state_anchor_id: None,
             example_dialogue: vec![],
             custom_modules: vec![CustomPromptModule {
                 id: "in_chat_1".to_owned(),
@@ -1106,6 +1182,9 @@ mod tests {
             character: None,
             persona: None,
             scenario: String::new(),
+            scene_state: None,
+            scene_state_snapshot_id: None,
+            scene_state_anchor_id: None,
             example_dialogue: vec![],
             custom_modules: vec![
                 CustomPromptModule {
@@ -1188,6 +1267,9 @@ mod tests {
             character: None,
             persona: None,
             scenario: String::new(),
+            scene_state: None,
+            scene_state_snapshot_id: None,
+            scene_state_anchor_id: None,
             example_dialogue: vec![],
             custom_modules: vec![CustomPromptModule {
                 id: "trig".to_owned(),

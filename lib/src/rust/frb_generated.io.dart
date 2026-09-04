@@ -62,6 +62,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  AffectStateView dco_decode_affect_state_view(dynamic raw);
+
+  @protected
   AlbumBucketView dco_decode_album_bucket_view(dynamic raw);
 
   @protected
@@ -80,6 +83,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AssetView dco_decode_box_autoadd_asset_view(dynamic raw);
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
   CharacterView dco_decode_box_autoadd_character_view(dynamic raw);
 
   @protected
@@ -87,6 +93,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DisplaySettings dco_decode_box_autoadd_display_settings(dynamic raw);
+
+  @protected
+  double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
@@ -112,10 +121,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SceneStateInput dco_decode_box_autoadd_scene_state_input(dynamic raw);
+
+  @protected
+  SceneStateSettingsView dco_decode_box_autoadd_scene_state_settings_view(
+    dynamic raw,
+  );
+
+  @protected
+  SceneStateSnapshotView dco_decode_box_autoadd_scene_state_snapshot_view(
+    dynamic raw,
+  );
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  CharacterRuntimeStateView dco_decode_character_runtime_state_view(
+    dynamic raw,
+  );
 
   @protected
   CharacterView dco_decode_character_view(dynamic raw);
@@ -136,7 +163,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CustomPromptModuleView dco_decode_custom_prompt_module_view(dynamic raw);
 
   @protected
+  CustomVariableView dco_decode_custom_variable_view(dynamic raw);
+
+  @protected
   DisplaySettings dco_decode_display_settings(dynamic raw);
+
+  @protected
+  EnvironmentStateView dco_decode_environment_state_view(dynamic raw);
 
   @protected
   ExampleDialogueRoleView dco_decode_example_dialogue_role_view(dynamic raw);
@@ -149,6 +182,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ExportFormatView dco_decode_export_format_view(dynamic raw);
+
+  @protected
+  double dco_decode_f_64(dynamic raw);
 
   @protected
   GenerationEvent dco_decode_generation_event(dynamic raw);
@@ -172,6 +208,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<AlbumPhotoView> dco_decode_list_album_photo_view(dynamic raw);
 
   @protected
+  List<CharacterRuntimeStateView> dco_decode_list_character_runtime_state_view(
+    dynamic raw,
+  );
+
+  @protected
   List<CharacterView> dco_decode_list_character_view(dynamic raw);
 
   @protected
@@ -186,6 +227,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CustomPromptModuleView> dco_decode_list_custom_prompt_module_view(
     dynamic raw,
   );
+
+  @protected
+  List<CustomVariableView> dco_decode_list_custom_variable_view(dynamic raw);
 
   @protected
   List<ExampleDialogueTurnInput> dco_decode_list_example_dialogue_turn_input(
@@ -247,6 +291,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ProviderProfileView> dco_decode_list_provider_profile_view(dynamic raw);
+
+  @protected
+  List<SceneStateChangeView> dco_decode_list_scene_state_change_view(
+    dynamic raw,
+  );
 
   @protected
   List<SearchResultView> dco_decode_list_search_result_view(dynamic raw);
@@ -315,7 +364,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AssetView? dco_decode_opt_box_autoadd_asset_view(dynamic raw);
 
   @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
   CharacterView? dco_decode_opt_box_autoadd_character_view(dynamic raw);
+
+  @protected
+  double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
@@ -328,6 +383,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProviderPresetView? dco_decode_opt_box_autoadd_provider_preset_view(
+    dynamic raw,
+  );
+
+  @protected
+  SceneStateSnapshotView? dco_decode_opt_box_autoadd_scene_state_snapshot_view(
     dynamic raw,
   );
 
@@ -399,6 +459,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ScanReportView dco_decode_scan_report_view(dynamic raw);
 
   @protected
+  SceneStateChangeView dco_decode_scene_state_change_view(dynamic raw);
+
+  @protected
+  SceneStateInput dco_decode_scene_state_input(dynamic raw);
+
+  @protected
+  SceneStateSettingsView dco_decode_scene_state_settings_view(dynamic raw);
+
+  @protected
+  SceneStateSnapshotView dco_decode_scene_state_snapshot_view(dynamic raw);
+
+  @protected
+  SceneStateView dco_decode_scene_state_view(dynamic raw);
+
+  @protected
   SearchResultSourceView dco_decode_search_result_source_view(dynamic raw);
 
   @protected
@@ -463,6 +538,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  AffectStateView sse_decode_affect_state_view(SseDeserializer deserializer);
+
+  @protected
   AlbumBucketView sse_decode_album_bucket_view(SseDeserializer deserializer);
 
   @protected
@@ -483,6 +561,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AssetView sse_decode_box_autoadd_asset_view(SseDeserializer deserializer);
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   CharacterView sse_decode_box_autoadd_character_view(
     SseDeserializer deserializer,
   );
@@ -494,6 +575,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DisplaySettings sse_decode_box_autoadd_display_settings(
     SseDeserializer deserializer,
   );
+
+  @protected
+  double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
@@ -527,10 +611,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SceneStateInput sse_decode_box_autoadd_scene_state_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SceneStateSettingsView sse_decode_box_autoadd_scene_state_settings_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SceneStateSnapshotView sse_decode_box_autoadd_scene_state_snapshot_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  CharacterRuntimeStateView sse_decode_character_runtime_state_view(
+    SseDeserializer deserializer,
+  );
 
   @protected
   CharacterView sse_decode_character_view(SseDeserializer deserializer);
@@ -555,7 +659,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  CustomVariableView sse_decode_custom_variable_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DisplaySettings sse_decode_display_settings(SseDeserializer deserializer);
+
+  @protected
+  EnvironmentStateView sse_decode_environment_state_view(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ExampleDialogueRoleView sse_decode_example_dialogue_role_view(
@@ -574,6 +688,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ExportFormatView sse_decode_export_format_view(SseDeserializer deserializer);
+
+  @protected
+  double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
   GenerationEvent sse_decode_generation_event(SseDeserializer deserializer);
@@ -603,6 +720,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<CharacterRuntimeStateView> sse_decode_list_character_runtime_state_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<CharacterView> sse_decode_list_character_view(
     SseDeserializer deserializer,
   );
@@ -619,6 +741,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CustomPromptModuleView> sse_decode_list_custom_prompt_module_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CustomVariableView> sse_decode_list_custom_variable_view(
     SseDeserializer deserializer,
   );
 
@@ -696,6 +823,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ProviderProfileView> sse_decode_list_provider_profile_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SceneStateChangeView> sse_decode_list_scene_state_change_view(
     SseDeserializer deserializer,
   );
 
@@ -790,9 +922,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   CharacterView? sse_decode_opt_box_autoadd_character_view(
     SseDeserializer deserializer,
   );
+
+  @protected
+  double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
@@ -809,6 +947,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProviderPresetView? sse_decode_opt_box_autoadd_provider_preset_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SceneStateSnapshotView? sse_decode_opt_box_autoadd_scene_state_snapshot_view(
     SseDeserializer deserializer,
   );
 
@@ -906,6 +1049,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ScanReportView sse_decode_scan_report_view(SseDeserializer deserializer);
 
   @protected
+  SceneStateChangeView sse_decode_scene_state_change_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SceneStateInput sse_decode_scene_state_input(SseDeserializer deserializer);
+
+  @protected
+  SceneStateSettingsView sse_decode_scene_state_settings_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SceneStateSnapshotView sse_decode_scene_state_snapshot_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SceneStateView sse_decode_scene_state_view(SseDeserializer deserializer);
+
+  @protected
   SearchResultSourceView sse_decode_search_result_source_view(
     SseDeserializer deserializer,
   );
@@ -980,6 +1144,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_affect_state_view(
+    AffectStateView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_album_bucket_view(
     AlbumBucketView self,
     SseSerializer serializer,
@@ -1010,6 +1180,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_character_view(
     CharacterView self,
     SseSerializer serializer,
@@ -1026,6 +1199,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     DisplaySettings self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_i_64(
@@ -1070,10 +1246,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_scene_state_input(
+    SceneStateInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_scene_state_settings_view(
+    SceneStateSettingsView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_scene_state_snapshot_view(
+    SceneStateSnapshotView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_character_runtime_state_view(
+    CharacterRuntimeStateView self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_character_view(CharacterView self, SseSerializer serializer);
@@ -1103,8 +1303,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_custom_variable_view(
+    CustomVariableView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_display_settings(
     DisplaySettings self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_environment_state_view(
+    EnvironmentStateView self,
     SseSerializer serializer,
   );
 
@@ -1131,6 +1343,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ExportFormatView self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
   void sse_encode_generation_event(
@@ -1166,6 +1381,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_character_runtime_state_view(
+    List<CharacterRuntimeStateView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_character_view(
     List<CharacterView> self,
     SseSerializer serializer,
@@ -1186,6 +1407,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_custom_prompt_module_view(
     List<CustomPromptModuleView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_custom_variable_view(
+    List<CustomVariableView> self,
     SseSerializer serializer,
   );
 
@@ -1285,6 +1512,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_provider_profile_view(
     List<ProviderProfileView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_scene_state_change_view(
+    List<SceneStateChangeView> self,
     SseSerializer serializer,
   );
 
@@ -1409,10 +1642,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_character_view(
     CharacterView? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_i_64(
@@ -1435,6 +1674,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_provider_preset_view(
     ProviderPresetView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_scene_state_snapshot_view(
+    SceneStateSnapshotView? self,
     SseSerializer serializer,
   );
 
@@ -1552,6 +1797,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_scan_report_view(
     ScanReportView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_scene_state_change_view(
+    SceneStateChangeView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_scene_state_input(
+    SceneStateInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_scene_state_settings_view(
+    SceneStateSettingsView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_scene_state_snapshot_view(
+    SceneStateSnapshotView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_scene_state_view(
+    SceneStateView self,
     SseSerializer serializer,
   );
 

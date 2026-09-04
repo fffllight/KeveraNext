@@ -23,6 +23,7 @@ batches.
 | 22 | Provider capability controls | Complete |
 | 23 | Display settings foundation and color mode | Complete |
 | 24 | Rendering settings | Complete |
+| 25 | Scene State Feature Module V1 | Complete |
 
 Phase 0–13 labels remain historical; their sub-phase names and acceptance
 records are not renumbered. Phase 20 remains reserved for its named scope;
@@ -231,6 +232,16 @@ unscheduled work such as World Book remains unassigned.
     - Independent Markdown switches control user, assistant/live, and reasoning text rendering.
     - Long code blocks support a configurable 1–200 line collapse threshold, expansion, and full-content copy; code wrapping switches between soft wrap and horizontal scrolling.
     - Controller, settings UI, message rendering, reasoning, and code-block behavior are covered by focused Flutter tests.
+84. Phase 25 Scene State Feature Module V1:
+    - Rust owns the canonical domain in `rust/src/scene_state/`: environment fields, per-character runtime descriptors and held items, bounded custom variables (`string`, `bool`, `integer`, `number`), model-edit locks, and a five-dimensional affect model. Affect values use `valence` -100..100 and `arousal` / `stress` / `control` / `openness` 0..100; model writes are bounded deltas rather than absolute replacements.
+    - The built-in `update_scene_state` tool accepts validated `set`, `remove`, and `affect_delta` operations. Its per-generation schema exposes the bound character's real ID, and the reducer rejects unknown characters/paths, wrong types, oversized strings/patches/collections, invalid variables, and locked fields without granting access to other domain objects.
+    - `GenerationSession` owns `base_scene_state` and an in-memory pending copy. A successful terminal write stores the assistant result and full Scene State snapshot in one SQLite transaction; cancellation, provider/tool failure, crash recovery, or an injected terminal-write failure cannot make pending mutations durable.
+    - `scene_state_snapshots` stores one full snapshot per assistant message variant (plus an optional root snapshot), with conversation/message foreign keys, a causal `parent_snapshot_id`, and revisions for manual edits and Continue. Existing databases create the table through the normal idempotent migration path, and full backup/restore includes it through the SQLite backup.
+    - Active state is derived from the current visible completed branch, not from a mutable conversation pointer. Swipe changes select the matching variant snapshot; Regenerate/Retry starts from the parent turn; Continue updates the current anchor snapshot; failed/cancelled/generating tails are skipped; delete/truncate cascades restore the nearest surviving ancestor; the same selection is reconstructed after reopen.
+    - Prompt integration remains inside the existing layout, inspection, and token-budget pipeline. The injected `Current Scene State` block is compact text with deterministic affect wording; Inspector identifies the snapshot and anchor variant, shows the injected content, and reports an estimated token count.
+    - Flutter provides a chat-header entry, `SceneStatePage` for environment/character/affect/variable viewing and manual editing, per-field model locks using real character IDs, `SceneStateDiffSheet`, assistant change badges, and settings for enable/model updates/prompt injection/change display. Flutter submits complete typed edits but does not derive branch state.
+    - Verified coverage includes reducer validation and limits, malformed tool-call atomicity, successful/failed/cancelled generation, transaction rollback, next-turn prompt projection, Swipe A/B, Retry, Continue and cancelled Continue, delete-to-ancestor, restart recovery, feature-disabled behavior, FRB typed-variable fidelity, Flutter edit/lock behavior, and backup/restore/reopen.
+    - Explicit V1 non-goals: affect baseline/decay or momentum, relationship scores, richer diff visualization, scene-state-aware image generation, World Book/Memory/RAG, and a generic state scripting or permission system.
 
 Phase 20 is intentionally absent from the implemented-capabilities list: its
 reserved Moments image-pipeline scope has not been delivered.

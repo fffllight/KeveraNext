@@ -95,6 +95,7 @@ fn provider_continuation_is_committed_with_completed_message() {
                 }],
                 None,
                 Some(&continuation),
+                None,
             )
             .unwrap();
     }
@@ -3709,6 +3710,7 @@ async fn phase12c1_conversation_export_strict_privacy_boundary() {
             &assistant_parts,
             None,
             Some(&continuation),
+            None,
         )
         .unwrap();
 
@@ -4086,6 +4088,35 @@ async fn phase12c2_full_backup_roundtrip_restores_all_state_and_assets() {
             None,
         )
         .unwrap();
+    let mut backup_scene_state = crate::scene_state::SceneState {
+        scene: crate::scene_state::EnvironmentState {
+            location: Some("Crystal cavern".to_owned()),
+            situation: Some("The crystal is awakening".to_owned()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    backup_scene_state.characters.insert(
+        char_view.id.clone(),
+        crate::scene_state::CharacterRuntimeState {
+            action: Some("studying the crystal".to_owned()),
+            affect: crate::scene_state::AffectState {
+                openness: 77,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
+    backup_scene_state.variables.insert(
+        "crystal_awake".to_owned(),
+        crate::scene_state::CustomVariableValue::Bool(true),
+    );
+    backup_scene_state
+        .locked_fields
+        .insert("scene.location".to_owned());
+    core.storage
+        .update_scene_state_manually(&conv.id, &backup_scene_state)
+        .unwrap();
 
     // Configure MCP
     let mcp_srv = crate::storage::mcp_servers::McpServerRow {
@@ -4264,6 +4295,9 @@ async fn phase12c2_full_backup_roundtrip_restores_all_state_and_assets() {
     assert_eq!(restored_messages.len(), 2);
     assert_eq!(restored_messages[0].role, MessageRole::User);
     assert_eq!(restored_messages[1].role, MessageRole::Assistant);
+
+    let restored_scene_state = core.storage.get_active_scene_state(&conv.id).unwrap();
+    assert_eq!(restored_scene_state, backup_scene_state);
 
     let restored_char = core.storage.get_character(&char_view.id).unwrap().unwrap();
     assert_eq!(restored_char.name, "Alice");
