@@ -207,11 +207,6 @@ enum ResponsesOutputContentPart {
 struct OpenAiTool {
     #[serde(rename = "type")]
     tool_type: &'static str,
-    function: OpenAiFunctionDefinition,
-}
-
-#[derive(Serialize, Debug, PartialEq)]
-struct OpenAiFunctionDefinition {
     name: String,
     description: String,
     parameters: serde_json::Value,
@@ -416,11 +411,9 @@ fn build_request(
         .into_iter()
         .map(|def| OpenAiTool {
             tool_type: "function",
-            function: OpenAiFunctionDefinition {
-                name: def.name,
-                description: def.description,
-                parameters: def.input_schema,
-            },
+            name: def.name,
+            description: def.description,
+            parameters: def.input_schema,
         })
         .collect();
 
@@ -871,7 +864,9 @@ mod tests {
 
         assert_eq!(json["instructions"], "Be helpful.");
         assert_eq!(json["tool_choice"], "auto");
-        assert_eq!(json["tools"][0]["function"]["name"], "get_weather");
+        assert_eq!(json["tools"][0]["type"], "function");
+        assert_eq!(json["tools"][0]["name"], "get_weather");
+        assert!(json["tools"][0].get("function").is_none());
         assert_eq!(json["reasoning"]["effort"], "high");
 
         let input = json["input"].as_array().unwrap();

@@ -112,6 +112,7 @@ impl Storage {
         };
         storage.recover_interrupted_generations()?;
         storage.recover_interrupted_tool_runs()?;
+        storage.remove_untracked_asset_files()?;
         Ok(storage)
     }
 
@@ -182,6 +183,25 @@ impl Storage {
 
     pub fn asset_store(&self) -> &AssetStore {
         &self.asset_store
+    }
+
+    fn remove_untracked_asset_files(&self) -> Result<(), CoreError> {
+        let tracked_relative_paths = {
+            let connection = self.lock()?;
+            let mut statement = connection.prepare("SELECT relative_path FROM assets")?;
+            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+            rows.collect::<Result<std::collections::HashSet<_>, _>>()?
+        };
+        let removed = self
+            .asset_store
+            .delete_untracked_files(&tracked_relative_paths)?;
+        if removed > 0 {
+            tracing::info!(
+                removed,
+                "removed untracked asset files during startup recovery"
+            );
+        }
+        Ok(())
     }
 
     pub fn root_dir(&self) -> &Path {

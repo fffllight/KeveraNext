@@ -5273,6 +5273,164 @@ const SAMPLE_PNG: &[u8] = &[
     0x42, 0x60, 0x82,
 ];
 
+fn generated_tool_result_part(asset: &crate::asset::Asset) -> MessagePart {
+    MessagePart::ToolResult {
+        call_id: "draw-1".to_owned(),
+        name: "draw".to_owned(),
+        result: ToolResult::Success {
+            output: json!({"ok": true}),
+            attachments: vec![crate::tool::ToolAttachment {
+                attachment_id: asset.id.clone(),
+                mime_type: asset.mime_type.clone(),
+                width: asset.width,
+                height: asset.height,
+                byte_size: asset.byte_size,
+                sha256: asset.sha256.clone(),
+            }],
+        },
+    }
+}
+
+#[test]
+fn discarded_generation_parts_remove_unpersisted_tool_assets() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation = storage.create_conversation("Tool assets").unwrap();
+    let started = storage
+        .start_generation(&conversation.id, "hello", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[MessagePart::Text {
+                text: "reply".to_owned(),
+            }],
+            None,
+        )
+        .unwrap();
+
+    let impersonate_asset = storage
+        .asset_store
+        .import_bytes(SAMPLE_PNG, None, crate::asset::AssetOrigin::Generated)
+        .unwrap();
+    let impersonate_path = directory.path().join(&impersonate_asset.relative_path);
+    let impersonate = storage
+        .prepare_impersonate_stage_a(&conversation.id, "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &impersonate.generation_id,
+            "",
+            GenerationStatus::Completed,
+            &[generated_tool_result_part(&impersonate_asset)],
+            None,
+        )
+        .unwrap();
+    assert!(!impersonate_path.exists());
+
+    let failed_continue_asset = storage
+        .asset_store
+        .import_bytes(SAMPLE_PNG, None, crate::asset::AssetOrigin::Generated)
+        .unwrap();
+    let failed_continue_path = directory.path().join(&failed_continue_asset.relative_path);
+    let failed_continue = storage
+        .prepare_continue_assistant_stage_a(&conversation.id, &started.assistant_message_id, "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &failed_continue.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Failed,
+            &[generated_tool_result_part(&failed_continue_asset)],
+            None,
+        )
+        .unwrap();
+    assert!(!failed_continue_path.exists());
+
+    let completed_continue_asset = storage
+        .asset_store
+        .import_bytes(SAMPLE_PNG, None, crate::asset::AssetOrigin::Generated)
+        .unwrap();
+    let completed_continue_path = directory
+        .path()
+        .join(&completed_continue_asset.relative_path);
+    let completed_continue = storage
+        .prepare_continue_assistant_stage_a(&conversation.id, &started.assistant_message_id, "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &completed_continue.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[generated_tool_result_part(&completed_continue_asset)],
+            None,
+        )
+        .unwrap();
+    assert!(completed_continue_path.exists());
+    assert!(
+        storage
+            .get_asset(&completed_continue_asset.id)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn terminal_persistence_failure_removes_unpersisted_tool_assets() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation = storage.create_conversation("Failed persistence").unwrap();
+    let started = storage
+        .start_generation(&conversation.id, "hello", &[], "mock")
+        .unwrap();
+    let asset = storage
+        .asset_store
+        .import_bytes(SAMPLE_PNG, None, crate::asset::AssetOrigin::Generated)
+        .unwrap();
+    let asset_path = directory.path().join(&asset.relative_path);
+
+    storage.fail_next_terminal_write();
+    assert!(
+        storage
+            .finish_generation(
+                &started.generation_id,
+                &started.assistant_message_id,
+                GenerationStatus::Completed,
+                &[generated_tool_result_part(&asset)],
+                None,
+            )
+            .is_err()
+    );
+    assert!(!asset_path.exists());
+    assert!(storage.get_asset(&asset.id).unwrap().is_none());
+}
+
+#[test]
+fn startup_removes_files_without_canonical_asset_rows() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let canonical = storage
+        .import_asset_from_bytes(SAMPLE_PNG, Some("canonical.png".to_owned()))
+        .unwrap();
+    let canonical_path = directory.path().join(&canonical.relative_path);
+    let orphan = storage
+        .asset_store
+        .import_bytes(SAMPLE_PNG, None, crate::asset::AssetOrigin::Generated)
+        .unwrap();
+    let orphan_path = directory.path().join(&orphan.relative_path);
+    let interrupted_temp = storage.asset_store.assets_dir().join(".tmp_interrupted");
+    fs::write(&interrupted_temp, SAMPLE_PNG).unwrap();
+    drop(storage);
+
+    let reopened = Storage::open(directory.path()).unwrap();
+    assert!(canonical_path.exists());
+    assert!(reopened.get_asset(&canonical.id).unwrap().is_some());
+    assert!(!orphan_path.exists());
+    assert!(!interrupted_temp.exists());
+}
+
 #[test]
 fn failed_asset_row_insert_removes_materialized_file() {
     let directory = tempfile::tempdir().unwrap();

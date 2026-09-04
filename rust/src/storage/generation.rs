@@ -11,7 +11,7 @@ use crate::{
     domain::{GenerationStatus, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
     provider::ProviderContinuation,
-    tool::{ToolCall, ToolResult, ToolRun, ToolRunStatus},
+    tool::{ToolAttachment, ToolCall, ToolResult, ToolRun, ToolRunStatus},
 };
 
 #[derive(Debug)]
@@ -26,6 +26,56 @@ pub struct StartedGeneration {
 #[derive(Debug)]
 pub struct StartedImpersonate {
     pub generation_id: String,
+}
+
+struct ToolAttachmentPersistenceGuard<'a> {
+    storage: &'a Storage,
+    attachments: Vec<ToolAttachment>,
+    persisted: bool,
+}
+
+impl<'a> ToolAttachmentPersistenceGuard<'a> {
+    fn new(storage: &'a Storage, parts: &[MessagePart]) -> Self {
+        let attachments = parts
+            .iter()
+            .filter_map(|part| match part {
+                MessagePart::ToolResult {
+                    result: ToolResult::Success { attachments, .. },
+                    ..
+                } => Some(attachments.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .cloned()
+            .collect();
+        Self {
+            storage,
+            attachments,
+            persisted: false,
+        }
+    }
+
+    fn persist(mut self) {
+        self.persisted = true;
+    }
+}
+
+impl Drop for ToolAttachmentPersistenceGuard<'_> {
+    fn drop(&mut self) {
+        if self.persisted || self.attachments.is_empty() {
+            return;
+        }
+        if let Err(error) = self
+            .storage
+            .delete_unpersisted_tool_attachments(&self.attachments)
+        {
+            tracing::warn!(
+                attachment_count = self.attachments.len(),
+                %error,
+                "failed to remove unpersisted tool attachments"
+            );
+        }
+    }
 }
 
 impl Storage {
@@ -337,6 +387,7 @@ impl Storage {
                 "finish_generation received a nonterminal status",
             ));
         }
+        let attachment_guard = ToolAttachmentPersistenceGuard::new(self, parts);
         let now = now_ms()?;
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
@@ -351,6 +402,8 @@ impl Storage {
             )
             .optional()?
             .unwrap_or_else(|| "normal".to_owned());
+        let persists_parts =
+            kind != "impersonate" && (kind != "continue" || status == GenerationStatus::Completed);
 
         match kind.as_str() {
             "impersonate" => {
@@ -495,6 +548,10 @@ impl Storage {
         }
 
         transaction.commit()?;
+
+        if persists_parts {
+            attachment_guard.persist();
+        }
 
         Ok(())
     }

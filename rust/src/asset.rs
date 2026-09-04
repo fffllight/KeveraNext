@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -304,6 +305,35 @@ impl AssetStore {
                 .map_err(|e| CoreError::storage(format!("could not delete asset file: {e}")))?;
         }
         Ok(())
+    }
+
+    pub(crate) fn delete_untracked_files(
+        &self,
+        tracked_relative_paths: &HashSet<String>,
+    ) -> Result<usize, CoreError> {
+        let mut removed = 0;
+        for entry in fs::read_dir(&self.assets_dir)
+            .map_err(|e| CoreError::storage(format!("could not scan assets directory: {e}")))?
+        {
+            let entry = entry.map_err(|e| {
+                CoreError::storage(format!("could not read assets directory entry: {e}"))
+            })?;
+            let file_type = entry.file_type().map_err(|e| {
+                CoreError::storage(format!("could not inspect assets directory entry: {e}"))
+            })?;
+            if file_type.is_dir() {
+                continue;
+            }
+            let relative_path = format!("assets/{}", entry.file_name().to_string_lossy());
+            if tracked_relative_paths.contains(&relative_path) {
+                continue;
+            }
+            fs::remove_file(entry.path()).map_err(|e| {
+                CoreError::storage(format!("could not delete untracked asset file: {e}"))
+            })?;
+            removed += 1;
+        }
+        Ok(removed)
     }
 }
 

@@ -239,6 +239,7 @@ pub(super) async fn run_session(
                                     ToolRunStatus::Completed,
                                     Some(&result),
                                 ) {
+                                    cleanup_tool_result_attachments(&storage, &result);
                                     return finish_failed(
                                         &storage,
                                         &generation_id,
@@ -438,6 +439,19 @@ fn add_optional(current: Option<u64>, update: Option<u64>) -> Option<u64> {
         (Some(current), None) => Some(current),
         (None, Some(update)) => Some(update),
         (None, None) => None,
+    }
+}
+
+fn cleanup_tool_result_attachments(storage: &Storage, result: &ToolResult) {
+    let ToolResult::Success { attachments, .. } = result else {
+        return;
+    };
+    if let Err(error) = storage.delete_unpersisted_tool_attachments(attachments) {
+        tracing::warn!(
+            attachment_count = attachments.len(),
+            %error,
+            "failed to remove tool attachments after tool-run persistence failure"
+        );
     }
 }
 

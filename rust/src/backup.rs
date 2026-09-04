@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use crate::error::CoreError;
+use rusqlite::OptionalExtension;
 
 pub const CURRENT_BACKUP_FORMAT: &str = "kevera-backup";
 pub const CURRENT_BACKUP_VERSION: u32 = 1;
@@ -182,6 +183,13 @@ pub fn create_sqlite_snapshot(
         })?
         .collect::<Result<Vec<_>, _>>()?;
     drop(mcp_servers);
+    let moment_settings = dest_conn
+        .query_row(
+            "SELECT value_json FROM business_settings WHERE key = ?1",
+            [crate::moments::storage::BUSINESS_KEY_MOMENTS],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
 
     let transaction = dest_conn.transaction()?;
     for (id, base_url) in provider_rows {
@@ -199,6 +207,14 @@ pub fn create_sqlite_snapshot(
                 rusqlite::params![id, sanitized],
             )?;
         }
+    }
+    if let Some(settings_json) = moment_settings
+        && let Some(sanitized) = sanitize_moment_settings_for_backup(&settings_json)?
+    {
+        transaction.execute(
+            "UPDATE business_settings SET value_json = ?2 WHERE key = ?1",
+            rusqlite::params![crate::moments::storage::BUSINESS_KEY_MOMENTS, sanitized],
+        )?;
     }
     transaction.commit()?;
     Ok(())
@@ -227,6 +243,44 @@ fn sanitize_persisted_url_for_backup(value: &str) -> Result<Option<String>, Core
         changed = true;
     }
     Ok(changed.then(|| parsed.as_str().to_owned()))
+}
+
+fn sanitize_moment_settings_for_backup(value: &str) -> Result<Option<String>, CoreError> {
+    let mut settings: serde_json::Value = serde_json::from_str(value).map_err(|error| {
+        CoreError::storage(format!("Invalid persisted Moment settings: {error}"))
+    })?;
+    let Some(preset) = settings
+        .get_mut("model_preset")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return Ok(None);
+    };
+
+    let mut changed = false;
+    if preset.contains_key("api_key")
+        && preset.get("api_key") != Some(&serde_json::Value::String(String::new()))
+    {
+        preset.insert(
+            "api_key".to_owned(),
+            serde_json::Value::String(String::new()),
+        );
+        changed = true;
+    }
+    if let Some(base_url) = preset.get("base_url").and_then(serde_json::Value::as_str)
+        && let Some(sanitized) = sanitize_persisted_url_for_backup(base_url)?
+    {
+        preset.insert("base_url".to_owned(), serde_json::Value::String(sanitized));
+        changed = true;
+    }
+
+    changed
+        .then(|| serde_json::to_string(&settings))
+        .transpose()
+        .map_err(|error| {
+            CoreError::storage(format!(
+                "Failed to sanitize Moment settings for backup: {error}"
+            ))
+        })
 }
 
 pub fn create_backup_archive(
@@ -1030,6 +1084,15 @@ mod tests {
         let storage = crate::storage::Storage::open(temp.path()).unwrap();
         let live_provider_url = "https://user:secret@example.com/v1?token=provider#private";
         let live_mcp_url = "https://mcp-user:mcp-pass@example.com/mcp?token=mcp#private";
+        let live_moment_settings = serde_json::json!({
+            "model_preset": {
+                "kind": "openai_compatible",
+                "base_url": "https://moment-user:moment-pass@example.com/v1?token=moment#private",
+                "api_key": "moment-secret",
+                "model": "model"
+            }
+        })
+        .to_string();
         {
             let connection = storage.lock().unwrap();
             connection
@@ -1048,6 +1111,16 @@ mod tests {
                        position, created_at_ms, updated_at_ms
                      ) VALUES ('legacy-mcp', 'Legacy MCP', ?1, 0, 1, 0, 0, 0)",
                     [live_mcp_url],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "INSERT INTO business_settings(key, value_json, updated_at_ms)
+                     VALUES (?1, ?2, 0)",
+                    rusqlite::params![
+                        crate::moments::storage::BUSINESS_KEY_MOMENTS,
+                        live_moment_settings
+                    ],
                 )
                 .unwrap();
         }
@@ -1072,6 +1145,14 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(still_live_mcp, live_mcp_url);
+            let still_live_moments: String = connection
+                .query_row(
+                    "SELECT value_json FROM business_settings WHERE key = ?1",
+                    [crate::moments::storage::BUSINESS_KEY_MOMENTS],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(still_live_moments, live_moment_settings);
         }
 
         let snapshot_connection = rusqlite::Connection::open(snapshot).unwrap();
@@ -1091,6 +1172,19 @@ mod tests {
             )
             .unwrap();
         assert_eq!(sanitized_mcp, "https://example.com/mcp");
+        let sanitized_moments: serde_json::Value = snapshot_connection
+            .query_row(
+                "SELECT value_json FROM business_settings WHERE key = ?1",
+                [crate::moments::storage::BUSINESS_KEY_MOMENTS],
+                |row| row.get::<_, String>(0),
+            )
+            .map(|value| serde_json::from_str(&value).unwrap())
+            .unwrap();
+        assert_eq!(
+            sanitized_moments["model_preset"]["base_url"],
+            "https://example.com/v1"
+        );
+        assert_eq!(sanitized_moments["model_preset"]["api_key"], "");
     }
 
     #[test]

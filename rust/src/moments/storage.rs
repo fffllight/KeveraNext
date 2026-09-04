@@ -21,7 +21,7 @@ use crate::{
     tool::ToolAttachment,
 };
 
-const BUSINESS_KEY_MOMENTS: &str = "moments";
+pub(crate) const BUSINESS_KEY_MOMENTS: &str = "moments";
 const DELETED_CHARACTER_NAME: &str = "(已删除)";
 
 static REVISION: AtomicU64 = AtomicU64::new(1);

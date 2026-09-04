@@ -43,6 +43,31 @@ impl Storage {
         list_all_canonical_assets_in(&connection)
     }
 
+    pub(crate) fn delete_unpersisted_tool_attachments(
+        &self,
+        attachments: &[crate::tool::ToolAttachment],
+    ) -> Result<(), CoreError> {
+        let paths = {
+            let connection = self.lock()?;
+            let mut paths = Vec::new();
+            for attachment in attachments {
+                let persisted: bool = connection.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM assets WHERE id = ?1)",
+                    [&attachment.attachment_id],
+                    |row| row.get(0),
+                )?;
+                if !persisted {
+                    paths.push(crate::asset::tool_attachment_relative_path(attachment));
+                }
+            }
+            paths
+        };
+        for path in paths {
+            self.asset_store.delete_file(&path)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn list_all_canonical_assets_exclusive(
         &self,
         exclusive: &StorageExclusiveGuard<'_>,

@@ -632,6 +632,22 @@ fn validate_provider_profile_base_url(
     Ok(())
 }
 
+fn validate_moment_provider_preset(preset: &ProviderPreset) -> Result<(), CoreError> {
+    let kind = match preset.kind.as_str() {
+        "openai_compatible" => ProviderKindView::OpenAiCompatible,
+        "gemini" => ProviderKindView::Gemini,
+        other => {
+            return Err(CoreError::invalid_input(format!(
+                "Unknown provider preset kind: {other}"
+            )));
+        }
+    };
+    if let Some(base_url) = &preset.base_url {
+        validate_provider_profile_base_url(kind, base_url, preset.allow_insecure_http)?;
+    }
+    Ok(())
+}
+
 #[flutter_rust_bridge::frb(opaque)]
 pub struct KeveraCore {
     inner: Arc<CoreInner>,
@@ -639,6 +655,16 @@ pub struct KeveraCore {
 }
 
 impl KeveraCore {
+    fn moment_queue_context(&self) -> Result<(MomentSettings, String), CoreError> {
+        let settings = {
+            let conn = self.inner.storage.lock()?;
+            crate::moments::storage::load_settings(&conn)?
+        };
+        let (_, model) =
+            crate::moments::engine::resolve_provider(&self.inner, settings.model_preset.as_ref())?;
+        Ok((settings, model))
+    }
+
     pub fn open(data_directory: String, enable_debug_tools: bool) -> Result<Self, CoreError> {
         let path = PathBuf::from(data_directory);
         if path.as_os_str().is_empty() {
@@ -2003,10 +2029,8 @@ impl KeveraCore {
         character_id: String,
         audience_ids: Vec<String>,
     ) -> Result<String, CoreError> {
+        let (settings, model) = self.moment_queue_context()?;
         let conn = self.inner.storage.lock()?;
-        let settings = crate::moments::storage::load_settings(&conn)?;
-        let (_, model) =
-            crate::moments::engine::resolve_provider(&self.inner, settings.model_preset.as_ref())?;
         let job_id = crate::moments::queue::enqueue_post_job(
             &conn,
             &character_id,
@@ -2023,10 +2047,8 @@ impl KeveraCore {
         moment_id: String,
         audience_ids: Vec<String>,
     ) -> Result<String, CoreError> {
+        let (settings, model) = self.moment_queue_context()?;
         let conn = self.inner.storage.lock()?;
-        let settings = crate::moments::storage::load_settings(&conn)?;
-        let (_, model) =
-            crate::moments::engine::resolve_provider(&self.inner, settings.model_preset.as_ref())?;
         let job_id = crate::moments::queue::enqueue_reactions_job(
             &conn,
             &moment_id,
@@ -2060,9 +2082,33 @@ impl KeveraCore {
             created_at_ms: now,
         };
 
-        let conn = self.inner.storage.lock()?;
-        crate::moments::storage::insert_reaction(&conn, &reaction)?;
-        let settings = crate::moments::storage::load_settings(&conn)?;
+        let (settings, reply_to_author_name) = {
+            let conn = self.inner.storage.lock()?;
+            crate::moments::storage::insert_reaction(&conn, &reaction)?;
+            let settings = crate::moments::storage::load_settings(&conn)?;
+            let reply_to_author_name = if let Some(target_id) = &reply_to_id {
+                let author_char_id: Option<Option<String>> = conn
+                    .query_row(
+                        "SELECT author_character_id FROM moment_reactions WHERE id = ?1",
+                        [target_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                match author_char_id {
+                    Some(Some(cid)) => conn
+                        .query_row("SELECT name FROM characters WHERE id = ?1", [cid], |r| {
+                            r.get(0)
+                        })
+                        .optional()?
+                        .or_else(|| Some("(已删除)".to_owned())),
+                    Some(None) => Some(settings.user_display_name.clone()),
+                    None => None,
+                }
+            } else {
+                None
+            };
+            (settings, reply_to_author_name)
+        };
 
         if settings.auto_reply
             && let Ok((_, model)) = crate::moments::engine::resolve_provider(
@@ -2070,6 +2116,7 @@ impl KeveraCore {
                 settings.model_preset.as_ref(),
             )
         {
+            let conn = self.inner.storage.lock()?;
             let _ = crate::moments::queue::enqueue_replies_job(
                 &conn,
                 &moment_id,
@@ -2080,28 +2127,6 @@ impl KeveraCore {
             );
             self.moment_runner.notify();
         }
-
-        let reply_to_author_name = if let Some(target_id) = &reply_to_id {
-            let author_char_id: Option<Option<String>> = conn
-                .query_row(
-                    "SELECT author_character_id FROM moment_reactions WHERE id = ?1",
-                    [target_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            match author_char_id {
-                Some(Some(cid)) => conn
-                    .query_row("SELECT name FROM characters WHERE id = ?1", [cid], |r| {
-                        r.get(0)
-                    })
-                    .optional()?
-                    .or_else(|| Some("(已删除)".to_owned())),
-                Some(None) => Some(settings.user_display_name.clone()),
-                None => None,
-            }
-        } else {
-            None
-        };
 
         Ok(MomentReactionView {
             id: rx_id,
@@ -2123,10 +2148,8 @@ impl KeveraCore {
     }
 
     pub fn regenerate_moment_reaction(&self, reaction_id: String) -> Result<String, CoreError> {
+        let (settings, model) = self.moment_queue_context()?;
         let conn = self.inner.storage.lock()?;
-        let settings = crate::moments::storage::load_settings(&conn)?;
-        let (_, model) =
-            crate::moments::engine::resolve_provider(&self.inner, settings.model_preset.as_ref())?;
         let job_id =
             crate::moments::queue::enqueue_regenerate_job(&conn, &reaction_id, &settings, &model)?;
         self.moment_runner.notify();
@@ -2134,10 +2157,8 @@ impl KeveraCore {
     }
 
     pub fn start_moment_banter(&self, moment_id: String) -> Result<String, CoreError> {
+        let (settings, model) = self.moment_queue_context()?;
         let conn = self.inner.storage.lock()?;
-        let settings = crate::moments::storage::load_settings(&conn)?;
-        let (_, model) =
-            crate::moments::engine::resolve_provider(&self.inner, settings.model_preset.as_ref())?;
         let job_id =
             crate::moments::queue::enqueue_banter_job(&conn, &moment_id, &settings, &model)?;
         self.moment_runner.notify();
@@ -2149,10 +2170,8 @@ impl KeveraCore {
         moment_id: String,
         character_id: String,
     ) -> Result<String, CoreError> {
+        let (settings, model) = self.moment_queue_context()?;
         let conn = self.inner.storage.lock()?;
-        let settings = crate::moments::storage::load_settings(&conn)?;
-        let (_, model) =
-            crate::moments::engine::resolve_provider(&self.inner, settings.model_preset.as_ref())?;
         let job_id = crate::moments::queue::enqueue_outreach_job(
             &conn,
             &moment_id,
@@ -2282,6 +2301,7 @@ impl KeveraCore {
                     .map_err(|error| {
                         CoreError::invalid_input(format!("Moment model preset is invalid: {error}"))
                     })?;
+                validate_moment_provider_preset(&preset)?;
                 next_preset_api_key =
                     Some((!preset.api_key.trim().is_empty()).then(|| preset.api_key.clone()));
                 settings.model_preset = Some(preset);
@@ -2911,6 +2931,28 @@ mod tests {
             serde_json::json!({"banter_level": "unknown"}).to_string(),
             serde_json::json!({"concurrency": u64::from(u32::MAX) + 1}).to_string(),
             serde_json::json!({"model_preset": {"kind": 3}}).to_string(),
+            serde_json::json!({
+                "model_preset": {
+                    "kind": "openai_compatible",
+                    "base_url": "https://user:secret@example.com/v1",
+                    "api_key": "secret",
+                    "model": "model",
+                    "allow_insecure_http": false,
+                    "profile_id": null
+                }
+            })
+            .to_string(),
+            serde_json::json!({
+                "model_preset": {
+                    "kind": "gemini",
+                    "base_url": "https://example.com/api?token=secret",
+                    "api_key": "secret",
+                    "model": "model",
+                    "allow_insecure_http": false,
+                    "profile_id": null
+                }
+            })
+            .to_string(),
         ] {
             let error = core.update_moment_settings(patch).unwrap_err();
             assert_eq!(error.kind, crate::error::CoreErrorKind::InvalidInput);
@@ -2932,6 +2974,52 @@ mod tests {
         assert_eq!(
             updated.concurrency,
             crate::moments::settings::MAX_CONCURRENCY
+        );
+    }
+
+    #[test]
+    fn moment_job_with_saved_provider_profile_does_not_reenter_storage_lock() {
+        let temp = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
+        let profile = core
+            .create_provider_profile(ProviderProfileInput {
+                display_name: "Moments".to_owned(),
+                kind: ProviderKindView::OpenAiCompatible,
+                base_url: "https://api.openai.com/v1".to_owned(),
+                model: "gpt-5.1".to_owned(),
+                allow_insecure_http: false,
+                context_window_tokens: None,
+                response_reserve_tokens: None,
+                reasoning_effort: None,
+                use_responses_api: true,
+            })
+            .unwrap();
+        core.update_moment_settings(
+            serde_json::json!({
+                "model_preset": {
+                    "profile_id": profile.id,
+                    "kind": "openai_compatible",
+                    "base_url": profile.base_url,
+                    "api_key": "test-key",
+                    "model": profile.model,
+                    "allow_insecure_http": false
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let character = core
+            .create_character("Alice".to_owned(), "system".to_owned())
+            .unwrap();
+
+        let job_id = core
+            .create_moment_post_job(character.id, Vec::new())
+            .unwrap();
+        assert!(
+            core.list_moment_jobs()
+                .unwrap()
+                .iter()
+                .any(|job| job.id == job_id)
         );
     }
 
