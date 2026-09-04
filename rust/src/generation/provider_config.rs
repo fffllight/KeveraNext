@@ -1,0 +1,258 @@
+use std::sync::Arc;
+
+use super::CoreInner;
+use crate::{
+    error::CoreError,
+    provider::{
+        GeminiInteractionsConfig, GeminiInteractionsProvider, MockProvider, OpenAiCompatibleConfig,
+        OpenAiCompatibleProvider, OpenAiResponsesProvider, Provider, ReasoningEffort,
+    },
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderSummary {
+    pub kind: ProviderKind,
+    pub base_url: Option<String>,
+    pub model: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderKind {
+    Mock,
+    OpenAiCompatible,
+    Gemini,
+}
+
+pub(super) struct ActiveProvider {
+    pub(super) instance: Arc<dyn Provider>,
+    pub(super) summary: ProviderSummary,
+}
+
+pub(crate) fn build_provider_from_profile(
+    profile: &crate::storage::provider_profiles::ProviderProfileRow,
+    api_key: &str,
+) -> Result<(Arc<dyn Provider>, ProviderSummary), CoreError> {
+    match profile.kind.as_str() {
+        "openai_compatible" => {
+            let config = OpenAiCompatibleConfig {
+                base_url: profile.base_url.clone(),
+                api_key: api_key.to_owned(),
+                model: profile.model.clone(),
+                allow_insecure_http: profile.allow_insecure_http,
+                reasoning_effort: profile
+                    .reasoning_effort
+                    .as_deref()
+                    .and_then(ReasoningEffort::parse),
+            };
+            let instance: Arc<dyn Provider> = if profile.use_responses_api {
+                Arc::new(OpenAiResponsesProvider::new(config.clone())?)
+            } else {
+                Arc::new(OpenAiCompatibleProvider::new(config.clone())?)
+            };
+            let summary = ProviderSummary {
+                kind: ProviderKind::OpenAiCompatible,
+                base_url: Some(config.base_url.trim().trim_end_matches('/').to_owned()),
+                model: config.model.trim().to_owned(),
+            };
+            Ok((instance, summary))
+        }
+        "gemini" => {
+            let config = GeminiInteractionsConfig {
+                api_key: api_key.to_owned(),
+                model: profile.model.clone(),
+                reasoning_effort: profile
+                    .reasoning_effort
+                    .as_deref()
+                    .and_then(ReasoningEffort::parse),
+                allow_insecure_http: profile.allow_insecure_http,
+            };
+            let instance = if profile.base_url.trim().is_empty() {
+                GeminiInteractionsProvider::new(config.clone())?
+            } else {
+                GeminiInteractionsProvider::new_with_base_url(config.clone(), &profile.base_url)?
+            };
+            let summary = ProviderSummary {
+                kind: ProviderKind::Gemini,
+                base_url: (!profile.base_url.trim().is_empty())
+                    .then(|| profile.base_url.trim().trim_end_matches('/').to_owned()),
+                model: config.model.trim().to_owned(),
+            };
+            Ok((Arc::new(instance), summary))
+        }
+        other => Err(CoreError::invalid_input(format!(
+            "Unknown provider kind: {other}"
+        ))),
+    }
+}
+
+impl CoreInner {
+    pub fn provider_summary(&self) -> Result<ProviderSummary, CoreError> {
+        self.provider
+            .lock()
+            .map(|provider| provider.summary.clone())
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))
+    }
+
+    pub(crate) fn snapshot_active_provider(
+        &self,
+    ) -> Result<(Arc<dyn Provider>, ProviderSummary), CoreError> {
+        let guard = self
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
+        Ok((guard.instance.clone(), guard.summary.clone()))
+    }
+
+    pub fn use_mock_provider(&self) -> Result<ProviderSummary, CoreError> {
+        let active = ActiveProvider {
+            instance: Arc::new(MockProvider::default()),
+            summary: ProviderSummary {
+                kind: ProviderKind::Mock,
+                base_url: None,
+                model: "deterministic".to_owned(),
+            },
+        };
+        let summary = active.summary.clone();
+        *self
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? = active;
+        *self
+            .prompt_budget
+            .lock()
+            .map_err(|_| CoreError::internal("prompt budget lock poisoned"))? = None;
+        self.storage.clear_active_provider_profile_id()?;
+        Ok(summary)
+    }
+
+    pub fn activate_provider_profile(
+        &self,
+        id: &str,
+        api_key: &str,
+    ) -> Result<ProviderSummary, CoreError> {
+        {
+            let state = self
+                .generation_state
+                .lock()
+                .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
+            if state.active_conversation_id.is_some() || !state.sessions.is_empty() {
+                return Err(CoreError::invalid_input(
+                    "Cannot switch providers while a generation is active.",
+                ));
+            }
+        }
+
+        let profile = self
+            .storage
+            .get_provider_profile(id)?
+            .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
+
+        let (instance, summary) = build_provider_from_profile(&profile, api_key)?;
+
+        *self
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? =
+            ActiveProvider {
+                instance,
+                summary: summary.clone(),
+            };
+
+        match (
+            profile.context_window_tokens,
+            profile.response_reserve_tokens,
+        ) {
+            (Some(window), Some(reserve)) => {
+                let spec = crate::prompt::budget::PromptBudgetSpec {
+                    context_window_tokens: window,
+                    response_reserve_tokens: reserve,
+                };
+                spec.validate()?;
+                *self
+                    .prompt_budget
+                    .lock()
+                    .map_err(|_| CoreError::internal("prompt budget lock poisoned"))? = Some(spec);
+            }
+            _ => {
+                *self
+                    .prompt_budget
+                    .lock()
+                    .map_err(|_| CoreError::internal("prompt budget lock poisoned"))? = None;
+            }
+        }
+
+        self.storage.set_active_provider_profile_id(id)?;
+
+        Ok(summary)
+    }
+
+    pub fn delete_provider_profile(&self, id: &str) -> Result<(), CoreError> {
+        let active_id = self.storage.get_active_provider_profile_id()?;
+        if active_id.as_deref() == Some(id) {
+            return Err(CoreError::invalid_input(
+                "Activate another provider before deleting this one.",
+            ));
+        }
+        self.storage.delete_provider_profile(id)?;
+        Ok(())
+    }
+
+    pub fn configure_open_ai_compatible(
+        &self,
+        base_url: String,
+        api_key: String,
+        model: String,
+        allow_insecure_http: bool,
+    ) -> Result<ProviderSummary, CoreError> {
+        let config = OpenAiCompatibleConfig {
+            base_url,
+            api_key,
+            model,
+            allow_insecure_http,
+            reasoning_effort: None,
+        };
+        let instance = OpenAiCompatibleProvider::new(config.clone())?;
+        let summary = ProviderSummary {
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: Some(config.base_url.trim().trim_end_matches('/').to_owned()),
+            model: config.model.trim().to_owned(),
+        };
+        *self
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? =
+            ActiveProvider {
+                instance: Arc::new(instance),
+                summary: summary.clone(),
+            };
+        Ok(summary)
+    }
+
+    pub fn configure_gemini(
+        &self,
+        api_key: String,
+        model: String,
+    ) -> Result<ProviderSummary, CoreError> {
+        let config = GeminiInteractionsConfig {
+            api_key,
+            model,
+            reasoning_effort: None,
+            allow_insecure_http: false,
+        };
+        let instance = GeminiInteractionsProvider::new(config.clone())?;
+        let summary = ProviderSummary {
+            kind: ProviderKind::Gemini,
+            base_url: None,
+            model: config.model.trim().to_owned(),
+        };
+        *self
+            .provider
+            .lock()
+            .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))? =
+            ActiveProvider {
+                instance: Arc::new(instance),
+                summary: summary.clone(),
+            };
+        Ok(summary)
+    }
+}
