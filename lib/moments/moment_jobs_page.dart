@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:kevera_next/moments/moment_repository.dart';
@@ -98,6 +99,21 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
       default:
         return kind;
     }
+  }
+
+  String? _imageWarning(MomentJobStepView step) {
+    final outcome = step.outcomeJson;
+    if (outcome == null) return null;
+    try {
+      final decoded = jsonDecode(outcome);
+      if (decoded is Map<String, dynamic>) {
+        final warning = decoded['image_warning'];
+        if (warning is String && warning.isNotEmpty) return warning;
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
   }
 
   @override
@@ -221,47 +237,67 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                       ),
                       children: [
                         const Divider(height: 16),
-                        ...job.steps.map(
-                          (step) => Padding(
+                        ...job.steps.map((step) {
+                          final imageWarning = _imageWarning(step);
+                          return Padding(
                             padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Icon(
-                                  step.state == 'answered'
-                                      ? Icons.check_circle_outline
-                                      : step.state == 'running'
-                                      ? Icons.sync
-                                      : step.state == 'failed'
-                                      ? Icons.error_outline
-                                      : Icons.schedule,
-                                  size: 16,
-                                  color: _stateColor(step.state, context),
+                                Row(
+                                  children: [
+                                    Icon(
+                                      step.state == 'answered'
+                                          ? Icons.check_circle_outline
+                                          : step.state == 'running'
+                                          ? Icons.sync
+                                          : step.state == 'failed'
+                                          ? Icons.error_outline
+                                          : Icons.schedule,
+                                      size: 16,
+                                      color: _stateColor(step.state, context),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      step.characterName,
+                                      style: tokens.typography.subheadline
+                                          .copyWith(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '(${step.action})',
+                                      style: tokens.typography.caption.copyWith(
+                                        color: tokens.colors.textTertiary,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    Text(
+                                      step.state,
+                                      style: tokens.typography.caption.copyWith(
+                                        color: _stateColor(step.state, context),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  step.characterName,
-                                  style: tokens.typography.subheadline.copyWith(
-                                    fontWeight: FontWeight.bold,
+                                if (imageWarning != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 24,
+                                      top: 4,
+                                    ),
+                                    child: Text(
+                                      '配图未生成：$imageWarning',
+                                      style: tokens.typography.caption.copyWith(
+                                        color: Colors.amber.shade800,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  '(${step.action})',
-                                  style: tokens.typography.caption.copyWith(
-                                    color: tokens.colors.textTertiary,
-                                  ),
-                                ),
-                                const Spacer(),
-                                Text(
-                                  step.state,
-                                  style: tokens.typography.caption.copyWith(
-                                    color: _stateColor(step.state, context),
-                                  ),
-                                ),
                               ],
                             ),
-                          ),
-                        ),
+                          );
+                        }),
                         if (isRunning || isFailed)
                           Padding(
                             padding: const EdgeInsets.only(top: 12),

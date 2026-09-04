@@ -172,6 +172,7 @@ pub(crate) enum ToolExecution {
 struct ToolRegistry {
     fixed: HashMap<String, Arc<dyn Tool>>,
     dynamic: HashMap<String, Arc<dyn Tool>>,
+    dynamic_sources: HashMap<String, String>,
 }
 
 #[derive(Default)]
@@ -208,12 +209,26 @@ impl ToolRuntime {
     }
 
     pub(crate) fn replace_dynamic(&self, tools: Vec<Arc<dyn Tool>>) -> Result<(), ToolError> {
+        self.replace_dynamic_from_sources(
+            tools
+                .into_iter()
+                .map(|tool| (String::new(), tool))
+                .collect(),
+        )
+    }
+
+    pub(crate) fn replace_dynamic_from_sources(
+        &self,
+        tools: Vec<(String, Arc<dyn Tool>)>,
+    ) -> Result<(), ToolError> {
         let mut replacement = HashMap::with_capacity(tools.len());
-        for tool in tools {
+        let mut sources = HashMap::with_capacity(tools.len());
+        for (source_id, tool) in tools {
             let name = tool.definition().name;
             if replacement.insert(name.clone(), tool).is_some() {
                 return Err(duplicate_tool_error(&name));
             }
+            sources.insert(name, source_id);
         }
         let mut registry = self.registry.write().map_err(|_| {
             ToolError::execution(
@@ -228,6 +243,7 @@ impl ToolRuntime {
             return Err(duplicate_tool_error(name));
         }
         registry.dynamic = replacement;
+        registry.dynamic_sources = sources;
         Ok(())
     }
 
@@ -250,6 +266,22 @@ impl ToolRuntime {
         definitions
     }
 
+    pub(crate) fn definitions_from(&self, source_id: &str) -> Vec<ToolDefinition> {
+        let Ok(registry) = self.registry.read() else {
+            return Vec::new();
+        };
+        let mut definitions: Vec<_> = registry
+            .dynamic
+            .iter()
+            .filter(|(name, _)| {
+                registry.dynamic_sources.get(*name).map(String::as_str) == Some(source_id)
+            })
+            .map(|(_, tool)| tool.definition())
+            .collect();
+        definitions.sort_by(|left, right| left.name.cmp(&right.name));
+        definitions
+    }
+
     pub(crate) async fn execute(
         &self,
         call: &ToolCall,
@@ -267,6 +299,35 @@ impl ToolRuntime {
                 .get(&call.name)
                 .or_else(|| registry.dynamic.get(&call.name))
                 .cloned()
+        };
+        let Some(tool) = tool else {
+            return Err(ToolError::not_found(&call.name));
+        };
+        tool.execute(call.arguments.clone(), cancellation).await
+    }
+
+    pub(crate) async fn execute_from(
+        &self,
+        source_id: &str,
+        call: &ToolCall,
+        cancellation: CancellationToken,
+    ) -> Result<ToolExecution, ToolError> {
+        let tool = {
+            let registry = self.registry.read().map_err(|_| {
+                ToolError::execution(
+                    "Tool registry is unavailable.",
+                    "tool registry read lock was poisoned",
+                )
+            })?;
+            if registry
+                .dynamic_sources
+                .get(&call.name)
+                .is_some_and(|source| source == source_id)
+            {
+                registry.dynamic.get(&call.name).cloned()
+            } else {
+                None
+            }
         };
         let Some(tool) = tool else {
             return Err(ToolError::not_found(&call.name));
@@ -419,6 +480,40 @@ mod tests {
                 output: json!({"text": "hello"}),
                 attachments: Vec::new(),
             }))
+        );
+    }
+
+    #[tokio::test]
+    async fn dynamic_tools_are_resolved_by_server_identity() {
+        let runtime = ToolRuntime::empty();
+        runtime
+            .replace_dynamic_from_sources(vec![(
+                "image-server".to_owned(),
+                Arc::new(EchoTool::new()),
+            )])
+            .unwrap();
+
+        assert_eq!(runtime.definitions_from("image-server")[0].name, "echo");
+        assert!(runtime.definitions_from("another-server").is_empty());
+        assert!(
+            runtime
+                .execute_from(
+                    "another-server",
+                    &call(json!({"text": "wrong server"})),
+                    CancellationToken::new(),
+                )
+                .await
+                .is_err()
+        );
+        assert!(
+            runtime
+                .execute_from(
+                    "image-server",
+                    &call(json!({"text": "right server"})),
+                    CancellationToken::new(),
+                )
+                .await
+                .is_ok()
         );
     }
 

@@ -57,12 +57,21 @@ pub struct MomentReactionView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MomentImageView {
+    pub asset_id: String,
+    pub mime_type: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MomentPostView {
     pub id: String,
     pub author: MomentAuthorView,
     pub created_at_ms: i64,
     pub body: String,
     pub image_prompt: Option<String>,
+    pub images: Vec<MomentImageView>,
     pub model: Option<String>,
     pub prompt_version: String,
     pub likes: Vec<MomentAuthorView>,

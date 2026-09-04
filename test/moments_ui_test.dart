@@ -63,6 +63,13 @@ class _FakeMomentsCore implements KeveraCore {
       providerProfiles;
 
   @override
+  Future<List<McpServerView>> listMcpServers() async => const [];
+
+  @override
+  Future<List<McpToolView>> listMcpServerTools({required String id}) async =>
+      const [];
+
+  @override
   Future<List<CharacterView>> listCharacters() async => characters;
 
   @override
@@ -183,6 +190,7 @@ void main() {
           createdAtMs: DateTime.now().millisecondsSinceEpoch - 60000,
           body: 'Hello from wonderland!',
           promptVersion: 'moment-v1',
+          images: const [],
           likes: const [MomentAuthorView.user(name: '我')],
           userLiked: true,
           comments: [

@@ -18,15 +18,15 @@ batches.
 | 17 | Generation interactions (swipe, continue, impersonate) | Complete; merged into `main` |
 | 18 | Character-based album | Complete |
 | 19 | Moments text domain | Complete |
-| 20 | Moments image pipeline | Reserved; not delivered |
+| 20 | Moments image pipeline | Complete on `codex/moments` |
 | 21 | Multi-provider profiles and multi-server MCP | Complete |
 | 22 | Provider capability controls | Complete |
 | 23 | Display settings foundation and color mode | Complete |
 | 24 | Rendering settings | Complete |
 
 Phase 0–13 labels remain historical; their sub-phase names and acceptance
-records are not renumbered. Phase 20 remains reserved for its named scope;
-unscheduled work such as World Book remains unassigned.
+records are not renumbered. Unscheduled work such as World Book remains
+unassigned.
 
 ### Implemented capabilities
 
@@ -205,7 +205,13 @@ unscheduled work such as World Book remains unassigned.
     - Durable background runner (`MomentRunner` in `rust/src/moments/queue.rs`) supporting 6 job kinds (`post`, `reactions`, `replies`, `banter`, `regenerate`, `outreach`), post-step precedence, step-level concurrency gating (1..6), failed-step retries, and automatic pruning >50 finished jobs.
     - FRB API surface exposing 15 Moments methods on `KeveraCore`.
     - Flutter UI: `MomentFeedPage` with likes, threaded comments, inline reply composer, and pull-to-post; `MomentJobsPage` with step-level inspection; `MomentSettingsPage` for banter level, concurrency, and custom provider presets; `MomentComposeDialog` for user/character posts; Discover tab integration.
-80. Phase 21 Multi-Provider & Multi-MCP Server Architecture:
+80. Phase 20 Moments Image Pipeline:
+    - Rust-owned image-tool preset binds a concrete connected MCP server and tool, with validated JSON arguments using required `{{prompt}}` and optional typed `{{seed}}` placeholders.
+    - Character post jobs call the bound image tool only after parsing the text response; image-tool failures are recorded as non-fatal step warnings while the text post still commits.
+    - Generated MCP images and user-selected images enter the existing canonical `assets` store and are linked in position order through `moment_attachments`; post, attachment rows, and answered job state share one SQLite transaction.
+    - Tool execution is source-scoped so a saved server/tool binding cannot silently dispatch to another MCP server.
+    - Flutter supports up to 9 images on user Moments, renders 1/4/9-style grids, opens a swipe/zoom viewer, and exports the current image through the existing Android MediaStore bridge.
+81. Phase 21 Multi-Provider & Multi-MCP Server Architecture:
     - Multi-provider profile persistence: `provider_profiles` SQLite table with position ordering, display name, kind (`openai_compatible` or `gemini`), base URL, model, cleartext HTTP allowance, and token budgets (`context_window_tokens`, `response_reserve_tokens`).
     - Active profile management: active provider profile pointer stored in `business_settings` (`active_provider_profile_id`). Switching to Mock clears the pointer. Deletion of the active profile is rejected with `CoreError::invalid_input`. Prompt budgets are updated atomically on profile activation.
     - Secure credential separation: API keys never enter SQLite, stored exclusively in platform secure storage under `profile.<id>.api_key`. One-way idempotent migration (`ProviderProfileCredentialStore.migrateLegacyCredentialsIfPresent`) migrates legacy single-slot credentials.
@@ -214,26 +220,23 @@ unscheduled work such as World Book remains unassigned.
     - Ephemeral MCP connection lifecycle: connection states, tool counts, and errors are in-memory; reconnection is manual-only (no startup auto-reconnect).
     - Purged hardcoded private gateway endpoints across the entire codebase and documentation.
     - Flutter UI: `ProviderProfilesPage`, `ProviderProfileEditPage`, `McpServersPage`, `McpServerEditPage`, and rewired navigation in `SettingsPage` and `ChatPage`. Deleted obsolete single-slot dialogs.
-81. Phase 22 Provider Capability Enhancements (Reasoning Effort / Gemini Custom URL / OpenAI Responses API):
+82. Phase 22 Provider Capability Enhancements (Reasoning Effort / Gemini Custom URL / OpenAI Responses API):
     - Reasoning effort domain & clamping: canonical 8-level effort (`off | auto | minimal | low | medium | high | xhigh | max`), ladder `minimal < low < medium < high < xhigh < max`, upward-then-downward clamping for partial support.
     - Model family normalization: OpenAI chat/completions sends wire `reasoning_effort` with model family adaptations (DeepSeek, Mimo, Kimi, Grok, GPT-5/o-series); Gemini Interactions sends `generation_config.thinking_level: minimal|low|medium|high`.
     - Gemini custom base URL: custom `http`/`https` endpoint resolution to `{base}/v1beta/interactions` with `allow_insecure_http` enforcement.
     - OpenAI Responses API adapter: full `/v1/responses` provider implementation with SSE event parser (`output_item.added`, `text.delta`, `reasoning.delta`, `function_call_arguments.delta`, `output_item.done`, `completed`, `incomplete`, `failed`) and DashScope path rewriting.
     - Storage & API: `reasoning_effort` and `use_responses_api` columns added to `provider_profiles`, exposed through FRB in `ProviderProfileView`/`ProviderProfileInput`.
     - Flutter UI: Reasoning effort dropdown, custom Gemini base URL field, and Responses API switch in `ProviderProfileEditPage`.
-82. Phase 23 Display Settings Foundation and Color Mode:
+83. Phase 23 Display Settings Foundation and Color Mode:
     - Rust-owned `DisplaySettings` persisted as structured JSON in `business_settings` under `ui.display`, with defaults for the complete Phase 23–24 settings schema.
     - Thin FRB methods expose display settings reads and writes without creating a second Flutter business-state source.
     - `DisplaySettingsController` loads at startup, applies optimistic serialized writes with rollback on failure, and drives `ThemeMode.system`, light, or dark immediately.
     - Flutter adds the Display & Appearance settings entry and token-driven display settings page.
-83. Phase 24 Rendering Settings:
+84. Phase 24 Rendering Settings:
     - `DisplaySettingsScope` projects the controller snapshot through the Flutter tree and rebuilds rendering consumers on changes.
     - Independent Markdown switches control user, assistant/live, and reasoning text rendering.
     - Long code blocks support a configurable 1–200 line collapse threshold, expansion, and full-content copy; code wrapping switches between soft wrap and horizontal scrolling.
     - Controller, settings UI, message rendering, reasoning, and code-block behavior are covered by focused Flutter tests.
-
-Phase 20 is intentionally absent from the implemented-capabilities list: its
-reserved Moments image-pipeline scope has not been delivered.
 
 ## Acceptance
 
@@ -285,6 +288,10 @@ The milestone is accepted when:
 - Prompt preset layout seamlessly combines anchors and custom modules with deterministic serialization and in-chat depth injection;
 - Custom modules filter dynamically against current turn user input when trigger keywords are configured;
 - Flutter Prompt Preset Editor provides smooth drag-and-drop reordering with compact card views and dialog-based editing.
+- Moments image-tool configuration binds a specific MCP server/tool and rejects argument templates without `{{prompt}}`;
+- character post image failure never rolls back an otherwise valid text post and remains inspectable as a step warning;
+- generated and uploaded Moment images use canonical managed assets, preserve attachment order, and survive feed reload/backup;
+- user Moments accept text, images, or both with a maximum of 9 images, and feed images can be viewed, zoomed, swiped, and saved to the Android gallery.
 
 Phase 16 (Liquid Glass UI refresh) additionally requires:
 - `KeTokens` is the single styling authority: migrated surfaces consume tokens (directly or via ui_kit) instead of hardcoded per-widget palettes;
@@ -358,8 +365,22 @@ working-tree corrections recorded below):
   `flutter analyze` passed with no issues; `flutter test` passed all 126 tests.
 - The first Dart format check found 7 unformatted files. They were changed only by `dart format`, then the
   format check, analyzer, and full Flutter test suite were rerun successfully.
-- This cumulative current-working-tree gate covers the implemented Phase 18, Phase 19,
-  and Phase 21–24 code paths. Phase 20 remains reserved and is not claimed as implemented.
+- This historical cumulative current-working-tree gate covers the implemented Phase 18,
+  Phase 19, and Phase 21–24 code paths. Phase 20 was implemented in the current
+  `codex/moments` working tree afterward.
+
+Phase 20 validation (2026-09-04, branch `codex/moments`,
+base revision `7daf9efa996312ddd1ad3714e98789f08a27653d`):
+- Rust full gate: `(cd rust && cargo fmt --all -- --check)` passed;
+  `(cd rust && cargo test -p kevera_core)` passed with 346 passed, 0 failed,
+  and 1 ignored external-endpoint test; `(cd rust && cargo clippy --all-targets
+  --all-features -- -D warnings)` passed with no warnings.
+- Flutter full gate: `dart format --output=none --set-exit-if-changed lib/ test/`
+  passed across 105 files; `flutter analyze` passed with no issues; `flutter test`
+  passed all 126 tests.
+- Android debug build passed at `build/app/outputs/flutter-apk/app-debug.apk`.
+- MCP image generation and gallery export still require acceptance with a real
+  configured MCP image server and the target HyperOS 4 device.
 
 ## 外部项目参考策略
 

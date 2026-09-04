@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:kevera_next/moments/moment_repository.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -37,6 +40,7 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
   // Mode: null = User post, String = Character ID for character post
   String? _selectedCharacterId;
   final Set<String> _selectedAudienceIds = {};
+  final List<XFile> _images = [];
 
   @override
   void initState() {
@@ -52,9 +56,9 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
 
   Future<void> _submit() async {
     final body = _bodyController.text.trim();
-    if (_selectedCharacterId == null && body.isEmpty) {
+    if (_selectedCharacterId == null && body.isEmpty && _images.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('请输入动态内容')));
+          .showSnackBar(const SnackBar(content: Text('请输入动态内容或选择图片')));
       return;
     }
 
@@ -62,7 +66,10 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
     try {
       if (_selectedCharacterId == null) {
         // User Moment
-        await widget.repository.composeUserMoment(body);
+        await widget.repository.composeUserMoment(
+          body,
+          imagePaths: _images.map((image) => image.path).toList(),
+        );
       } else {
         // Character Moment Job
         await widget.repository.createPostJob(
@@ -81,6 +88,18 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
+  }
+
+  Future<void> _pickImages() async {
+    final picked = await ImagePicker().pickMultiImage();
+    if (!mounted || picked.isEmpty) return;
+    setState(() {
+      final knownPaths = _images.map((image) => image.path).toSet();
+      for (final image in picked) {
+        if (_images.length >= 9) break;
+        if (knownPaths.add(image.path)) _images.add(image);
+      }
+    });
   }
 
   @override
@@ -122,6 +141,7 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
                         setState(() {
                           _selectedCharacterId = val;
                           _selectedAudienceIds.clear();
+                          if (val != null) _images.clear();
                           if (val != null) {
                             _selectedAudienceIds.addAll(
                               widget.characters
@@ -136,7 +156,7 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
                 ),
                 const SizedBox(height: 12),
               ],
-              if (_selectedCharacterId == null)
+              if (_selectedCharacterId == null) ...[
                 TextField(
                   controller: _bodyController,
                   maxLines: 5,
@@ -145,8 +165,53 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
                     hintText: '这一刻的想法...',
                     border: OutlineInputBorder(),
                   ),
-                )
-              else ...[
+                ),
+                if (_images.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (var index = 0; index < _images.length; index++)
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.file(
+                                File(_images[index].path),
+                                width: 72,
+                                height: 72,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            Positioned(
+                              right: -8,
+                              top: -8,
+                              child: IconButton.filledTonal(
+                                visualDensity: VisualDensity.compact,
+                                iconSize: 16,
+                                tooltip: '移除图片',
+                                onPressed: () =>
+                                    setState(() => _images.removeAt(index)),
+                                icon: const Icon(Icons.close),
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _images.length >= 9 ? null : _pickImages,
+                    icon: const Icon(Icons.add_photo_alternate_outlined),
+                    label: Text('选择图片 (${_images.length}/9)'),
+                  ),
+                ),
+              ] else ...[
                 Text(
                   '选择围观/互动的角色观众 (选填):',
                   style: tokens.typography.caption.copyWith(

@@ -713,13 +713,43 @@ Key invariants:
 - **Durable Queue & Step Lifecycle**: All 6 job kinds (`post`, `reactions`, `replies`, `banter`, `regenerate`, `outreach`) persist durable steps (`pending`, `running`, `answered`, `failed`, `cancelled`) in SQLite. Failed steps can be individually retried. Finished jobs beyond 50 are automatically pruned.
 - **Foreground Synchronization**: When background moment jobs are actively running, Flutter `MomentRepository` coordinates with `GenerationPlatformBridge` to present foreground notifications with progress indication, and clears when idle.
 
+## Moments Image Pipeline (Phase 20)
+
+Phase 20 extends only the post path. Rust remains the owner of image-tool
+configuration, execution, asset identity, and persistence; Flutter supplies
+user-selected file paths and renders canonical asset projections.
+
+```text
+Character post text + image_prompt
+        ↓
+Bound MCP server/tool + rendered arguments ({{prompt}}, optional {{seed}})
+        ↓
+ToolRuntime source-scoped execution
+        ↓
+MCP ContentBlock::Image -> managed generated Asset
+        ↓
+SQLite transaction: Moment + Assets + moment_attachments + answered step
+        ↓
+MomentPostView.images -> Flutter grid -> viewer -> Android MediaStore export
+
+User image paths -> Rust AssetStore import ────────────────┘
+```
+
+Key invariants:
+- **Stable tool identity**: the saved binding includes both MCP server ID and tool name. Dispatch verifies both identities instead of resolving a same-named tool globally.
+- **Text-first, image-optional behavior**: image generation runs only after a valid post response. Missing prompts, tool failures, and empty image results become bounded step warnings and do not discard the text post; cancellation still follows normal job cancellation.
+- **Single asset truth source**: uploaded and generated Moment images use the existing `assets` table and managed asset directory. `moment_attachments` stores only ordered references, and asset pruning counts both chat and Moment references.
+- **Atomic visible state**: a generated post, its asset metadata/references, and the answered job step commit together. Materialized files are reclaimed if metadata persistence fails.
+- **Thin Flutter boundary**: Flutter never receives MCP image base64 or tool wire payloads. It selects paths, displays resolved `AssetView` files, and delegates gallery export to the existing Kotlin platform bridge.
+
 ## Current boundary
 
 The latest numbered delivery on `main` is Phase 24: Phase 18 delivered the
 character-based album, Phase 19 the Moments text domain, Phase 21 multi-provider
 profiles and multi-server MCP, Phase 22 provider capability controls, Phase 23
 the display-settings foundation and color mode, and Phase 24 rendering controls.
-Phase 20 remains reserved for the Moments image pipeline and is not implemented.
+The `codex/moments` branch additionally implements the reserved Phase 20
+Moments image pipeline.
 Phase 17 generation interactions are merged. Phase 16's Liquid Glass
 foundation is merged, while its remaining surface migration and HyperOS 4
 real-device validation are still pending. Anthropic is a reserved Provider

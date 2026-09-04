@@ -52,9 +52,14 @@ class MomentRepository {
     return core.momentFeed();
   }
 
-  Future<MomentPostView> composeUserMoment(String body) async {
-    return core.composeUserMoment(body: body);
+  Future<MomentPostView> composeUserMoment(
+    String body, {
+    List<String> imagePaths = const [],
+  }) async {
+    return core.composeUserMoment(body: body, imagePaths: imagePaths);
   }
+
+  Future<AssetView?> getAsset(String assetId) => core.getAsset(id: assetId);
 
   Future<String> createPostJob({
     required String characterId,

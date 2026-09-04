@@ -13,6 +13,8 @@ use tokio::{sync::Notify, task::AbortHandle};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+#[cfg(test)]
+use super::storage::insert_post;
 use super::{
     domain::{MomentAuthorView, MomentJobStepView, MomentJobView, MomentPost, MomentReaction},
     engine::{ConcurrencyGate, complete_once, resolve_provider},
@@ -21,20 +23,79 @@ use super::{
         build_banter_prompt, build_comment_prompt, build_outreach_prompt, build_post_prompt,
         build_reply_prompt,
     },
-    settings::{BanterLevel, MomentSettings},
+    settings::{BanterLevel, ImageToolPreset, MomentSettings},
     storage::{
-        bump_revision, count_moment_comments, get_character_recent_posts, get_reaction,
-        insert_post, insert_reaction, load_settings, update_reaction_body,
+        assets_from_tool_attachments, bump_revision, count_moment_comments,
+        get_character_recent_posts, get_reaction, insert_post_with_assets, insert_reaction,
+        load_settings, update_reaction_body,
     },
 };
 use crate::{
     error::CoreError,
     generation::CoreInner,
     storage::{Storage, now_ms},
+    tool::{ToolCall, ToolExecution, ToolResult},
 };
 
 const MAX_COMMENT_LIMIT_FOR_REPLIES: usize = 20;
 const MAX_FINISHED_JOBS_HISTORY: usize = 50;
+
+fn image_seed() -> u32 {
+    let bytes = Uuid::new_v4().into_bytes();
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) % 1_000_000
+}
+
+fn image_warning(code: &str, detail: Option<&str>) -> String {
+    match detail.map(str::trim).filter(|detail| !detail.is_empty()) {
+        Some(detail) => format!("{code}: {}", detail.chars().take(240).collect::<String>()),
+        None => code.to_owned(),
+    }
+}
+
+fn cleanup_tool_attachments(core: &CoreInner, attachments: &[crate::tool::ToolAttachment]) {
+    for attachment in attachments {
+        let relative_path = crate::asset::tool_attachment_relative_path(attachment);
+        let _ = core.storage.asset_store().delete_file(&relative_path);
+    }
+}
+
+async fn generate_post_images(
+    core: &CoreInner,
+    preset: &ImageToolPreset,
+    prompt: &str,
+    token: CancellationToken,
+) -> Result<(Vec<crate::tool::ToolAttachment>, Option<String>), CoreError> {
+    let call = ToolCall {
+        id: Uuid::new_v4().to_string(),
+        name: preset.tool_name.clone(),
+        arguments: preset.render_arguments(prompt, image_seed()),
+    };
+    match core
+        .tool_runtime
+        .execute_from(&preset.server_id, &call, token)
+        .await
+    {
+        Ok(ToolExecution::Cancelled) => Err(CoreError::cancelled()),
+        Ok(ToolExecution::Result(ToolResult::Success { attachments, .. })) => {
+            if attachments.is_empty() {
+                Ok((
+                    Vec::new(),
+                    Some(image_warning("picture_none_returned", None)),
+                ))
+            } else {
+                Ok((attachments, None))
+            }
+        }
+        Ok(ToolExecution::Result(ToolResult::Failure { error })) => Ok((
+            Vec::new(),
+            Some(image_warning("picture_tool_failed", Some(&error.message))),
+        )),
+        Err(error) => Ok((
+            Vec::new(),
+            Some(image_warning("picture_tool_failed", Some(&error.message))),
+        )),
+    }
+}
 
 fn uniform_stagger_offset_ms() -> i64 {
     // 240_000 to 960_000 ms (uniform[240s, 960s])
@@ -1285,7 +1346,28 @@ async fn execute_step(
             let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
             let (body, image_prompt) = parse_post_reply(&raw)?;
 
-            let now = now_ms()?;
+            let (attachments, picture_warning) = match (&settings.image_tool, &image_prompt) {
+                (Some(preset), Some(prompt)) if !prompt.trim().is_empty() => {
+                    generate_post_images(core, preset, prompt.trim(), token.clone()).await?
+                }
+                (Some(_), _) => (Vec::new(), Some(image_warning("picture_no_prompt", None))),
+                (None, _) => (Vec::new(), None),
+            };
+            let assets = match assets_from_tool_attachments(&attachments) {
+                Ok(assets) => assets,
+                Err(error) => {
+                    cleanup_tool_attachments(core, &attachments);
+                    return Err(error);
+                }
+            };
+
+            let now = match now_ms() {
+                Ok(now) => now,
+                Err(error) => {
+                    cleanup_tool_attachments(core, &attachments);
+                    return Err(error);
+                }
+            };
             let post = MomentPost {
                 id: payload.moment_id.clone(),
                 author_character_id: Some(character_id.to_owned()),
@@ -1296,14 +1378,24 @@ async fn execute_step(
                 prompt_version: "moment-v1".to_owned(),
             };
 
-            let outcome = serde_json::json!({ "body": post.body }).to_string();
-            {
+            let outcome = serde_json::json!({
+                "body": post.body,
+                "image_count": attachments.len(),
+                "image_warning": picture_warning,
+            })
+            .to_string();
+            let persist_result = (|| {
                 let conn = core.storage.lock()?;
                 let tx = conn.unchecked_transaction()?;
                 ensure_step_active(&tx, job_id, &token)?;
-                insert_post(&tx, &post)?;
+                insert_post_with_assets(&tx, &post, &assets)?;
                 persist_answered_step(&tx, job_id, character_id, &outcome)?;
                 tx.commit()?;
+                Ok::<(), CoreError>(())
+            })();
+            if let Err(error) = persist_result {
+                cleanup_tool_attachments(core, &attachments);
+                return Err(error);
             }
             bump_revision();
 

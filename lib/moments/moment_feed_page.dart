@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
@@ -6,6 +7,7 @@ import 'package:kevera_next/moments/moment_compose_dialog.dart';
 import 'package:kevera_next/moments/moment_jobs_page.dart';
 import 'package:kevera_next/moments/moment_repository.dart';
 import 'package:kevera_next/moments/moment_settings_page.dart';
+import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/moments/domain.dart';
@@ -32,6 +34,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
   List<CharacterView> _characters = [];
   bool _loading = true;
   int _activeJobsCount = 0;
+  final Map<String, Future<AssetView?>> _assetLoads = {};
 
   StreamSubscription<int>? _revisionSub;
   Timer? _jobsPollTimer;
@@ -183,6 +186,33 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
 
   String _authorName(MomentAuthorView author) {
     return author.when(character: (id, name, _) => name, user: (name) => name);
+  }
+
+  Future<AssetView?> _loadAsset(String assetId) {
+    return _assetLoads.putIfAbsent(
+      assetId,
+      () => _repository.getAsset(assetId),
+    );
+  }
+
+  Future<void> _openImages(
+    List<MomentImageView> images,
+    int initialIndex,
+  ) async {
+    final targetId = images[initialIndex].assetId;
+    final assets = (await Future.wait(
+      images.map((image) => _loadAsset(image.assetId)),
+    )).whereType<AssetView>().toList();
+    if (!mounted || assets.isEmpty) return;
+    final targetIndex = assets.indexWhere((asset) => asset.id == targetId);
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _MomentImageViewer(
+          assets: assets,
+          initialIndex: targetIndex < 0 ? 0 : targetIndex,
+        ),
+      ),
+    );
   }
 
   void _showInviteDialog(String momentId) {
@@ -608,6 +638,11 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
             style: tokens.typography.body.copyWith(height: 1.45),
           ),
 
+          if (post.images.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _buildImageGrid(post.images),
+          ],
+
           // Image Prompt Badge if generated
           if (post.imagePrompt != null) ...[
             const SizedBox(height: 8),
@@ -848,6 +883,152 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildImageGrid(List<MomentImageView> images) {
+    final columns = images.length == 1
+        ? 1
+        : images.length == 4
+        ? 2
+        : 3;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = images.length == 1
+            ? constraints.maxWidth.clamp(0, 320).toDouble()
+            : constraints.maxWidth;
+        return SizedBox(
+          width: width,
+          child: GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              crossAxisSpacing: 4,
+              mainAxisSpacing: 4,
+            ),
+            itemCount: images.length,
+            itemBuilder: (context, index) {
+              final image = images[index];
+              return InkWell(
+                onTap: () => _openImages(images, index),
+                child: FutureBuilder<AssetView?>(
+                  future: _loadAsset(image.assetId),
+                  builder: (context, snapshot) {
+                    final asset = snapshot.data;
+                    if (asset == null) {
+                      return ColoredBox(
+                        color: context.keTokens.colors.surfaceElevated,
+                        child: const Center(child: Icon(Icons.image_outlined)),
+                      );
+                    }
+                    return Image.file(
+                      File(asset.displayPath),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const Center(
+                        child: Icon(Icons.broken_image_outlined),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _MomentImageViewer extends StatefulWidget {
+  const _MomentImageViewer({required this.assets, required this.initialIndex});
+
+  final List<AssetView> assets;
+  final int initialIndex;
+
+  @override
+  State<_MomentImageViewer> createState() => _MomentImageViewerState();
+}
+
+class _MomentImageViewerState extends State<_MomentImageViewer> {
+  late final PageController _controller;
+  late int _index;
+
+  @override
+  void initState() {
+    super.initState();
+    _index = widget.initialIndex;
+    _controller = PageController(initialPage: _index);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveCurrent() async {
+    final asset = widget.assets[_index];
+    final extension = switch (asset.mimeType) {
+      'image/jpeg' => 'jpg',
+      'image/webp' => 'webp',
+      'image/gif' => 'gif',
+      _ => 'png',
+    };
+    try {
+      final saved = await DocumentPlatformBridge.instance.saveImageToGallery(
+        sourcePath: asset.displayPath,
+        filename: 'kevera_moment_${asset.id}.$extension',
+        mimeType: asset.mimeType,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(saved ? '已保存到相册' : '保存失败')));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存失败: $error')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text('${_index + 1}/${widget.assets.length}'),
+        actions: [
+          IconButton(
+            tooltip: '保存到相册',
+            onPressed: _saveCurrent,
+            icon: const Icon(Icons.download_outlined),
+          ),
+        ],
+      ),
+      body: PageView.builder(
+        controller: _controller,
+        itemCount: widget.assets.length,
+        onPageChanged: (index) => setState(() => _index = index),
+        itemBuilder: (context, index) => InteractiveViewer(
+          minScale: 0.8,
+          maxScale: 5,
+          child: Center(
+            child: Image.file(
+              File(widget.assets[index].displayPath),
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const Icon(
+                Icons.broken_image_outlined,
+                color: Colors.white70,
+                size: 48,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

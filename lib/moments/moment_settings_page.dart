@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/moments/moment_repository.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/settings/mcp_servers_page.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -31,11 +32,19 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
   late TextEditingController _commentPromptController;
   late TextEditingController _replyPromptController;
   late TextEditingController _outreachPromptController;
+  late TextEditingController _imageArgumentsController;
 
   // Preset selection state
   bool _useCustomPreset = false;
   List<ProviderProfileView> _profiles = [];
   String? _selectedProfileId;
+
+  bool _useImageTool = false;
+  bool _loadingImageTools = false;
+  List<McpServerView> _mcpServers = [];
+  List<McpToolView> _mcpTools = [];
+  String? _selectedMcpServerId;
+  String? _selectedMcpToolName;
 
   int _concurrency = 2;
   bool _autoReply = true;
@@ -51,6 +60,10 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
     _commentPromptController = TextEditingController();
     _replyPromptController = TextEditingController();
     _outreachPromptController = TextEditingController();
+    _imageArgumentsController = TextEditingController(
+      text: const JsonEncoder.withIndent('  ')
+          .convert({'prompt': '{{prompt}}'}),
+    );
 
     _loadSettings();
   }
@@ -62,6 +75,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
     _commentPromptController.dispose();
     _replyPromptController.dispose();
     _outreachPromptController.dispose();
+    _imageArgumentsController.dispose();
     super.dispose();
   }
 
@@ -82,6 +96,29 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
 
       final profiles = await widget.repository.core.listProviderProfiles();
       _profiles = profiles;
+      _mcpServers = await widget.repository.core.listMcpServers();
+
+      if (s.imageTool != null) {
+        _useImageTool = true;
+        _selectedMcpServerId = s.imageTool!.serverId;
+        _selectedMcpToolName = s.imageTool!.toolName;
+        _imageArgumentsController.text = const JsonEncoder.withIndent('  ')
+            .convert(jsonDecode(s.imageTool!.argumentsJson));
+        await _loadImageTools(
+          s.imageTool!.serverId,
+          preserveToolName: s.imageTool!.toolName,
+          notify: false,
+        );
+      } else {
+        _useImageTool = false;
+        final connected = _mcpServers
+            .where((server) => server.state == McpConnectionStateView.connected)
+            .firstOrNull;
+        _selectedMcpServerId = connected?.id;
+        if (connected != null) {
+          await _loadImageTools(connected.id, notify: false);
+        }
+      }
 
       if (s.modelPreset != null) {
         _useCustomPreset = true;
@@ -113,6 +150,42 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _loadImageTools(
+    String serverId, {
+    String? preserveToolName,
+    bool notify = true,
+  }) async {
+    if (notify && mounted) setState(() => _loadingImageTools = true);
+    try {
+      final tools = await widget.repository.core.listMcpServerTools(
+        id: serverId,
+      );
+      _mcpTools = tools;
+      final wanted = preserveToolName ?? _selectedMcpToolName;
+      _selectedMcpToolName = tools.any((tool) => tool.name == wanted)
+          ? wanted
+          : preserveToolName ?? tools.firstOrNull?.name;
+      if (preserveToolName == null && _selectedMcpToolName != null) {
+        final selected = tools.firstWhere(
+          (tool) => tool.name == _selectedMcpToolName,
+        );
+        _imageArgumentsController.text = const JsonEncoder.withIndent('  ')
+            .convert(jsonDecode(selected.suggestedArgumentsJson));
+      }
+    } finally {
+      if (notify && mounted) setState(() => _loadingImageTools = false);
+    }
+  }
+
+  bool _containsPromptPlaceholder(Object? value) {
+    if (value is String) return value.contains('{{prompt}}');
+    if (value is List) return value.any(_containsPromptPlaceholder);
+    if (value is Map) {
+      return value.values.any(_containsPromptPlaceholder);
+    }
+    return false;
   }
 
   Future<void> _saveSettings() async {
@@ -162,6 +235,26 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
         await secureStore.saveMomentsApiKey('');
         widget.repository.setMomentsPresetApiKey(null);
         patch['model_preset'] = null;
+      }
+
+      if (_useImageTool) {
+        if (_selectedMcpServerId == null || _selectedMcpToolName == null) {
+          throw Exception('请先选择已连接的 MCP 图片工具');
+        }
+        final arguments = jsonDecode(_imageArgumentsController.text);
+        if (arguments is! Map<String, dynamic>) {
+          throw const FormatException('图片工具参数必须是 JSON 对象');
+        }
+        if (!_containsPromptPlaceholder(arguments)) {
+          throw const FormatException('图片工具参数必须包含 {{prompt}}');
+        }
+        patch['image_tool'] = {
+          'server_id': _selectedMcpServerId,
+          'tool_name': _selectedMcpToolName,
+          'arguments_json': jsonEncode(arguments),
+        };
+      } else {
+        patch['image_tool'] = null;
       }
 
       await widget.repository.updateSettings(jsonEncode(patch));
@@ -232,6 +325,165 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                         onChanged: (val) => setState(() => _pullToPost = val),
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                KeListGroup(
+                  header: '动态配图 (MCP)',
+                  children: [
+                    KeListRow(
+                      title: '生成角色动态配图',
+                      subtitle: '角色发帖文本完成后调用指定 MCP 工具；配图失败不影响动态发布',
+                      trailing: KeSwitch(
+                        value: _useImageTool,
+                        onChanged: (value) {
+                          setState(() => _useImageTool = value);
+                        },
+                      ),
+                    ),
+                    if (_useImageTool)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            DropdownButtonFormField<String>(
+                              initialValue:
+                                  _mcpServers.any(
+                                    (server) =>
+                                        server.id == _selectedMcpServerId,
+                                  )
+                                  ? _selectedMcpServerId
+                                  : null,
+                              decoration: const InputDecoration(
+                                labelText: 'MCP 服务器',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: _mcpServers
+                                  .map(
+                                    (server) => DropdownMenuItem(
+                                      value: server.id,
+                                      child: Text(
+                                        !server.enabled
+                                            ? '${server.displayName}（已禁用）'
+                                            : server.state ==
+                                                  McpConnectionStateView
+                                                      .connected
+                                            ? server.displayName
+                                            : '${server.displayName}（未连接）',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (serverId) async {
+                                if (serverId == null) return;
+                                setState(() {
+                                  _selectedMcpServerId = serverId;
+                                  _selectedMcpToolName = null;
+                                });
+                                await _loadImageTools(serverId);
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            if (_loadingImageTools)
+                              const Center(child: CircularProgressIndicator())
+                            else if (_mcpTools.isEmpty) ...[
+                              Text(
+                                _selectedMcpToolName == null
+                                    ? '该服务器当前没有可用工具，请先连接 MCP 服务器。'
+                                    : '已配置工具：$_selectedMcpToolName（服务器当前未连接）',
+                                style: tokens.typography.subheadline.copyWith(
+                                  color: tokens.colors.textSecondary,
+                                ),
+                              ),
+                              if (_selectedMcpToolName != null) ...[
+                                const SizedBox(height: 12),
+                                TextField(
+                                  controller: _imageArgumentsController,
+                                  minLines: 4,
+                                  maxLines: 10,
+                                  autocorrect: false,
+                                  decoration: const InputDecoration(
+                                    labelText: '工具参数 JSON',
+                                    helperText:
+                                        '必须包含 {{prompt}}；可选使用 {{seed}}。',
+                                    border: OutlineInputBorder(),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 8),
+                              KeButton(
+                                label: '前往 MCP 管理',
+                                role: KeButtonRole.secondary,
+                                onPressed: () async {
+                                  await Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => McpServersPage(
+                                        core: widget.repository.core,
+                                      ),
+                                    ),
+                                  );
+                                  await _loadSettings();
+                                },
+                              ),
+                            ] else ...[
+                              DropdownButtonFormField<String>(
+                                initialValue:
+                                    _mcpTools.any(
+                                      (tool) =>
+                                          tool.name == _selectedMcpToolName,
+                                    )
+                                    ? _selectedMcpToolName
+                                    : null,
+                                decoration: const InputDecoration(
+                                  labelText: '图片工具',
+                                  border: OutlineInputBorder(),
+                                ),
+                                items: _mcpTools
+                                    .map(
+                                      (tool) => DropdownMenuItem(
+                                        value: tool.name,
+                                        child: Text(
+                                          tool.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (toolName) {
+                                  if (toolName == null) return;
+                                  final tool = _mcpTools.firstWhere(
+                                    (item) => item.name == toolName,
+                                  );
+                                  setState(() {
+                                    _selectedMcpToolName = toolName;
+                                    _imageArgumentsController.text =
+                                        const JsonEncoder.withIndent('  ')
+                                            .convert(
+                                              jsonDecode(
+                                                tool.suggestedArgumentsJson,
+                                              ),
+                                            );
+                                  });
+                                },
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _imageArgumentsController,
+                                minLines: 4,
+                                maxLines: 10,
+                                autocorrect: false,
+                                decoration: const InputDecoration(
+                                  labelText: '工具参数 JSON',
+                                  helperText: '必须包含 {{prompt}}；可选使用 {{seed}}。',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 16),

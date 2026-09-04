@@ -22,6 +22,34 @@ sealed class MomentAuthorView with _$MomentAuthorView {
       MomentAuthorView_User;
 }
 
+class MomentImageView {
+  final String assetId;
+  final String mimeType;
+  final int width;
+  final int height;
+
+  const MomentImageView({
+    required this.assetId,
+    required this.mimeType,
+    required this.width,
+    required this.height,
+  });
+
+  @override
+  int get hashCode =>
+      assetId.hashCode ^ mimeType.hashCode ^ width.hashCode ^ height.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MomentImageView &&
+          runtimeType == other.runtimeType &&
+          assetId == other.assetId &&
+          mimeType == other.mimeType &&
+          width == other.width &&
+          height == other.height;
+}
+
 class MomentJobStepView {
   final String jobId;
   final String characterId;
@@ -130,6 +158,7 @@ class MomentPostView {
   final PlatformInt64 createdAtMs;
   final String body;
   final String? imagePrompt;
+  final List<MomentImageView> images;
   final String? model;
   final String promptVersion;
   final List<MomentAuthorView> likes;
@@ -142,6 +171,7 @@ class MomentPostView {
     required this.createdAtMs,
     required this.body,
     this.imagePrompt,
+    required this.images,
     this.model,
     required this.promptVersion,
     required this.likes,
@@ -156,6 +186,7 @@ class MomentPostView {
       createdAtMs.hashCode ^
       body.hashCode ^
       imagePrompt.hashCode ^
+      images.hashCode ^
       model.hashCode ^
       promptVersion.hashCode ^
       likes.hashCode ^
@@ -172,6 +203,7 @@ class MomentPostView {
           createdAtMs == other.createdAtMs &&
           body == other.body &&
           imagePrompt == other.imagePrompt &&
+          images == other.images &&
           model == other.model &&
           promptVersion == other.promptVersion &&
           likes == other.likes &&

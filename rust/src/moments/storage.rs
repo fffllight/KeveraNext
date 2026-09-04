@@ -9,12 +9,17 @@ use uuid::Uuid;
 
 use super::{
     domain::{
-        MomentAuthorView, MomentPost, MomentPostView, MomentReaction, MomentReactionView,
-        MomentWatchEvent,
+        MomentAuthorView, MomentImageView, MomentPost, MomentPostView, MomentReaction,
+        MomentReactionView, MomentWatchEvent,
     },
     settings::MomentSettings,
 };
-use crate::{error::CoreError, storage::now_ms};
+use crate::{
+    asset::{Asset, AssetOrigin},
+    error::CoreError,
+    storage::now_ms,
+    tool::ToolAttachment,
+};
 
 const BUSINESS_KEY_MOMENTS: &str = "moments";
 const DELETED_CHARACTER_NAME: &str = "(已删除)";
@@ -112,6 +117,102 @@ pub fn insert_post(connection: &Connection, post: &MomentPost) -> Result<(), Cor
     )?;
     bump_revision();
     Ok(())
+}
+
+pub fn insert_post_with_assets(
+    connection: &Connection,
+    post: &MomentPost,
+    assets: &[Asset],
+) -> Result<(), CoreError> {
+    insert_post_row(connection, post)?;
+    for (position, asset) in assets.iter().enumerate() {
+        connection.execute(
+            "INSERT INTO assets(
+               id, mime_type, byte_size, width, height, sha256, relative_path,
+               original_file_name, created_at_ms, origin
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                asset.id,
+                asset.mime_type,
+                asset.byte_size as i64,
+                asset.width as i64,
+                asset.height as i64,
+                asset.sha256,
+                asset.relative_path,
+                asset.original_file_name,
+                asset.created_at_ms,
+                asset.origin.as_str(),
+            ],
+        )?;
+        connection.execute(
+            "INSERT INTO moment_attachments(moment_id, asset_id, position)
+             VALUES (?1, ?2, ?3)",
+            params![post.id, asset.id, position as i64],
+        )?;
+    }
+    Ok(())
+}
+
+pub fn assets_from_tool_attachments(
+    attachments: &[ToolAttachment],
+) -> Result<Vec<Asset>, CoreError> {
+    let now = now_ms()?;
+    Ok(attachments
+        .iter()
+        .map(|attachment| Asset {
+            id: attachment.attachment_id.clone(),
+            mime_type: attachment.mime_type.clone(),
+            byte_size: attachment.byte_size,
+            width: attachment.width,
+            height: attachment.height,
+            sha256: attachment.sha256.clone(),
+            relative_path: crate::asset::tool_attachment_relative_path(attachment),
+            original_file_name: None,
+            created_at_ms: now,
+            origin: AssetOrigin::Generated,
+        })
+        .collect())
+}
+
+fn insert_post_row(connection: &Connection, post: &MomentPost) -> Result<(), CoreError> {
+    connection.execute(
+        "INSERT INTO moments(id, author_character_id, created_at_ms, body, image_prompt, model, prompt_version)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            post.id,
+            post.author_character_id,
+            post.created_at_ms,
+            post.body,
+            post.image_prompt,
+            post.model,
+            post.prompt_version,
+        ],
+    )?;
+    Ok(())
+}
+
+fn load_post_images(
+    connection: &Connection,
+    moment_id: &str,
+) -> Result<Vec<MomentImageView>, CoreError> {
+    let mut statement = connection.prepare(
+        "SELECT a.id, a.mime_type, a.width, a.height
+         FROM moment_attachments ma
+         JOIN assets a ON a.id = ma.asset_id
+         WHERE ma.moment_id = ?1
+         ORDER BY ma.position ASC",
+    )?;
+    let rows = statement.query_map([moment_id], |row| {
+        let width: i64 = row.get(2)?;
+        let height: i64 = row.get(3)?;
+        Ok(MomentImageView {
+            asset_id: row.get(0)?,
+            mime_type: row.get(1)?,
+            width: width as u32,
+            height: height as u32,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
 pub fn get_post(connection: &Connection, post_id: &str) -> Result<Option<MomentPost>, CoreError> {
@@ -439,12 +540,14 @@ pub fn get_feed(
             }
         }
 
+        let images = load_post_images(connection, &p.id)?;
         views.push(MomentPostView {
             id: p.id,
             author,
             created_at_ms: p.created_at_ms,
             body: p.body,
             image_prompt: p.image_prompt,
+            images,
             model: p.model,
             prompt_version: p.prompt_version,
             likes,
@@ -609,12 +712,14 @@ pub fn get_post_view(
         }
     }
 
+    let images = load_post_images(connection, &p.id)?;
     Ok(Some(MomentPostView {
         id: p.id,
         author,
         created_at_ms: p.created_at_ms,
         body: p.body,
         image_prompt: p.image_prompt,
+        images,
         model: p.model,
         prompt_version: p.prompt_version,
         likes,
