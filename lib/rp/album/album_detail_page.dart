@@ -8,6 +8,7 @@ import 'package:kevera_next/rp/album/lru_cache.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
+import 'package:kevera_next/ui_kit/feedback/ke_empty_state.dart';
 
 class AlbumDetailPage extends StatefulWidget {
   const AlbumDetailPage({
@@ -31,6 +32,7 @@ class AlbumDetailPage extends StatefulWidget {
 class _AlbumDetailPageState extends State<AlbumDetailPage> {
   List<AlbumPhotoView> _photos = [];
   bool _loading = true;
+  bool _loadFailed = false;
   bool _includeUploads = false;
   int _loadEpoch = 0;
   final LruCache<String, String> _thumbnailPathCache = LruCache(100);
@@ -45,6 +47,10 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     // Guard against out-of-order completions when the include-uploads filter
     // is toggled rapidly: only the most recent request may update state.
     final epoch = ++_loadEpoch;
+    setState(() {
+      _loading = _loading || _loadFailed;
+      _loadFailed = false;
+    });
     try {
       final isFavorites = widget.bucket.characterId == '__favorites__';
       final photos = isFavorites
@@ -62,7 +68,10 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
       });
     } catch (_) {
       if (!mounted || epoch != _loadEpoch) return;
-      setState(() => _loading = false);
+      setState(() {
+        _loading = false;
+        _loadFailed = true;
+      });
     }
   }
 
@@ -187,11 +196,19 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                 title: const Text('隐藏照片'),
                 onTap: () async {
                   Navigator.of(bottomSheetContext).pop();
-                  await widget.repository.setHidden(photo.assetId, true);
-                  if (mounted) {
-                    ScaffoldMessenger.of(context)
-                        .showSnackBar(const SnackBar(content: Text('照片已隐藏')));
-                    _loadPhotos();
+                  try {
+                    await widget.repository.setHidden(photo.assetId, true);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(const SnackBar(content: Text('照片已隐藏')));
+                      _loadPhotos();
+                    }
+                  } catch (_) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(
+                        context,
+                      ).showSnackBar(const SnackBar(content: Text('隐藏失败，请重试')));
+                    }
                   }
                 },
               ),
@@ -238,6 +255,15 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : _loadFailed
+          ? KeEmptyState(
+              icon: Icons.error_outline,
+              title: '相册加载失败',
+              action: TextButton(
+                onPressed: _loadPhotos,
+                child: const Text('重试'),
+              ),
+            )
           : _photos.isEmpty
           ? Center(
               child: Text(

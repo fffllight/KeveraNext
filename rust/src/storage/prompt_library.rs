@@ -84,6 +84,61 @@ fn upsert_character_card_raw_in(
     Ok(())
 }
 
+fn load_custom_modules(
+    connection: &Connection,
+    preset_id: &str,
+) -> Result<Vec<CustomPromptModule>, CoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, name, content, enabled, position, role, placement, injection_depth, triggers_json
+         FROM prompt_preset_modules
+         WHERE preset_id = ?1
+         ORDER BY position ASC, id ASC",
+    )?;
+    let mut rows = statement.query([preset_id])?;
+    let mut modules = Vec::new();
+    while let Some(row) = rows.next()? {
+        let role = match row.get::<_, String>(5)?.as_str() {
+            "user" => PromptModuleRole::User,
+            "assistant" => PromptModuleRole::Assistant,
+            "system" => PromptModuleRole::System,
+            value => {
+                return Err(CoreError::storage(format!(
+                    "invalid prompt module role: {value}"
+                )));
+            }
+        };
+        let placement = match row.get::<_, i64>(6)? {
+            0 => PromptModulePlacement::Relative,
+            1 => PromptModulePlacement::InChat,
+            value => {
+                return Err(CoreError::storage(format!(
+                    "invalid prompt module placement: {value}"
+                )));
+            }
+        };
+        let order = u32::try_from(row.get::<_, i64>(4)?).map_err(|error| {
+            CoreError::storage(format!("invalid prompt module position: {error}"))
+        })?;
+        let injection_depth = u32::try_from(row.get::<_, i64>(7)?)
+            .map_err(|error| CoreError::storage(format!("invalid prompt module depth: {error}")))?;
+        let triggers = serde_json::from_str(&row.get::<_, String>(8)?).map_err(|error| {
+            CoreError::storage(format!("invalid prompt module triggers: {error}"))
+        })?;
+        modules.push(CustomPromptModule {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            content: row.get(2)?,
+            enabled: row.get::<_, i64>(3)? != 0,
+            order,
+            role,
+            placement,
+            injection_depth,
+            triggers,
+        });
+    }
+    Ok(modules)
+}
+
 impl Storage {
     pub fn resolve_prompt_configuration(
         &self,
@@ -182,60 +237,7 @@ impl Storage {
         )
         .map_err(|error| CoreError::storage(format!("invalid example dialogue: {error}")))?;
 
-        let mut statement = connection.prepare(
-            "SELECT id, name, content, enabled, position, role, placement, injection_depth, triggers_json
-             FROM prompt_preset_modules
-             WHERE preset_id = ?1
-             ORDER BY position ASC, id ASC",
-        )?;
-        let rows = statement.query_map([&active_preset_id], |row| {
-            let order = row.get::<_, i64>(4)?;
-            let role_str = row.get::<_, String>(5)?;
-            let role = match role_str.as_str() {
-                "user" => PromptModuleRole::User,
-                "assistant" => PromptModuleRole::Assistant,
-                _ => PromptModuleRole::System,
-            };
-            let placement_val = row.get::<_, i64>(6)?;
-            let placement = if placement_val == 1 {
-                PromptModulePlacement::InChat
-            } else {
-                PromptModulePlacement::Relative
-            };
-            let injection_depth = u32::try_from(row.get::<_, i64>(7)?).unwrap_or(4);
-            let triggers_json = row.get::<_, String>(8)?;
-            let triggers = serde_json::from_str::<Vec<String>>(&triggers_json).unwrap_or_default();
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, i64>(3)? != 0,
-                order,
-                role,
-                placement,
-                injection_depth,
-                triggers,
-            ))
-        })?;
-        let custom_modules = rows
-            .map(|row| {
-                let (id, name, content, enabled, order, role, placement, injection_depth, triggers) = row?;
-                let order = u32::try_from(order).map_err(|error| {
-                    CoreError::storage(format!("invalid prompt module position: {error}"))
-                })?;
-                Ok(CustomPromptModule {
-                    id,
-                    name,
-                    content,
-                    enabled,
-                    order,
-                    role,
-                    placement,
-                    injection_depth,
-                    triggers,
-                })
-            })
-            .collect::<Result<Vec<_>, CoreError>>()?;
+        let custom_modules = load_custom_modules(&connection, &active_preset_id)?;
 
         let mut layout_statement = connection.prepare(
             "SELECT entry_kind, entry_id, position, enabled
@@ -820,70 +822,7 @@ impl Storage {
         )
         .map_err(|error| CoreError::storage(format!("invalid example dialogue: {error}")))?;
 
-        let mut statement = connection.prepare(
-            "SELECT id, name, content, enabled, position, role, placement, injection_depth, triggers_json
-             FROM prompt_preset_modules
-             WHERE preset_id = ?1
-             ORDER BY position ASC, id ASC",
-        )?;
-        let mod_rows = statement.query_map([&id], |r| {
-            let order = r.get::<_, i64>(4)?;
-            let role_str = r.get::<_, String>(5)?;
-            let role = match role_str.as_str() {
-                "user" => PromptModuleRole::User,
-                "assistant" => PromptModuleRole::Assistant,
-                _ => PromptModuleRole::System,
-            };
-            let placement_val = r.get::<_, i64>(6)?;
-            let placement = if placement_val == 1 {
-                PromptModulePlacement::InChat
-            } else {
-                PromptModulePlacement::Relative
-            };
-            let injection_depth = u32::try_from(r.get::<_, i64>(7)?).unwrap_or(4);
-            let triggers_json = r.get::<_, String>(8)?;
-            let triggers = serde_json::from_str::<Vec<String>>(&triggers_json).unwrap_or_default();
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, i64>(3)? != 0,
-                order,
-                role,
-                placement,
-                injection_depth,
-                triggers,
-            ))
-        })?;
-        let custom_modules = mod_rows
-            .map(|r| {
-                let (
-                    mod_id,
-                    mod_name,
-                    content,
-                    enabled,
-                    order,
-                    role,
-                    placement,
-                    injection_depth,
-                    triggers,
-                ) = r?;
-                let order = u32::try_from(order).map_err(|error| {
-                    CoreError::storage(format!("invalid prompt module position: {error}"))
-                })?;
-                Ok(CustomPromptModule {
-                    id: mod_id,
-                    name: mod_name,
-                    content,
-                    enabled,
-                    order,
-                    role,
-                    placement,
-                    injection_depth,
-                    triggers,
-                })
-            })
-            .collect::<Result<Vec<_>, CoreError>>()?;
+        let custom_modules = load_custom_modules(&connection, &id)?;
 
         let mut layout_statement = connection.prepare(
             "SELECT entry_kind, entry_id, position, enabled

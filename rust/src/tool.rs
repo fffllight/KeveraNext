@@ -247,11 +247,6 @@ impl ToolRuntime {
         Ok(())
     }
 
-    #[cfg(test)]
-    pub(crate) fn clear_dynamic(&self) -> Result<(), ToolError> {
-        self.replace_dynamic(Vec::new())
-    }
-
     pub(crate) fn definitions(&self) -> Vec<ToolDefinition> {
         let Ok(registry) = self.registry.read() else {
             return Vec::new();

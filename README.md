@@ -4,8 +4,7 @@ Kevera Next is a from-scratch Android LLM chat/RP app for HyperOS 4 and
 Android 17. It intentionally does not migrate or translate the legacy Kevera
 backend.
 
-The latest numbered delivery is Phase 24, and the app keeps one deliberately
-narrow runtime path:
+The app keeps one deliberately narrow runtime path:
 
 ```text
 Flutter chat UI + Photo Picker
@@ -13,7 +12,7 @@ Flutter chat UI + Photo Picker
   -> Rust conversation + AssetStore + generation core
   -> ContextProjection + PromptAssembler
   -> canonical ToolRuntime + optional remote MCP tools
-  -> MockProvider, OpenAI-compatible, or native Gemini Interactions provider (Vision-enabled)
+  -> OpenAI-compatible or native Gemini Interactions provider (Vision-enabled)
   -> Rust-owned SQLite (metadata-only) + disk assets
 ```
 
@@ -57,9 +56,19 @@ flutter test
 flutter build apk --debug
 ```
 
-The mock provider remains the startup default and accepts `/reason <text>` to
-exercise a reasoning delta and `/fail` to exercise a recoverable provider
-failure.
+A fresh install starts without an active provider. Configure a provider profile
+and its secure credential before generating. Mock providers are test-only.
+
+For a local arm64 delivery:
+
+```bash
+flutter build apk --release --target-platform android-arm64 --split-per-abi
+```
+
+The APK is written to `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`.
+The current release build uses the local debug signing key; it is suitable for
+local installation, not a production signing identity. Android 17 (API 37) or
+newer is required. HyperOS integration still requires target-device validation.
 
 ## Prompt / RP configuration and Library
 

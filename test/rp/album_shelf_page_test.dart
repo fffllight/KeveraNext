@@ -110,6 +110,24 @@ class ControllableAlbumRepository implements AlbumRepository {
 }
 
 void main() {
+  testWidgets('shelf load failure offers a working retry', (tester) async {
+    final pending = Completer<List<AlbumBucketView>>();
+    final repo = ControllableAlbumRepository()..pendingBuckets = pending;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KeveraTheme.light(),
+        home: AlbumShelfPage(repository: repo),
+      ),
+    );
+    pending.completeError(StateError('load failed'));
+    await tester.pumpAndSettle();
+    expect(find.text('相册加载失败'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('相册加载失败'), findsNothing);
+    expect(find.text('我的收藏'), findsOneWidget);
+  });
+
   group('AlbumShelfPage UI', () {
     testWidgets('displays empty state when no buckets exist', (tester) async {
       final repo = FakeAlbumRepository();

@@ -6594,3 +6594,38 @@ fn mcp_config_migration_scenarios() {
         assert!(servers.is_empty());
     }
 }
+
+#[test]
+fn corrupt_prompt_triggers_fail_both_preset_and_generation_reads() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation = storage.create_conversation("Conversation").unwrap();
+    let preset = storage
+        .list_prompt_presets()
+        .unwrap()
+        .into_iter()
+        .find(|preset| preset.is_default)
+        .unwrap();
+    let module = storage
+        .add_custom_prompt_to_preset(&preset.id, "Conditional", "Context")
+        .unwrap();
+    storage
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE prompt_preset_modules SET triggers_json = 'broken' WHERE id = ?1",
+            [&module.id],
+        )
+        .unwrap();
+    let preset_error = storage.get_prompt_preset(&preset.id).unwrap_err();
+    let generation_error = storage
+        .resolve_prompt_configuration(&conversation.id)
+        .unwrap_err();
+    assert_eq!(preset_error.kind, crate::error::CoreErrorKind::Storage);
+    assert_eq!(generation_error.kind, crate::error::CoreErrorKind::Storage);
+    assert!(
+        generation_error
+            .debug_context
+            .contains("invalid prompt module triggers")
+    );
+}

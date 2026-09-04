@@ -74,6 +74,10 @@ class GenerationPlatformChannel(
                     if (granted) {
                         result.success(true)
                     } else {
+                        if (pendingPermissionResult != null) {
+                            result.error("OPERATION_IN_PROGRESS", "A permission request is already in progress", null)
+                            return
+                        }
                         pendingPermissionResult = result
                         ActivityCompat.requestPermissions(
                             activity,
@@ -115,6 +119,9 @@ class GenerationPlatformChannel(
 
     fun cleanUp() {
         channel.setMethodCallHandler(null)
+        mainHandler.removeCallbacksAndMessages(null)
+        pendingPermissionResult?.error("CHANNEL_CLOSED", "Permission request was closed", null)
+        pendingPermissionResult = null
         if (instance === this) {
             instance = null
         }

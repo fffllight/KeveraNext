@@ -779,12 +779,12 @@ Key invariants:
 
 ## Current boundary
 
-The latest numbered delivery on `main` is Phase 24: Phase 18 delivered the
+The current code includes Phase 25 Scene State snapshots and tool updates.
+Phase 18 delivered the
 character-based album, Phase 19 the Moments text domain, Phase 21 multi-provider
 profiles and multi-server MCP, Phase 22 provider capability controls, Phase 23
 the display-settings foundation and color mode, and Phase 24 rendering controls.
-The `codex/moments` branch additionally implements the reserved Phase 20
-Moments image pipeline.
+The Phase 20 Moments image pipeline is also integrated.
 Phase 17 generation interactions are merged. Phase 16's Liquid Glass
 foundation is merged, while its remaining surface migration and HyperOS 4
 real-device validation are still pending. Anthropic is a reserved Provider

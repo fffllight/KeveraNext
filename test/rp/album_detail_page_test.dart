@@ -10,6 +10,8 @@ import 'package:kevera_next/theme/kevera_theme.dart';
 
 class FakeAlbumRepository implements AlbumRepository {
   List<AlbumPhotoView> photos = [];
+  bool failLoad = false;
+  bool failHide = false;
   List<AlbumPhotoView> favoritePhotos = [];
   final Map<String, bool> favoriteMap = {};
 
@@ -27,7 +29,10 @@ class FakeAlbumRepository implements AlbumRepository {
   Future<List<AlbumPhotoView>> loadPhotos(
     String? characterId, {
     bool includeUploads = false,
-  }) async => photos;
+  }) async {
+    if (failLoad) throw StateError("load failed");
+    return photos;
+  }
 
   @override
   Future<List<AlbumPhotoView>> loadFavoritePhotos({
@@ -38,7 +43,9 @@ class FakeAlbumRepository implements AlbumRepository {
   Future<AssetView?> getAsset(String assetId) async => null;
 
   @override
-  Future<void> setHidden(String assetId, bool hidden) async {}
+  Future<void> setHidden(String assetId, bool hidden) async {
+    if (failHide) throw StateError("hide failed");
+  }
 
   @override
   Future<void> setFavorite(String assetId, bool favorite) async {
@@ -104,6 +111,55 @@ class ControllableDetailRepository implements AlbumRepository {
 }
 
 void main() {
+  testWidgets('load failure can retry and hide failure keeps the photo', (
+    tester,
+  ) async {
+    final repo = FakeAlbumRepository()
+      ..failLoad = true
+      ..failHide = true;
+    repo.photos = [
+      AlbumPhotoView(
+        assetId: 'asset-1',
+        conversationId: 'conv-1',
+        messageId: 'msg-1',
+        takenAtMs: 0,
+        origin: 'generated',
+        width: 1,
+        height: 1,
+        byteSize: BigInt.one,
+        isFavorite: false,
+      ),
+    ];
+    const bucket = AlbumBucketView(
+      characterId: 'char-1',
+      characterName: 'Alice',
+      coverAssetId: 'asset-1',
+      photoCount: 1,
+      latestPhotoAtMs: 0,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KeveraTheme.light(),
+        home: AlbumDetailPage(repository: repo, bucket: bucket),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('相册加载失败'), findsOneWidget);
+    expect(find.text('该相册暂无照片'), findsNothing);
+    repo.failLoad = false;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    final tile = find.byKey(const ValueKey('photo_tile_asset-1'));
+    expect(tile, findsOneWidget);
+    await tester.longPress(tile);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('隐藏照片'));
+    await tester.pumpAndSettle();
+    expect(find.text('隐藏失败，请重试'), findsOneWidget);
+    expect(tile, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   group('AlbumDetailPage UI', () {
     testWidgets(
       'renders photo grid and displays AI badge for generated origin',

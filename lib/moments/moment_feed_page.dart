@@ -34,6 +34,8 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
   List<CharacterView> _characters = [];
   bool _loading = true;
   int _activeJobsCount = 0;
+  int _feedEpoch = 0;
+  int _jobsEpoch = 0;
   final Map<String, Future<AssetView?>> _assetLoads = {};
 
   StreamSubscription<int>? _revisionSub;
@@ -82,20 +84,23 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
   }
 
   Future<void> _loadFeed({bool silent = false}) async {
+    final epoch = ++_feedEpoch;
     if (!silent && mounted) setState(() => _loading = true);
     try {
       final feed = await _repository.fetchFeed();
-      if (mounted) {
+      if (mounted && epoch == _feedEpoch) {
         setState(() {
           _posts = feed;
-          if (!silent) _loading = false;
+          _loading = false;
         });
       }
     } catch (e) {
-      if (mounted && !silent) {
+      if (mounted && epoch == _feedEpoch) {
         setState(() => _loading = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('加载动态失败: $e')));
+        if (!silent) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('加载动态失败: $e')));
+        }
       }
     }
   }
@@ -110,12 +115,13 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
   }
 
   Future<void> _checkActiveJobs() async {
+    final epoch = ++_jobsEpoch;
     try {
       final jobs = await _repository.listJobs();
       final count = jobs
           .where((j) => j.state == 'queued' || j.state == 'running')
           .length;
-      if (mounted && _activeJobsCount != count) {
+      if (mounted && epoch == _jobsEpoch && _activeJobsCount != count) {
         setState(() => _activeJobsCount = count);
       }
     } catch (_) {}

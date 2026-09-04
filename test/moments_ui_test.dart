@@ -16,6 +16,7 @@ import 'package:kevera_next/ui_kit/ui_kit.dart';
 class _FakeMomentsCore implements KeveraCore {
   final List<MomentPostView> feed = [];
   Object? feedError;
+  Future<List<MomentJobView>> Function()? onListJobs;
   final List<MomentJobView> jobs = [];
   final List<CharacterView> characters = [
     const CharacterView(
@@ -84,7 +85,8 @@ class _FakeMomentsCore implements KeveraCore {
   Future<List<CharacterView>> listCharacters() async => characters;
 
   @override
-  Future<List<MomentJobView>> listMomentJobs() async => jobs;
+  Future<List<MomentJobView>> listMomentJobs() async =>
+      onListJobs == null ? jobs : await onListJobs!();
 
   @override
   Future<MomentSettingsView> getMomentSettings() async => settings;
@@ -260,6 +262,37 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('我'), findsOneWidget); // like text
+    });
+
+    testWidgets('newer job refresh wins over a delayed initial load', (
+      tester,
+    ) async {
+      final oldLoad = Completer<List<MomentJobView>>();
+      var calls = 0;
+      fakeCore.onListJobs = () =>
+          ++calls == 1 ? oldLoad.future : Future.value(const []);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: MomentJobsPage(repository: repository),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      oldLoad.complete([
+        const MomentJobView(
+          id: 'old-job',
+          kind: 'post',
+          state: 'running',
+          payloadJson: '{}',
+          createdAtMs: 1000,
+          steps: [],
+          progressLabel: 'stale job',
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('stale job'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
     testWidgets('MomentJobsPage renders job list and step status', (

@@ -19,6 +19,7 @@ class MomentJobsPage extends StatefulWidget {
 class _MomentJobsPageState extends State<MomentJobsPage> {
   List<MomentJobView> _jobs = [];
   bool _loading = true;
+  int _loadEpoch = 0;
   StreamSubscription<int>? _revisionSub;
   Timer? _pollingTimer;
 
@@ -43,22 +44,25 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
   }
 
   Future<void> _loadJobs({bool silent = false}) async {
+    final epoch = ++_loadEpoch;
     if (!silent && mounted) {
       setState(() => _loading = true);
     }
     try {
       final jobs = await widget.repository.listJobs();
-      if (mounted) {
+      if (mounted && epoch == _loadEpoch) {
         setState(() {
           _jobs = jobs;
           _loading = false;
         });
       }
     } catch (e) {
-      if (mounted && !silent) {
+      if (mounted && epoch == _loadEpoch) {
         setState(() => _loading = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('加载任务失败: $e')));
+        if (!silent) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('加载任务失败: $e')));
+        }
       }
     }
   }

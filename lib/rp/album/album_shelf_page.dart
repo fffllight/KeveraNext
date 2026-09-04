@@ -31,6 +31,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
   List<AlbumBucketView> _buckets = [];
   AlbumBucketView? _favoriteBucket;
   bool _loading = true;
+  bool _loadFailed = false;
   bool _scanning = false;
   bool _includeUploads = false;
   int _loadEpoch = 0;
@@ -46,6 +47,10 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
     // Guard against out-of-order completions when the include-uploads filter
     // is toggled rapidly: only the most recent request may update state.
     final epoch = ++_loadEpoch;
+    setState(() {
+      _loading = _loading || _loadFailed;
+      _loadFailed = false;
+    });
     try {
       final bucketsFuture = widget.repository.loadBuckets(
         includeUploads: _includeUploads,
@@ -62,7 +67,10 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
       });
     } catch (_) {
       if (!mounted || epoch != _loadEpoch) return;
-      setState(() => _loading = false);
+      setState(() {
+        _loading = false;
+        _loadFailed = true;
+      });
     }
   }
 
@@ -166,6 +174,15 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : _loadFailed
+          ? KeEmptyState(
+              icon: Icons.error_outline,
+              title: '相册加载失败',
+              action: TextButton(
+                onPressed: _loadBuckets,
+                child: const Text('重试'),
+              ),
+            )
           : Column(
               children: [
                 KeListGroup(
