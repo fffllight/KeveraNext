@@ -18,14 +18,24 @@ class KeTabItem {
   final int badgeCount;
 }
 
-const double _kTabBarHeight = 60.0;
+abstract final class _KeTabBarGeometry {
+  static const double height = 54.0;
+  static const double horizontalInset = 24.0;
+  static const double bottomGap = 6.0;
+  static const double minBottomPadding = 12.0;
+  static const double iconSize = 20.5;
+  static const double labelFontSize = 10.5;
+  static const double iconLabelGap = 2.5;
+  static const double pressScale = 0.98;
+  static const double pressOpacity = 0.85;
+}
 
 /// Floating Liquid Glass navigation bar inspired by iOS 26.
 ///
 /// Presents a compact, floating translucent glass capsule above application content.
-/// Destination selection is expressed through adaptive monochromatic emphasis
-/// (filled vs outline icon, high-emphasis vs muted text) without large sliding
-/// tiles or segmented control thumbs.
+/// Destination selection is expressed through canonical Paper & Wine hierarchy:
+/// Wine accent tint with filled icon and semibold label for active tab,
+/// neutral muted secondary/tertiary foreground for inactive tabs.
 class KeTabBar extends StatelessWidget {
   const KeTabBar({
     super.key,
@@ -40,18 +50,20 @@ class KeTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.keTokens;
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    final bottomPadding = bottomInset > 0
+        ? bottomInset + _KeTabBarGeometry.bottomGap
+        : _KeTabBarGeometry.minBottomPadding;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        tokens.spacing.xl,
+        _KeTabBarGeometry.horizontalInset,
         0,
-        tokens.spacing.xl,
-        bottomInset + tokens.spacing.sm,
+        _KeTabBarGeometry.horizontalInset,
+        bottomPadding,
       ),
       child: SizedBox(
-        height: _kTabBarHeight,
+        height: _KeTabBarGeometry.height,
         child: KeGlassSurface(
           role: KeGlassRole.tabBar,
           child: Row(
@@ -102,10 +114,10 @@ class _KeTabItemWidgetState extends State<_KeTabItemWidget> {
     final colors = tokens.colors;
     final isSelected = widget.isSelected;
 
-    // Adaptive monochromatic hierarchy:
-    // Selected: high-emphasis primary text color, filled icon, semi-bold label.
-    // Unselected: muted tertiary/secondary foreground, outline icon, regular label.
-    final selectedColor = colors.textPrimary;
+    // Paper & Wine hierarchy:
+    // Selected: Wine accent (colors.accent), filled/stronger icon, semibold label.
+    // Unselected: neutral muted secondary/tertiary, outline icon, regular label.
+    final selectedColor = colors.accent;
     final unselectedColor = Color.lerp(
       colors.textTertiary,
       colors.textSecondary,
@@ -122,65 +134,70 @@ class _KeTabItemWidgetState extends State<_KeTabItemWidget> {
       onTapUp: (_) => setState(() => _isPressed = false),
       onTapCancel: () => setState(() => _isPressed = false),
       onTap: widget.onTap,
-      child: AnimatedOpacity(
-        duration: tokens.motion.durationFast,
-        curve: Curves.easeOutCubic,
-        opacity: _isPressed ? 0.72 : 1.0,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  AnimatedSwitcher(
-                    duration: tokens.motion.durationFast,
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeOutCubic,
-                    transitionBuilder: (child, animation) =>
-                        FadeTransition(opacity: animation, child: child),
-                    child: Icon(
-                      currentIcon,
-                      key: ValueKey<IconData>(currentIcon),
-                      size: 21,
-                      color: targetColor,
-                    ),
-                  ),
-                  if (widget.item.badgeCount > 0)
-                    Positioned(
-                      top: -2,
-                      right: -6,
-                      child: Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          color: colors.danger,
-                          shape: BoxShape.circle,
-                        ),
-                        constraints: const BoxConstraints(
-                          minWidth: 8,
-                          minHeight: 8,
-                        ),
+      child: Center(
+        child: AnimatedScale(
+          duration: tokens.motion.durationFast,
+          curve: Curves.easeOutCubic,
+          scale: _isPressed ? _KeTabBarGeometry.pressScale : 1.0,
+          child: AnimatedOpacity(
+            duration: tokens.motion.durationFast,
+            curve: Curves.easeOutCubic,
+            opacity: _isPressed ? _KeTabBarGeometry.pressOpacity : 1.0,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    AnimatedSwitcher(
+                      duration: tokens.motion.durationFast,
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeOutCubic,
+                      transitionBuilder: (child, animation) =>
+                          FadeTransition(opacity: animation, child: child),
+                      child: Icon(
+                        currentIcon,
+                        key: ValueKey<IconData>(currentIcon),
+                        size: _KeTabBarGeometry.iconSize,
+                        color: targetColor,
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 2.5),
-              AnimatedDefaultTextStyle(
-                duration: tokens.motion.durationFast,
-                curve: Curves.easeOutCubic,
-                style: tokens.typography.caption.copyWith(
-                  fontSize: 10.5,
-                  height: 1.15,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                  color: targetColor,
-                  letterSpacing: -0.1,
+                    if (widget.item.badgeCount > 0)
+                      Positioned(
+                        top: -2,
+                        right: -6,
+                        child: Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: colors.danger,
+                            shape: BoxShape.circle,
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: 8,
+                            minHeight: 8,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                child: Text(widget.item.label),
-              ),
-            ],
+                const SizedBox(height: _KeTabBarGeometry.iconLabelGap),
+                AnimatedDefaultTextStyle(
+                  duration: tokens.motion.durationFast,
+                  curve: Curves.easeOutCubic,
+                  style: tokens.typography.caption.copyWith(
+                    fontSize: _KeTabBarGeometry.labelFontSize,
+                    height: 1.15,
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                    color: targetColor,
+                    letterSpacing: -0.1,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  child: Text(widget.item.label),
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -80,7 +80,7 @@ void main() {
   });
 
   testWidgets(
-    'KeTabBar displays active selectedIcon for selected tab and outline icon for unselected tab',
+    'KeTabBar displays active selectedIcon for selected tab and outline icon for unselected tab with Wine accent hierarchy',
     (tester) async {
       int selectedIndex = 0;
 
@@ -96,22 +96,39 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Selected tab 0 has filled icon
-      expect(find.byIcon(Icons.chat_bubble_rounded), findsOneWidget);
+      final context = tester.element(find.byType(KeTabBar));
+      final tokens = context.keTokens;
+      final expectedUnselectedColor = Color.lerp(
+        tokens.colors.textTertiary,
+        tokens.colors.textSecondary,
+        0.35,
+      );
+
+      // Selected tab 0 has filled icon with Wine accent
+      final selectedIcon =
+          tester.widget<Icon>(find.byIcon(Icons.chat_bubble_rounded));
+      expect(selectedIcon.color, tokens.colors.accent);
       expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsNothing);
 
-      // Unselected tab 1 has outline icon
-      expect(find.byIcon(Icons.person_outline_rounded), findsOneWidget);
+      // Unselected tab 1 has outline icon with neutral color
+      final unselectedIcon =
+          tester.widget<Icon>(find.byIcon(Icons.person_outline_rounded));
+      expect(unselectedIcon.color, expectedUnselectedColor);
       expect(find.byIcon(Icons.person_rounded), findsNothing);
 
       // Tap tab 1
       await tester.tap(find.text('Characters'));
       await tester.pumpAndSettle();
 
-      // Now tab 1 has filled icon and tab 0 has outline icon
-      expect(find.byIcon(Icons.person_rounded), findsOneWidget);
+      // Now tab 1 has filled icon with Wine accent and tab 0 has outline icon
+      final newlySelectedIcon =
+          tester.widget<Icon>(find.byIcon(Icons.person_rounded));
+      expect(newlySelectedIcon.color, tokens.colors.accent);
       expect(find.byIcon(Icons.person_outline_rounded), findsNothing);
-      expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsOneWidget);
+
+      final newlyUnselectedIcon =
+          tester.widget<Icon>(find.byIcon(Icons.chat_bubble_outline_rounded));
+      expect(newlyUnselectedIcon.color, expectedUnselectedColor);
       expect(find.byIcon(Icons.chat_bubble_rounded), findsNothing);
     },
   );
