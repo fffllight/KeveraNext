@@ -1648,8 +1648,8 @@ impl KeveraCore {
         self.inner.provider_summary().map(Into::into)
     }
 
-    pub fn use_mock_provider(&self) -> Result<ProviderSummaryView, CoreError> {
-        self.inner.use_mock_provider().map(Into::into)
+    pub fn clear_active_provider(&self) -> Result<ProviderSummaryView, CoreError> {
+        self.inner.clear_active_provider().map(Into::into)
     }
 
     pub fn list_provider_profiles(&self) -> Result<Vec<ProviderProfileView>, CoreError> {
@@ -1662,7 +1662,7 @@ impl KeveraCore {
                 let kind = match row.kind.as_str() {
                     "openai_compatible" => ProviderKindView::OpenAiCompatible,
                     "gemini" => ProviderKindView::Gemini,
-                    _ => ProviderKindView::Mock,
+                    _ => ProviderKindView::Unconfigured,
                 };
                 ProviderProfileView {
                     id: row.id,
@@ -1691,9 +1691,9 @@ impl KeveraCore {
         let kind_str = match input.kind {
             ProviderKindView::OpenAiCompatible => "openai_compatible",
             ProviderKindView::Gemini => "gemini",
-            ProviderKindView::Mock => {
+            ProviderKindView::Unconfigured => {
                 return Err(CoreError::invalid_input(
-                    "Mock provider cannot be saved as a profile.",
+                    "Select a provider type before saving a profile.",
                 ));
             }
         };
@@ -1786,9 +1786,9 @@ impl KeveraCore {
         let kind_str = match input.kind {
             ProviderKindView::OpenAiCompatible => "openai_compatible",
             ProviderKindView::Gemini => "gemini",
-            ProviderKindView::Mock => {
+            ProviderKindView::Unconfigured => {
                 return Err(CoreError::invalid_input(
-                    "Mock provider cannot be saved as a profile.",
+                    "Select a provider type before saving a profile.",
                 ));
             }
         };
@@ -1903,7 +1903,7 @@ impl KeveraCore {
         let kind_str = match input.kind {
             ProviderKindView::OpenAiCompatible => "openai_compatible",
             ProviderKindView::Gemini => "gemini",
-            ProviderKindView::Mock => "mock",
+            ProviderKindView::Unconfigured => "unconfigured",
         };
         let (ok, latency_ms, message) = crate::provider::test_connection(
             kind_str,
@@ -2886,7 +2886,7 @@ impl From<crate::backup::PreparedBackup> for PreparedBackupView {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProviderKindView {
-    Mock,
+    Unconfigured,
     OpenAiCompatible,
     Gemini,
 }
@@ -3013,7 +3013,7 @@ impl From<ProviderSummary> for ProviderSummaryView {
     fn from(value: ProviderSummary) -> Self {
         Self {
             kind: match value.kind {
-                ProviderKind::Mock => ProviderKindView::Mock,
+                ProviderKind::Unconfigured => ProviderKindView::Unconfigured,
                 ProviderKind::OpenAiCompatible => ProviderKindView::OpenAiCompatible,
                 ProviderKind::Gemini => ProviderKindView::Gemini,
             },

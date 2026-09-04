@@ -836,7 +836,7 @@ class FakeKeveraCore implements KeveraCore {
     this.conversations = const [],
     this.messages = const [],
     this.providerSummaryView = const ProviderSummaryView(
-      kind: ProviderKindView.mock,
+      kind: ProviderKindView.unconfigured,
       model: 'mock-model',
     ),
     this.mutationImpact = const MutationImpactView(hasToolActivity: false),

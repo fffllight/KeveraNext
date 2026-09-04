@@ -21,7 +21,6 @@ class ProviderProfilesPage extends StatefulWidget {
 
 class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
   List<ProviderProfileView> _profiles = [];
-  bool _isMockActive = false;
   bool _loading = true;
   String? _loadError;
 
@@ -42,7 +41,6 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
       if (!mounted) return;
       setState(() {
         _profiles = list;
-        _isMockActive = !list.any((p) => p.isActive);
         _loading = false;
       });
     } on Object {
@@ -79,25 +77,6 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not activate provider: $e')),
         );
-      }
-    }
-  }
-
-  Future<void> _switchToMock() async {
-    if (_isMockActive) return;
-    try {
-      await widget.core.useMockProvider();
-      await _refresh();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Switched to Mock Provider')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Could not switch to mock: $e')));
       }
     }
   }
@@ -263,26 +242,6 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                       ),
                     ),
                   ),
-                const SizedBox(height: 16),
-                KeListGroup(
-                  header: 'Local Testing',
-                  children: [
-                    KeListRow(
-                      leading: Icon(
-                        _isMockActive
-                            ? Icons.check_circle
-                            : Icons.radio_button_unchecked,
-                        color: _isMockActive
-                            ? tokens.colors.accent
-                            : tokens.colors.textSecondary,
-                      ),
-                      title: 'Mock Provider',
-                      subtitle: 'Simulates assistant streaming responses locally without network',
-                      subtitleMaxLines: 2,
-                      onTap: _switchToMock,
-                    ),
-                  ],
-                ),
               ],
             ),
     );

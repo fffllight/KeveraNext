@@ -5,7 +5,7 @@ use crate::{
     error::CoreError,
     logging::{LogStore, logged_provider},
     provider::{
-        GeminiInteractionsConfig, GeminiInteractionsProvider, MockProvider, OpenAiCompatibleConfig,
+        GeminiInteractionsConfig, GeminiInteractionsProvider, OpenAiCompatibleConfig,
         OpenAiCompatibleProvider, OpenAiResponsesProvider, Provider, ReasoningEffort,
     },
 };
@@ -19,7 +19,7 @@ pub struct ProviderSummary {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProviderKind {
-    Mock,
+    Unconfigured,
     OpenAiCompatible,
     Gemini,
 }
@@ -27,6 +27,24 @@ pub enum ProviderKind {
 pub(super) struct ActiveProvider {
     pub(super) instance: Arc<dyn Provider>,
     pub(super) summary: ProviderSummary,
+}
+
+impl ActiveProvider {
+    pub(super) fn unconfigured(logs: Arc<LogStore>) -> Self {
+        // Unit tests use deterministic generation without network access.
+        #[cfg(test)]
+        let instance: Arc<dyn Provider> = Arc::new(crate::provider::MockProvider::default());
+        #[cfg(not(test))]
+        let instance: Arc<dyn Provider> = Arc::new(crate::provider::UnconfiguredProvider);
+        Self {
+            instance: logged_provider(instance, logs, "unconfigured", "", None),
+            summary: ProviderSummary {
+                kind: ProviderKind::Unconfigured,
+                base_url: None,
+                model: String::new(),
+            },
+        }
+    }
 }
 
 pub(crate) fn build_provider_from_profile(
@@ -126,20 +144,7 @@ impl CoreInner {
             .prompt_budget
             .lock()
             .map_err(|_| CoreError::internal("prompt budget lock poisoned"))?;
-        *provider = ActiveProvider {
-            instance: logged_provider(
-                Arc::new(MockProvider::default()),
-                Arc::clone(&self.logs),
-                "mock",
-                "deterministic",
-                None,
-            ),
-            summary: ProviderSummary {
-                kind: ProviderKind::Mock,
-                base_url: None,
-                model: "deterministic".to_owned(),
-            },
-        };
+        *provider = ActiveProvider::unconfigured(Arc::clone(&self.logs));
         *prompt_budget = None;
         Ok(())
     }
@@ -161,22 +166,9 @@ impl CoreInner {
         Ok((guard.instance.clone(), guard.summary.clone()))
     }
 
-    pub fn use_mock_provider(&self) -> Result<ProviderSummary, CoreError> {
+    pub fn clear_active_provider(&self) -> Result<ProviderSummary, CoreError> {
         let _reservation = self.reserve_provider_mutation()?;
-        let active = ActiveProvider {
-            instance: logged_provider(
-                Arc::new(MockProvider::default()),
-                Arc::clone(&self.logs),
-                "mock",
-                "deterministic",
-                None,
-            ),
-            summary: ProviderSummary {
-                kind: ProviderKind::Mock,
-                base_url: None,
-                model: "deterministic".to_owned(),
-            },
-        };
+        let active = ActiveProvider::unconfigured(Arc::clone(&self.logs));
         let summary = active.summary.clone();
         let mut provider = self
             .provider

@@ -27,7 +27,7 @@ class _FakeShellCore implements KeveraCore {
   @override
   Future<ProviderSummaryView> providerSummary() async =>
       const ProviderSummaryView(
-        kind: ProviderKindView.mock,
+        kind: ProviderKindView.unconfigured,
         model: 'mock-model',
       );
 

@@ -39,10 +39,10 @@ Future<void> main() async {
           try {
             await core.activateProviderProfile(id: active.id, apiKey: key);
           } on Object {
-            await core.useMockProvider();
+            await core.clearActiveProvider();
           }
         } else {
-          await core.useMockProvider();
+          await core.clearActiveProvider();
         }
       }
       try {
@@ -82,7 +82,7 @@ Future<void> main() async {
     } on Object {
       // Keep the persisted selection consistent with the default runtime.
       try {
-        await core.useMockProvider();
+        await core.clearActiveProvider();
       } on Object {
         // Storage failure must not prevent access to local conversations.
       }

@@ -68,6 +68,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> cleanupPreparedFile({required String localPath});
 
+  Future<ProviderSummaryView> clearActiveProvider();
+
   Future<MomentPostView> composeUserMoment({
     required String body,
     required List<String> imagePaths,
@@ -450,8 +452,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
     String? expectedSnapshotId,
     PlatformInt64? expectedRevision,
   });
-
-  Future<ProviderSummaryView> useMockProvider();
 
   Stream<MomentWatchEvent> watchMoments();
 }
@@ -1720,7 +1720,7 @@ class PromptPresetView {
           updatedAtMs == other.updatedAtMs;
 }
 
-enum ProviderKindView { mock, openAiCompatible, gemini }
+enum ProviderKindView { unconfigured, openAiCompatible, gemini }
 
 class ProviderPresetView {
   final String kind;

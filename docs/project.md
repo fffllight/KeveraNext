@@ -33,7 +33,7 @@ unassigned.
 
 1. Android-only Flutter app targeting SDK 37 on HyperOS 4.
 2. Rust canonical conversation/message domain, attachment domain, and SQLite storage.
-3. Owned, cancellable generation sessions using deterministic mock, OpenAI-compatible,
+3. Owned, cancellable generation sessions using OpenAI-compatible,
    and Gemini Interactions adapters.
 4. Multimodal context projection and provider-specific wire serialization for images
    (JPEG, PNG, WebP) with single-source base64 generation at HTTP dispatch.
@@ -214,7 +214,7 @@ unassigned.
     - Flutter supports up to 9 images on user Moments, renders 1/4/9-style grids, opens a swipe/zoom viewer, and exports the current image through the existing Android MediaStore bridge.
 81. Phase 21 Multi-Provider & Multi-MCP Server Architecture:
     - Multi-provider profile persistence: `provider_profiles` SQLite table with position ordering, display name, kind (`openai_compatible` or `gemini`), base URL, model, cleartext HTTP allowance, and token budgets (`context_window_tokens`, `response_reserve_tokens`).
-    - Active profile management: active provider profile pointer stored in `business_settings` (`active_provider_profile_id`). Switching to Mock clears the pointer. Deletion of the active profile is rejected with `CoreError::invalid_input`. Prompt budgets are updated atomically on profile activation.
+    - Active profile management: active provider profile pointer stored in `business_settings` (`active_provider_profile_id`). Clearing the provider selection clears the pointer and leaves generation unavailable until a profile is activated. Deletion of the active profile is rejected with `CoreError::invalid_input`. Prompt budgets are updated atomically on profile activation.
     - Secure credential separation: API keys never enter SQLite, stored exclusively in platform secure storage under `profile.<id>.api_key`. One-way idempotent migration (`ProviderProfileCredentialStore.migrateLegacyCredentialsIfPresent`) migrates legacy single-slot credentials.
     - Multi-server MCP manager: `mcp_servers` SQLite table replacing legacy single-slot `mcp_config`. `McpManager` orchestrates concurrent sessions in position order with full connection failure isolation.
     - Incremental tool registration & collision rejection: connected MCP tools register dynamically; name conflicts reject only the colliding server's toolset with `Duplicate tool name: <name>` without corrupting healthy tools.
@@ -250,7 +250,7 @@ unassigned.
     - Explicit V1 non-goals: affect baseline/decay or momentum, relationship scores, richer diff visualization, scene-state-aware image generation, World Book/Memory/RAG, and a generic state scripting or permission system.
 86. Diagnostics logging:
     - Rust-owned bounded JSONL storage records application diagnostics, structured provider request metadata, and opt-in canonical context snapshots without introducing a Flutter business-state copy.
-    - One `LoggedProvider` wrapper covers Mock, OpenAI-compatible, OpenAI Responses, Gemini Interactions, and the independent Moments provider lane. Tool continuations remain separate request attempts with duration, terminal outcome, request shape, and usage.
+    - One `LoggedProvider` wrapper covers OpenAI-compatible, OpenAI Responses, Gemini Interactions, and the independent Moments provider lane. Tool continuations remain separate request attempts with duration, terminal outcome, request shape, and usage.
     - Context logging is off by default because it contains private prompt text. Request logs omit response chunks and wire payloads; image bytes/base64 and opaque continuation payloads never enter logs, while secret-shaped JSON fields and known key prefixes are redacted.
     - The Settings diagnostics entry opens a three-category viewer with full visible-detail copy, per-category raw JSONL export through the existing SAF bridge, confirmed clearing, capture switches, seven-day retention, and a 50 MB default cap. Logs remain outside SQLite, assets, and full backups.
 
@@ -261,7 +261,7 @@ The milestone is accepted when:
 - the Android 17 app builds with `compileSdk = 37`;
 - Flutter initializes the Rust library and opens the core;
 - conversations and completed messages survive reopening the core;
-- mock text/reasoning deltas render through canonical generation events;
+- Rust unit tests use test-only mock text/reasoning deltas through canonical generation events;
 - multimodal vision requests serialize cleanly without storing base64 in SQLite or leaking into logs;
 - cancellation and provider failure reach stable terminal states;
 - Rust storage/session tests, Flutter analysis/tests, Android Kotlin unit tests, and an Android debug build pass;

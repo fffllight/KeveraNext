@@ -12,10 +12,10 @@ use crate::{
     context_projection::ContextProjection,
     domain::{ConversationSummary, GenerationStatus, MessagePart},
     error::CoreError,
-    logging::{BUSINESS_KEY_LOGGING, LogStore, LoggingSettings, logged_provider},
+    logging::{BUSINESS_KEY_LOGGING, LogStore, LoggingSettings},
     mcp::{McpManager, McpServerStatus},
     prompt::{PromptAssembler, PromptAssembly, PromptInspectionEntry},
-    provider::{AssetResolver, CanonicalGenerationRequest, MockProvider, Provider},
+    provider::{AssetResolver, CanonicalGenerationRequest, Provider},
     storage::{EditUserMessageParams, Storage, StorageExclusiveGuard},
     tool::{ToolError, ToolRuntime},
 };
@@ -199,13 +199,6 @@ impl CoreInner {
             .register_fixed(Arc::clone(&scene_state_tool) as Arc<dyn crate::tool::Tool>)
             .map_err(|e| CoreError::internal(e.message))?;
         let executor = GenerationExecutor::new()?;
-        let mock_provider = logged_provider(
-            Arc::new(MockProvider::default()),
-            Arc::clone(&logs),
-            "mock",
-            "deterministic",
-            None,
-        );
         logs.append_application_best_effort("info", "Rust Core", "Core opened");
         Ok(Self {
             storage: Arc::new(storage),
@@ -213,14 +206,7 @@ impl CoreInner {
             tool_runtime: Arc::new(tool_runtime),
             scene_state_tool,
             mcp_manager,
-            provider: Mutex::new(ActiveProvider {
-                instance: mock_provider,
-                summary: ProviderSummary {
-                    kind: ProviderKind::Mock,
-                    base_url: None,
-                    model: "deterministic".to_owned(),
-                },
-            }),
+            provider: Mutex::new(ActiveProvider::unconfigured(Arc::clone(&logs))),
             generation_state: Mutex::new(GenerationState {
                 sessions: HashMap::new(),
                 active_conversation_id: None,
@@ -488,7 +474,7 @@ impl CoreInner {
             (Arc::clone(&active.instance), active.summary.clone())
         };
         let provider_name = match provider_summary.kind {
-            ProviderKind::Mock => "mock",
+            ProviderKind::Unconfigured => "unconfigured",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
         };
@@ -608,7 +594,7 @@ impl CoreInner {
             (Arc::clone(&active.instance), active.summary.clone())
         };
         let provider_name = match provider_summary.kind {
-            ProviderKind::Mock => "mock",
+            ProviderKind::Unconfigured => "unconfigured",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
         };
@@ -666,7 +652,7 @@ impl CoreInner {
             (Arc::clone(&active.instance), active.summary.clone())
         };
         let provider_name = match provider_summary.kind {
-            ProviderKind::Mock => "mock",
+            ProviderKind::Unconfigured => "unconfigured",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
         };
@@ -702,7 +688,7 @@ impl CoreInner {
             (Arc::clone(&active.instance), active.summary.clone())
         };
         let provider_name = match provider_summary.kind {
-            ProviderKind::Mock => "mock",
+            ProviderKind::Unconfigured => "unconfigured",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
         };
@@ -741,7 +727,7 @@ impl CoreInner {
             (Arc::clone(&active.instance), active.summary.clone())
         };
         let provider_name = match provider_summary.kind {
-            ProviderKind::Mock => "mock",
+            ProviderKind::Unconfigured => "unconfigured",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
         };
@@ -779,7 +765,7 @@ impl CoreInner {
             (Arc::clone(&active.instance), active.summary.clone())
         };
         let provider_name = match provider_summary.kind {
-            ProviderKind::Mock => "mock",
+            ProviderKind::Unconfigured => "unconfigured",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Gemini => "gemini_interactions",
         };

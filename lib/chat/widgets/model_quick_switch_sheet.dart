@@ -8,7 +8,6 @@ class ModelQuickSwitchSheet extends StatelessWidget {
     required this.profiles,
     required this.activeProfile,
     required this.onSelectProfile,
-    required this.onSelectMock,
     required this.onManageProfiles,
     super.key,
   });
@@ -16,7 +15,6 @@ class ModelQuickSwitchSheet extends StatelessWidget {
   final List<ProviderProfileView> profiles;
   final ProviderProfileView? activeProfile;
   final ValueChanged<ProviderProfileView> onSelectProfile;
-  final VoidCallback onSelectMock;
   final VoidCallback onManageProfiles;
 
   static Future<void> show({
@@ -24,7 +22,6 @@ class ModelQuickSwitchSheet extends StatelessWidget {
     required List<ProviderProfileView> profiles,
     required ProviderProfileView? activeProfile,
     required ValueChanged<ProviderProfileView> onSelectProfile,
-    required VoidCallback onSelectMock,
     required VoidCallback onManageProfiles,
   }) {
     final tokens = context.keTokens;
@@ -42,7 +39,6 @@ class ModelQuickSwitchSheet extends StatelessWidget {
         profiles: profiles,
         activeProfile: activeProfile,
         onSelectProfile: onSelectProfile,
-        onSelectMock: onSelectMock,
         onManageProfiles: onManageProfiles,
       ),
     );
@@ -52,7 +48,6 @@ class ModelQuickSwitchSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
     final colors = tokens.colors;
-    final isMock = activeProfile == null;
 
     return Material(
       color: colors.surface,
@@ -134,33 +129,6 @@ class ModelQuickSwitchSheet extends StatelessWidget {
                           },
                         ),
                       ],
-                      ListTile(
-                        leading: Icon(
-                          isMock
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_unchecked,
-                          color: isMock ? colors.accent : colors.textSecondary,
-                        ),
-                        title: Text(
-                          'Mock Provider',
-                          style: tokens.typography.bodyMedium.copyWith(
-                            color: colors.textPrimary,
-                            fontWeight: isMock
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                          ),
-                        ),
-                        subtitle: Text(
-                          'Deterministic local simulation provider',
-                          style: tokens.typography.caption.copyWith(
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                        onTap: () {
-                          Navigator.pop(context);
-                          onSelectMock();
-                        },
-                      ),
                     ],
                   ),
                 ),

@@ -24,7 +24,6 @@ class FakeQuickSwitchCore implements KeveraCore {
   final List<ProviderProfileView> profiles;
 
   String? lastActivatedProfileId;
-  bool mockProviderUsed = false;
   String? updatedCharacterId;
   String? updatedPersonaId;
   String? updatedPromptPresetId;
@@ -85,34 +84,6 @@ class FakeQuickSwitchCore implements KeveraCore {
     return const ProviderSummaryView(
       kind: ProviderKindView.openAiCompatible,
       model: 'test-model',
-    );
-  }
-
-  @override
-  Future<ProviderSummaryView> useMockProvider() async {
-    mockProviderUsed = true;
-    for (var index = 0; index < profiles.length; index++) {
-      final profile = profiles[index];
-      profiles[index] = ProviderProfileView(
-        id: profile.id,
-        displayName: profile.displayName,
-        kind: profile.kind,
-        baseUrl: profile.baseUrl,
-        model: profile.model,
-        allowInsecureHttp: profile.allowInsecureHttp,
-        contextWindowTokens: profile.contextWindowTokens,
-        responseReserveTokens: profile.responseReserveTokens,
-        isActive: false,
-        position: profile.position,
-        createdAtMs: profile.createdAtMs,
-        updatedAtMs: profile.updatedAtMs,
-        reasoningEffort: profile.reasoningEffort,
-        useResponsesApi: profile.useResponsesApi,
-      );
-    }
-    return const ProviderSummaryView(
-      kind: ProviderKindView.mock,
-      model: 'mock-model',
     );
   }
 
@@ -278,7 +249,7 @@ void main() {
     expect(find.text('Manage Provider Profiles'), findsOneWidget);
     expect(find.text('Claude Sonnet'), findsOneWidget);
     expect(find.text('GPT-5 Mini'), findsOneWidget);
-    expect(find.text('Mock Provider'), findsOneWidget);
+    expect(find.text('Mock Provider'), findsNothing);
 
     // Tap GPT-5 Mini
     await tester.tap(find.text('GPT-5 Mini'));
@@ -304,6 +275,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Manage Provider Profiles'));
     await tester.pumpAndSettle();
+    expect(find.text('Mock Provider'), findsNothing);
+    expect(find.text('Local Testing'), findsNothing);
 
     await tester.tap(find.text('GPT-5 Mini'));
     await tester.pumpAndSettle();
@@ -345,28 +318,6 @@ void main() {
 
     expect(core.updatedCharacterId, 'char-2');
     expect(find.text('Kaelen the Knight'), findsOneWidget);
-  });
-
-  testWidgets('Model quick switch can switch to Mock Provider', (tester) async {
-    final core = FakeQuickSwitchCore(
-      conversation: testConv,
-      characters: testChars,
-      personas: testPersonas,
-      presets: testPresets,
-      profiles: testProfiles,
-    );
-
-    await tester.pumpWidget(buildChat(core));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('claude-3-7-sonnet'));
-    await tester.pumpAndSettle();
-
-    await tester.ensureVisible(find.text('Mock Provider'));
-    await tester.tap(find.text('Mock Provider'));
-    await tester.pumpAndSettle();
-
-    expect(core.mockProviderUsed, isTrue);
   });
 
   testWidgets(

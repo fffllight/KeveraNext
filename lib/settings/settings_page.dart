@@ -36,7 +36,7 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  String _providerSubtitle = 'Mock Provider';
+  String _providerSubtitle = 'No provider selected';
   String _mcpSubtitle = 'Model Context Protocol servers';
   late final DisplaySettingsController _displaySettings =
       widget.displaySettings ?? DisplaySettingsController(widget.core);
@@ -55,7 +55,7 @@ class _SettingsPageState extends State<SettingsPage> {
         setState(() {
           _providerSubtitle = active != null
               ? '${active.displayName} (${active.model})'
-              : 'Mock Provider';
+              : 'No provider selected';
         });
       }
     } catch (_) {}

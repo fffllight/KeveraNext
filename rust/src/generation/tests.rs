@@ -1745,7 +1745,7 @@ async fn tool_loop_limit_is_structured_and_stops_before_ninth_execution() {
     *core.provider.lock().unwrap() = ActiveProvider {
         instance: Arc::new(EndlessToolProvider(AtomicUsize::new(0))),
         summary: ProviderSummary {
-            kind: ProviderKind::Mock,
+            kind: ProviderKind::Unconfigured,
             base_url: None,
             model: "endless-tools".to_owned(),
         },
@@ -1827,7 +1827,7 @@ async fn tool_running_persistence_failure_does_not_leave_requested_run() {
     *core.provider.lock().unwrap() = ActiveProvider {
         instance: Arc::new(EndlessToolProvider(AtomicUsize::new(0))),
         summary: ProviderSummary {
-            kind: ProviderKind::Mock,
+            kind: ProviderKind::Unconfigured,
             base_url: None,
             model: "tool-write-failure".to_owned(),
         },
@@ -1874,7 +1874,7 @@ async fn tool_result_persistence_failure_does_not_leave_running_run() {
     *core.provider.lock().unwrap() = ActiveProvider {
         instance: Arc::new(EndlessToolProvider(AtomicUsize::new(0))),
         summary: ProviderSummary {
-            kind: ProviderKind::Mock,
+            kind: ProviderKind::Unconfigured,
             base_url: None,
             model: "tool-result-write-failure".to_owned(),
         },
@@ -3175,17 +3175,17 @@ async fn provider_switch_after_mutation() {
         )
         .unwrap();
 
-    // Switch to Mock provider and regenerate
-    core.use_mock_provider().unwrap();
+    // Clear the provider profile and regenerate with the test provider
+    core.clear_active_provider().unwrap();
     let (s2, mut r2) = mpsc::unbounded_channel();
     core.regenerate_assistant(conv_id.clone(), a1_id, Arc::new(ChannelSink(s2)))
         .unwrap();
     while !matches!(next_event(&mut r2).await, GenerationEvent::Completed { .. }) {}
 
-    // Active provider Mock uses empty continuations
+    // The unconfigured test provider uses empty continuations
     let mock_conts = core
         .storage
-        .load_provider_continuations(&conv_id, "mock")
+        .load_provider_continuations(&conv_id, "unconfigured")
         .unwrap();
     assert!(mock_conts.is_empty());
 }
@@ -4240,16 +4240,22 @@ async fn restore_replaces_mcp_sessions_and_resets_the_active_provider_runtime() 
             .iter()
             .any(|d| d.name == "echo")
     );
-    assert_eq!(core.provider_summary().unwrap().kind, ProviderKind::Mock);
+    assert_eq!(
+        core.provider_summary().unwrap().kind,
+        ProviderKind::Unconfigured
+    );
 }
 
 #[tokio::test]
 async fn provider_profile_lifecycle_activation_budget_and_busy_guard() {
     let (_dir, core, conv_id) = test_core();
 
-    // 1. Initial state is mock provider, no active profile pointer
+    // 1. Initial state is unconfigured, with no active profile pointer
     assert_eq!(core.storage.get_active_provider_profile_id().unwrap(), None);
-    assert_eq!(core.provider_summary().unwrap().kind, ProviderKind::Mock);
+    assert_eq!(
+        core.provider_summary().unwrap().kind,
+        ProviderKind::Unconfigured
+    );
 
     // 2. Create profile 1 (openai_compatible with budget)
     let row1 = crate::storage::provider_profiles::ProviderProfileRow {
@@ -4304,7 +4310,7 @@ async fn provider_profile_lifecycle_activation_budget_and_busy_guard() {
         "Cannot switch providers while a generation is active."
     );
     assert_eq!(
-        core.use_mock_provider().unwrap_err().kind,
+        core.clear_active_provider().unwrap_err().kind,
         CoreErrorKind::ConversationBusy
     );
 
@@ -4349,9 +4355,12 @@ async fn provider_profile_lifecycle_activation_budget_and_busy_guard() {
     core.delete_provider_profile("p1").unwrap();
     assert!(core.storage.get_provider_profile("p1").unwrap().is_none());
 
-    // 9. Switch back to mock provider clears active pointer and budget
-    core.use_mock_provider().unwrap();
-    assert_eq!(core.provider_summary().unwrap().kind, ProviderKind::Mock);
+    // 9. Clearing the provider clears the active pointer and budget
+    core.clear_active_provider().unwrap();
+    assert_eq!(
+        core.provider_summary().unwrap().kind,
+        ProviderKind::Unconfigured
+    );
     assert_eq!(core.storage.get_active_provider_profile_id().unwrap(), None);
     assert_eq!(core.get_prompt_budget().unwrap(), None);
 }
@@ -4710,7 +4719,7 @@ async fn next_generation_receives_the_active_snapshot_and_bound_character_id() {
             captured: Arc::clone(&captured),
         }),
         summary: ProviderSummary {
-            kind: ProviderKind::Mock,
+            kind: ProviderKind::Unconfigured,
             base_url: None,
             model: "capture-scene".to_owned(),
         },
@@ -4741,7 +4750,7 @@ async fn generation_with_scene_state_tool_persists_snapshot_atomically() {
     *core.provider.lock().unwrap() = ActiveProvider {
         instance: Arc::new(SceneUpdateProvider(AtomicUsize::new(0))),
         summary: ProviderSummary {
-            kind: ProviderKind::Mock,
+            kind: ProviderKind::Unconfigured,
             base_url: None,
             model: "scene-updater".to_owned(),
         },
@@ -4808,7 +4817,7 @@ async fn terminal_write_failure_rolls_back_both_assistant_and_scene_snapshot() {
     *core.provider.lock().unwrap() = ActiveProvider {
         instance: Arc::new(SceneUpdateProvider(AtomicUsize::new(0))),
         summary: ProviderSummary {
-            kind: ProviderKind::Mock,
+            kind: ProviderKind::Unconfigured,
             base_url: None,
             model: "scene-updater".to_owned(),
         },
@@ -4918,7 +4927,7 @@ async fn provider_error_after_scene_tool_drops_pending_state() {
     *core.provider.lock().unwrap() = ActiveProvider {
         instance: Arc::new(ErrorSceneUpdateProvider(AtomicUsize::new(0))),
         summary: ProviderSummary {
-            kind: ProviderKind::Mock,
+            kind: ProviderKind::Unconfigured,
             base_url: None,
             model: "error-scene".to_owned(),
         },
@@ -5004,7 +5013,7 @@ async fn generation_cancellation_drops_pending_scene_state() {
             phase2_started: Arc::clone(&phase2_started),
         }),
         summary: ProviderSummary {
-            kind: ProviderKind::Mock,
+            kind: ProviderKind::Unconfigured,
             base_url: None,
             model: "cancel-updater".to_owned(),
         },
@@ -5061,7 +5070,7 @@ async fn scene_state_disabled_strips_tool_and_injection() {
             captured: Arc::clone(&captured),
         }),
         summary: ProviderSummary {
-            kind: ProviderKind::Mock,
+            kind: ProviderKind::Unconfigured,
             base_url: None,
             model: "capture-disabled".to_owned(),
         },
@@ -5109,11 +5118,14 @@ fn restore_active_profile_consistency() {
         .unwrap();
     let backup = core.prepare_full_backup().unwrap();
     core.apply_restore(&backup.local_path).unwrap();
-    assert_eq!(core.provider_summary().unwrap().kind, ProviderKind::Mock);
+    assert_eq!(
+        core.provider_summary().unwrap().kind,
+        ProviderKind::Unconfigured
+    );
     assert_eq!(
         core.storage.get_active_provider_profile_id().unwrap(),
         None,
-        "Mock runtime must not report a real profile as active"
+        "Unconfigured runtime must not report a real profile as active"
     );
 }
 

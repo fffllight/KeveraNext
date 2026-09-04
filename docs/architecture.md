@@ -23,7 +23,7 @@ user input
   -> PromptConfiguration snapshot + ContextProjection + PromptAssembler
   -> CanonicalGenerationRequest
   -> selected Provider
-  -> provider-specific HTTP/SSE decoder or deterministic mock
+  -> provider-specific HTTP/SSE decoder (deterministic mock only in Rust unit tests)
   -> canonical ProviderEvent
   -> GenerationSession reducer
   -> FRB delta events
@@ -278,7 +278,7 @@ Provider configuration supports multiple named profiles ordered by `position`:
 - **Credential identity**: Secure records bind each key to the provider kind and API root. Restoring the same profile ID with another endpoint cannot reuse that key. Unbound per-profile keys from older builds require re-entry; the legacy single-slot migration can bind keys because it retains their original endpoint.
 - **Active profile pointer**: Stored in `business_settings` under key `active_provider_profile_id`. Activating a profile atomically applies its prompt budget (`context_window_tokens`, `response_reserve_tokens`) to Core. If unset on the profile, any active prompt budget is cleared to `None`.
 - **Deletion guard**: Deleting the active provider profile is rejected with `CoreError::invalid_input("Activate another provider before deleting this one.")`.
-- **Mock provider**: Mock is not a row in `provider_profiles`; selecting Mock clears the active profile pointer. Restore clears this pointer in the staged database and resets the runtime to Mock; the user must activate a profile again.
+- **Unconfigured provider**: Before activation, the runtime rejects generation with an input error. Clearing the selection clears the active profile pointer. Restore clears this pointer in the staged database and resets the runtime to unconfigured; the user must activate a profile again. Mock generation is compiled only for Rust unit tests and has no app entry point.
 - **Legacy migration**: `ProviderProfileCredentialStore.migrateLegacyCredentialsIfPresent` idempotently migrates legacy single-slot credentials to profile rows and securely migrates keys without data loss.
 
 ### Provider capability controls (Phase 22)
@@ -556,7 +556,7 @@ Flutter error / Provider request / CanonicalGenerationRequest
   metadata, and canonical context snapshots. Flutter only projects entries and
   forwards global Flutter errors; Kotlin only copies an explicitly prepared
   export to the user-selected document.
-- **Provider-wide coverage**: `LoggedProvider` wraps mock, OpenAI-compatible,
+- **Provider-wide coverage**: `LoggedProvider` wraps OpenAI-compatible,
   OpenAI Responses, and Gemini providers at construction, including providers
   used by Moments. Each tool continuation is recorded as its own provider
   request with duration, outcome, request shape, and usage.

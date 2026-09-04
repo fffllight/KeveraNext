@@ -396,7 +396,7 @@ async fn engine_complete_once_and_cancellation() {
     let core = Arc::new(CoreInner::new(storage).unwrap());
 
     let (_active_prov, model) = super::engine::resolve_provider(&core, None).unwrap();
-    assert_eq!(model, "deterministic");
+    assert_eq!(model, core.provider_summary().unwrap().model);
 
     // 4. Resolve preset provider
     let preset = super::settings::ProviderPreset {

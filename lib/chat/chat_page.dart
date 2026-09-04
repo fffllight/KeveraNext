@@ -879,30 +879,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _switchToMock() async {
-    if (_activeProfile == null) return;
-    try {
-      await widget.core.useMockProvider();
-      HapticFeedback.selectionClick();
-      await _loadProviderProfiles();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Switched to Mock Provider')),
-        );
-      }
-    } on Object catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              e is CoreError ? e.userMessage : 'Could not switch to mock: $e',
-            ),
-          ),
-        );
-      }
-    }
-  }
-
   Future<void> _manageProviderProfiles() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -925,7 +901,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         profiles: _providerProfiles,
         activeProfile: _activeProfile,
         onSelectProfile: _switchToProfile,
-        onSelectMock: _switchToMock,
         onManageProfiles: () => unawaited(_manageProviderProfiles()),
       ),
     );
@@ -1277,7 +1252,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final conversation = _conversation;
     final modelLabel = _activeProfile != null
         ? '${_activeProfile!.model}${_activeProfile!.reasoningEffort != null ? ' · ${_activeProfile!.reasoningEffort}' : ''}'
-        : 'Mock';
+        : 'Select a provider';
     final characterLabel = _characterName ?? 'Default Assistant';
 
     return Column(

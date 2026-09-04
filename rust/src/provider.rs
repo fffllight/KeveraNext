@@ -7,7 +7,9 @@ mod sse;
 
 use std::{future::Future, pin::Pin, time::Duration};
 
-use futures_util::{Stream, stream};
+use futures_util::Stream;
+#[cfg(test)]
+use futures_util::stream;
 
 use crate::{
     error::CoreError,
@@ -120,9 +122,23 @@ pub(crate) trait Provider: Send + Sync {
     fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture;
 }
 
+pub(crate) struct UnconfiguredProvider;
+
+impl Provider for UnconfiguredProvider {
+    fn generate(&self, _request: CanonicalGenerationRequest) -> ProviderFuture {
+        Box::pin(async {
+            Err(CoreError::invalid_input(
+                "Select and configure a provider before sending a message.",
+            ))
+        })
+    }
+}
+
+#[cfg(test)]
 #[derive(Default)]
 pub(crate) struct MockProvider {}
 
+#[cfg(test)]
 impl Provider for MockProvider {
     fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
         let mut events = Vec::new();
@@ -453,5 +469,27 @@ pub(crate) async fn test_connection(
             elapsed,
             "Connection test timed out after 15 seconds.".to_owned(),
         ),
+    }
+}
+
+#[cfg(test)]
+mod unconfigured_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn unconfigured_provider_rejects_generation() {
+        let result = UnconfiguredProvider
+            .generate(CanonicalGenerationRequest {
+                messages: vec![],
+                continuations: vec![],
+                tool_definitions: vec![],
+                response_message_id: String::new(),
+                asset_resolver: None,
+                cancellation: None,
+            })
+            .await;
+        assert!(
+            matches!(result, Err(error) if error.kind == crate::error::CoreErrorKind::InvalidInput)
+        );
     }
 }
