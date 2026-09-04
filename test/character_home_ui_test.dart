@@ -1,0 +1,195 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/conversations/conversation_row.dart';
+import 'package:kevera_next/rp/character_home_page.dart';
+import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+
+class _FakeHomeCore implements KeveraCore {
+  _FakeHomeCore({
+    required this.character,
+    List<ConversationSummaryView>? summaries,
+  }) : summaries = summaries ?? [];
+
+  CharacterView character;
+  List<ConversationSummaryView> summaries;
+  String? lastCreatedTitle;
+  String? lastCreatedCharId;
+
+  @override
+  Future<CharacterView?> getCharacter({required String id}) async {
+    return character.id == id ? character : null;
+  }
+
+  @override
+  Future<List<ConversationSummaryView>> listConversationSummaries({
+    required bool archived,
+  }) async {
+    return summaries;
+  }
+
+  @override
+  Future<ConversationView> createConversationWithProfile({
+    required String title,
+    String? characterId,
+    String? personaId,
+    String? promptPresetId,
+  }) async {
+    lastCreatedTitle = title;
+    lastCreatedCharId = characterId;
+    return ConversationView(
+      id: 'conv-new-1',
+      title: title,
+      isPinned: false,
+      isArchived: false,
+      createdAtMs: 1000,
+      updatedAtMs: 1000,
+      lastActivityAtMs: 1000,
+      characterId: characterId,
+      promptPresetId: 'default-preset',
+    );
+  }
+
+  @override
+  Future<List<ConversationView>> listConversations() async => [];
+
+  @override
+  Future<List<MessageView>> loadMessages({
+    required String conversationId,
+  }) async => [];
+
+  @override
+  Future<List<SwipeGroupView>> listSwipeGroups({
+    required String conversationId,
+  }) async => [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  group('CharacterHomePage UI', () {
+    testWidgets('renders character name, definition, and action buttons', (
+      tester,
+    ) async {
+      final char = CharacterView(
+        id: 'char-101',
+        name: 'Elena the Sorceress',
+        definition: 'A master of elemental magic.',
+        createdAtMs: 100,
+        updatedAtMs: 200,
+        alternateGreetings: const [],
+      );
+      final core = _FakeHomeCore(character: char);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: CharacterHomePage(
+            character: char,
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Elena the Sorceress'), findsAtLeast(1));
+      expect(find.text('A master of elemental magic.'), findsOneWidget);
+      expect(find.text('Start Chat'), findsOneWidget);
+      expect(find.text('New Chat'), findsOneWidget);
+      expect(find.text('Gallery'), findsOneWidget);
+      expect(find.text('Moments'), findsOneWidget);
+    });
+
+    testWidgets(
+      'Continue Chat creates conversation bound to character if none exists',
+      (tester) async {
+        final char = CharacterView(
+          id: 'char-102',
+          name: 'Marcus',
+          definition: 'A loyal knight.',
+          createdAtMs: 100,
+          updatedAtMs: 200,
+          alternateGreetings: const [],
+        );
+        final core = _FakeHomeCore(character: char);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: CharacterHomePage(
+              character: char,
+              core: core,
+              credentialStore: ProviderCredentialStore(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Start Chat'));
+        await tester.pumpAndSettle();
+
+        expect(core.lastCreatedCharId, equals('char-102'));
+        expect(core.lastCreatedTitle, equals('Marcus'));
+      },
+    );
+  });
+
+  group('ConversationRow long press UI', () {
+    testWidgets(
+      'ConversationRow long-press opens bottom sheet with Pin, Rename, Archive, Delete',
+      (tester) async {
+        var pinned = false;
+
+        const summary = ConversationSummaryView(
+          id: 'c-test-1',
+          title: 'Campfire Talk',
+          isPinned: false,
+          isArchived: false,
+          createdAtMs: 1000,
+          lastActivityAtMs: 2000,
+          characterName: 'Elena',
+          promptPresetId: 'p-1',
+          promptPresetName: 'Default',
+          lastMessagePreview: 'Good evening traveler.',
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: Scaffold(
+              body: ConversationRow(
+                summary: summary,
+                isArchivedPage: false,
+                onTap: () {},
+                onPinToggle: () => pinned = true,
+                onRename: () {},
+                onArchiveToggle: () {},
+                onDelete: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Long press the row
+        await tester.longPress(find.text('Campfire Talk'));
+        await tester.pumpAndSettle();
+
+        // Verify bottom sheet options appear
+        expect(find.text('Pin'), findsOneWidget);
+        expect(find.text('Rename'), findsOneWidget);
+        expect(find.text('Archive'), findsOneWidget);
+        expect(find.text('Delete'), findsOneWidget);
+
+        // Tap Pin in the bottom sheet
+        await tester.tap(find.text('Pin'));
+        await tester.pumpAndSettle();
+
+        expect(pinned, isTrue);
+      },
+    );
+  });
+}

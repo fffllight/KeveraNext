@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
+import 'package:kevera_next/rp/character_home_page.dart';
 import 'package:kevera_next/rp/prompt_settings_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -634,7 +635,19 @@ class _RpLibraryPageState extends State<RpLibraryPage>
         final character = _characters[index];
         return KeCard(
           padding: EdgeInsets.all(tokens.spacing.sm),
-          onTap: () => _editCharacter(character),
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => CharacterHomePage(
+                  character: character,
+                  core: widget.core,
+                  credentialStore: widget.credentialStore,
+                  documentBridge: widget.documentBridge,
+                  onCharacterChanged: _loadAll,
+                ),
+              ),
+            );
+          },
           child: Row(
             children: [
               CharacterAvatar(
