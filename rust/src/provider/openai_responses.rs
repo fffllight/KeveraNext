@@ -461,7 +461,7 @@ struct DecodeState<S> {
     sse: SseDecoder,
     pending_events: VecDeque<ProviderEvent>,
     pending_tool_calls: BTreeMap<u64, PendingToolCall>,
-    finalized_tool_calls: Vec<ToolCall>,
+    finalized_tool_calls: BTreeMap<u64, ToolCall>,
     completed: bool,
     terminal: bool,
 }
@@ -499,17 +499,44 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
         }
         "response.output_item.added" => {
             if json["item"]["type"].as_str() == Some("function_call") {
-                let index = json["output_index"].as_u64().unwrap_or(0);
+                let index = json["output_index"].as_u64().ok_or_else(|| {
+                    CoreError::protocol("response.output_item.added omitted integer output_index")
+                })?;
                 let call_id = json["item"]["call_id"]
                     .as_str()
-                    .or(json["item"]["id"].as_str())
-                    .unwrap_or_default()
+                    .filter(|value| !value.trim().is_empty())
+                    .ok_or_else(|| {
+                        CoreError::protocol("response.output_item.added omitted function call_id")
+                    })?
                     .to_owned();
-                let name = json["item"]["name"].as_str().unwrap_or_default().to_owned();
+                let name = json["item"]["name"]
+                    .as_str()
+                    .filter(|value| !value.trim().is_empty())
+                    .ok_or_else(|| {
+                        CoreError::protocol("response.output_item.added omitted function name")
+                    })?
+                    .to_owned();
                 let arguments = json["item"]["arguments"]
                     .as_str()
-                    .unwrap_or_default()
+                    .ok_or_else(|| {
+                        CoreError::protocol("response.output_item.added omitted function arguments")
+                    })?
                     .to_owned();
+                if state.pending_tool_calls.contains_key(&index)
+                    || state.finalized_tool_calls.contains_key(&index)
+                    || state
+                        .pending_tool_calls
+                        .values()
+                        .any(|pending| pending.call_id == call_id)
+                    || state
+                        .finalized_tool_calls
+                        .values()
+                        .any(|call| call.id == call_id)
+                {
+                    return Err(CoreError::protocol(format!(
+                        "duplicate OpenAI function call at output_index {index}"
+                    )));
+                }
                 state.pending_tool_calls.insert(
                     index,
                     PendingToolCall {
@@ -521,58 +548,103 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
             }
         }
         "response.function_call_arguments.delta" => {
-            let index = json["output_index"].as_u64().unwrap_or(0);
-            if let Some(delta) = json["delta"].as_str()
-                && let Some(pending) = state.pending_tool_calls.get_mut(&index)
-            {
-                pending.arguments.push_str(delta);
+            let index = json["output_index"].as_u64().ok_or_else(|| {
+                CoreError::protocol(
+                    "response.function_call_arguments.delta omitted integer output_index",
+                )
+            })?;
+            let delta = json["delta"].as_str().ok_or_else(|| {
+                CoreError::protocol("response.function_call_arguments.delta omitted delta")
+            })?;
+            let pending = state.pending_tool_calls.get_mut(&index).ok_or_else(|| {
+                CoreError::protocol(format!(
+                    "function argument delta referenced unknown output_index {index}"
+                ))
+            })?;
+            pending.arguments.push_str(delta);
+        }
+        "response.function_call_arguments.done" => {
+            let index = json["output_index"].as_u64().ok_or_else(|| {
+                CoreError::protocol(
+                    "response.function_call_arguments.done omitted integer output_index",
+                )
+            })?;
+            let arguments = json["arguments"].as_str().ok_or_else(|| {
+                CoreError::protocol("response.function_call_arguments.done omitted arguments")
+            })?;
+            let pending = state.pending_tool_calls.get(&index).ok_or_else(|| {
+                CoreError::protocol(format!(
+                    "function arguments done referenced unknown output_index {index}"
+                ))
+            })?;
+            if pending.arguments != arguments {
+                return Err(CoreError::protocol(format!(
+                    "function arguments done did not match accumulated deltas at output_index {index}"
+                )));
             }
         }
         "response.output_item.done" => {
             if json["item"]["type"].as_str() == Some("function_call") {
-                let index = json["output_index"].as_u64().unwrap_or(0);
-                let pending = state.pending_tool_calls.remove(&index);
-                let call_id = pending
-                    .as_ref()
-                    .map(|p| p.call_id.clone())
-                    .unwrap_or_else(|| {
-                        json["item"]["call_id"]
-                            .as_str()
-                            .or(json["item"]["id"].as_str())
-                            .unwrap_or_default()
-                            .to_owned()
-                    });
-                let name = pending.as_ref().map(|p| p.name.clone()).unwrap_or_else(|| {
-                    json["item"]["name"].as_str().unwrap_or_default().to_owned()
-                });
-                let arguments = pending.map(|p| p.arguments).unwrap_or_else(|| {
-                    json["item"]["arguments"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned()
-                });
-                let parsed_arguments: serde_json::Value = if arguments.trim().is_empty() {
-                    serde_json::json!({})
-                } else {
-                    serde_json::from_str(&arguments).map_err(|error| {
+                let index = json["output_index"].as_u64().ok_or_else(|| {
+                    CoreError::protocol("response.output_item.done omitted integer output_index")
+                })?;
+                let pending = state.pending_tool_calls.remove(&index).ok_or_else(|| {
+                    CoreError::protocol(format!(
+                        "function call completed without being added at output_index {index}"
+                    ))
+                })?;
+                let call_id = json["item"]["call_id"]
+                    .as_str()
+                    .filter(|value| !value.trim().is_empty())
+                    .ok_or_else(|| {
+                        CoreError::protocol("response.output_item.done omitted function call_id")
+                    })?;
+                let name = json["item"]["name"]
+                    .as_str()
+                    .filter(|value| !value.trim().is_empty())
+                    .ok_or_else(|| {
+                        CoreError::protocol("response.output_item.done omitted function name")
+                    })?;
+                let arguments = json["item"]["arguments"].as_str().ok_or_else(|| {
+                    CoreError::protocol("response.output_item.done omitted function arguments")
+                })?;
+                if pending.call_id != call_id || pending.name != name {
+                    return Err(CoreError::protocol(format!(
+                        "function call identity changed at output_index {index}"
+                    )));
+                }
+                if pending.arguments != arguments {
+                    return Err(CoreError::protocol(format!(
+                        "function call arguments did not match accumulated deltas at output_index {index}"
+                    )));
+                }
+                let parsed_arguments: serde_json::Value =
+                    serde_json::from_str(arguments).map_err(|error| {
                         CoreError::protocol(format!(
                             "OpenAI tool call '{call_id}' has malformed arguments: {error}"
                         ))
-                    })?
-                };
+                    })?;
                 if !parsed_arguments.is_object() {
                     return Err(CoreError::protocol(format!(
                         "OpenAI tool call '{call_id}' arguments were not a JSON object"
                     )));
                 }
-                state.finalized_tool_calls.push(ToolCall {
-                    id: call_id,
-                    name,
-                    arguments: parsed_arguments,
-                });
+                state.finalized_tool_calls.insert(
+                    index,
+                    ToolCall {
+                        id: call_id.to_owned(),
+                        name: name.to_owned(),
+                        arguments: parsed_arguments,
+                    },
+                );
             }
         }
         "response.completed" => {
+            if !state.pending_tool_calls.is_empty() {
+                return Err(CoreError::protocol(
+                    "response.completed arrived before all function calls completed",
+                ));
+            }
             if let Some(usage_val) = json.get("response").and_then(|r| r.get("usage")) {
                 let usage = TokenUsage {
                     input_tokens: usage_val["input_tokens"].as_u64(),
@@ -584,7 +656,9 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
                     .push_back(ProviderEvent::UsageUpdated(usage));
             }
             if !state.finalized_tool_calls.is_empty() {
-                let calls = std::mem::take(&mut state.finalized_tool_calls);
+                let calls = std::mem::take(&mut state.finalized_tool_calls)
+                    .into_values()
+                    .collect();
                 state
                     .pending_events
                     .push_back(ProviderEvent::ToolCallsRequested {
@@ -631,7 +705,7 @@ where
         sse: SseDecoder::default(),
         pending_events: VecDeque::new(),
         pending_tool_calls: BTreeMap::new(),
-        finalized_tool_calls: Vec::new(),
+        finalized_tool_calls: BTreeMap::new(),
         completed: false,
         terminal: false,
     };
@@ -926,10 +1000,11 @@ mod tests {
     #[tokio::test]
     async fn sse_playback_tool_call_lifecycle() {
         let chunks = [
-            "data: {\"type\": \"response.output_item.added\", \"output_index\": 0, \"item\": {\"type\": \"function_call\", \"call_id\": \"call_abc\", \"name\": \"calc\", \"arguments\": \"\"}}\n\n",
+            "data: {\"type\": \"response.output_item.added\", \"output_index\": 0, \"item\": {\"type\": \"function_call\", \"id\": \"fc_abc\", \"call_id\": \"call_abc\", \"name\": \"calc\", \"arguments\": \"\"}}\n\n",
             "data: {\"type\": \"response.function_call_arguments.delta\", \"output_index\": 0, \"delta\": \"{\\\"x\\\":\"}\n\n",
             "data: {\"type\": \"response.function_call_arguments.delta\", \"output_index\": 0, \"delta\": \"1}\"}\n\n",
-            "data: {\"type\": \"response.output_item.done\", \"output_index\": 0, \"item\": {\"type\": \"function_call\"}}\n\n",
+            "data: {\"type\": \"response.function_call_arguments.done\", \"output_index\": 0, \"arguments\": \"{\\\"x\\\":1}\"}\n\n",
+            "data: {\"type\": \"response.output_item.done\", \"output_index\": 0, \"item\": {\"type\": \"function_call\", \"id\": \"fc_abc\", \"call_id\": \"call_abc\", \"name\": \"calc\", \"arguments\": \"{\\\"x\\\":1}\"}}\n\n",
             "data: {\"type\": \"response.completed\", \"response\": {}}\n\n",
             "data: [DONE]\n\n",
         ];
@@ -948,6 +1023,25 @@ mod tests {
             _ => panic!("expected ToolCallsRequested"),
         }
         assert!(matches!(events[1], ProviderEvent::Completed { .. }));
+    }
+
+    #[tokio::test]
+    async fn sse_rejects_malformed_tool_call_lifecycle() {
+        let cases = [
+            "data: {\"type\":\"response.function_call_arguments.delta\",\"output_index\":0,\"delta\":\"{}\"}\n\n",
+            "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"name\":\"calc\",\"arguments\":\"\"}}\n\n",
+            "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"calc\",\"arguments\":\"{}\"}}\n\n",
+            "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"calc\",\"arguments\":\"\"}}\n\ndata: {\"type\":\"response.completed\",\"response\":{}}\n\n",
+            "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"calc\",\"arguments\":\"\"}}\n\ndata: {\"type\":\"response.function_call_arguments.delta\",\"output_index\":0,\"delta\":\"{\\\"x\\\":1}\"}\n\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"call_id\":\"call_abc\",\"name\":\"calc\",\"arguments\":\"{\\\"x\\\":2}\"}}\n\n",
+        ];
+
+        for case in cases {
+            let events: Vec<ProviderEvent> =
+                decode_stream(stream::iter(vec![Ok::<_, reqwest::Error>(case.as_bytes())]))
+                    .collect()
+                    .await;
+            assert!(matches!(events.last(), Some(ProviderEvent::Failed(_))));
+        }
     }
 
     #[tokio::test]

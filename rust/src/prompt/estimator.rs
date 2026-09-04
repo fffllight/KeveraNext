@@ -22,28 +22,32 @@ pub(crate) fn is_cjk(c: char) -> bool {
     )
 }
 
-/// Conservative token estimation for arbitrary text:
+/// Provider-independent, upper-biased token estimation:
 /// - 1 token per CJK character
-/// - 1 token per 4 non-CJK characters, rounded up
+/// - 1 token per 4 ASCII characters, rounded up
+/// - 1 token per UTF-8 byte for other Unicode characters
 pub(crate) fn estimate_text_tokens(text: &str) -> u64 {
     let mut cjk_count = 0u64;
-    let mut non_cjk_count = 0u64;
+    let mut ascii_count = 0u64;
+    let mut other_unicode_bytes = 0u64;
 
     for c in text.chars() {
         if is_cjk(c) {
             cjk_count += 1;
+        } else if c.is_ascii() {
+            ascii_count += 1;
         } else {
-            non_cjk_count += 1;
+            other_unicode_bytes += c.len_utf8() as u64;
         }
     }
 
-    let non_cjk_tokens = if non_cjk_count == 0 {
+    let ascii_tokens = if ascii_count == 0 {
         0
     } else {
-        non_cjk_count.div_ceil(4)
+        ascii_count.div_ceil(4)
     };
 
-    cjk_count + non_cjk_tokens
+    cjk_count + ascii_tokens + other_unicode_bytes
 }
 
 /// Estimate tokens consumed by a canonical message:
@@ -118,8 +122,16 @@ mod tests {
 
     #[test]
     fn mixed_text_sums_components() {
-        // "你好 abcd!" -> CJK: 2 ("你好"), non-CJK: 7 (" abcd!") -> 7/4 ceil = 2 -> total 4
+        // "你好 abcd!" -> CJK: 2, ASCII: 6 -> 6/4 ceil = 2 -> total 4
         assert_eq!(estimate_text_tokens("你好 abcd!"), 4);
+    }
+
+    #[test]
+    fn non_cjk_unicode_uses_utf8_byte_upper_bound() {
+        assert_eq!(estimate_text_tokens("é"), 2);
+        assert_eq!(estimate_text_tokens("🙂"), 4);
+        assert_eq!(estimate_text_tokens("𝄞"), 4);
+        assert_eq!(estimate_text_tokens("a🙂b"), 5);
     }
 
     #[test]

@@ -3648,6 +3648,38 @@ async fn phase11_3_terminal_persistence_failure_degrades_core_and_blocks_new_gen
     assert_eq!(busy_check.kind, CoreErrorKind::Storage);
 }
 
+#[test]
+fn prompt_preparation_terminal_persistence_failure_degrades_core() {
+    let (_dir, core, conv_id) = test_core();
+    core.configure_prompt_budget(Some(2), Some(1)).unwrap();
+    core.storage.fail_next_terminal_write();
+
+    let (sender, _receiver) = mpsc::unbounded_channel();
+    let error = core
+        .start_text_generation(
+            conv_id.clone(),
+            "Hello".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap_err();
+    assert_eq!(error.kind, CoreErrorKind::Storage);
+
+    let messages = core.storage.load_messages(&conv_id).unwrap();
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.status == MessageStatus::Generating)
+    );
+
+    let degraded = core.reserve_conversation(&conv_id).err().unwrap();
+    assert_eq!(degraded.kind, CoreErrorKind::Storage);
+    assert!(
+        degraded
+            .user_message
+            .contains("Restart Kevera after resolving the storage problem")
+    );
+}
+
 #[tokio::test]
 async fn phase11_3_inspect_mutation_impact_detects_tool_activity() {
     let directory = tempfile::tempdir().unwrap();

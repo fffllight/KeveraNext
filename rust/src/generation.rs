@@ -70,6 +70,16 @@ struct GenerationState {
     storage_degraded: Option<CoreError>,
 }
 
+fn terminal_persistence_degraded_error(error: &CoreError) -> CoreError {
+    CoreError::storage_with_message(
+        "Local storage could not finalize the previous generation. Restart Kevera after resolving the storage problem.",
+        format!(
+            "terminal generation persistence failed: {}",
+            error.debug_context
+        ),
+    )
+}
+
 pub(crate) struct SystemMutationReservation<'a> {
     core: &'a CoreInner,
     storage: Option<StorageExclusiveGuard<'a>>,
@@ -824,13 +834,19 @@ impl CoreInner {
                     kind: format!("{:?}", error.kind).to_lowercase(),
                     message: error.user_message.clone(),
                 }];
-                self.storage.finish_generation(
+                if let Err(persistence_error) = self.storage.finish_generation(
                     &generation_id,
                     &assistant_message_id,
                     GenerationStatus::Failed,
                     &parts,
                     Some(&error),
-                )?;
+                ) {
+                    if let Ok(mut state) = self.generation_state.lock() {
+                        state.storage_degraded =
+                            Some(terminal_persistence_degraded_error(&persistence_error));
+                    }
+                    return Err(persistence_error);
+                }
                 sink.add(GenerationEvent::Started {
                     generation_id: generation_id.clone(),
                     assistant_message_id: assistant_message_id.clone(),
@@ -888,10 +904,7 @@ impl CoreInner {
                         state.active_conversation_id = None;
                     }
                     if let SessionExit::TerminalPersistenceFailed(error) = exit {
-                        state.storage_degraded = Some(CoreError::storage_with_message(
-                            "Local storage could not finalize the previous generation. Restart Kevera after resolving the storage problem.",
-                            format!("terminal generation persistence failed: {}", error.debug_context),
-                        ));
+                        state.storage_degraded = Some(terminal_persistence_degraded_error(&error));
                     }
                 }
             }
