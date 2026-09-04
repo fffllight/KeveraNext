@@ -22,10 +22,4 @@ class LruCache<K, V> {
     }
     _map[key] = value;
   }
-
-  bool containsKey(K key) => _map.containsKey(key);
-
-  void clear() => _map.clear();
-
-  int get length => _map.length;
 }

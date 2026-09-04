@@ -87,7 +87,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
       _settingsLoaded = false;
     });
     try {
-      final s = await widget.repository.getSettings();
+      final s = await widget.repository.core.getMomentSettings();
       if (!mounted) return;
       _nameController.text = s.userDisplayName;
       _postPromptController.text = s.postPrompt;
@@ -313,7 +313,9 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
           target: nextCredentialTarget,
         );
         credentialUpdated = true;
-        await widget.repository.updateSettings(jsonEncode(patch));
+        await widget.repository.core.updateMomentSettings(
+          patchJson: jsonEncode(patch),
+        );
       } catch (error) {
         if (credentialUpdated) {
           try {

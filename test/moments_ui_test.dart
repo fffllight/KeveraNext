@@ -161,7 +161,7 @@ void main() {
       fakeCore.watchController.close();
     });
 
-    test('MomentRepository fetches feed and updates revision', () async {
+    test('MomentRepository forwards revision events', () async {
       repository.startWatching();
 
       final events = <int>[];
@@ -171,7 +171,6 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
       expect(events, contains(42));
-      expect(repository.latestRevision, equals(42));
 
       await sub.cancel();
     });

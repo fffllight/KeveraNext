@@ -38,11 +38,6 @@ impl Storage {
         }
     }
 
-    pub fn list_all_canonical_assets(&self) -> Result<Vec<Asset>, CoreError> {
-        let connection = self.lock()?;
-        list_all_canonical_assets_in(&connection)
-    }
-
     pub(crate) fn delete_unpersisted_tool_attachments(
         &self,
         attachments: &[crate::tool::ToolAttachment],

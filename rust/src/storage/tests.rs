@@ -1235,17 +1235,6 @@ fn character_raw_deleted_with_character() {
 }
 
 #[test]
-fn migration_adds_columns_idempotent() {
-    let directory = tempfile::tempdir().unwrap();
-    {
-        let _storage = Storage::open(directory.path()).unwrap();
-    }
-    {
-        let _reopened = Storage::open(directory.path()).unwrap();
-    }
-}
-
-#[test]
 fn prompt_layout_schema_migration_and_defaults() {
     let directory = tempfile::tempdir().unwrap();
     let storage = Storage::open(directory.path()).unwrap();

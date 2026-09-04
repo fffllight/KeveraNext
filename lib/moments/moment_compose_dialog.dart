@@ -66,13 +66,13 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
     try {
       if (_selectedCharacterId == null) {
         // User Moment
-        await widget.repository.composeUserMoment(
-          body,
+        await widget.repository.core.composeUserMoment(
+          body: body,
           imagePaths: _images.map((image) => image.path).toList(),
         );
       } else {
         // Character Moment Job
-        await widget.repository.createPostJob(
+        await widget.repository.core.createMomentPostJob(
           characterId: _selectedCharacterId!,
           audienceIds: _selectedAudienceIds.toList(),
         );

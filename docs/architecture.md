@@ -742,11 +742,12 @@ User Trigger (Feed/Dialog/Reaction)
 ```
 
 Key invariants:
+- **Flutter access**: Pages call `KeveraCore` directly for Moments operations. `MomentRepository` only owns the shared revision subscription and its lifecycle.
 - **Model output never triggers another model call**: All job step members are fixed at enqueue time. No recursive or cascaded generation loops exist. The only chat-domain action is `outreach`, which directly creates/updates a 1:1 conversation, inserts 1 assistant message into SQLite and FTS5, and schedules nothing downstream.
 - **Second Generation Lane**: Moments bypasses `GenerationSession`, does not acquire `generation_state` locks, and does not conflict with active chat sessions.
 - **Minimal, self-contained prompts**: Characters post about their own life. Prompt assembly uses strictly character definition (<=1200 chars) and recent 5 posts (<=1500 chars). No chat history, no long-term memory, no MCP tools, no vector DB.
 - **Durable Queue & Step Lifecycle**: All 6 job kinds (`post`, `reactions`, `replies`, `banter`, `regenerate`, `outreach`) persist durable steps (`pending`, `running`, `answered`, `failed`, `cancelled`) in SQLite. Failed steps can be individually retried. Finished jobs beyond 50 are automatically pruned.
-- **Foreground Synchronization**: When background moment jobs are actively running, Flutter `MomentRepository` coordinates with `GenerationPlatformBridge` to present foreground notifications with progress indication, and clears when idle.
+- **Foreground Synchronization**: When background moment jobs are actively running, Flutter `MomentJobMonitor` coordinates with `GenerationPlatformBridge` to present foreground notifications with progress indication, and clears when idle.
 
 ## Moments Image Pipeline (Phase 20)
 

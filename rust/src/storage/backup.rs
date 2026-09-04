@@ -101,11 +101,6 @@ fn create_restore_marker(root_dir: &Path) -> Result<(), CoreError> {
 }
 
 impl Storage {
-    pub fn create_database_snapshot(&self, dest_path: &Path) -> Result<(), CoreError> {
-        let exclusive = self.reserve_exclusive()?;
-        self.create_database_snapshot_exclusive(&exclusive, dest_path)
-    }
-
     pub(crate) fn create_database_snapshot_exclusive(
         &self,
         exclusive: &StorageExclusiveGuard<'_>,

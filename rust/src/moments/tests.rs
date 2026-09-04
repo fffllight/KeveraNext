@@ -723,7 +723,7 @@ fn parser_fault_tolerance_and_quote_stripping() {
 
 async fn wait_for_completed_job(storage: &Storage, job_id: &str) -> super::domain::MomentJobView {
     for _ in 0..50 {
-        let job = super::queue::list_jobs(&storage.lock().unwrap(), "我")
+        let job = super::queue::list_jobs(&storage.lock().unwrap())
             .unwrap()
             .into_iter()
             .find(|job| job.id == job_id)

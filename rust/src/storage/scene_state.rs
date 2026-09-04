@@ -63,60 +63,6 @@ impl Storage {
         }
     }
 
-    pub fn get_scene_snapshot_by_id(
-        &self,
-        snapshot_id: &str,
-    ) -> Result<Option<SceneStateSnapshot>, CoreError> {
-        let connection = self.lock()?;
-        let mut stmt = connection.prepare(
-            "SELECT id, conversation_id, parent_snapshot_id, anchor_message_id, revision, state_json, created_at_ms
-             FROM scene_state_snapshots
-             WHERE id = ?1",
-        )?;
-        let row_opt = stmt
-            .query_row([snapshot_id], |row| {
-                Ok(RawSnapshotRow {
-                    id: row.get(0)?,
-                    conversation_id: row.get(1)?,
-                    parent_snapshot_id: row.get(2)?,
-                    anchor_message_id: row.get(3)?,
-                    revision: row.get(4)?,
-                    state_json: row.get(5)?,
-                    created_at_ms: row.get(6)?,
-                })
-            })
-            .optional()?;
-
-        row_opt.map(RawSnapshotRow::into_snapshot).transpose()
-    }
-
-    pub fn get_scene_snapshot_for_message(
-        &self,
-        message_id: &str,
-    ) -> Result<Option<SceneStateSnapshot>, CoreError> {
-        let connection = self.lock()?;
-        let mut stmt = connection.prepare(
-            "SELECT id, conversation_id, parent_snapshot_id, anchor_message_id, revision, state_json, created_at_ms
-             FROM scene_state_snapshots
-             WHERE anchor_message_id = ?1",
-        )?;
-        let row_opt = stmt
-            .query_row([message_id], |row| {
-                Ok(RawSnapshotRow {
-                    id: row.get(0)?,
-                    conversation_id: row.get(1)?,
-                    parent_snapshot_id: row.get(2)?,
-                    anchor_message_id: row.get(3)?,
-                    revision: row.get(4)?,
-                    state_json: row.get(5)?,
-                    created_at_ms: row.get(6)?,
-                })
-            })
-            .optional()?;
-
-        row_opt.map(RawSnapshotRow::into_snapshot).transpose()
-    }
-
     pub fn update_scene_state_manually(
         &self,
         conversation_id: &str,

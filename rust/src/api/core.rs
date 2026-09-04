@@ -2562,8 +2562,7 @@ impl KeveraCore {
 
     pub fn list_moment_jobs(&self) -> Result<Vec<MomentJobView>, CoreError> {
         let conn = self.inner.storage.lock()?;
-        let settings = crate::moments::storage::load_settings(&conn)?;
-        crate::moments::queue::list_jobs(&conn, &settings.user_display_name)
+        crate::moments::queue::list_jobs(&conn)
     }
 
     pub fn get_moment_settings(&self) -> Result<MomentSettingsView, CoreError> {

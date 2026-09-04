@@ -87,7 +87,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
     final epoch = ++_feedEpoch;
     if (!silent && mounted) setState(() => _loading = true);
     try {
-      final feed = await _repository.fetchFeed();
+      final feed = await _repository.core.momentFeed();
       if (mounted && epoch == _feedEpoch) {
         setState(() {
           _posts = feed;
@@ -117,7 +117,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
   Future<void> _checkActiveJobs() async {
     final epoch = ++_jobsEpoch;
     try {
-      final jobs = await _repository.listJobs();
+      final jobs = await _repository.core.listMomentJobs();
       final count = jobs
           .where((j) => j.state == 'queued' || j.state == 'running')
           .length;
@@ -156,7 +156,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
 
     setState(() => _submittingComment = true);
     try {
-      await _repository.addUserComment(
+      await _repository.core.addUserMomentComment(
         momentId: _targetMomentId!,
         body: text,
         replyToId: _replyToId,
@@ -192,7 +192,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
   Future<AssetView?> _loadAsset(String assetId) {
     return _assetLoads.putIfAbsent(
       assetId,
-      () => _repository.getAsset(assetId),
+      () => _repository.core.getAsset(id: assetId),
     );
   }
 
@@ -258,7 +258,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                   : () async {
                       Navigator.of(ctx).pop();
                       try {
-                        await _repository.inviteReactions(
+                        await _repository.core.inviteMomentReactions(
                           momentId: momentId,
                           audienceIds: selectedIds.toList(),
                         );
@@ -392,7 +392,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                 )
               : RefreshIndicator(
                   onRefresh: () async {
-                    final s = await _repository.getSettings();
+                    final s = await _repository.core.getMomentSettings();
                     if (!mounted) return;
                     if (s.pullToPost && context.mounted) {
                       await MomentComposeDialog.show(
@@ -581,7 +581,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                     _showInviteDialog(post.id);
                   } else if (val == 'banter') {
                     try {
-                      await _repository.startBanter(post.id);
+                      await _repository.core.startMomentBanter(momentId: post.id);
                       _checkActiveJobs();
                     } catch (e) {
                       if (mounted) {
@@ -592,7 +592,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                     }
                   } else if (val == 'outreach' && characterId != null) {
                     try {
-                      await _repository.startOutreach(
+                      await _repository.core.startMomentOutreach(
                         momentId: post.id,
                         characterId: characterId,
                       );
@@ -678,7 +678,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
               InkWell(
                 borderRadius: BorderRadius.circular(4),
                 onTap: () async {
-                  await _repository.toggleLike(post.id);
+                  await _repository.core.toggleUserMomentLike(momentId: post.id);
                   _loadFeed(silent: true);
                 },
                 child: Padding(
@@ -811,8 +811,8 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                                       onTap: () async {
                                         Navigator.of(ctx).pop();
                                         try {
-                                          await _repository.regenerateReaction(
-                                            comment.id,
+                                          await _repository.core.regenerateMomentReaction(
+                                            reactionId: comment.id,
                                           );
                                           _checkActiveJobs();
                                         } catch (e) {

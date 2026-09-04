@@ -8,18 +8,6 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import io.flutter.embedding.android.FlutterSurfaceView
 
-data class FrameRateDiagnostics(
-    val arrSupported: Boolean,
-    val suggestedHighRate: Float?,
-    val supportedRates: List<Float>,
-    val currentDisplayRate: Float,
-    val requestedSurfaceRate: Float,
-    val surfaceValid: Boolean,
-    val activityResumed: Boolean,
-    val decisionReason: String,
-    val lastRequestSuccessful: Boolean
-)
-
 class DisplayFrameRateController(private val context: Context) {
 
     companion object {
@@ -30,7 +18,6 @@ class DisplayFrameRateController(private val context: Context) {
     private var isActivityResumed = false
     private var appliedFrameRate: Float? = null
     private var lastApplySuccessful = false
-    private var latestDiagnostics: FrameRateDiagnostics? = null
 
     private val surfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
@@ -96,14 +83,6 @@ class DisplayFrameRateController(private val context: Context) {
         logDebug("onDestroy: cleaning up")
         isActivityResumed = false
         detachCurrentSurfaceView()
-        latestDiagnostics = null
-    }
-
-    fun getDiagnostics(): FrameRateDiagnostics? = latestDiagnostics
-
-    fun reapply(): Boolean {
-        applyFrameRateHint(source = "reapply")
-        return lastApplySuccessful
     }
 
     private fun detachCurrentSurfaceView() {
@@ -223,17 +202,6 @@ class DisplayFrameRateController(private val context: Context) {
         }
 
         lastApplySuccessful = success
-        latestDiagnostics = FrameRateDiagnostics(
-            arrSupported = hasArr,
-            suggestedHighRate = suggestedHigh,
-            supportedRates = supportedRates,
-            currentDisplayRate = display.refreshRate,
-            requestedSurfaceRate = decision.targetFrameRate,
-            surfaceValid = surface.isValid,
-            activityResumed = isActivityResumed,
-            decisionReason = decision.reason,
-            lastRequestSuccessful = success
-        )
     }
 
     private fun isDebuggable(): Boolean {

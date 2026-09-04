@@ -769,10 +769,7 @@ pub fn recover_running_steps_on_restart(connection: &Connection) -> Result<(), C
     Ok(())
 }
 
-pub fn list_jobs(
-    connection: &Connection,
-    _user_display_name: &str,
-) -> Result<Vec<MomentJobView>, CoreError> {
+pub fn list_jobs(connection: &Connection) -> Result<Vec<MomentJobView>, CoreError> {
     let mut stmt = connection.prepare(
         "SELECT id, kind, state, payload_json, model, error, created_at_ms, finished_at_ms
          FROM moment_jobs

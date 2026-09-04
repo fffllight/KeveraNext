@@ -72,7 +72,7 @@ impl Storage {
         Ok(results)
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn rebuild_search_index(&self) -> Result<(), CoreError> {
         let mut connection = self.lock()?;
         let tx = connection.transaction()?;

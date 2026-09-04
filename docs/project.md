@@ -148,7 +148,7 @@ unassigned.
     and Custom Modules), avoiding screen-filling TextFields and preserving drag targets.
 66. Design token system (`lib/theme/tokens/`): `KeTokens` ThemeExtension bundling color, spacing, radius,
     typography, motion, and size tokens, wired into `kevera_theme.dart` light/dark `ThemeData` with a
-    `fromTheme` fallback and a `BuildContext.keTokens` accessor.
+    brightness-based default token fallback and a `BuildContext.keTokens` accessor.
 67. Impeller Liquid Glass foundation: `assets/shaders/kevera_liquid_glass.frag` fragment shader (registered in
     `pubspec.yaml`), `KeveraLiquidGlassFilter` with a single cached `FragmentProgram` and per-instance
     `KeveraLiquidGlassSpec` (blur, refraction, tint, highlight, saturation), and `KeGlassSurface` as the semantic

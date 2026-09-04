@@ -70,15 +70,6 @@ class KeTokens extends ThemeExtension<KeTokens> {
     return KeTokens(colors: KeColorTokens.dark());
   }
 
-  factory KeTokens.fromTheme(ThemeData theme) {
-    return KeTokens(
-      colors: KeColorTokens.fromColorScheme(
-        theme.colorScheme,
-        isDark: theme.brightness == Brightness.dark,
-      ),
-    );
-  }
-
   static KeTokens of(BuildContext context) {
     final tokens = Theme.of(context).extension<KeTokens>();
     if (tokens != null) {

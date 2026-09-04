@@ -33,14 +33,6 @@ void main() {
       });
     }
 
-    test('KeveraTheme seedColor override triggers fallback path', () {
-      final customTheme = KeveraTheme.light(seedColor: const Color(0xFF123456));
-      final tokens = customTheme.extension<KeTokens>()!;
-
-      // Should not be default Paper & Wine wine accent
-      expect(tokens.colors.accent, isNot(const Color(0xFF6D4B57)));
-    });
-
     testWidgets('KeButton primary uses Wine accent and onAccent', (
       tester,
     ) async {

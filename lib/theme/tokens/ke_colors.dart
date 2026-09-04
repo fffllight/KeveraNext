@@ -101,61 +101,6 @@ class KeColorTokens {
     );
   }
 
-  factory KeColorTokens.fromColorScheme(
-    ColorScheme cs, {
-    required bool isDark,
-  }) {
-    if (isDark) {
-      return KeColorTokens(
-        page: cs.surfaceContainerLowest,
-        surface: cs.surface,
-        surfaceElevated: cs.surfaceContainerHigh,
-        surfaceTransient: cs.surfaceContainer.withValues(alpha: 0.92),
-        textPrimary: cs.onSurface,
-        textSecondary: cs.onSurfaceVariant,
-        textTertiary: cs.outline,
-        accent: cs.primary,
-        onAccent: cs.onPrimary,
-        separator: cs.outlineVariant.withValues(alpha: 0.35),
-        danger: cs.error,
-        onDanger: cs.onError,
-        success: cs.secondary,
-        secondaryAccent: cs.secondary,
-        tertiaryAccent: cs.tertiary,
-        userBubble: cs.surfaceContainerHigh,
-        assistantBubble: cs.surface,
-        glassFill: cs.surfaceContainerLow.withValues(alpha: 0.82),
-        glassTint: cs.primary.withValues(alpha: 0.05),
-        glassHighlight: const Color(0x33FFFFFF),
-        isDark: true,
-      );
-    } else {
-      return KeColorTokens(
-        page: cs.surfaceContainerLowest,
-        surface: cs.surface,
-        surfaceElevated: cs.surfaceContainerLow,
-        surfaceTransient: cs.surfaceContainer.withValues(alpha: 0.92),
-        textPrimary: cs.onSurface,
-        textSecondary: cs.onSurfaceVariant,
-        textTertiary: cs.outline,
-        accent: cs.primary,
-        onAccent: cs.onPrimary,
-        separator: cs.outlineVariant.withValues(alpha: 0.45),
-        danger: cs.error,
-        onDanger: cs.onError,
-        success: cs.secondary,
-        secondaryAccent: cs.secondary,
-        tertiaryAccent: cs.tertiary,
-        userBubble: cs.surfaceContainerHigh,
-        assistantBubble: cs.surface,
-        glassFill: cs.surface.withValues(alpha: 0.85),
-        glassTint: cs.primary.withValues(alpha: 0.03),
-        glassHighlight: const Color(0x60FFFFFF),
-        isDark: false,
-      );
-    }
-  }
-
   KeColorTokens copyWith({
     Color? page,
     Color? surface,
