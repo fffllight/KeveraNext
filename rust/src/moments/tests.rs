@@ -272,6 +272,108 @@ async fn engine_complete_once_and_cancellation() {
     assert_eq!(preset_model, "gpt-4o-mini");
 }
 
+#[tokio::test]
+async fn bound_provider_profile_uses_responses_api_and_reasoning_effort() {
+    use super::{
+        engine::{complete_once, resolve_provider},
+        settings::ProviderPreset,
+    };
+    use crate::storage::provider_profiles::ProviderProfileRow;
+    use std::sync::Arc;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    async fn read_request(socket: &mut tokio::net::TcpStream) -> String {
+        let mut bytes = Vec::new();
+        let mut buffer = [0_u8; 2048];
+        loop {
+            let read = socket.read(&mut buffer).await.unwrap();
+            assert!(read > 0, "client closed before request completed");
+            bytes.extend_from_slice(&buffer[..read]);
+            let Some(header_end) = bytes.windows(4).position(|item| item == b"\r\n\r\n") else {
+                continue;
+            };
+            let body_start = header_end + 4;
+            let headers = String::from_utf8_lossy(&bytes[..header_end]);
+            let content_length = headers
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().unwrap())
+                })
+                .unwrap_or(0);
+            if bytes.len() >= body_start + content_length {
+                bytes.truncate(body_start + content_length);
+                return String::from_utf8(bytes).unwrap();
+            }
+        }
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let request = read_request(&mut socket).await;
+        let body = concat!(
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n",
+            "data: {\"type\":\"response.completed\",\"response\":{}}\n\n"
+        );
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        socket.write_all(response.as_bytes()).await.unwrap();
+        socket.shutdown().await.unwrap();
+        request
+    });
+
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+    storage
+        .insert_provider_profile(&ProviderProfileRow {
+            id: "moments-profile".to_owned(),
+            display_name: "Moments Responses".to_owned(),
+            kind: "openai_compatible".to_owned(),
+            base_url: format!("http://{address}/v1"),
+            model: "gpt-5.1".to_owned(),
+            allow_insecure_http: true,
+            context_window_tokens: Some(64_000),
+            response_reserve_tokens: Some(2_048),
+            position: 0,
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            reasoning_effort: Some("high".to_owned()),
+            use_responses_api: true,
+        })
+        .unwrap();
+    let core = Arc::new(CoreInner::new(storage).unwrap());
+    let preset = ProviderPreset {
+        profile_id: Some("moments-profile".to_owned()),
+        kind: "gemini".to_owned(),
+        base_url: Some("https://stale.invalid".to_owned()),
+        api_key: "test-key".to_owned(),
+        model: "stale-model".to_owned(),
+        allow_insecure_http: false,
+    };
+
+    let (provider, model) = resolve_provider(&core, Some(&preset)).unwrap();
+    assert_eq!(model, "gpt-5.1");
+    let output = complete_once(provider, "system".to_owned(), "user".to_owned(), None)
+        .await
+        .unwrap();
+    assert_eq!(output, "ok");
+
+    let request = server.await.unwrap();
+    assert!(request.starts_with("POST /v1/responses HTTP/1.1\r\n"));
+    let (_, request_body) = request.split_once("\r\n\r\n").unwrap();
+    let request_json: serde_json::Value = serde_json::from_str(request_body).unwrap();
+    assert_eq!(request_json["model"], "gpt-5.1");
+    assert_eq!(request_json["reasoning"]["effort"], "high");
+}
+
 #[test]
 fn concurrency_gate_limits_concurrent_permits() {
     use super::engine::ConcurrencyGate;

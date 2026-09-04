@@ -133,6 +133,63 @@ struct ActiveProvider {
     summary: ProviderSummary,
 }
 
+pub(crate) fn build_provider_from_profile(
+    profile: &crate::storage::provider_profiles::ProviderProfileRow,
+    api_key: &str,
+) -> Result<(Arc<dyn Provider>, ProviderSummary), CoreError> {
+    match profile.kind.as_str() {
+        "openai_compatible" => {
+            let config = OpenAiCompatibleConfig {
+                base_url: profile.base_url.clone(),
+                api_key: api_key.to_owned(),
+                model: profile.model.clone(),
+                allow_insecure_http: profile.allow_insecure_http,
+                reasoning_effort: profile
+                    .reasoning_effort
+                    .as_deref()
+                    .and_then(ReasoningEffort::parse),
+            };
+            let instance: Arc<dyn Provider> = if profile.use_responses_api {
+                Arc::new(OpenAiResponsesProvider::new(config.clone())?)
+            } else {
+                Arc::new(OpenAiCompatibleProvider::new(config.clone())?)
+            };
+            let summary = ProviderSummary {
+                kind: ProviderKind::OpenAiCompatible,
+                base_url: Some(config.base_url.trim().trim_end_matches('/').to_owned()),
+                model: config.model.trim().to_owned(),
+            };
+            Ok((instance, summary))
+        }
+        "gemini" => {
+            let config = GeminiInteractionsConfig {
+                api_key: api_key.to_owned(),
+                model: profile.model.clone(),
+                reasoning_effort: profile
+                    .reasoning_effort
+                    .as_deref()
+                    .and_then(ReasoningEffort::parse),
+                allow_insecure_http: profile.allow_insecure_http,
+            };
+            let instance = if profile.base_url.trim().is_empty() {
+                GeminiInteractionsProvider::new(config.clone())?
+            } else {
+                GeminiInteractionsProvider::new_with_base_url(config.clone(), &profile.base_url)?
+            };
+            let summary = ProviderSummary {
+                kind: ProviderKind::Gemini,
+                base_url: (!profile.base_url.trim().is_empty())
+                    .then(|| profile.base_url.trim().trim_end_matches('/').to_owned()),
+                model: config.model.trim().to_owned(),
+            };
+            Ok((Arc::new(instance), summary))
+        }
+        other => Err(CoreError::invalid_input(format!(
+            "Unknown provider kind: {other}"
+        ))),
+    }
+}
+
 impl CoreInner {
     #[cfg(test)]
     pub fn new(storage: Storage) -> Result<Self, CoreError> {
@@ -289,63 +346,7 @@ impl CoreInner {
             .get_provider_profile(id)?
             .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
 
-        let (instance, summary): (Arc<dyn Provider>, ProviderSummary) = match profile.kind.as_str()
-        {
-            "openai_compatible" => {
-                let config = OpenAiCompatibleConfig {
-                    base_url: profile.base_url.clone(),
-                    api_key: api_key.to_owned(),
-                    model: profile.model.clone(),
-                    allow_insecure_http: profile.allow_insecure_http,
-                    reasoning_effort: profile
-                        .reasoning_effort
-                        .as_deref()
-                        .and_then(ReasoningEffort::parse),
-                };
-                let instance: Arc<dyn Provider> = if profile.use_responses_api {
-                    Arc::new(OpenAiResponsesProvider::new(config.clone())?)
-                } else {
-                    Arc::new(OpenAiCompatibleProvider::new(config.clone())?)
-                };
-                let s = ProviderSummary {
-                    kind: ProviderKind::OpenAiCompatible,
-                    base_url: Some(config.base_url.trim().trim_end_matches('/').to_owned()),
-                    model: config.model.trim().to_owned(),
-                };
-                (instance, s)
-            }
-            "gemini" => {
-                let config = GeminiInteractionsConfig {
-                    api_key: api_key.to_owned(),
-                    model: profile.model.clone(),
-                    reasoning_effort: profile
-                        .reasoning_effort
-                        .as_deref()
-                        .and_then(ReasoningEffort::parse),
-                    allow_insecure_http: profile.allow_insecure_http,
-                };
-                let p = if profile.base_url.trim().is_empty() {
-                    GeminiInteractionsProvider::new(config.clone())?
-                } else {
-                    GeminiInteractionsProvider::new_with_base_url(
-                        config.clone(),
-                        &profile.base_url,
-                    )?
-                };
-                let s = ProviderSummary {
-                    kind: ProviderKind::Gemini,
-                    base_url: (!profile.base_url.trim().is_empty())
-                        .then(|| profile.base_url.trim().trim_end_matches('/').to_owned()),
-                    model: config.model.trim().to_owned(),
-                };
-                (Arc::new(p), s)
-            }
-            other => {
-                return Err(CoreError::invalid_input(format!(
-                    "Unknown provider kind: {other}"
-                )));
-            }
-        };
+        let (instance, summary) = build_provider_from_profile(&profile, api_key)?;
 
         *self
             .provider
