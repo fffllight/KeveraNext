@@ -199,6 +199,38 @@ void main() {
     },
   );
 
+  testWidgets('Clearing search discards an in-flight result', (tester) async {
+    final pending = Completer<List<SearchResultView>>();
+    final core = FakeSearchKeveraCore(
+      onSearch: (query, limit) => pending.future,
+    );
+
+    await tester.pumpWidget(buildTestApp(core));
+    await tester.enterText(find.byType(TextField), 'stale');
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(core.searchCallCount, 1);
+
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pump();
+    expect(find.text('Search conversations and messages'), findsOneWidget);
+
+    pending.complete([
+      const SearchResultView(
+        conversationId: 'c-stale',
+        messageId: 'm-stale',
+        conversationTitle: 'Stale Result',
+        source: SearchResultSourceView.userMessage,
+        snippet: 'Should stay hidden',
+        timestampMs: 0,
+        isArchived: false,
+      ),
+    ]);
+    await tester.pump();
+
+    expect(find.text('Stale Result'), findsNothing);
+    expect(find.text('Search conversations and messages'), findsOneWidget);
+  });
+
   testWidgets('Tapping a search result navigates to ChatPage', (tester) async {
     final core = FakeSearchKeveraCore(
       onSearch: (query, limit) async => [

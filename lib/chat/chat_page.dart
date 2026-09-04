@@ -16,6 +16,7 @@ import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/rp/conversation_profile_dialog.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -25,12 +26,14 @@ class _PendingSubmission {
   const _PendingSubmission({
     required this.draftText,
     required this.draftImagePaths,
-    this.wasEditing = false,
+    this.editingMessageId,
+    this.retainedAssets = const [],
   });
 
   final String draftText;
   final List<String> draftImagePaths;
-  final bool wasEditing;
+  final String? editingMessageId;
+  final List<RetainedAsset> retainedAssets;
 }
 
 class ChatPage extends StatefulWidget {
@@ -355,8 +358,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     int projectionEpoch,
   ) {
     _generationSubscription?.cancel();
+    var streamStarted = false;
     _generationSubscription = events.listen(
       (event) {
+        if (event.whenOrNull(started: (_, _) => true) ?? false) {
+          streamStarted = true;
+          _pendingSubmission = null;
+        }
         _handlePresentationEvent(event);
         _eventCoalescer.add(event);
       },
@@ -366,6 +374,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         }
         final pending = _pendingSubmission;
         _pendingSubmission = null;
+        final errorMessage = error is CoreError
+            ? error.userMessage
+            : 'Could not continue generation.';
+        final needsStandaloneError =
+            !streamStarted && _assistantMessageId == null;
         final generationId = _generationId;
         if (generationId != null) {
           unawaited(
@@ -374,16 +387,25 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         }
         setState(() {
           _generating = false;
-          _liveError = error is CoreError
-              ? error.userMessage
-              : 'Could not continue generation.';
-          if (pending != null && _composer.text.isEmpty) {
-            _composer.text = pending.draftText;
-            _pendingImagePaths
-              ..clear()
-              ..addAll(pending.draftImagePaths);
+          _liveError = errorMessage;
+          if (pending != null) {
+            if (_composer.text.isEmpty) {
+              _composer.text = pending.draftText;
+              _pendingImagePaths
+                ..clear()
+                ..addAll(pending.draftImagePaths);
+            }
+            if (pending.editingMessageId != null) {
+              _editingMessageId = pending.editingMessageId;
+              _retainedAssets = List<RetainedAsset>.from(
+                pending.retainedAssets,
+              );
+            }
           }
         });
+        if (needsStandaloneError) {
+          _showError(errorMessage);
+        }
       },
     );
   }
@@ -468,7 +490,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _pendingSubmission = _PendingSubmission(
         draftText: text,
         draftImagePaths: newImagePaths,
-        wasEditing: true,
+        editingMessageId: editingId,
+        retainedAssets: List<RetainedAsset>.from(_retainedAssets),
       );
       _cancelEditing();
       final projectionEpoch = ++_projectionEpoch;
@@ -868,6 +891,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _manageProviderProfiles() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ProviderProfilesPage(
+          core: widget.core,
+          credentialStore: widget.credentialStore,
+        ),
+      ),
+    );
+    if (mounted) {
+      await _loadProviderProfiles();
+    }
+  }
+
   void _openModelQuickSwitch() {
     FocusManager.instance.primaryFocus?.unfocus();
     unawaited(
@@ -877,8 +914,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         activeProfile: _activeProfile,
         onSelectProfile: _switchToProfile,
         onSelectMock: _switchToMock,
-        core: widget.core,
-        credentialStore: widget.credentialStore,
+        onManageProfiles: () => unawaited(_manageProviderProfiles()),
       ),
     );
   }

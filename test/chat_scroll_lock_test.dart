@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +10,18 @@ import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+
+class _AvatarCore implements KeveraCore {
+  final Map<String, Completer<AssetView?>> requests = {};
+
+  @override
+  Future<AssetView?> getAsset({required String id}) {
+    return (requests[id] ??= Completer<AssetView?>()).future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -141,6 +157,69 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('A'), findsOneWidget);
+    });
+
+    testWidgets('CharacterAvatar discards stale asset resolutions', (
+      tester,
+    ) async {
+      final tempDirectory = Directory.systemTemp.createTempSync(
+        'kevera-avatar-test-',
+      );
+      addTearDown(() => tempDirectory.deleteSync(recursive: true));
+      final pngBytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      );
+      final firstFile = File('${tempDirectory.path}/first.png')
+        ..writeAsBytesSync(pngBytes);
+      final secondFile = File('${tempDirectory.path}/second.png')
+        ..writeAsBytesSync(pngBytes);
+      final core = _AvatarCore();
+
+      Widget build(String assetId) {
+        return MaterialApp(
+          theme: KeveraTheme.light(),
+          home: Scaffold(
+            body: CharacterAvatar(
+              core: core,
+              assetId: assetId,
+              name: 'Alice',
+              size: 40,
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(build('asset-first'));
+      await tester.pumpWidget(build('asset-second'));
+      core.requests['asset-second']!.complete(
+        AssetView(
+          id: 'asset-second',
+          mimeType: 'image/png',
+          byteSize: BigInt.from(pngBytes.length),
+          width: 1,
+          height: 1,
+          displayPath: secondFile.path,
+        ),
+      );
+      await tester.pump();
+
+      var image = tester.widget<Image>(find.byType(Image));
+      expect((image.image as FileImage).file.path, secondFile.path);
+
+      core.requests['asset-first']!.complete(
+        AssetView(
+          id: 'asset-first',
+          mimeType: 'image/png',
+          byteSize: BigInt.from(pngBytes.length),
+          width: 1,
+          height: 1,
+          displayPath: firstFile.path,
+        ),
+      );
+      await tester.pump();
+
+      image = tester.widget<Image>(find.byType(Image));
+      expect((image.image as FileImage).file.path, secondFile.path);
     });
 
     testWidgets(

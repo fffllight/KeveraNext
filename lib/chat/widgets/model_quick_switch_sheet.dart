@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:kevera_next/settings/provider_credentials.dart';
-import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
@@ -11,8 +9,7 @@ class ModelQuickSwitchSheet extends StatelessWidget {
     required this.activeProfile,
     required this.onSelectProfile,
     required this.onSelectMock,
-    required this.core,
-    required this.credentialStore,
+    required this.onManageProfiles,
     super.key,
   });
 
@@ -20,8 +17,7 @@ class ModelQuickSwitchSheet extends StatelessWidget {
   final ProviderProfileView? activeProfile;
   final ValueChanged<ProviderProfileView> onSelectProfile;
   final VoidCallback onSelectMock;
-  final KeveraCore core;
-  final ProviderProfileCredentialStore credentialStore;
+  final VoidCallback onManageProfiles;
 
   static Future<void> show({
     required BuildContext context,
@@ -29,8 +25,7 @@ class ModelQuickSwitchSheet extends StatelessWidget {
     required ProviderProfileView? activeProfile,
     required ValueChanged<ProviderProfileView> onSelectProfile,
     required VoidCallback onSelectMock,
-    required KeveraCore core,
-    required ProviderProfileCredentialStore credentialStore,
+    required VoidCallback onManageProfiles,
   }) {
     final tokens = context.keTokens;
     return showModalBottomSheet<void>(
@@ -48,8 +43,7 @@ class ModelQuickSwitchSheet extends StatelessWidget {
         activeProfile: activeProfile,
         onSelectProfile: onSelectProfile,
         onSelectMock: onSelectMock,
-        core: core,
-        credentialStore: credentialStore,
+        onManageProfiles: onManageProfiles,
       ),
     );
   }
@@ -181,14 +175,7 @@ class ModelQuickSwitchSheet extends StatelessWidget {
                     label: const Text('Manage Provider Profiles'),
                     onPressed: () {
                       Navigator.pop(context);
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ProviderProfilesPage(
-                            core: core,
-                            credentialStore: credentialStore,
-                          ),
-                        ),
-                      );
+                      onManageProfiles();
                     },
                   ),
                 ),

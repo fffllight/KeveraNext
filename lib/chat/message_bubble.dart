@@ -582,8 +582,14 @@ class MessageBubble extends StatelessWidget {
           ],
         ),
       ),
-      MessagePartKindView.toolCall ||
-      MessagePartKindView.toolResult => const SizedBox.shrink(),
+      MessagePartKindView.toolCall => ToolRunCard(
+        name: part.name ?? 'Unknown tool',
+        statusLabel: 'Tool requested',
+      ),
+      MessagePartKindView.toolResult => ToolRunCard(
+        name: part.name ?? 'Unknown tool',
+        statusLabel: 'Tool completed',
+      ),
     };
   }
 

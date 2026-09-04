@@ -15,6 +15,7 @@ import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class _FakeMomentsCore implements KeveraCore {
   final List<MomentPostView> feed = [];
+  Object? feedError;
   final List<MomentJobView> jobs = [];
   final List<CharacterView> characters = [
     const CharacterView(
@@ -44,12 +45,20 @@ class _FakeMomentsCore implements KeveraCore {
       StreamController<MomentWatchEvent>.broadcast();
 
   @override
-  Future<List<MomentPostView>> momentFeed() async => feed;
+  Future<List<MomentPostView>> momentFeed() async {
+    final error = feedError;
+    if (error != null) {
+      throw error;
+    }
+    return feed;
+  }
 
   @override
   Stream<MomentWatchEvent> watchMoments() => watchController.stream;
 
   List<ProviderProfileView> providerProfiles = [];
+  List<McpServerView> mcpServers = [];
+  Future<List<McpToolView>> Function(String id)? onListMcpServerTools;
   String? lastUpdatePatchJson;
   String? presetApiKey;
   Object? updateSettingsError;
@@ -64,11 +73,12 @@ class _FakeMomentsCore implements KeveraCore {
       providerProfiles;
 
   @override
-  Future<List<McpServerView>> listMcpServers() async => const [];
+  Future<List<McpServerView>> listMcpServers() async => mcpServers;
 
   @override
-  Future<List<McpToolView>> listMcpServerTools({required String id}) async =>
-      const [];
+  Future<List<McpToolView>> listMcpServerTools({required String id}) async {
+    return onListMcpServerTools?.call(id) ?? const [];
+  }
 
   @override
   Future<List<CharacterView>> listCharacters() async => characters;
@@ -181,6 +191,25 @@ void main() {
       expect(find.text('朋友圈'), findsOneWidget);
       expect(find.text('还没有任何朋友圈动态'), findsOneWidget);
       expect(find.text('发第一条动态'), findsOneWidget);
+    });
+
+    testWidgets('MomentFeedPage reports an initial feed failure', (
+      tester,
+    ) async {
+      fakeCore.feedError = StateError('feed unavailable');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: MomentFeedPage(
+            core: fakeCore,
+            credentialStore: credentialStore,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('加载动态失败'), findsOneWidget);
     });
 
     testWidgets('MomentFeedPage renders posts with likes and comments', (
@@ -515,6 +544,108 @@ void main() {
 
       expect(await credentialStore.getMomentsApiKey(), 'existing-key');
       expect(find.textContaining('保存设置失败'), findsOneWidget);
+    });
+
+    testWidgets('stale MCP tool loads cannot overwrite the selected server', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(900, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const serverA = McpServerView(
+        id: 'server-a',
+        displayName: 'Server A',
+        serverUrl: 'https://a.example/mcp',
+        allowInsecureHttp: false,
+        enabled: true,
+        position: 0,
+        state: McpConnectionStateView.disconnected,
+        toolCount: 1,
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      );
+      const serverB = McpServerView(
+        id: 'server-b',
+        displayName: 'Server B',
+        serverUrl: 'https://b.example/mcp',
+        allowInsecureHttp: false,
+        enabled: true,
+        position: 1,
+        state: McpConnectionStateView.disconnected,
+        toolCount: 1,
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      );
+      final toolsA = Completer<List<McpToolView>>();
+      final toolsB = Completer<List<McpToolView>>();
+      fakeCore.mcpServers = [serverA, serverB];
+      fakeCore.onListMcpServerTools = (id) =>
+          id == serverA.id ? toolsA.future : toolsB.future;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: MomentSettingsPage(
+            repository: repository,
+            credentialStore: credentialStore,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final imageToolSwitch = find.descendant(
+        of: find.ancestor(
+          of: find.text('生成角色动态配图'),
+          matching: find.byType(KeListRow),
+        ),
+        matching: find.byType(KeSwitch),
+      );
+      await tester.tap(imageToolSwitch);
+      await tester.pumpAndSettle();
+
+      final serverDropdown = find.byWidgetPredicate(
+        (widget) =>
+            widget is DropdownButtonFormField<String> &&
+            widget.decoration.labelText == 'MCP 服务器',
+      );
+      await tester.tap(serverDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Server A').last);
+      await tester.pump();
+
+      await tester.tap(serverDropdown);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.textContaining('Server B').last);
+      await tester.pump();
+
+      toolsB.complete(const [
+        McpToolView(
+          name: 'tool-b',
+          description: '',
+          inputSchemaJson: '{}',
+          suggestedArgumentsJson: '{"prompt":"{{prompt}}"}',
+        ),
+      ]);
+      await tester.pump();
+      toolsA.complete(const [
+        McpToolView(
+          name: 'tool-a',
+          description: '',
+          inputSchemaJson: '{}',
+          suggestedArgumentsJson: '{"prompt":"{{prompt}}"}',
+        ),
+      ]);
+      await tester.pumpAndSettle();
+
+      expect(find.text('tool-b'), findsOneWidget);
+      expect(find.text('tool-a'), findsNothing);
+
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(fakeCore.lastUpdatePatchJson, contains('"server_id":"server-b"'));
+      expect(fakeCore.lastUpdatePatchJson, contains('"tool_name":"tool-b"'));
     });
   });
 }

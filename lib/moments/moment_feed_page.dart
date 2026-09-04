@@ -77,11 +77,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
 
   Future<void> _loadData() async {
     setState(() => _loading = true);
-    await Future.wait([
-      _loadFeed(silent: true),
-      _loadCharacters(),
-      _checkActiveJobs(),
-    ]);
+    await Future.wait([_loadFeed(), _loadCharacters(), _checkActiveJobs()]);
     if (mounted) setState(() => _loading = false);
   }
 

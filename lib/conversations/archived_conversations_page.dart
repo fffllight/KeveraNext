@@ -84,6 +84,18 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
     }
   }
 
+  Future<void> _togglePin(ConversationSummaryView summary) async {
+    try {
+      await widget.core.setConversationPinned(
+        conversationId: summary.id,
+        pinned: !summary.isPinned,
+      );
+      await _loadSummaries();
+    } on Object catch (e) {
+      _showSnackbar('Could not update pin: $e');
+    }
+  }
+
   Future<void> _renameConversation(ConversationSummaryView summary) async {
     final newTitle = await showRenameConversationDialog(context, summary.title);
     if (newTitle == null || newTitle == summary.title || !mounted) return;
@@ -193,7 +205,7 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
           summary: summary,
           isArchivedPage: true,
           onTap: () => _openChat(summary.id),
-          onPinToggle: () {},
+          onPinToggle: () => _togglePin(summary),
           onRename: () => _renameConversation(summary),
           onArchiveToggle: () => _unarchiveConversation(summary),
           onDelete: () => _deleteConversation(summary),

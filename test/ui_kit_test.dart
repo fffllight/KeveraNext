@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -60,6 +62,7 @@ void main() {
   });
 
   testWidgets('KeSwitch toggles value correctly', (tester) async {
+    final semantics = tester.ensureSemantics();
     bool value = false;
     await tester.pumpWidget(
       MaterialApp(
@@ -78,9 +81,14 @@ void main() {
     );
 
     expect(value, isFalse);
+    final size = tester.getSize(find.byType(KeSwitch));
+    expect(size.height, greaterThanOrEqualTo(44.0));
+    final node = tester.getSemantics(find.byType(KeSwitch));
+    expect(node.getSemanticsData().flagsCollection.isToggled, Tristate.isFalse);
     await tester.tap(find.byType(KeSwitch));
     await tester.pumpAndSettle();
     expect(value, isTrue);
+    semantics.dispose();
   });
 
   testWidgets('KeSegmentedControl switches segment', (tester) async {

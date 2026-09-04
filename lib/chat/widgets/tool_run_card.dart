@@ -11,6 +11,7 @@ class ToolRunCard extends StatefulWidget {
     this.result,
     this.isLive = false,
     this.isError = false,
+    this.statusLabel,
   });
 
   final String name;
@@ -18,6 +19,7 @@ class ToolRunCard extends StatefulWidget {
   final String? result;
   final bool isLive;
   final bool isError;
+  final String? statusLabel;
 
   @override
   State<ToolRunCard> createState() => _ToolRunCardState();
@@ -95,6 +97,8 @@ class _ToolRunCardState extends State<ToolRunCard> {
                     child: Text(
                       widget.isLive
                           ? 'Using ${widget.name}…'
+                          : widget.statusLabel != null
+                          ? '${widget.statusLabel}: ${widget.name}'
                           : 'Tool: ${widget.name}',
                       style: tokens.typography.caption.copyWith(
                         color: colors.textPrimary,

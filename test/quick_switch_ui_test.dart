@@ -14,8 +14,8 @@ class FakeQuickSwitchCore implements KeveraCore {
     required this.characters,
     required this.personas,
     required this.presets,
-    required this.profiles,
-  });
+    required List<ProviderProfileView> profiles,
+  }) : profiles = List<ProviderProfileView>.from(profiles);
 
   ConversationView conversation;
   final List<CharacterView> characters;
@@ -63,6 +63,25 @@ class FakeQuickSwitchCore implements KeveraCore {
     required String apiKey,
   }) async {
     lastActivatedProfileId = id;
+    for (var index = 0; index < profiles.length; index++) {
+      final profile = profiles[index];
+      profiles[index] = ProviderProfileView(
+        id: profile.id,
+        displayName: profile.displayName,
+        kind: profile.kind,
+        baseUrl: profile.baseUrl,
+        model: profile.model,
+        allowInsecureHttp: profile.allowInsecureHttp,
+        contextWindowTokens: profile.contextWindowTokens,
+        responseReserveTokens: profile.responseReserveTokens,
+        isActive: profile.id == id,
+        position: profile.position,
+        createdAtMs: profile.createdAtMs,
+        updatedAtMs: profile.updatedAtMs,
+        reasoningEffort: profile.reasoningEffort,
+        useResponsesApi: profile.useResponsesApi,
+      );
+    }
     return const ProviderSummaryView(
       kind: ProviderKindView.openAiCompatible,
       model: 'test-model',
@@ -72,6 +91,25 @@ class FakeQuickSwitchCore implements KeveraCore {
   @override
   Future<ProviderSummaryView> useMockProvider() async {
     mockProviderUsed = true;
+    for (var index = 0; index < profiles.length; index++) {
+      final profile = profiles[index];
+      profiles[index] = ProviderProfileView(
+        id: profile.id,
+        displayName: profile.displayName,
+        kind: profile.kind,
+        baseUrl: profile.baseUrl,
+        model: profile.model,
+        allowInsecureHttp: profile.allowInsecureHttp,
+        contextWindowTokens: profile.contextWindowTokens,
+        responseReserveTokens: profile.responseReserveTokens,
+        isActive: false,
+        position: profile.position,
+        createdAtMs: profile.createdAtMs,
+        updatedAtMs: profile.updatedAtMs,
+        reasoningEffort: profile.reasoningEffort,
+        useResponsesApi: profile.useResponsesApi,
+      );
+    }
     return const ProviderSummaryView(
       kind: ProviderKindView.mock,
       model: 'mock-model',
@@ -242,6 +280,32 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(core.lastActivatedProfileId, 'prof-2');
+  });
+
+  testWidgets('Provider manager changes refresh the chat model label', (
+    tester,
+  ) async {
+    final core = FakeQuickSwitchCore(
+      conversation: testConv,
+      characters: testChars,
+      personas: testPersonas,
+      presets: testPresets,
+      profiles: testProfiles,
+    );
+
+    await tester.pumpWidget(buildChat(core));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('claude-3-7-sonnet'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Manage Provider Profiles'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('GPT-5 Mini'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.text('gpt-5-mini'), findsOneWidget);
   });
 
   testWidgets('Prompt context quick switch sheet updates character context', (

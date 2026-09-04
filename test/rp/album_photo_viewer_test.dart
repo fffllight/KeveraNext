@@ -1,4 +1,5 @@
-import 'dart:typed_data';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:kevera_next/theme/kevera_theme.dart';
 class FakeAlbumRepository implements AlbumRepository {
   final Set<String> hiddenAssets = {};
   final Map<String, bool> favoriteMap = {};
+  final Map<String, AssetView> assets = {};
 
   @override
   Future<List<AlbumBucketView>> loadBuckets({
@@ -33,10 +35,7 @@ class FakeAlbumRepository implements AlbumRepository {
   }) async => [];
 
   @override
-  Future<Uint8List> loadPhotoBytes(String assetId) async => Uint8List(0);
-
-  @override
-  Future<AssetView?> getAsset(String assetId) async => null;
+  Future<AssetView?> getAsset(String assetId) async => assets[assetId];
 
   @override
   Future<void> setHidden(String assetId, bool hidden) async {
@@ -107,6 +106,38 @@ void main() {
       expect(find.text('1 / 2'), findsOneWidget);
       expect(find.text('AI生成'), findsOneWidget);
       expect(find.text('1024 × 1024'), findsOneWidget);
+    });
+
+    testWidgets('renders directly from the managed asset path', (tester) async {
+      final tempDirectory = Directory.systemTemp.createTempSync(
+        'kevera-album-test-',
+      );
+      addTearDown(() => tempDirectory.deleteSync(recursive: true));
+      final bytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      );
+      final file = File('${tempDirectory.path}/photo.png')
+        ..writeAsBytesSync(bytes);
+      final repo = FakeAlbumRepository();
+      repo.assets['asset-1'] = AssetView(
+        id: 'asset-1',
+        mimeType: 'image/png',
+        byteSize: BigInt.from(bytes.length),
+        width: 1,
+        height: 1,
+        displayPath: file.path,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: AlbumPhotoViewer(repository: repo, photos: [photos.first]),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final image = tester.widget<Image>(find.byType(Image));
+      expect((image.image as FileImage).file.path, file.path);
     });
 
     testWidgets('navigates to original message when chat button is tapped', (

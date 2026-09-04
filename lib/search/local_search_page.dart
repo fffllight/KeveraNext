@@ -51,6 +51,7 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
 
   Future<void> _performSearch(String rawQuery) async {
     final query = rawQuery.trim();
+    final generation = ++_searchGeneration;
     if (query.isEmpty) {
       setState(() {
         _currentQuery = '';
@@ -61,7 +62,6 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
       return;
     }
 
-    final generation = ++_searchGeneration;
     setState(() {
       _currentQuery = query;
       _loading = true;

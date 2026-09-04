@@ -92,6 +92,27 @@ class FakeManagementKeveraCore implements KeveraCore {
               : s,
         )
         .toList();
+    archivedSummaries = archivedSummaries
+        .map(
+          (s) => s.id == conversationId
+              ? ConversationSummaryView(
+                  id: s.id,
+                  title: s.title,
+                  isPinned: pinned,
+                  isArchived: s.isArchived,
+                  createdAtMs: s.createdAtMs,
+                  lastActivityAtMs: s.lastActivityAtMs,
+                  characterId: s.characterId,
+                  characterName: s.characterName,
+                  personaId: s.personaId,
+                  personaName: s.personaName,
+                  promptPresetId: s.promptPresetId,
+                  promptPresetName: s.promptPresetName,
+                  lastMessagePreview: s.lastMessagePreview,
+                )
+              : s,
+        )
+        .toList();
   }
 
   @override
@@ -417,6 +438,42 @@ void main() {
       expect(find.text('No archived conversations.'), findsOneWidget);
     },
   );
+
+  testWidgets('Archived conversations support Pin and Unpin', (tester) async {
+    final core = FakeManagementKeveraCore(
+      archivedSummaries: [
+        const ConversationSummaryView(
+          id: 'c-archived',
+          title: 'Archived Chat',
+          isPinned: false,
+          isArchived: true,
+          createdAtMs: 1000,
+          lastActivityAtMs: 2000,
+          promptPresetId: 'p-1',
+          promptPresetName: 'Default',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ArchivedConversationsPage(
+          core: core,
+          credentialStore: ProviderCredentialStore(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.text('Archived Chat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pin'));
+    await tester.pumpAndSettle();
+
+    expect(core.lastPinnedId, 'c-archived');
+    expect(core.lastPinnedState, isTrue);
+    expect(find.byIcon(Icons.push_pin), findsOneWidget);
+  });
 
   testWidgets('Delete dialog confirms conversation title and invokes delete', (
     tester,

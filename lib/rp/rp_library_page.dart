@@ -228,9 +228,10 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
       return;
     }
 
+    String? tempPath;
     try {
       final tempDir = Directory.systemTemp;
-      final tempPath =
+      tempPath =
           '${tempDir.path}/export_${character.id}_${DateTime.now().millisecondsSinceEpoch}.$format';
       await widget.core.exportCharacterCard(
         id: character.id,
@@ -245,13 +246,6 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         mimeType: mimeType,
       );
 
-      try {
-        final tempFile = File(tempPath);
-        if (tempFile.existsSync()) {
-          tempFile.deleteSync();
-        }
-      } catch (_) {}
-
       if (saved && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Card exported for "${character.name}".')),
@@ -259,6 +253,17 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
       }
     } on Object catch (error) {
       _showError(error, 'Could not export character card.');
+    } finally {
+      if (tempPath != null) {
+        try {
+          final tempFile = File(tempPath);
+          if (tempFile.existsSync()) {
+            tempFile.deleteSync();
+          }
+        } on Object {
+          // The export result is authoritative; temporary cleanup is best effort.
+        }
+      }
     }
   }
 

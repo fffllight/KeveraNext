@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
@@ -34,7 +34,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
   bool _scanning = false;
   bool _includeUploads = false;
   int _loadEpoch = 0;
-  final LruCache<String, Uint8List> _coverCache = LruCache(50);
+  final LruCache<String, String> _coverPathCache = LruCache(50);
 
   @override
   void initState() {
@@ -66,15 +66,19 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
     }
   }
 
-  Future<Uint8List?> _loadCover(String coverAssetId) async {
-    final cached = _coverCache.get(coverAssetId);
+  Future<String?> _loadCoverPath(String coverAssetId) async {
+    final cached = _coverPathCache.get(coverAssetId);
     if (cached != null) {
       return cached;
     }
     try {
-      final bytes = await widget.repository.loadPhotoBytes(coverAssetId);
-      _coverCache.put(coverAssetId, bytes);
-      return bytes;
+      final asset = await widget.repository.getAsset(coverAssetId);
+      final path = asset?.displayPath;
+      if (path == null || path.isEmpty) {
+        return null;
+      }
+      _coverPathCache.put(coverAssetId, path);
+      return path;
     } catch (_) {
       return null;
     }
@@ -187,6 +191,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                       },
                       trailing: KeSwitch(
                         value: _includeUploads,
+                        semanticLabel: '包含我发送的图片',
                         onChanged: (val) {
                           setState(() => _includeUploads = val);
                           _loadBuckets();
@@ -227,15 +232,15 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                                     borderRadius: BorderRadius.circular(
                                       tokens.radii.sm,
                                     ),
-                                    child: FutureBuilder<Uint8List?>(
-                                      future: _loadCover(
+                                    child: FutureBuilder<String?>(
+                                      future: _loadCoverPath(
                                         _favoriteBucket!.coverAssetId,
                                       ),
                                       builder: (context, snapshot) {
                                         if (snapshot.hasData &&
                                             snapshot.data != null) {
-                                          return Image.memory(
-                                            snapshot.data!,
+                                          return Image.file(
+                                            File(snapshot.data!),
                                             cacheWidth: 150,
                                             fit: BoxFit.cover,
                                           );
@@ -340,15 +345,15 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                                               color:
                                                   tokens.colors.surfaceElevated,
                                             ),
-                                            FutureBuilder<Uint8List?>(
-                                              future: _loadCover(
+                                            FutureBuilder<String?>(
+                                              future: _loadCoverPath(
                                                 bucket.coverAssetId,
                                               ),
                                               builder: (context, snapshot) {
                                                 if (snapshot.hasData &&
                                                     snapshot.data != null) {
-                                                  return Image.memory(
-                                                    snapshot.data!,
+                                                  return Image.file(
+                                                    File(snapshot.data!),
                                                     cacheWidth: 300,
                                                     fit: BoxFit.cover,
                                                     errorBuilder: (_, _, _) =>
@@ -360,16 +365,25 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                                                         ),
                                                   );
                                                 }
-                                                return const Center(
-                                                  child: SizedBox(
-                                                    width: 24,
-                                                    height: 24,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                          strokeWidth: 2,
+                                                return snapshot
+                                                            .connectionState ==
+                                                        ConnectionState.done
+                                                    ? const Center(
+                                                        child: Icon(
+                                                          Icons.broken_image,
+                                                          size: 28,
                                                         ),
-                                                  ),
-                                                );
+                                                      )
+                                                    : const Center(
+                                                        child: SizedBox(
+                                                          width: 24,
+                                                          height: 24,
+                                                          child:
+                                                              CircularProgressIndicator(
+                                                                strokeWidth: 2,
+                                                              ),
+                                                        ),
+                                                      );
                                               },
                                             ),
                                           ],

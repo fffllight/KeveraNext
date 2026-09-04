@@ -183,6 +183,60 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets('Layout updates preserve unsaved preset field drafts', (
+    tester,
+  ) async {
+    final preset = PromptPresetView(
+      id: 'preset-1',
+      name: 'Saved name',
+      systemPrompt: 'System',
+      scenario: 'Scenario',
+      exampleDialogue: const [],
+      customModules: const [],
+      layout: const [
+        PromptLayoutEntryView(
+          entryKind: LayoutEntryKindView.anchor,
+          entryId: 'system',
+          position: 0,
+          enabled: true,
+        ),
+        PromptLayoutEntryView(
+          entryKind: LayoutEntryKindView.anchor,
+          entryId: 'scenario',
+          position: 1,
+          enabled: true,
+        ),
+        PromptLayoutEntryView(
+          entryKind: LayoutEntryKindView.anchor,
+          entryId: 'chat_history',
+          position: 2,
+          enabled: true,
+        ),
+      ],
+      isDefault: false,
+      createdAtMs: 0,
+      updatedAtMs: 0,
+    );
+    final core = _MockEditorCore(preset: preset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PromptPresetEditorPage(core: core, presetId: 'preset-1'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final nameField = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.labelText == 'Preset name',
+    );
+    await tester.enterText(nameField, 'Unsaved name');
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Unsaved name'), findsOneWidget);
+  });
 }
 
 class _MockEditorCore implements KeveraCore {
@@ -198,6 +252,14 @@ class _MockEditorCore implements KeveraCore {
   Future<PromptPresetView> updatePromptPreset({
     required String id,
     required PromptPresetInput input,
+  }) async => preset;
+
+  @override
+  Future<PromptPresetView> toggleLayoutEntry({
+    required String presetId,
+    required LayoutEntryKindView entryKind,
+    required String entryId,
+    required bool enabled,
   }) async => preset;
 
   @override

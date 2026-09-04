@@ -30,6 +30,7 @@ class CharacterAvatar extends StatefulWidget {
 
 class _CharacterAvatarState extends State<CharacterAvatar> {
   String? _resolvedPath;
+  int _resolutionEpoch = 0;
 
   @override
   void initState() {
@@ -46,9 +47,10 @@ class _CharacterAvatarState extends State<CharacterAvatar> {
   }
 
   void _resolvePath() {
+    final epoch = ++_resolutionEpoch;
     final assetId = widget.assetId;
+    _resolvedPath = null;
     if (assetId == null || assetId.isEmpty) {
-      _resolvedPath = null;
       return;
     }
 
@@ -65,7 +67,11 @@ class _CharacterAvatarState extends State<CharacterAvatar> {
     core
         .getAsset(id: assetId)
         .then((asset) {
-          if (asset != null && asset.displayPath.isNotEmpty && mounted) {
+          if (asset != null &&
+              asset.displayPath.isNotEmpty &&
+              mounted &&
+              epoch == _resolutionEpoch &&
+              widget.assetId == assetId) {
             final file = File(asset.displayPath);
             if (file.existsSync()) {
               CharacterAvatar._pathCache[assetId] = asset.displayPath;

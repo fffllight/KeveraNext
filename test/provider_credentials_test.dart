@@ -5,7 +5,9 @@ import 'package:kevera_next/src/rust/api/core.dart';
 
 class FakeMigrationCore implements KeveraCore {
   final List<ProviderProfileInput> createdProfiles = [];
+  final List<ProviderProfileView> profiles = [];
   final List<String> activatedIds = [];
+  Object? nextActivationError;
   int _idSeq = 1;
 
   @override
@@ -14,7 +16,7 @@ class FakeMigrationCore implements KeveraCore {
   }) async {
     createdProfiles.add(input);
     final id = 'prof-${_idSeq++}';
-    return ProviderProfileView(
+    final profile = ProviderProfileView(
       id: id,
       displayName: input.displayName,
       kind: input.kind,
@@ -29,7 +31,12 @@ class FakeMigrationCore implements KeveraCore {
       updatedAtMs: 0,
       useResponsesApi: false,
     );
+    profiles.add(profile);
+    return profile;
   }
+
+  @override
+  Future<List<ProviderProfileView>> listProviderProfiles() async => profiles;
 
   @override
   Future<ProviderSummaryView> activateProviderProfile({
@@ -37,6 +44,11 @@ class FakeMigrationCore implements KeveraCore {
     required String apiKey,
   }) async {
     activatedIds.add(id);
+    final error = nextActivationError;
+    nextActivationError = null;
+    if (error != null) {
+      throw error;
+    }
     return const ProviderSummaryView(
       kind: ProviderKindView.openAiCompatible,
       model: 'test-model',
@@ -105,4 +117,34 @@ void main() {
     await store.migrateLegacyCredentialsIfPresent(core);
     expect(core.createdProfiles.length, 2);
   });
+
+  test(
+    'resumes a failed migration without creating duplicate profiles',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'selected_provider_kind': 'openai_compatible',
+        'openai_compatible_base_url': 'https://api.openai.com/v1',
+        'openai_compatible_api_key': 'sk-legacy-openai',
+        'openai_compatible_model': 'gpt-4o',
+        'gemini_api_key': 'sk-legacy-gemini',
+        'gemini_model': 'gemini-1.5-flash',
+      });
+
+      final store = ProviderProfileCredentialStore();
+      final core = FakeMigrationCore()
+        ..nextActivationError = StateError('activation interrupted');
+
+      await expectLater(
+        store.migrateLegacyCredentialsIfPresent(core),
+        throwsStateError,
+      );
+      expect(core.createdProfiles, hasLength(2));
+
+      await store.migrateLegacyCredentialsIfPresent(core);
+
+      expect(core.createdProfiles, hasLength(2));
+      expect(await store.readApiKey('prof-1'), 'sk-legacy-openai');
+      expect(await store.readApiKey('prof-2'), 'sk-legacy-gemini');
+    },
+  );
 }

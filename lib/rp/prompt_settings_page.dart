@@ -157,20 +157,27 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
     }
   }
 
-  void _replacePreset(PromptPresetView preset) {
-    for (final example in _examples) {
-      example.dispose();
+  void _replacePreset(
+    PromptPresetView preset, {
+    bool preserveFieldDrafts = false,
+  }) {
+    if (!preserveFieldDrafts) {
+      for (final example in _examples) {
+        example.dispose();
+      }
     }
     setState(() {
-      _name.text = preset.name;
-      _systemPrompt.text = preset.systemPrompt;
-      _scenario.text = preset.scenario;
-      _examples = preset.exampleDialogue
-          .map(
-            (turn) =>
-                _ExampleDialogueDraft(role: turn.role, content: turn.content),
-          )
-          .toList();
+      if (!preserveFieldDrafts) {
+        _name.text = preset.name;
+        _systemPrompt.text = preset.systemPrompt;
+        _scenario.text = preset.scenario;
+        _examples = preset.exampleDialogue
+            .map(
+              (turn) =>
+                  _ExampleDialogueDraft(role: turn.role, content: turn.content),
+            )
+            .toList();
+      }
       _customModules = preset.customModules;
       _layout = preset.layout;
       _isDefault = preset.isDefault;
@@ -251,7 +258,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         orderedEntries: reordered,
       );
       if (mounted) {
-        _replacePreset(preset);
+        _replacePreset(preset, preserveFieldDrafts: true);
       }
     } on Object catch (error) {
       if (mounted) {
@@ -273,7 +280,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         enabled: enabled,
       );
       if (mounted) {
-        _replacePreset(preset);
+        _replacePreset(preset, preserveFieldDrafts: true);
       }
     } on Object catch (error) {
       _showError(error, 'Could not toggle layout entry.');
@@ -299,7 +306,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         triggers: edit.triggers,
       );
       if (mounted) {
-        _replacePreset(preset);
+        _replacePreset(preset, preserveFieldDrafts: true);
       }
     } on Object catch (error) {
       _showError(error, 'Could not add custom prompt.');
@@ -327,7 +334,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         triggers: edit.triggers,
       );
       if (mounted) {
-        _replacePreset(preset);
+        _replacePreset(preset, preserveFieldDrafts: true);
       }
     } on Object catch (error) {
       _showError(error, 'Could not update custom prompt.');
@@ -361,7 +368,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         moduleId: module.id,
       );
       if (mounted) {
-        _replacePreset(preset);
+        _replacePreset(preset, preserveFieldDrafts: true);
       }
     } on Object catch (error) {
       _showError(error, 'Could not delete custom prompt.');

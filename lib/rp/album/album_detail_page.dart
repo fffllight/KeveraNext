@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
@@ -33,7 +33,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   bool _loading = true;
   bool _includeUploads = false;
   int _loadEpoch = 0;
-  final LruCache<String, Uint8List> _thumbCache = LruCache(100);
+  final LruCache<String, String> _thumbnailPathCache = LruCache(100);
 
   @override
   void initState() {
@@ -66,15 +66,19 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     }
   }
 
-  Future<Uint8List?> _loadThumbnail(String assetId) async {
-    final cached = _thumbCache.get(assetId);
+  Future<String?> _loadThumbnailPath(String assetId) async {
+    final cached = _thumbnailPathCache.get(assetId);
     if (cached != null) {
       return cached;
     }
     try {
-      final bytes = await widget.repository.loadPhotoBytes(assetId);
-      _thumbCache.put(assetId, bytes);
-      return bytes;
+      final asset = await widget.repository.getAsset(assetId);
+      final path = asset?.displayPath;
+      if (path == null || path.isEmpty) {
+        return null;
+      }
+      _thumbnailPathCache.put(assetId, path);
+      return path;
     } catch (_) {
       return null;
     }
@@ -267,12 +271,12 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                       fit: StackFit.expand,
                       children: [
                         Container(color: tokens.colors.surfaceElevated),
-                        FutureBuilder<Uint8List?>(
-                          future: _loadThumbnail(photo.assetId),
+                        FutureBuilder<String?>(
+                          future: _loadThumbnailPath(photo.assetId),
                           builder: (context, snapshot) {
                             if (snapshot.hasData && snapshot.data != null) {
-                              return Image.memory(
-                                snapshot.data!,
+                              return Image.file(
+                                File(snapshot.data!),
                                 cacheWidth: 300,
                                 fit: BoxFit.cover,
                                 errorBuilder: (_, _, _) => const Center(
@@ -280,15 +284,20 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                                 ),
                               );
                             }
-                            return const Center(
-                              child: SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            );
+                            return snapshot.connectionState ==
+                                    ConnectionState.done
+                                ? const Center(
+                                    child: Icon(Icons.broken_image, size: 24),
+                                  )
+                                : const Center(
+                                    child: SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                  );
                           },
                         ),
                         if (photo.isFavorite)

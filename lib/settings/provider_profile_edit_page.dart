@@ -38,6 +38,8 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
   String? _testResultBanner;
   bool? _testResultSuccess;
   bool _loadingInitialKey = true;
+  String? _initialKeyError;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -67,16 +69,29 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
   }
 
   Future<void> _loadExistingKey() async {
-    if (widget.profile != null) {
-      final key = await widget.credentialStore.readApiKey(widget.profile!.id);
-      if (mounted && key != null) {
-        _apiKeyController.text = key;
-      }
-    }
     if (mounted) {
       setState(() {
-        _loadingInitialKey = false;
+        _loadingInitialKey = true;
+        _initialKeyError = null;
       });
+    }
+    try {
+      if (widget.profile != null) {
+        final key = await widget.credentialStore.readApiKey(widget.profile!.id);
+        if (mounted && key != null) {
+          _apiKeyController.text = key;
+        }
+      }
+    } on Object {
+      if (mounted) {
+        _initialKeyError = 'Could not load the saved API key.';
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loadingInitialKey = false;
+        });
+      }
     }
   }
 
@@ -105,6 +120,20 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
       reasoningEffort: _reasoningEffort,
       useResponsesApi:
           _kind == ProviderKindView.openAiCompatible && _useResponsesApi,
+    );
+  }
+
+  ProviderProfileInput _inputFromProfile(ProviderProfileView profile) {
+    return ProviderProfileInput(
+      displayName: profile.displayName,
+      kind: profile.kind,
+      baseUrl: profile.baseUrl,
+      model: profile.model,
+      allowInsecureHttp: profile.allowInsecureHttp,
+      contextWindowTokens: profile.contextWindowTokens,
+      responseReserveTokens: profile.responseReserveTokens,
+      reasoningEffort: profile.reasoningEffort,
+      useResponsesApi: profile.useResponsesApi,
     );
   }
 
@@ -158,6 +187,9 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
   }
 
   Future<void> _save() async {
+    if (_saving) {
+      return;
+    }
     final displayName = _displayNameController.text.trim();
     final model = _modelController.text.trim();
     final baseUrl = _baseUrlController.text.trim();
@@ -185,28 +217,102 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
     }
 
     final input = _buildInput();
+    setState(() => _saving = true);
 
     try {
       if (widget.profile == null) {
-        final created = await widget.core.createProviderProfile(input: input);
-        await widget.credentialStore.writeApiKey(created.id, apiKey);
-        if (_saveAndActivate) {
-          await widget.core.activateProviderProfile(
-            id: created.id,
-            apiKey: apiKey,
-          );
+        ProviderProfileView? created;
+        try {
+          created = await widget.core.createProviderProfile(input: input);
+          await widget.credentialStore.writeApiKey(created.id, apiKey);
+          if (_saveAndActivate) {
+            await widget.core.activateProviderProfile(
+              id: created.id,
+              apiKey: apiKey,
+            );
+          }
+        } on Object catch (error) {
+          Object? rollbackError;
+          if (created != null) {
+            try {
+              await widget.credentialStore.deleteApiKey(created.id);
+            } on Object catch (cleanupError) {
+              rollbackError = cleanupError;
+            }
+            try {
+              await widget.core.deleteProviderProfile(id: created.id);
+            } on Object catch (cleanupError) {
+              rollbackError ??= cleanupError;
+            }
+          }
+          if (rollbackError != null) {
+            throw Exception(
+              'Profile save failed and cleanup could not complete: '
+              '$error; $rollbackError',
+            );
+          }
+          rethrow;
         }
       } else {
-        final updated = await widget.core.updateProviderProfile(
-          id: widget.profile!.id,
-          input: input,
+        final previous = widget.profile!;
+        final previousApiKey = await widget.credentialStore.readApiKey(
+          previous.id,
         );
-        await widget.credentialStore.writeApiKey(updated.id, apiKey);
-        if (widget.profile!.isActive) {
-          await widget.core.activateProviderProfile(
-            id: updated.id,
-            apiKey: apiKey,
+        var keyMayHaveChanged = false;
+        var profileMayHaveChanged = false;
+        try {
+          keyMayHaveChanged = true;
+          await widget.credentialStore.writeApiKey(previous.id, apiKey);
+          profileMayHaveChanged = true;
+          await widget.core.updateProviderProfile(
+            id: previous.id,
+            input: input,
           );
+          if (previous.isActive) {
+            await widget.core.activateProviderProfile(
+              id: previous.id,
+              apiKey: apiKey,
+            );
+          }
+        } on Object catch (error) {
+          Object? rollbackError;
+          if (profileMayHaveChanged) {
+            try {
+              await widget.core.updateProviderProfile(
+                id: previous.id,
+                input: _inputFromProfile(previous),
+              );
+            } on Object catch (restoreError) {
+              rollbackError = restoreError;
+            }
+          }
+          if (keyMayHaveChanged) {
+            try {
+              await widget.credentialStore.writeApiKey(
+                previous.id,
+                previousApiKey ?? '',
+              );
+            } on Object catch (restoreError) {
+              rollbackError ??= restoreError;
+            }
+          }
+          if (profileMayHaveChanged && previous.isActive) {
+            try {
+              await widget.core.activateProviderProfile(
+                id: previous.id,
+                apiKey: previousApiKey ?? '',
+              );
+            } on Object catch (restoreError) {
+              rollbackError ??= restoreError;
+            }
+          }
+          if (rollbackError != null) {
+            throw Exception(
+              'Profile save failed and rollback could not complete: '
+              '$error; $rollbackError',
+            );
+          }
+          rethrow;
         }
       }
       if (mounted) {
@@ -217,6 +323,10 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Failed to save profile: $e')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
       }
     }
   }
@@ -232,13 +342,33 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
         body: const Center(child: CircularProgressIndicator()),
       );
     }
+    if (_initialKeyError != null) {
+      return Scaffold(
+        appBar: KeAppBar(title: isEditing ? 'Edit Profile' : 'New Profile'),
+        body: KeEmptyState(
+          icon: Icons.lock_outline,
+          title: 'Could not load credentials',
+          message: _initialKeyError,
+          action: KeButton(
+            label: 'Retry',
+            role: KeButtonRole.secondary,
+            onPressed: _loadExistingKey,
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
         title: isEditing ? 'Edit Profile' : 'New Profile',
         actions: [
-          KeButton(label: 'Save', role: KeButtonRole.primary, onPressed: _save),
+          KeButton(
+            label: _saving ? 'Saving…' : 'Save',
+            role: KeButtonRole.primary,
+            isLoading: _saving,
+            onPressed: _saving ? null : _save,
+          ),
           const SizedBox(width: 8),
         ],
       ),

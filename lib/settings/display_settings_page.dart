@@ -62,7 +62,11 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
       leading: leading,
       title: title,
       subtitle: subtitle,
-      trailing: KeSwitch(value: value, onChanged: onChanged),
+      trailing: KeSwitch(
+        value: value,
+        semanticLabel: title,
+        onChanged: onChanged,
+      ),
     );
   }
 

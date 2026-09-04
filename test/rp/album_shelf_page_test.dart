@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,9 +39,6 @@ class FakeAlbumRepository implements AlbumRepository {
   Future<List<AlbumPhotoView>> loadFavoritePhotos({
     bool includeUploads = false,
   }) async => favoritePhotos;
-
-  @override
-  Future<Uint8List> loadPhotoBytes(String assetId) async => Uint8List(0);
 
   @override
   Future<AssetView?> getAsset(String assetId) async => null;
@@ -95,9 +91,6 @@ class ControllableAlbumRepository implements AlbumRepository {
   Future<List<AlbumPhotoView>> loadFavoritePhotos({
     bool includeUploads = false,
   }) async => [];
-
-  @override
-  Future<Uint8List> loadPhotoBytes(String assetId) async => Uint8List(0);
 
   @override
   Future<AssetView?> getAsset(String assetId) async => null;

@@ -74,6 +74,26 @@ class ProviderProfileCredentialStore {
     return (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
   }
 
+  ProviderProfileView? _findMigratedProfile(
+    List<ProviderProfileView> profiles,
+    ProviderProfileInput input,
+  ) {
+    for (final profile in profiles) {
+      if (profile.displayName == input.displayName &&
+          profile.kind == input.kind &&
+          profile.baseUrl == input.baseUrl &&
+          profile.model == input.model &&
+          profile.allowInsecureHttp == input.allowInsecureHttp &&
+          profile.contextWindowTokens == input.contextWindowTokens &&
+          profile.responseReserveTokens == input.responseReserveTokens &&
+          profile.reasoningEffort == input.reasoningEffort &&
+          profile.useResponsesApi == input.useResponsesApi) {
+        return profile;
+      }
+    }
+    return null;
+  }
+
   Future<void> migrateLegacyCredentialsIfPresent(KeveraCore core) async {
     final migrationDone = await _storage.read(key: _migrationDoneKey);
     if (migrationDone == 'true') {
@@ -81,6 +101,7 @@ class ProviderProfileCredentialStore {
     }
 
     final all = await _storage.readAll();
+    final profiles = [...await core.listProviderProfiles()];
 
     final openAiKey = all[_legacyOpenAiApiKeyKey]?.trim();
     final openAiUrl = all[_legacyOpenAiBaseUrlKey]?.trim();
@@ -121,7 +142,12 @@ class ProviderProfileCredentialStore {
             : null,
         useResponsesApi: false,
       );
-      final view = await core.createProviderProfile(input: input);
+      final view =
+          _findMigratedProfile(profiles, input) ??
+          await core.createProviderProfile(input: input);
+      if (!profiles.any((profile) => profile.id == view.id)) {
+        profiles.add(view);
+      }
       openAiProfileId = view.id;
       await writeApiKey(view.id, openAiKey);
     }
@@ -144,7 +170,12 @@ class ProviderProfileCredentialStore {
             : null,
         useResponsesApi: false,
       );
-      final view = await core.createProviderProfile(input: input);
+      final view =
+          _findMigratedProfile(profiles, input) ??
+          await core.createProviderProfile(input: input);
+      if (!profiles.any((profile) => profile.id == view.id)) {
+        profiles.add(view);
+      }
       geminiProfileId = view.id;
       await writeApiKey(view.id, geminiKey);
     }

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:kevera_next/conversations/format_time.dart';
@@ -31,7 +33,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
   late final PageController _pageController;
   late int _currentIndex;
   late List<AlbumPhotoView> _photos;
-  final LruCache<String, Uint8List> _bytesCache = LruCache(10);
+  final LruCache<String, String> _pathCache = LruCache(10);
 
   @override
   void initState() {
@@ -53,28 +55,28 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
 
   void _preloadCurrent() {
     if (_photos.isEmpty) return;
-    _loadBytes(_photos[_currentIndex].assetId);
+    _loadPath(_photos[_currentIndex].assetId);
     if (_currentIndex + 1 < _photos.length) {
-      _loadBytes(_photos[_currentIndex + 1].assetId);
+      _loadPath(_photos[_currentIndex + 1].assetId);
     }
     if (_currentIndex - 1 >= 0) {
-      _loadBytes(_photos[_currentIndex - 1].assetId);
+      _loadPath(_photos[_currentIndex - 1].assetId);
     }
   }
 
-  Future<Uint8List?> _loadBytes(String assetId) async {
-    final cached = _bytesCache.get(assetId);
+  Future<String?> _loadPath(String assetId) async {
+    final cached = _pathCache.get(assetId);
     if (cached != null) {
       return cached;
     }
     try {
-      final bytes = await widget.repository.loadPhotoBytes(assetId);
-      if (mounted) {
-        setState(() {
-          _bytesCache.put(assetId, bytes);
-        });
+      final asset = await widget.repository.getAsset(assetId);
+      final path = asset?.displayPath;
+      if (path == null || path.isEmpty) {
+        return null;
       }
-      return bytes;
+      _pathCache.put(assetId, path);
+      return path;
     } catch (_) {
       return null;
     }
@@ -283,21 +285,31 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
             },
             itemBuilder: (context, index) {
               final photo = _photos[index];
-              final bytes = _bytesCache.get(photo.assetId);
-              if (bytes == null) {
-                return FutureBuilder<Uint8List?>(
-                  future: _loadBytes(photo.assetId),
+              final path = _pathCache.get(photo.assetId);
+              if (path == null) {
+                return FutureBuilder<String?>(
+                  future: _loadPath(photo.assetId),
                   builder: (context, snapshot) {
                     if (snapshot.hasData && snapshot.data != null) {
                       return _buildImage(snapshot.data!);
                     }
-                    return const Center(
-                      child: CircularProgressIndicator(color: Colors.white70),
-                    );
+                    return snapshot.connectionState == ConnectionState.done
+                        ? const Center(
+                            child: Icon(
+                              Icons.broken_image,
+                              color: Colors.white54,
+                              size: 48,
+                            ),
+                          )
+                        : const Center(
+                            child: CircularProgressIndicator(
+                              color: Colors.white70,
+                            ),
+                          );
                   },
                 );
               }
-              return _buildImage(bytes);
+              return _buildImage(path);
             },
           ),
           Positioned(
@@ -348,13 +360,13 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
     );
   }
 
-  Widget _buildImage(Uint8List bytes) {
+  Widget _buildImage(String path) {
     return InteractiveViewer(
       minScale: 0.8,
       maxScale: 4.0,
       child: Center(
-        child: Image.memory(
-          bytes,
+        child: Image.file(
+          File(path),
           fit: BoxFit.contain,
           errorBuilder: (_, _, _) => const Center(
             child: Icon(Icons.broken_image, color: Colors.white54, size: 48),

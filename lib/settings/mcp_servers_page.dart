@@ -350,6 +350,7 @@ class _McpServersPageState extends State<McpServersPage> {
                                   ),
                               KeSwitch(
                                 value: s.enabled,
+                                semanticLabel: '${s.displayName} enabled',
                                 onChanged: (val) => _toggleEnabled(s),
                               ),
                               PopupMenuButton<String>(

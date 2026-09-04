@@ -171,6 +171,37 @@ void main() {
     },
   );
 
+  testWidgets('Persisted tool calls and results remain visible', (
+    tester,
+  ) async {
+    const message = MessageView(
+      id: 'msg-tool',
+      conversationId: 'conv-1',
+      role: MessageRoleView.assistant,
+      status: MessageStatusView.complete,
+      parts: [
+        MessagePartView(
+          kind: MessagePartKindView.toolCall,
+          name: 'execute_command',
+        ),
+        MessagePartView(
+          kind: MessagePartKindView.toolResult,
+          name: 'execute_command',
+        ),
+      ],
+      createdAtMs: 0,
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: MessageBubbleForTesting(message: message)),
+      ),
+    );
+
+    expect(find.text('Tool requested: execute_command'), findsOneWidget);
+    expect(find.text('Tool completed: execute_command'), findsOneWidget);
+  });
+
   testWidgets('Actions are disabled when actionsEnabled is false', (
     tester,
   ) async {
@@ -681,9 +712,7 @@ void main() {
           assistantMessageId: 'asst-1',
         ),
       );
-      await tester.pump();
-
-      // Now emit Stream error
+      // Emit the error before the next frame flushes the Started event.
       controller.addError(
         const CoreError(
           kind: CoreErrorKind.storage,
@@ -710,6 +739,96 @@ void main() {
       GenerationPlatformBridge.instance.resetForTesting();
     },
   );
+
+  testWidgets(
+    'Pre-start edit regeneration error restores editing context and attachments',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final controller = StreamController<GenerationEvent>();
+      final core = FakeKeveraCore(
+        conversations: [
+          const ConversationView(
+            id: 'conv-1',
+            title: 'Chat 1',
+            isPinned: false,
+            isArchived: false,
+            createdAtMs: 0,
+            updatedAtMs: 0,
+            lastActivityAtMs: 0,
+            promptPresetId: 'preset-1',
+          ),
+        ],
+        messages: [
+          const MessageView(
+            id: 'msg-u1',
+            conversationId: 'conv-1',
+            role: MessageRoleView.user,
+            status: MessageStatusView.complete,
+            parts: [
+              MessagePartView(
+                kind: MessagePartKindView.text,
+                text: 'Initial draft',
+              ),
+              MessagePartView(
+                kind: MessagePartKindView.image,
+                assetId: 'asset-1',
+                reference: '/missing/test-image.png',
+              ),
+            ],
+            createdAtMs: 0,
+          ),
+        ],
+        onEditUserMessageAndRegenerate: (
+          convId,
+          messageId,
+          text,
+          retainedIds,
+          newPaths,
+        ) => controller.stream,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatPage(
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final bubbleFinder = find.byType(AnimatedContainer).first;
+      await tester.tapAt(tester.getTopLeft(bubbleFinder) + const Offset(8, 8));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Message actions').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit message'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Modified draft');
+      await tester.tap(find.byTooltip('Save & Regenerate'));
+      await tester.pump();
+
+      controller.addError(
+        const CoreError(
+          kind: CoreErrorKind.storage,
+          userMessage: 'Generation did not start',
+          debugContext: 'pre-start failure',
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Generation did not start'), findsOneWidget);
+      expect(find.text('Editing message'), findsOneWidget);
+      expect(find.text('Modified draft'), findsOneWidget);
+
+      await tester.tap(find.text('Save only'));
+      await tester.pumpAndSettle();
+      expect(core.lastRetainedAssetIds, ['asset-1']);
+
+      await controller.close();
+    },
+  );
 }
 
 class FakeKeveraCore implements KeveraCore {
@@ -725,6 +844,7 @@ class FakeKeveraCore implements KeveraCore {
     this.onEditUserMessage,
     this.onDeleteMessageAndSubsequent,
     this.onSendMessage,
+    this.onEditUserMessageAndRegenerate,
   });
 
   final List<ConversationView> conversations;
@@ -746,6 +866,15 @@ class FakeKeveraCore implements KeveraCore {
     List<String> imagePaths,
   )?
   onSendMessage;
+  final Stream<GenerationEvent> Function(
+    String conversationId,
+    String userMessageId,
+    String text,
+    List<String> retainedAssetIds,
+    List<String> newImagePaths,
+  )?
+  onEditUserMessageAndRegenerate;
+  List<String>? lastRetainedAssetIds;
 
   @override
   Future<List<ConversationView>> listConversations() async => conversations;
@@ -792,9 +921,28 @@ class FakeKeveraCore implements KeveraCore {
     required List<String> retainedAssetIds,
     required List<String> newImagePaths,
   }) async {
+    lastRetainedAssetIds = retainedAssetIds;
     if (onEditUserMessage != null) {
       await onEditUserMessage!(conversationId, userMessageId, text);
     }
+  }
+
+  @override
+  Stream<GenerationEvent> editUserMessageAndRegenerate({
+    required String conversationId,
+    required String userMessageId,
+    required String text,
+    required List<String> retainedAssetIds,
+    required List<String> newImagePaths,
+  }) {
+    return onEditUserMessageAndRegenerate?.call(
+          conversationId,
+          userMessageId,
+          text,
+          retainedAssetIds,
+          newImagePaths,
+        ) ??
+        const Stream.empty();
   }
 
   @override

@@ -45,6 +45,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
   List<McpToolView> _mcpTools = [];
   String? _selectedMcpServerId;
   String? _selectedMcpToolName;
+  int _imageToolsEpoch = 0;
 
   int _concurrency = 2;
   bool _autoReply = true;
@@ -157,11 +158,17 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
     String? preserveToolName,
     bool notify = true,
   }) async {
+    final epoch = ++_imageToolsEpoch;
     if (notify && mounted) setState(() => _loadingImageTools = true);
     try {
       final tools = await widget.repository.core.listMcpServerTools(
         id: serverId,
       );
+      if (!mounted ||
+          epoch != _imageToolsEpoch ||
+          _selectedMcpServerId != serverId) {
+        return;
+      }
       _mcpTools = tools;
       final wanted = preserveToolName ?? _selectedMcpToolName;
       _selectedMcpToolName = tools.any((tool) => tool.name == wanted)
@@ -174,8 +181,18 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
         _imageArgumentsController.text = const JsonEncoder.withIndent('  ')
             .convert(jsonDecode(selected.suggestedArgumentsJson));
       }
+    } on Object catch (error) {
+      if (!notify) {
+        rethrow;
+      }
+      if (mounted && epoch == _imageToolsEpoch) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('加载 MCP 工具失败: $error')));
+      }
     } finally {
-      if (notify && mounted) setState(() => _loadingImageTools = false);
+      if (notify && mounted && epoch == _imageToolsEpoch) {
+        setState(() => _loadingImageTools = false);
+      }
     }
   }
 
@@ -335,6 +352,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                       subtitle: '下拉朋友圈刷新时弹出快速发帖',
                       trailing: KeSwitch(
                         value: _pullToPost,
+                        semanticLabel: '下拉触发发帖',
                         onChanged: (val) => setState(() => _pullToPost = val),
                       ),
                     ),
@@ -349,6 +367,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                       subtitle: '角色发帖文本完成后调用指定 MCP 工具；配图失败不影响动态发布',
                       trailing: KeSwitch(
                         value: _useImageTool,
+                        semanticLabel: '生成角色动态配图',
                         onChanged: (value) {
                           setState(() => _useImageTool = value);
                         },
@@ -508,6 +527,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                       subtitle: '收到你的评论时角色自动排期回复',
                       trailing: KeSwitch(
                         value: _autoReply,
+                        semanticLabel: '自动回复互动',
                         onChanged: (val) => setState(() => _autoReply = val),
                       ),
                     ),
@@ -516,6 +536,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                       subtitle: '观众评论随机错峰(4~16分钟)，模拟真实社交',
                       trailing: KeSwitch(
                         value: _staggerEnabled,
+                        semanticLabel: '真实时间错峰',
                         onChanged: (val) =>
                             setState(() => _staggerEnabled = val),
                       ),
@@ -611,6 +632,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                       subtitle: '开启后不复用对话主模型，独立选择已配置的供应商模型',
                       trailing: KeSwitch(
                         value: _useCustomPreset,
+                        semanticLabel: '使用独立模型配置',
                         onChanged: (val) {
                           setState(() {
                             _useCustomPreset = val;

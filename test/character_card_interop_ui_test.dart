@@ -9,11 +9,15 @@ import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 
 class FakeInteropBridge extends DocumentPlatformBridge {
-  FakeInteropBridge({this.openDocumentResult, this.saveDocumentResult = true})
-    : super();
+  FakeInteropBridge({
+    this.openDocumentResult,
+    this.saveDocumentResult = true,
+    this.saveError,
+  }) : super();
 
   String? openDocumentResult;
   bool saveDocumentResult;
+  Object? saveError;
   final List<String> deletedPaths = [];
   String? lastSavedSourcePath;
   String? lastSavedSuggestedName;
@@ -32,6 +36,9 @@ class FakeInteropBridge extends DocumentPlatformBridge {
     lastSavedSourcePath = sourcePath;
     lastSavedSuggestedName = suggestedName;
     lastSavedMimeType = mimeType;
+    if (saveError != null) {
+      throw saveError!;
+    }
     return saveDocumentResult;
   }
 
@@ -205,7 +212,45 @@ void main() {
       expect(core.lastExportFormat, 'png');
       expect(bridge.lastSavedSuggestedName, 'Sera.png');
       expect(bridge.lastSavedMimeType, 'image/png');
+      expect(File(core.lastExportDestPath!).existsSync(), isFalse);
       expect(find.text('Card exported for "Sera".'), findsOneWidget);
+    });
+
+    testWidgets('Export failure still removes the temporary card file', (
+      tester,
+    ) async {
+      final char = CharacterView(
+        id: 'char-1',
+        name: 'Sera',
+        definition: 'Royal guard',
+        alternateGreetings: const [],
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      );
+      final core = FakeInteropCore(characters: [char]);
+      final bridge = FakeInteropBridge(
+        saveError: StateError('document provider failed'),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RpLibraryPage(core: core, documentBridge: bridge),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('character_popup_char-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export card'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('JSON (.json)'));
+      await tester.pumpAndSettle();
+
+      expect(core.lastExportDestPath, isNotNull);
+      expect(File(core.lastExportDestPath!).existsSync(), isFalse);
+      expect(
+        find.textContaining('Could not export character card'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('Import failure displays error SnackBar and cleans up', (
