@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/conversations/conversation_row.dart';
+import 'package:kevera_next/rp/album/album_detail_page.dart';
 import 'package:kevera_next/rp/character_home_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
 
 class _FakeHomeCore implements KeveraCore {
   _FakeHomeCore({
@@ -16,6 +18,16 @@ class _FakeHomeCore implements KeveraCore {
   List<ConversationSummaryView> summaries;
   String? lastCreatedTitle;
   String? lastCreatedCharId;
+  String? lastAlbumPhotoCharId;
+
+  @override
+  Future<List<AlbumPhotoView>> albumPhotos({
+    String? characterId,
+    required bool includeUploads,
+  }) async {
+    lastAlbumPhotoCharId = characterId;
+    return [];
+  }
 
   @override
   Future<CharacterView?> getCharacter({required String id}) async {
@@ -191,6 +203,77 @@ void main() {
 
         expect(core.lastCreatedCharId, equals('char-102'));
         expect(core.lastCreatedTitle, equals('Marcus'));
+      },
+    );
+
+    testWidgets('Character Home has exactly one Edit Character affordance', (
+      tester,
+    ) async {
+      final char = CharacterView(
+        id: 'char-101',
+        name: 'Elena the Sorceress',
+        definition: 'A master of elemental magic.',
+        createdAtMs: 100,
+        updatedAtMs: 200,
+        alternateGreetings: const [],
+      );
+      final core = _FakeHomeCore(character: char);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: CharacterHomePage(
+            character: char,
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Exactly one Edit Character text and one edit icon exist (the bottom secondary action)
+      expect(find.text('Edit Character'), findsOneWidget);
+      expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+
+      // KeAppBar contains character title, but no edit icon action
+      final appBar = find.byType(KeAppBar);
+      expect(
+        find.descendant(of: appBar, matching: find.byIcon(Icons.edit_outlined)),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+      'Gallery button navigates directly to current character album detail',
+      (tester) async {
+        final char = CharacterView(
+          id: 'char-101',
+          name: 'Elena the Sorceress',
+          definition: 'A master of elemental magic.',
+          createdAtMs: 100,
+          updatedAtMs: 200,
+          alternateGreetings: const [],
+        );
+        final core = _FakeHomeCore(character: char);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: CharacterHomePage(
+              character: char,
+              core: core,
+              credentialStore: ProviderCredentialStore(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Gallery'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlbumDetailPage), findsOneWidget);
+        expect(find.text('Elena the Sorceress'), findsWidgets);
+        expect(core.lastAlbumPhotoCharId, equals('char-101'));
       },
     );
   });

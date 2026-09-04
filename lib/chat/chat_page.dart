@@ -15,9 +15,7 @@ import 'package:kevera_next/chat/widgets/prompt_context_quick_switch_sheet.dart'
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/rp/conversation_profile_dialog.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
-import 'package:kevera_next/settings/mcp_servers_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
-import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -920,32 +918,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _showProviderSettings() async {
-    if (_generating) {
-      return;
-    }
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ProviderProfilesPage(
-          core: widget.core,
-          credentialStore: widget.credentialStore,
-        ),
-      ),
-    );
-    await _loadProviderProfiles();
-  }
-
-  Future<void> _showMcpSettings() async {
-    if (_generating) {
-      return;
-    }
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => McpServersPage(core: widget.core),
-      ),
-    );
-  }
-
   Future<void> _exportConversation() async {
     final conversation = _conversation;
     if (conversation == null) return;
@@ -1325,6 +1297,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.keTokens;
     final conversation = _conversation;
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -1332,12 +1305,55 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         title: conversation?.title ?? 'Kevera Next',
         titleWidget: _buildAppBarTitle(context),
         actions: [
-          IconButton(
-            tooltip: 'Character settings',
-            icon: const Icon(Icons.manage_accounts_outlined),
-            onPressed: (!_generating && !_loading && _conversation != null)
-                ? () => unawaited(_showConversationProfile())
-                : null,
+          PopupMenuButton<String>(
+            tooltip: 'Conversation options',
+            icon: const Icon(Icons.more_vert),
+            enabled: !_generating && !_loading && _conversation != null,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radii.card),
+            ),
+            onSelected: (value) {
+              switch (value) {
+                case 'prompt_preview':
+                  unawaited(_showPromptPreview());
+                case 'settings':
+                  unawaited(_showConversationProfile());
+                case 'export':
+                  unawaited(_exportConversation());
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'prompt_preview',
+                child: Row(
+                  children: [
+                    Icon(Icons.preview_outlined, size: 20),
+                    SizedBox(width: 12),
+                    Expanded(child: Text('Prompt Preview')),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'settings',
+                child: Row(
+                  children: [
+                    Icon(Icons.settings_outlined, size: 20),
+                    SizedBox(width: 12),
+                    Expanded(child: Text('Conversation Settings')),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'export',
+                child: Row(
+                  children: [
+                    Icon(Icons.ios_share, size: 20),
+                    SizedBox(width: 12),
+                    Expanded(child: Text('Export Conversation')),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1408,12 +1424,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 onSendMessage: _sendMessage,
                 onCancelGeneration: _cancelGeneration,
                 onImpersonate: _impersonate,
-                onShowProfile: () => unawaited(_showConversationProfile()),
-                onShowPromptPreview: () => unawaited(_showPromptPreview()),
-                onExportConversation: () => unawaited(_exportConversation()),
-                onShowProviderSettings: () =>
-                    unawaited(_showProviderSettings()),
-                onShowMcpSettings: () => unawaited(_showMcpSettings()),
                 onRemoveRetainedAsset: (i) {
                   setState(() {
                     _retainedAssets.removeAt(i);

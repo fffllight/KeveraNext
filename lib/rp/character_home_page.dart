@@ -6,8 +6,8 @@ import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/conversations/format_time.dart';
 import 'package:kevera_next/moments/moment_feed_page.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
+import 'package:kevera_next/rp/album/album_detail_page.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
-import 'package:kevera_next/rp/album/album_shelf_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -206,16 +206,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
 
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: KeAppBar(
-        title: _character.name,
-        actions: [
-          IconButton(
-            tooltip: 'Edit Character',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: _editCharacter,
-          ),
-        ],
-      ),
+      appBar: KeAppBar(title: _character.name),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -360,8 +351,15 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                         onPressed: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
-                              builder: (_) => AlbumShelfPage(
+                              builder: (_) => AlbumDetailPage(
                                 repository: CoreAlbumRepository(widget.core),
+                                bucket: AlbumBucketView(
+                                  characterId: _character.id,
+                                  characterName: _character.name,
+                                  coverAssetId: '',
+                                  photoCount: 0,
+                                  latestPhotoAtMs: 0,
+                                ),
                                 documentBridge:
                                     widget.documentBridge ??
                                     DocumentPlatformBridge.instance,

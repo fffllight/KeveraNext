@@ -31,10 +31,7 @@ class RpLibraryPage extends StatefulWidget {
   State<RpLibraryPage> createState() => _RpLibraryPageState();
 }
 
-class _RpLibraryPageState extends State<RpLibraryPage>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
-
+class _RpLibraryPageState extends State<RpLibraryPage> {
   List<CharacterView> _characters = [];
   List<PersonaView> _personas = [];
   List<PromptPresetSummaryView> _presets = [];
@@ -44,21 +41,7 @@ class _RpLibraryPageState extends State<RpLibraryPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(
-      length: 3,
-      vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 2),
-    );
-    _tabController.addListener(() {
-      setState(() {});
-    });
     _loadAll();
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
   }
 
   Future<void> _loadAll() async {
@@ -528,91 +511,60 @@ class _RpLibraryPageState extends State<RpLibraryPage>
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
+    final isCharactersTab = widget.initialTab == 0;
 
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
         title:
             widget.title ??
-            (_tabController.index == 0 ? 'Characters' : 'RP Library'),
+            switch (widget.initialTab) {
+              0 => 'Characters',
+              1 => 'Personas',
+              _ => 'Prompt Presets',
+            },
         automaticallyImplyLeading: Navigator.of(context).canPop(),
         actions: [
-          PopupMenuButton<String>(
-            key: const ValueKey('rp_library_overflow_menu'),
-            icon: const Icon(Icons.more_vert),
-            onSelected: (value) {
-              if (value == 'import_card') {
-                _importCharacterCard();
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 'import_card',
-                child: Text('Import character card'),
-              ),
-            ],
-          ),
+          if (isCharactersTab)
+            PopupMenuButton<String>(
+              key: const ValueKey('rp_library_overflow_menu'),
+              icon: const Icon(Icons.more_vert),
+              onSelected: (value) {
+                if (value == 'import_card') {
+                  _importCharacterCard();
+                }
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'import_card',
+                  child: Text('Import character card'),
+                ),
+              ],
+            ),
         ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    tokens.spacing.md,
-                    MediaQuery.viewPaddingOf(context).top +
-                        tokens.sizes.navHeight +
-                        8,
-                    tokens.spacing.md,
-                    tokens.spacing.xs,
-                  ),
-                  child: KeSegmentedControl<int>(
-                    segments: const [
-                      KeSegment(
-                        value: 0,
-                        label: 'Characters',
-                        icon: Icons.face_outlined,
-                      ),
-                      KeSegment(
-                        value: 1,
-                        label: 'Personas',
-                        icon: Icons.person_outline,
-                      ),
-                      KeSegment(
-                        value: 2,
-                        label: 'Presets',
-                        icon: Icons.tune_outlined,
-                      ),
-                    ],
-                    selected: _tabController.index,
-                    onChanged: (index) {
-                      _tabController.animateTo(index);
-                      setState(() {});
-                    },
-                  ),
-                ),
-                Expanded(
-                  child: TabBarView(
-                    controller: _tabController,
-                    children: [
-                      _buildCharactersList(tokens),
-                      _buildPersonasList(tokens),
-                      _buildPresetsList(tokens),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+          : switch (widget.initialTab) {
+              0 => _buildCharactersList(tokens),
+              1 => _buildPersonasList(tokens),
+              _ => _buildPresetsList(tokens),
+            },
       floatingActionButton: Padding(
-        padding: EdgeInsets.only(bottom: tokens.sizes.tabHeight + 12),
+        padding: EdgeInsets.only(
+          bottom:
+              (Navigator.of(context).canPop()
+                  ? MediaQuery.viewPaddingOf(context).bottom
+                  : tokens.sizes.tabHeight) +
+              12,
+        ),
         child: FloatingActionButton(
-          onPressed: switch (_tabController.index) {
+          onPressed: switch (widget.initialTab) {
             0 => _createCharacter,
             1 => _createPersona,
             _ => _createPreset,
           },
-          tooltip: switch (_tabController.index) {
+          tooltip: switch (widget.initialTab) {
             0 => 'Add Character',
             1 => 'Add Persona',
             _ => 'Add Preset',
@@ -632,12 +584,19 @@ class _RpLibraryPageState extends State<RpLibraryPage>
         ),
       );
     }
+    final topPadding =
+        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12;
+    final bottomPadding =
+        (Navigator.of(context).canPop()
+            ? MediaQuery.viewPaddingOf(context).bottom
+            : tokens.sizes.tabHeight) +
+        36;
     return ListView.separated(
       padding: EdgeInsets.fromLTRB(
         tokens.spacing.md,
-        tokens.spacing.sm,
+        topPadding,
         tokens.spacing.md,
-        tokens.sizes.tabHeight + 36,
+        bottomPadding,
       ),
       itemCount: _characters.length,
       separatorBuilder: (context, index) => SizedBox(height: tokens.spacing.sm),
@@ -729,12 +688,19 @@ class _RpLibraryPageState extends State<RpLibraryPage>
         ),
       );
     }
+    final topPadding =
+        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12;
+    final bottomPadding =
+        (Navigator.of(context).canPop()
+            ? MediaQuery.viewPaddingOf(context).bottom
+            : tokens.sizes.tabHeight) +
+        36;
     return ListView.separated(
       padding: EdgeInsets.fromLTRB(
         tokens.spacing.md,
-        tokens.spacing.sm,
+        topPadding,
         tokens.spacing.md,
-        tokens.sizes.tabHeight + 36,
+        bottomPadding,
       ),
       itemCount: _personas.length,
       separatorBuilder: (context, index) => SizedBox(height: tokens.spacing.sm),
@@ -810,12 +776,19 @@ class _RpLibraryPageState extends State<RpLibraryPage>
     if (_presets.isEmpty) {
       return const Center(child: Text('No prompt presets in library.'));
     }
+    final topPadding =
+        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12;
+    final bottomPadding =
+        (Navigator.of(context).canPop()
+            ? MediaQuery.viewPaddingOf(context).bottom
+            : tokens.sizes.tabHeight) +
+        36;
     return ListView.separated(
       padding: EdgeInsets.fromLTRB(
         tokens.spacing.md,
-        tokens.spacing.sm,
+        topPadding,
         tokens.spacing.md,
-        tokens.sizes.tabHeight + 36,
+        bottomPadding,
       ),
       itemCount: _presets.length,
       separatorBuilder: (context, index) => SizedBox(height: tokens.spacing.sm),
