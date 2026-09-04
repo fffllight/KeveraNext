@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use futures_util::{StreamExt, stream};
 use reqwest::{Client, Url, header};
@@ -308,15 +308,16 @@ fn build_request(
                 } else {
                     None
                 };
-                if let Some(continuation) = continued {
-                    let replayed = replay_assistant(&message, continuation.steps)?;
-                    if message.source_message_id.as_deref() == Some(&response_message_id) {
-                        response_prefix = replayed.clone();
-                    }
-                    input.extend(replayed);
-                } else {
-                    input.extend(replay_assistant(&message, Vec::new())?);
+                let replayed = replay_assistant(
+                    &message,
+                    continued
+                        .map(|continuation| continuation.steps)
+                        .unwrap_or_default(),
+                )?;
+                if message.source_message_id.as_deref() == Some(&response_message_id) {
+                    response_prefix = replayed.clone();
                 }
+                input.extend(replayed);
             }
         }
     }
@@ -1026,6 +1027,10 @@ fn finish_requires_action<S>(
             "Gemini required action without a function call",
         ));
     }
+    let mut call_ids = HashSet::new();
+    if calls.iter().any(|call| !call_ids.insert(call.id.as_str())) {
+        return Err(CoreError::protocol("Gemini repeated a function call id"));
+    }
     let continuation = build_continuation(state)?;
     state.pending.push_back(ProviderEvent::ToolCallsRequested {
         calls,
@@ -1223,6 +1228,54 @@ mod tests {
         assert_eq!(json["input"][1]["signature"], "sig-1");
         assert_eq!(json["input"][2]["type"], "model_output");
         assert_eq!(json["input"][3]["type"], "user_input");
+    }
+
+    #[tokio::test]
+    async fn continue_without_matching_provider_state_preserves_original_on_replay() {
+        let mut request = request_with(Vec::new());
+        request.response_message_id = "assistant-1".to_owned();
+        let prepared = build_request("gemini-3.7-flash", None, request).unwrap();
+        let body = concat!(
+            "data: {\"index\":0,\"step\":{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\" continued\"}]},\"event_type\":\"step.start\"}\n\n",
+            "data: {\"index\":0,\"event_type\":\"step.stop\"}\n\n",
+            "data: {\"interaction\":{\"status\":\"completed\"},\"event_type\":\"interaction.completed\"}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let input = stream::iter(vec![Ok::<_, reqwest::Error>(body.as_bytes().to_vec())]);
+        let events = decode_stream(input, prepared.response_prefix)
+            .collect::<Vec<_>>()
+            .await;
+        let continuation = events
+            .into_iter()
+            .find_map(|event| match event {
+                ProviderEvent::Completed { continuation, .. } => continuation,
+                _ => None,
+            })
+            .unwrap();
+        let mut next = request_with(vec![ProviderContinuation {
+            owner_message_id: "assistant-1".to_owned(),
+            provider: "gemini_interactions".to_owned(),
+            model: "gemini-3.7-flash".to_owned(),
+            schema_version: continuation.schema_version,
+            payload: continuation.payload,
+        }]);
+        next.messages[1].parts = vec![CanonicalMessagePart::Text("answer continued".to_owned())];
+        let replay = build_request("gemini-3.7-flash", None, next).unwrap();
+        let texts: Vec<_> = replay
+            .body
+            .input
+            .iter()
+            .filter_map(|step| match step {
+                InteractionStep::ModelOutput { content } => Some(
+                    content
+                        .iter()
+                        .map(|part| part.text.as_str())
+                        .collect::<String>(),
+                ),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts.concat(), "answer continued");
     }
 
     #[tokio::test]
@@ -1498,6 +1551,28 @@ mod tests {
             stored.steps[1],
             InteractionStep::FunctionCall { .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn duplicate_function_call_ids_are_rejected() {
+        let mut body = String::new();
+        for index in 0..2 {
+            let start = serde_json::json!({
+                "event_type": "step.start", "index": index,
+                "step": {"type": "function_call", "id": "duplicate", "name": "echo", "arguments": {}}
+            });
+            let stop = serde_json::json!({"event_type": "step.stop", "index": index});
+            body.push_str(&format!("data: {start}\n\ndata: {stop}\n\n"));
+        }
+        body.push_str("data: {\"event_type\":\"interaction.requires_action\",\"interaction\":{\"status\":\"requires_action\"}}\n\n");
+        let input = stream::iter(vec![Ok::<_, reqwest::Error>(body.into_bytes())]);
+        let events = decode_stream(input, Vec::new()).collect::<Vec<_>>().await;
+        assert!(matches!(events.last(), Some(ProviderEvent::Failed(_))));
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, ProviderEvent::ToolCallsRequested { .. }))
+        );
     }
 
     #[tokio::test]

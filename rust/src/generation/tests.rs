@@ -998,6 +998,55 @@ async fn openai_request_and_streaming_protocol_reach_canonical_events() {
 }
 
 #[tokio::test]
+async fn duplicate_openai_tool_ids_fail_before_any_tool_execution() {
+    let server = sequence_test_server(vec![
+        TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![(
+                Duration::ZERO,
+                openai_tool_turn(&[
+                    ("duplicate", "echo", serde_json::json!({"text": "first"})),
+                    ("duplicate", "echo", serde_json::json!({"text": "second"})),
+                ]),
+            )],
+        },
+        TestResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/event-stream",
+            chunks: vec![(Duration::ZERO, openai_success("done"))],
+        },
+    ])
+    .await;
+    let (_directory, core, conversation_id) = test_core();
+    configure_network(&core, server.base_url);
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let generation_id = core
+        .start_text_generation(
+            conversation_id,
+            "use echo".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+    let terminal = loop {
+        let event = next_event(&mut receiver).await;
+        if matches!(
+            event,
+            GenerationEvent::Completed { .. } | GenerationEvent::Failed { .. }
+        ) {
+            break event;
+        }
+    };
+    let runs = core.storage.load_tool_runs(&generation_id).unwrap();
+    assert!(runs.is_empty(), "ambiguous calls executed: {runs:?}");
+    assert!(
+        matches!(terminal, GenerationEvent::Failed { error, .. } if error.kind == CoreErrorKind::Protocol)
+    );
+}
+
+#[tokio::test]
 async fn openai_tool_loop_uses_one_runtime_and_accumulates_usage() {
     let mut server = sequence_test_server(vec![
         TestResponse {

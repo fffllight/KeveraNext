@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use futures_util::{StreamExt, stream};
 use reqwest::{Client, Url, header};
@@ -706,10 +706,14 @@ fn finish_tool_calls<S>(state: &mut DecodeState<S>) -> Result<(), CoreError> {
         ));
     }
     let mut calls = Vec::with_capacity(state.tool_calls.len());
+    let mut call_ids = HashSet::new();
     for (index, partial) in std::mem::take(&mut state.tool_calls) {
         let id = partial.id.ok_or_else(|| {
             CoreError::protocol(format!("OpenAI tool call index {index} is missing its id"))
         })?;
+        if !call_ids.insert(id.clone()) {
+            return Err(CoreError::protocol("OpenAI repeated a tool call id"));
+        }
         let name = partial.name.ok_or_else(|| {
             CoreError::protocol(format!(
                 "OpenAI tool call index {index} is missing its name"
