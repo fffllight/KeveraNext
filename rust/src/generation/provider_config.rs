@@ -203,13 +203,25 @@ impl CoreInner {
 
     pub fn delete_provider_profile(&self, id: &str) -> Result<(), CoreError> {
         let _reservation = self.reserve_provider_mutation()?;
-        let active_id = self.storage.get_active_provider_profile_id()?;
+        let conn = self.storage.lock()?;
+        let active_id = crate::storage::provider_profiles::get_active_provider_profile_id(&conn)?;
         if active_id.as_deref() == Some(id) {
             return Err(CoreError::invalid_input(
                 "Activate another provider before deleting this one.",
             ));
         }
-        self.storage.delete_provider_profile(id)?;
+        let moment_settings = crate::moments::storage::load_settings(&conn)?;
+        if moment_settings
+            .model_preset
+            .as_ref()
+            .and_then(|preset| preset.profile_id.as_deref())
+            == Some(id)
+        {
+            return Err(CoreError::invalid_input(
+                "Change the Moments provider before deleting this profile.",
+            ));
+        }
+        crate::storage::provider_profiles::delete_provider_profile(&conn, id)?;
         Ok(())
     }
 

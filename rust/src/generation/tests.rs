@@ -4335,6 +4335,26 @@ fn system_mutation_reservation_excludes_new_generation_and_moment_work() {
     assert!(core.reserve_moment_step().unwrap().is_some());
 }
 
+#[test]
+fn moment_step_reservation_excludes_provider_and_tool_runtime_mutations() {
+    let (_dir, core, _conversation_id) = test_core();
+
+    let moment = core.reserve_moment_step().unwrap().unwrap();
+    assert!(core.reserve_provider_mutation().is_err());
+    assert!(core.reserve_tool_runtime_mutation().is_err());
+    drop(moment);
+
+    let provider_mutation = core.reserve_provider_mutation().unwrap();
+    assert!(core.reserve_moment_step().unwrap().is_none());
+    drop(provider_mutation);
+
+    let tool_mutation = core.reserve_tool_runtime_mutation().unwrap();
+    assert!(core.reserve_moment_step().unwrap().is_none());
+    drop(tool_mutation);
+
+    assert!(core.reserve_moment_step().unwrap().is_some());
+}
+
 #[tokio::test]
 async fn gemini_provider_profile_custom_base_url_and_insecure_http() {
     let (_dir, core, _conv_id) = test_core();

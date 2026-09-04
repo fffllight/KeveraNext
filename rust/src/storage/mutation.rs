@@ -531,12 +531,12 @@ impl Storage {
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
 
-        let (role, group): (String, Option<String>) = transaction
+        let (role, status, group): (String, String, Option<String>) = transaction
             .query_row(
-                "SELECT role, variant_group_id FROM messages
+                "SELECT role, status, variant_group_id FROM messages
                  WHERE id = ?1 AND conversation_id = ?2",
                 params![message_id, conversation_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?
             .ok_or_else(|| CoreError::invalid_input("Message does not exist."))?;
@@ -544,6 +544,11 @@ impl Storage {
         if role != MessageRole::Assistant.as_str() {
             return Err(CoreError::invalid_input(
                 "Only assistant messages can switch swipe variants.",
+            ));
+        }
+        if status != MessageStatus::Complete.as_str() {
+            return Err(CoreError::invalid_input(
+                "Only completed assistant messages can switch swipe variants.",
             ));
         }
         let group = group
@@ -574,20 +579,13 @@ impl Storage {
         if let Some((previous_id, _)) = previous_active {
             super::search::delete_message_search_doc(&transaction, &previous_id)?;
         }
-        let new_status: String = transaction.query_row(
-            "SELECT status FROM messages WHERE id = ?1",
-            [message_id],
-            |row| row.get(0),
+        let parts = super::message::load_parts(&transaction, message_id)?;
+        super::search::index_completed_assistant_message_parts(
+            &transaction,
+            conversation_id,
+            message_id,
+            &parts,
         )?;
-        if new_status == MessageStatus::Complete.as_str() {
-            let parts = super::message::load_parts(&transaction, message_id)?;
-            super::search::index_completed_assistant_message_parts(
-                &transaction,
-                conversation_id,
-                message_id,
-                &parts,
-            )?;
-        }
 
         transaction.commit()?;
         Ok(())
@@ -605,7 +603,7 @@ impl Storage {
             "SELECT variant_group_id, id, variant_active, status, created_at_ms
              FROM messages
              WHERE conversation_id = ?1 AND variant_group_id IS NOT NULL
-             ORDER BY variant_group_id ASC, position ASC",
+             ORDER BY position ASC",
         )?;
         let rows = statement
             .query_map([conversation_id], |row| {
@@ -640,14 +638,6 @@ impl Storage {
                 created_at_ms,
             });
         }
-        // Order groups by the position of their first member.
-        groups.sort_by_key(|group| {
-            group
-                .variants
-                .first()
-                .map(|variant| variant.created_at_ms)
-                .unwrap_or(i64::MAX)
-        });
         Ok(groups)
     }
 

@@ -80,6 +80,53 @@ fn image_tool_preset_validates_and_renders_typed_placeholders() {
 }
 
 #[test]
+fn regenerate_job_rejects_like_reactions() {
+    let conn = create_test_conn();
+    conn.execute(
+        "INSERT INTO characters(id, name, definition, created_at_ms, updated_at_ms)
+         VALUES ('c1', 'Alice', 'Painter', 1000, 1000)",
+        [],
+    )
+    .unwrap();
+    insert_post(
+        &conn,
+        &MomentPost {
+            id: "post".to_owned(),
+            author_character_id: Some("c1".to_owned()),
+            created_at_ms: 1000,
+            body: "Hello".to_owned(),
+            image_prompt: None,
+            model: None,
+            prompt_version: "v1".to_owned(),
+        },
+    )
+    .unwrap();
+    insert_reaction(
+        &conn,
+        &MomentReaction {
+            id: "like".to_owned(),
+            moment_id: "post".to_owned(),
+            author_character_id: Some("c1".to_owned()),
+            kind: "like".to_owned(),
+            body: String::new(),
+            reply_to_id: None,
+            created_at_ms: 1001,
+        },
+    )
+    .unwrap();
+
+    let error =
+        super::queue::enqueue_regenerate_job(&conn, "like", &MomentSettings::default(), "model")
+            .unwrap_err();
+
+    assert_eq!(error.kind, CoreErrorKind::InvalidInput);
+    let job_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM moment_jobs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(job_count, 0);
+}
+
+#[test]
 fn moment_assets_are_loaded_in_position_order() {
     let conn = create_test_conn();
     let post = MomentPost {

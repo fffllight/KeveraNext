@@ -283,7 +283,10 @@ impl CoreInner {
         if let Some(error) = &state.storage_degraded {
             return Err(error.clone());
         }
-        if state.active_conversation_id.is_some() || !state.sessions.is_empty() {
+        if state.active_conversation_id.is_some()
+            || !state.sessions.is_empty()
+            || state.active_moment_steps > 0
+        {
             return Err(CoreError::invalid_input(
                 "MCP settings cannot change during generation.",
             ));
@@ -351,7 +354,10 @@ impl CoreInner {
         if let Some(error) = &state.storage_degraded {
             return Err(error.clone());
         }
-        if state.active_conversation_id.is_some() || !state.sessions.is_empty() {
+        if state.active_conversation_id.is_some()
+            || !state.sessions.is_empty()
+            || state.active_moment_steps > 0
+        {
             return Err(CoreError::conversation_busy());
         }
         if state.tool_runtime_mutation_active {
@@ -378,7 +384,10 @@ impl CoreInner {
         if let Some(error) = &state.storage_degraded {
             return Err(error.clone());
         }
-        if state.system_mutation_active {
+        if state.tool_runtime_mutation_active
+            || state.provider_mutation_active
+            || state.system_mutation_active
+        {
             return Ok(None);
         }
         state.active_moment_steps = state.active_moment_steps.saturating_add(1);

@@ -2826,6 +2826,81 @@ fn phase17_regenerate_archives_variant_and_extends_group() {
 }
 
 #[test]
+fn phase17_swipe_groups_follow_message_position_when_timestamps_are_non_monotonic() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation = storage.create_conversation("Swipe order").unwrap();
+    {
+        let connection = storage.lock().unwrap();
+        for (id, position, created_at_ms, group, active) in [
+            ("a1", 0, 3000, "group-a", 0),
+            ("a2", 1, 3001, "group-a", 1),
+            ("b1", 2, 1000, "group-b", 0),
+            ("b2", 3, 1001, "group-b", 1),
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO messages(
+                       id, conversation_id, role, status, position, created_at_ms,
+                       variant_group_id, variant_active
+                     ) VALUES (?1, ?2, 'assistant', 'complete', ?3, ?4, ?5, ?6)",
+                    params![id, conversation.id, position, created_at_ms, group, active],
+                )
+                .unwrap();
+        }
+    }
+
+    let groups = storage.list_swipe_groups(&conversation.id).unwrap();
+
+    assert_eq!(
+        groups
+            .iter()
+            .map(|group| group.group_id.as_str())
+            .collect::<Vec<_>>(),
+        ["group-a", "group-b"]
+    );
+}
+
+#[test]
+fn phase17_swipe_switch_rejects_failed_variants_without_changing_visibility() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation = storage.create_conversation("Swipe status").unwrap();
+    {
+        let connection = storage.lock().unwrap();
+        for (id, status, position, active) in
+            [("complete", "complete", 0, 1), ("failed", "failed", 1, 0)]
+        {
+            connection
+                .execute(
+                    "INSERT INTO messages(
+                       id, conversation_id, role, status, position, created_at_ms,
+                       variant_group_id, variant_active
+                     ) VALUES (?1, ?2, 'assistant', ?3, ?4, 1000, 'group', ?5)",
+                    params![id, conversation.id, status, position, active],
+                )
+                .unwrap();
+        }
+    }
+
+    let error = storage
+        .select_variant(&conversation.id, "failed")
+        .unwrap_err();
+
+    assert_eq!(error.kind, crate::error::CoreErrorKind::InvalidInput);
+    let connection = storage.lock().unwrap();
+    let active_id: String = connection
+        .query_row(
+            "SELECT id FROM messages
+             WHERE conversation_id = ?1 AND variant_group_id = 'group' AND variant_active = 1",
+            [&conversation.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(active_id, "complete");
+}
+
+#[test]
 fn phase17_swipe_switch_restores_variant_visibility_without_truncation() {
     let directory = tempfile::tempdir().unwrap();
     let storage = Storage::open(directory.path()).unwrap();

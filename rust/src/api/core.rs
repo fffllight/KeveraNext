@@ -2025,7 +2025,20 @@ impl KeveraCore {
 
     pub async fn delete_mcp_server(&self, id: String) -> Result<Vec<McpServerView>, CoreError> {
         let _guard = self.inner.reserve_tool_runtime_mutation()?;
-        self.inner.storage.delete_mcp_server(&id)?;
+        {
+            let conn = self.inner.storage.lock()?;
+            let moment_settings = crate::moments::storage::load_settings(&conn)?;
+            if moment_settings
+                .image_tool
+                .as_ref()
+                .is_some_and(|preset| preset.server_id == id)
+            {
+                return Err(CoreError::invalid_input(
+                    "Change the Moments image tool before deleting this MCP server.",
+                ));
+            }
+            crate::storage::mcp_servers::delete_mcp_server(&conn, &id)?;
+        }
         self.inner
             .mcp_manager
             .apply_config_change(&id, None, &self.inner.tool_runtime)
@@ -2430,29 +2443,34 @@ impl KeveraCore {
 
         let (settings, reply_to_author_name) = {
             let conn = self.inner.storage.lock()?;
-            crate::moments::storage::insert_reaction(&conn, &reaction)?;
             let settings = crate::moments::storage::load_settings(&conn)?;
             let reply_to_author_name = if let Some(target_id) = &reply_to_id {
-                let author_char_id: Option<Option<String>> = conn
+                let author_char_id = conn
                     .query_row(
-                        "SELECT author_character_id FROM moment_reactions WHERE id = ?1",
-                        [target_id],
-                        |r| r.get(0),
+                        "SELECT author_character_id FROM moment_reactions
+                         WHERE id = ?1 AND moment_id = ?2 AND kind = 'comment'",
+                        rusqlite::params![target_id, moment_id],
+                        |row| row.get::<_, Option<String>>(0),
                     )
-                    .optional()?;
+                    .optional()?
+                    .ok_or_else(|| {
+                        CoreError::invalid_input(
+                            "Reply target must be a comment on the same Moment.",
+                        )
+                    })?;
                 match author_char_id {
-                    Some(Some(cid)) => conn
+                    Some(cid) => conn
                         .query_row("SELECT name FROM characters WHERE id = ?1", [cid], |r| {
                             r.get(0)
                         })
                         .optional()?
                         .or_else(|| Some("(已删除)".to_owned())),
-                    Some(None) => Some(settings.user_display_name.clone()),
-                    None => None,
+                    None => Some(settings.user_display_name.clone()),
                 }
             } else {
                 None
             };
+            crate::moments::storage::insert_reaction(&conn, &reaction)?;
             (settings, reply_to_author_name)
         };
 
@@ -2668,6 +2686,34 @@ impl KeveraCore {
         }
 
         settings.sanitize();
+        if let Some(profile_id) = settings
+            .model_preset
+            .as_ref()
+            .and_then(|preset| preset.profile_id.as_deref())
+        {
+            let exists: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM provider_profiles WHERE id = ?1)",
+                [profile_id],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(CoreError::invalid_input(
+                    "The selected Moments provider profile no longer exists.",
+                ));
+            }
+        }
+        if let Some(image_tool) = &settings.image_tool {
+            let exists: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM mcp_servers WHERE id = ?1)",
+                [&image_tool.server_id],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(CoreError::invalid_input(
+                    "The selected Moments MCP server no longer exists.",
+                ));
+            }
+        }
         crate::moments::storage::save_settings(&conn, &settings)?;
         drop(conn);
         if let Some(api_key) = next_preset_api_key {
@@ -3397,6 +3443,25 @@ mod tests {
                 }
             })
             .to_string(),
+            serde_json::json!({
+                "model_preset": {
+                    "kind": "openai_compatible",
+                    "base_url": "https://api.openai.com/v1",
+                    "api_key": "secret",
+                    "model": "model",
+                    "allow_insecure_http": false,
+                    "profile_id": "missing-profile"
+                }
+            })
+            .to_string(),
+            serde_json::json!({
+                "image_tool": {
+                    "server_id": "missing-server",
+                    "tool_name": "generate_image",
+                    "arguments_json": "{\"prompt\":\"{{prompt}}\"}"
+                }
+            })
+            .to_string(),
         ] {
             let error = core.update_moment_settings(patch).unwrap_err();
             assert_eq!(error.kind, crate::error::CoreErrorKind::InvalidInput);
@@ -3468,6 +3533,87 @@ mod tests {
     }
 
     #[test]
+    fn provider_profile_bound_to_moments_cannot_be_deleted() {
+        let temp = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
+        let profile = core
+            .create_provider_profile(ProviderProfileInput {
+                display_name: "Moments".to_owned(),
+                kind: ProviderKindView::OpenAiCompatible,
+                base_url: "https://api.openai.com/v1".to_owned(),
+                model: "gpt-5.1".to_owned(),
+                allow_insecure_http: false,
+                context_window_tokens: None,
+                response_reserve_tokens: None,
+                reasoning_effort: None,
+                use_responses_api: true,
+            })
+            .unwrap();
+        core.update_moment_settings(
+            serde_json::json!({
+                "model_preset": {
+                    "profile_id": profile.id,
+                    "kind": "openai_compatible",
+                    "base_url": profile.base_url,
+                    "api_key": "test-key",
+                    "model": profile.model,
+                    "allow_insecure_http": false
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let error = core
+            .delete_provider_profile(profile.id.clone())
+            .unwrap_err();
+
+        assert_eq!(error.kind, crate::error::CoreErrorKind::InvalidInput);
+        assert!(
+            core.list_provider_profiles()
+                .unwrap()
+                .iter()
+                .any(|candidate| candidate.id == profile.id)
+        );
+    }
+
+    #[tokio::test]
+    async fn mcp_server_bound_to_moments_cannot_be_deleted() {
+        let temp = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
+        let server = core
+            .create_mcp_server(McpServerInput {
+                display_name: "Images".to_owned(),
+                server_url: "https://example.com/mcp".to_owned(),
+                allow_insecure_http: false,
+                enabled: false,
+            })
+            .await
+            .unwrap();
+        core.update_moment_settings(
+            serde_json::json!({
+                "image_tool": {
+                    "server_id": server.id,
+                    "tool_name": "generate_image",
+                    "arguments_json": "{\"prompt\":\"{{prompt}}\"}"
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let error = core.delete_mcp_server(server.id.clone()).await.unwrap_err();
+
+        assert_eq!(error.kind, crate::error::CoreErrorKind::InvalidInput);
+        assert!(
+            core.list_mcp_servers()
+                .await
+                .iter()
+                .any(|candidate| candidate.id == server.id)
+        );
+    }
+
+    #[test]
     fn album_api_roundtrip_and_photo_loader() {
         let temp = tempfile::tempdir().unwrap();
         let core = KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
@@ -3513,6 +3659,38 @@ mod tests {
             )
             .unwrap();
         assert_eq!(origin, "upload");
+    }
+
+    #[test]
+    fn user_moment_reply_rejects_a_target_from_another_post() {
+        let temp = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
+        let first = core
+            .compose_user_moment("first".to_owned(), Vec::new())
+            .unwrap();
+        let first_comment = core
+            .add_user_moment_comment(first.id, "first comment".to_owned(), None)
+            .unwrap();
+        let second = core
+            .compose_user_moment("second".to_owned(), Vec::new())
+            .unwrap();
+
+        let error = core
+            .add_user_moment_comment(
+                second.id.clone(),
+                "cross-post reply".to_owned(),
+                Some(first_comment.id),
+            )
+            .unwrap_err();
+
+        assert_eq!(error.kind, crate::error::CoreErrorKind::InvalidInput);
+        let second_after = core
+            .moment_feed()
+            .unwrap()
+            .into_iter()
+            .find(|post| post.id == second.id)
+            .unwrap();
+        assert!(second_after.comments.is_empty());
     }
 
     #[test]

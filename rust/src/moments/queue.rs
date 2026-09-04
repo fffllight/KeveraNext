@@ -563,6 +563,11 @@ pub fn enqueue_regenerate_job(
 ) -> Result<String, CoreError> {
     let rx = get_reaction(connection, target_reaction_id)?
         .ok_or_else(|| CoreError::not_found("Comment reaction not found"))?;
+    if rx.kind != "comment" {
+        return Err(CoreError::invalid_input(
+            "Only comment reactions can be regenerated",
+        ));
+    }
 
     let char_id = rx
         .author_character_id

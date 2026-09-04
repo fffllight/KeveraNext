@@ -246,6 +246,7 @@ impl Storage {
         provider_profiles::update_provider_profile(&conn, row)
     }
 
+    #[cfg(test)]
     pub(crate) fn delete_provider_profile(&self, id: &str) -> Result<(), CoreError> {
         let conn = self.lock()?;
         provider_profiles::delete_provider_profile(&conn, id)
@@ -308,6 +309,7 @@ impl Storage {
         mcp_servers::update_mcp_server(&conn, row)
     }
 
+    #[cfg(test)]
     pub(crate) fn delete_mcp_server(&self, id: &str) -> Result<(), CoreError> {
         let conn = self.lock()?;
         mcp_servers::delete_mcp_server(&conn, id)
