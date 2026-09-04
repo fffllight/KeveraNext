@@ -4,9 +4,12 @@ Repository: <https://github.com/fffllight/KeveraNext>
 
 ## Current milestone
 
-The latest numbered delivery on `main` is Phase 24. The numbers in the long
-list below index capabilities; only explicit `Phase` labels identify delivery
-batches.
+Documentation baseline: `main` at `b658f85` (2026-09-05).
+
+The latest numbered delivery on `main` is Phase 25. Moments images, Scene State,
+diagnostics logging, and the subsequent correctness and performance fixes are
+integrated. The numbers in the long list below index capabilities; only explicit
+`Phase` labels identify delivery batches.
 
 ### Phase registry
 
@@ -18,7 +21,7 @@ batches.
 | 17 | Generation interactions (swipe, continue, impersonate) | Complete; merged into `main` |
 | 18 | Character-based album | Complete |
 | 19 | Moments text domain | Complete |
-| 20 | Moments image pipeline | Complete on `codex/moments` |
+| 20 | Moments image pipeline | Complete; merged into `main` |
 | 21 | Multi-provider profiles and multi-server MCP | Complete |
 | 22 | Provider capability controls | Complete |
 | 23 | Display settings foundation and color mode | Complete |
@@ -254,6 +257,22 @@ unassigned.
     - Context logging is off by default because it contains private prompt text. Request logs omit response chunks and wire payloads; image bytes/base64 and opaque continuation payloads never enter logs, while secret-shaped JSON fields and known key prefixes are redacted.
     - The Settings diagnostics entry opens a three-category viewer with full visible-detail copy, per-category raw JSONL export through the existing SAF bridge, confirmed clearing, capture switches, seven-day retention, and a 50 MB default cap. Logs remain outside SQLite, assets, and full backups.
 
+### Subsequent mainline hardening
+
+- Production generation requires an activated provider profile; deterministic
+  mock generation exists only in Rust unit tests. OpenAI Chat Completions,
+  OpenAI Responses, and Gemini Interactions share the canonical session/tool path.
+- Backup creation sanitizes legacy credentials and URL secrets in the copied
+  SQLite database without changing live settings. Restore clears the active
+  provider selection and recovers interrupted generations/tool runs before use;
+  Android secure credentials are not overwritten by the archive.
+- Transcript loading uses one ordered message/parts join, retaining empty
+  placeholders and active-variant filtering. Shared SSE framing supports LF,
+  CR, split CRLF, an initial BOM, and fragmented UTF-8; newline scanning skips
+  bytes already examined on the previous push while retaining size limits.
+- These changes preserve the Rust/Flutter/Kotlin ownership boundary. The current
+  implementation is described in [architecture.md](architecture.md).
+
 ## Acceptance
 
 The milestone is accepted when:
@@ -338,20 +357,42 @@ Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
-Current Phase 15 validation passes:
+### Validation record scope
+
+The records below are historical results from their stated phases or revisions,
+not a full regression result for the documentation baseline above. This
+2026-09-05 documentation refresh checks source consistency and the Markdown diff;
+it does not claim a new app build, test-suite run, or target-device acceptance.
+For code changes, run the relevant gates from the repository root (Cargo commands
+inside `rust/`):
+
+```bash
+(cd rust && cargo fmt --all -- --check)
+(cd rust && cargo test -p kevera_core)
+(cd rust && cargo clippy -p kevera_core --all-targets --all-features -- -D warnings)
+dart format --output=none --set-exit-if-changed lib/ test/
+flutter analyze lib test
+flutter test
+```
+
+Android/platform changes additionally need the applicable Kotlin tests and APK
+build. Ignored endpoint tests and manual performance measurements require explicit
+execution; their presence in a passing suite is not evidence that they ran.
+
+Historical Phase 15 validation:
 - Rust regression gates: `cargo fmt --check`, `cargo test -p kevera_core`, `cargo clippy -p kevera_core --all-targets --all-features -- -D warnings` (225 passed, 0 failed, 1 ignored);
 - Flutter regression gates: `dart format --output=none --set-exit-if-changed lib/ test/`, `flutter analyze lib test`, `flutter test` (67 widget/unit tests passed);
 - Character Card Interop suite & Prompt Engine V2 suite (heuristic token estimation, budget truncation, layout migration, module CRUD, in-chat injection, trigger matching, and Flutter compact editor tests).
 
-Current Phase 16 status (foundation complete, migration in progress):
-- Rust Core is untouched by Phase 16; the Phase 15 Rust gates above remain the standing record.
+Phase 16 foundation delivery record (historical migration inventory):
+- Rust Core is untouched by Phase 16; the Phase 15 Rust gates above record that baseline only.
 - Completed and committed: design tokens, Impeller liquid glass filter & surface, ui_kit primitives,
   chat bubble / reasoning drawer / tool run card / composer refinement, conversation row refinement,
   settings tab body, and the 4-tab floating glass shell (`KeveraShellPage` + `KeTabBar`).
 - Flutter gate status on the foundation commits: `flutter analyze lib test` — no issues; `flutter test` — 74 tests
   passed (67 Phase 15 baseline + ui_kit primitives + KeTabBar selection), re-run per migration task
   (see `docs/plans/2026-09-03-phase16-liquid-glass-ui.md`).
-- Remaining migration scope: `lib/rp/` (library, editors, preset editor, prompt preview, profile dialog),
+- Migration scope recorded at the foundation delivery (not a fresh page-by-page audit): `lib/rp/` (library, editors, preset editor, prompt preview, profile dialog),
   `lib/search/local_search_page.dart`, `lib/conversations/archived_conversations_page.dart` and
   conversation dialogs, `lib/settings/` provider/MCP dialogs, `lib/conversations/backup_restore_dialogs.dart`,
   and `lib/chat/conversation_export_dialog.dart`.
@@ -370,7 +411,7 @@ Phase 17 validation record (now merged into `main`):
 - Provider scope confirmed: OpenAI-compatible (both endpoint shapes) and Gemini Interactions (v1beta family)
   are the primary adapters; Anthropic remains a reserved `Provider` trait extension point, not implemented.
 
-Current post-Phase 17 cumulative regression validation (2026-09-04, branch `main`,
+Historical post-Phase 17 cumulative regression validation (2026-09-04, branch `main`,
 base revision `6272f90d60ab5c846423db0bdb7d0a08d2d24e90`, including the formatter-only
 working-tree corrections recorded below):
 - Rust full gate: `(cd rust && cargo fmt --all -- --check)` passed;
@@ -381,9 +422,9 @@ working-tree corrections recorded below):
   `flutter analyze` passed with no issues; `flutter test` passed all 126 tests.
 - The first Dart format check found 7 unformatted files. They were changed only by `dart format`, then the
   format check, analyzer, and full Flutter test suite were rerun successfully.
-- This historical cumulative current-working-tree gate covers the implemented Phase 18,
-  Phase 19, and Phase 21–24 code paths. Phase 20 was implemented in the current
-  `codex/moments` working tree afterward.
+- This historical cumulative gate covers the implemented Phase 18,
+  Phase 19, and Phase 21–24 code paths. Phase 20 was implemented on
+  `codex/moments` afterward and has since been merged into `main`.
 
 Phase 20 validation (2026-09-04, branch `codex/moments`,
 base revision `7daf9efa996312ddd1ad3714e98789f08a27653d`):

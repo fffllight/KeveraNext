@@ -1,5 +1,8 @@
 # Architecture
 
+Implementation baseline: `main` at `b658f85` (2026-09-05). Delivery status and
+historical validation records live in [project.md](project.md).
+
 ## Ownership
 
 Kevera Next has three deliberately narrow owners:
@@ -8,12 +11,14 @@ Kevera Next has three deliberately narrow owners:
   frame-scheduled projection of Rust events.
 - Rust owns the canonical conversation and message model, SQLite, generation
   lifecycle, provider boundary, errors, and cancellation.
-- Kotlin owns future Android 17 and HyperOS 4 platform integration.
+- Kotlin owns Android document transfers, secure credentials, gallery export,
+  foreground generation presentation, and Surface/display integration. HyperOS
+  private integrations remain future work.
 
 There is no local HTTP server, compatibility layer, legacy importer, or second
 Flutter business model.
 
-## First vertical slice
+## Chat generation data flow
 
 ```text
 user input
@@ -36,9 +41,11 @@ controls. Each generation task has one cancellation token and one event sink;
 completed tasks remove their control entry, and dropping the core terminates
 remaining tasks.
 
-The bridge exposes only user-facing operations: create/list conversations,
-load messages, send a message as an event stream, and cancel the active
-generation by generation or conversation identity.
+The bridge exposes user-facing operations and typed projections for chat, RP
+libraries, provider/MCP settings, assets, Moments, Scene State, and diagnostics.
+Chat commands include send, retry, continue, swipe, impersonate, and cancellation
+by generation or conversation identity; internal storage/runtime objects remain
+inside Rust.
 
 ## Domain and persistence
 
@@ -53,6 +60,12 @@ message and assistant placeholder together. A terminal generation transaction
 persists the assistant parts, any required provider continuation, and terminal
 status before the terminal event is shown to Flutter. On restart, nonterminal
 generations are marked interrupted; they are never treated as still running.
+
+`Storage::load_messages` uses one `LEFT JOIN` over messages and their parts,
+ordered by message position and part index. It preserves part-less placeholders
+and selects only the active swipe variant. This removes per-message part queries
+without adding a transcript cache or a second state owner
+(`rust/src/storage/message.rs`).
 
 ### Conversation Domain & Management Metadata
 
@@ -211,6 +224,13 @@ an optional trailing `done` frame is not a substitute. Function-call
 `requires_action` is a nonterminal provider turn; search, vision,
 structured-output, background, and provider-native tool steps remain unsupported
 and fail explicitly.
+
+Shared framing in `rust/src/provider/sse.rs` handles LF, CR, split CRLF, an
+initial UTF-8 BOM, and UTF-8 split across HTTP chunks. It scans only newly appended
+bytes for line endings, then decodes complete event data. Limits remain 1 MiB per
+line, 8 MiB per event, and 16 MiB per push/buffer input. Flushing an unterminated
+frame at EOF does not itself establish provider success; the adapter/session
+still requires its explicit terminal event.
 
 ## Canonical tool runtime
 
@@ -477,6 +497,46 @@ Key invariants:
 - **Synthetic current-turn instructions**: continue/impersonate prompts are delivered through the same current-user-turn pipeline as authored input — layout ordering, module trigger matching, and token budget accounting apply unchanged.
 - **Recovery is kind-aware**: startup and backup-restore recovery mark nonterminal generations interrupted without clobbering continue target text or expecting message rows for impersonate drafts.
 
+## Scene State snapshots (Phase 25)
+
+Rust owns the canonical Scene State model, validation, reducer, compact prompt
+projection, and built-in tool in `rust/src/scene_state/`. Flutter submits typed
+edits and displays snapshots/diffs; it does not compute the active branch state.
+
+```text
+Visible completed assistant variant (or conversation root)
+        -> Storage selects base Scene State snapshot
+        -> existing Prompt Engine projects Current Scene State
+        -> GenerationSession owns pending in-memory state
+        -> ToolRuntime / update_scene_state validates and applies a patch
+        -> successful terminal SQLite transaction:
+             assistant parts + continuation + Scene State snapshot + status
+        -> FRB completion -> Flutter reloads canonical projections
+```
+
+- **Snapshot identity**: `scene_state_snapshots` stores full state with conversation,
+  optional assistant anchor, causal parent, and revision. Active state is selected
+  from visible completed messages, with a root fallback; no mutable conversation
+  pointer becomes a second authority. Storage errors propagate instead of silently
+  replacing persisted state with an empty scene.
+- **Generation semantics**: Retry/Regenerate starts from the parent turn; Continue
+  starts from the current assistant snapshot and updates that anchor on success.
+  Swipe selects the matching variant state. Delete/truncate and restart derive
+  state from the surviving visible history. Failed or cancelled generation never
+  commits its pending state; terminal persistence failure enters the existing
+  storage-degraded path.
+- **Bounded model writes**: `update_scene_state` supports `set`, `remove`, and
+  `affect_delta`. The schema names actual allowed character IDs. Reducer validation
+  rejects invalid paths, types, limits, and model-locked fields atomically. A session
+  guard binds the tool to pending state and unbinds it when the session exits.
+- **Manual edits**: the FRB mutation takes the conversation reservation, then checks
+  `expected_snapshot_id` and `expected_revision` inside the storage transaction.
+  Stale edits and lock changes fail instead of overwriting a newer snapshot.
+- **Prompt and settings**: deterministic compact text enters the existing layout,
+  budget, and Inspector path via `PromptSource::SceneState`. Settings are stored
+  under `business_settings["scene_state.settings"]`; the snapshot table is included
+  in the existing SQLite backup. There is no separate state store or prompt engine.
+
 ## Local full-text search
 
 Phase 12B implements safe, local, Rust-owned full-text search over conversation titles, bound character names, user messages, and completed assistant messages:
@@ -538,6 +598,24 @@ Key invariants:
 - **Authoritative Persisted Tool Impact**: Whether downstream tool activity exists is determined exclusively by querying SQLite `tool_runs` joined with `generations`. Flutter never assumes absence of tool side-effects upon query errors; all destructive operations (turn deletion, edit & regenerate, conversation deletion) abort immediately if the query fails.
 - **Platform Presentation Lifecycle Integrity**: Presentation snapshots are delivered via single-flight FIFO dispatch with retry on transient platform failure. When a generation stream fails after start, `clearPresentation` is invoked explicitly to guarantee no ghost FGS notifications persist.
 - **Explicit Insecure HTTP Opt-In**: Local and testing HTTP endpoints require explicit opt-in in provider and MCP settings. Plain HTTP is rejected at the Rust transport layer regardless of platform manifest configuration.
+
+## Backup, restore, and credential boundaries
+
+`rust/src/backup.rs` and `rust/src/storage/backup.rs` own archive validation,
+SQLite snapshots, and managed asset transfer. Flutter supplies file paths through
+the Kotlin document bridge and displays progress/results.
+
+- Backup sanitization runs on the copied SQLite database. It removes legacy URL
+  credentials/query/fragment data and legacy Moments API keys without mutating
+  live settings. Diagnostic log files and Android secure credentials are outside
+  the archive.
+- Restore validates the archive and managed asset identities in staging, migrates
+  the staged schema, recovers nonterminal generations/tool runs, and clears the
+  active provider profile pointer. The runtime returns to an unconfigured provider;
+  profile activation is required before further generation.
+- The restore archive does not overwrite Android secure credentials. Imported SAF
+  cache copies are cleaned through `DocumentPlatformBridge`, while Rust owns its
+  own temporary exports and managed data paths.
 
 ## Diagnostics logging
 
