@@ -358,80 +358,84 @@ void main() {
   });
 
   group('DisplaySettingsController setters', () {
-    test('Setters optimistically update state and write through to core', () async {
-      final core = _FakeCore(baseSettings);
-      final controller = DisplaySettingsController(core);
-      await controller.load();
+    test(
+      'Setters optimistically update state and write through to core',
+      () async {
+        final core = _FakeCore(baseSettings);
+        final controller = DisplaySettingsController(core);
+        await controller.load();
 
-      await controller.setMarkdownUser(false);
-      expect(controller.settings.markdownUser, isFalse);
-      expect(core.stored.markdownUser, isFalse);
+        await controller.setMarkdownUser(false);
+        expect(controller.settings.markdownUser, isFalse);
+        expect(core.stored.markdownUser, isFalse);
 
-      await controller.setMarkdownAssistant(false);
-      expect(controller.settings.markdownAssistant, isFalse);
-      expect(core.stored.markdownAssistant, isFalse);
+        await controller.setMarkdownAssistant(false);
+        expect(controller.settings.markdownAssistant, isFalse);
+        expect(core.stored.markdownAssistant, isFalse);
 
-      await controller.setMarkdownReasoning(true);
-      expect(controller.settings.markdownReasoning, isTrue);
-      expect(core.stored.markdownReasoning, isTrue);
+        await controller.setMarkdownReasoning(true);
+        expect(controller.settings.markdownReasoning, isTrue);
+        expect(core.stored.markdownReasoning, isTrue);
 
-      await controller.setAutoCollapseCodeBlock(true);
-      expect(controller.settings.autoCollapseCodeBlock, isTrue);
-      expect(core.stored.autoCollapseCodeBlock, isTrue);
+        await controller.setAutoCollapseCodeBlock(true);
+        expect(controller.settings.autoCollapseCodeBlock, isTrue);
+        expect(core.stored.autoCollapseCodeBlock, isTrue);
 
-      await controller.setAutoCollapseCodeBlockLines(10);
-      expect(controller.settings.autoCollapseCodeBlockLines, 10);
-      expect(core.stored.autoCollapseCodeBlockLines, 10);
+        await controller.setAutoCollapseCodeBlockLines(10);
+        expect(controller.settings.autoCollapseCodeBlockLines, 10);
+        expect(core.stored.autoCollapseCodeBlockLines, 10);
 
-      await controller.setCodeBlockWrap(true);
-      expect(controller.settings.codeBlockWrap, isTrue);
-      expect(core.stored.codeBlockWrap, isTrue);
+        await controller.setCodeBlockWrap(true);
+        expect(controller.settings.codeBlockWrap, isTrue);
+        expect(core.stored.codeBlockWrap, isTrue);
 
-      expect(core.setCallCount, 6);
-    });
+        expect(core.setCallCount, 6);
+      },
+    );
   });
 
   group('DisplaySettingsPage threshold input', () {
-    testWidgets('Invalid input reverts to old value, valid input updates controller', (
-      tester,
-    ) async {
-      final initial = baseSettings.copyWith(
-        autoCollapseCodeBlock: true,
-        autoCollapseCodeBlockLines: 5,
-      );
-      final core = _FakeCore(initial);
-      final controller = DisplaySettingsController(core);
-      await controller.load();
+    testWidgets(
+      'Invalid input reverts to old value, valid input updates controller',
+      (tester) async {
+        final initial = baseSettings.copyWith(
+          autoCollapseCodeBlock: true,
+          autoCollapseCodeBlockLines: 5,
+        );
+        final core = _FakeCore(initial);
+        final controller = DisplaySettingsController(core);
+        await controller.load();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: KeveraTheme.light(),
-          home: DisplaySettingsPage(controller: controller),
-        ),
-      );
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: DisplaySettingsPage(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      final textField = find.byType(TextField);
-      expect(textField, findsOneWidget);
-      expect(find.text('5'), findsOneWidget);
+        final textField = find.byType(TextField);
+        expect(textField, findsOneWidget);
+        expect(find.text('5'), findsOneWidget);
 
-      // Enter invalid value 'abc'
-      await tester.enterText(textField, 'abc');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
+        // Enter invalid value 'abc'
+        await tester.enterText(textField, 'abc');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
 
-      // Reverts to 5, controller remains 5
-      expect(find.text('5'), findsOneWidget);
-      expect(controller.settings.autoCollapseCodeBlockLines, 5);
+        // Reverts to 5, controller remains 5
+        expect(find.text('5'), findsOneWidget);
+        expect(controller.settings.autoCollapseCodeBlockLines, 5);
 
-      // Enter valid value 7
-      await tester.enterText(textField, '7');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
+        // Enter valid value 7
+        await tester.enterText(textField, '7');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
 
-      expect(find.text('7'), findsOneWidget);
-      expect(controller.settings.autoCollapseCodeBlockLines, 7);
-      expect(core.stored.autoCollapseCodeBlockLines, 7);
-    });
+        expect(find.text('7'), findsOneWidget);
+        expect(controller.settings.autoCollapseCodeBlockLines, 7);
+        expect(core.stored.autoCollapseCodeBlockLines, 7);
+      },
+    );
   });
 }

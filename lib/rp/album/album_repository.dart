@@ -9,7 +9,9 @@ abstract class AlbumRepository {
     String? characterId, {
     bool includeUploads = false,
   });
-  Future<List<AlbumPhotoView>> loadFavoritePhotos({bool includeUploads = false});
+  Future<List<AlbumPhotoView>> loadFavoritePhotos({
+    bool includeUploads = false,
+  });
   Future<Uint8List> loadPhotoBytes(String assetId);
   Future<AssetView?> getAsset(String assetId);
   Future<void> setHidden(String assetId, bool hidden);
@@ -40,8 +42,9 @@ class CoreAlbumRepository implements AlbumRepository {
   );
 
   @override
-  Future<List<AlbumPhotoView>> loadFavoritePhotos({bool includeUploads = false}) =>
-      _core.albumFavoritePhotos(includeUploads: includeUploads);
+  Future<List<AlbumPhotoView>> loadFavoritePhotos({
+    bool includeUploads = false,
+  }) => _core.albumFavoritePhotos(includeUploads: includeUploads);
 
   @override
   Future<Uint8List> loadPhotoBytes(String assetId) =>

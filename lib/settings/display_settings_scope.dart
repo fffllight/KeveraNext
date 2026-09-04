@@ -4,7 +4,8 @@ import 'package:kevera_next/src/rust/api/core.dart';
 
 /// Exposes DisplaySettings to the widget subtree and rebuilds dependents
 /// whenever the controller changes.
-class DisplaySettingsScope extends InheritedNotifier<DisplaySettingsController> {
+class DisplaySettingsScope
+    extends InheritedNotifier<DisplaySettingsController> {
   const DisplaySettingsScope({
     required DisplaySettingsController notifier,
     required super.child,
@@ -24,8 +25,8 @@ class DisplaySettingsScope extends InheritedNotifier<DisplaySettingsController> 
   /// Non-null settings snapshot; falls back to controller defaults before
   /// initial load completes or when outside of a scope.
   static DisplaySettings of(BuildContext context) {
-    final scope =
-        context.dependOnInheritedWidgetOfExactType<DisplaySettingsScope>();
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<DisplaySettingsScope>();
     return scope?.notifier?.settings ?? _defaultSettings;
   }
 }

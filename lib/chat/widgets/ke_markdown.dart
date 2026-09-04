@@ -285,19 +285,13 @@ class _KeCodeBlockState extends State<KeCodeBlock> {
           if (display.codeBlockWrap)
             Padding(
               padding: EdgeInsets.all(tokens.spacing.md),
-              child: SelectableText(
-                shown,
-                style: codeStyle,
-              ),
+              child: SelectableText(shown, style: codeStyle),
             )
           else
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.all(tokens.spacing.md),
-              child: SelectableText(
-                shown,
-                style: codeStyle,
-              ),
+              child: SelectableText(shown, style: codeStyle),
             ),
           if (shouldCollapse)
             InkWell(

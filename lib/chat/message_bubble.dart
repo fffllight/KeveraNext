@@ -522,8 +522,9 @@ class MessageBubble extends StatelessWidget {
   Widget _buildTextPart(BuildContext context, String text) {
     final display = DisplaySettingsScope.of(context);
     final isUser = message.role == MessageRoleView.user;
-    final useMarkdown =
-        isUser ? display.markdownUser : display.markdownAssistant;
+    final useMarkdown = isUser
+        ? display.markdownUser
+        : display.markdownAssistant;
     // Assistant prose renders in Anthropic Serif (Claude-style); user
     // bubbles keep the app font. CJK falls back to Noto Sans CJK SC.
     final proseFont = isUser ? null : kKeFontSerif;

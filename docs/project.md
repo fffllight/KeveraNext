@@ -303,6 +303,21 @@ Current Phase 17 validation passes (branch `phase17-generation-interactions`):
 - Provider scope confirmed: OpenAI-compatible (both endpoint shapes) and Gemini Interactions (v1beta family)
   are the primary adapters; Anthropic remains a reserved `Provider` trait extension point, not implemented.
 
+Current Phase 18–22 cumulative regression validation (2026-09-04, branch `main`,
+base revision `6272f90d60ab5c846423db0bdb7d0a08d2d24e90`, including the formatter-only
+working-tree corrections recorded below):
+- Rust full gate: `(cd rust && cargo fmt --all -- --check)` passed;
+  `(cd rust && cargo test)` passed with 314 passed, 0 failed, and 1 ignored out of 315 tests
+  (the ignored test requires an explicitly configured external Gemini Interactions endpoint);
+  `(cd rust && cargo clippy --all-targets --all-features -- -D warnings)` passed with no warnings.
+- Flutter full gate: `dart format --output=none --set-exit-if-changed lib/ test/` passed across 105 files;
+  `flutter analyze` passed with no issues; `flutter test` passed all 126 tests.
+- The first Dart format check found 7 unformatted files. They were changed only by `dart format`, then the
+  format check, analyzer, and full Flutter test suite were rerun successfully.
+- The repository has no independently labelled Phase 20 scope or validation record; this is a cumulative
+  current-working-tree gate covering the implemented Phase 18, Phase 19, Phase 21, and Phase 22 code paths rather
+  than an invented Phase 20 milestone.
+
 ## 外部项目参考策略
 
 Kevera Next 的 Rust Core 由 Kevera 自己设计和实现。外部开源项目只作为：

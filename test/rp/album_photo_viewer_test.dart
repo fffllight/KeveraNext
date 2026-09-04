@@ -161,7 +161,9 @@ void main() {
       expect(find.byIcon(Icons.favorite), findsNothing);
 
       // Tap favorite button
-      await tester.tap(find.byKey(const ValueKey('photo_viewer_favorite_button')));
+      await tester.tap(
+        find.byKey(const ValueKey('photo_viewer_favorite_button')),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
