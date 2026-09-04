@@ -382,7 +382,11 @@ void loadingAndRestoreRegressions() {
     expect(core.characterLoads, 1);
     tester.widget<KeTabBar>(find.byType(KeTabBar)).onSelected(3);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Restore Kevera'));
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Restore Kevera')),
+      alignment: 0.4,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Restore Kevera'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Restore'));

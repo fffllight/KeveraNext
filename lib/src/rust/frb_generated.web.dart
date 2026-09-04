@@ -8,6 +8,7 @@
 
 import 'api/core.dart';
 import 'api/logging.dart';
+import 'api/model_tasks.dart';
 import 'api/providers.dart';
 
 import 'dart:async';
@@ -122,6 +123,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ModelInput dco_decode_box_autoadd_model_input(dynamic raw);
 
   @protected
+  ModelTaskRequest dco_decode_box_autoadd_model_task_request(dynamic raw);
+
+  @protected
+  ModelTaskSettings dco_decode_box_autoadd_model_task_settings(dynamic raw);
+
+  @protected
   PersonaView dco_decode_box_autoadd_persona_view(dynamic raw);
 
   @protected
@@ -167,6 +174,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CharacterView dco_decode_character_view(dynamic raw);
+
+  @protected
+  ChatSuggestions dco_decode_chat_suggestions(dynamic raw);
 
   @protected
   ConversationSummaryView dco_decode_conversation_summary_view(dynamic raw);
@@ -392,6 +402,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ModelInput dco_decode_model_input(dynamic raw);
+
+  @protected
+  ModelTask dco_decode_model_task(dynamic raw);
+
+  @protected
+  ModelTaskRequest dco_decode_model_task_request(dynamic raw);
+
+  @protected
+  ModelTaskSettings dco_decode_model_task_settings(dynamic raw);
 
   @protected
   ModelView dco_decode_model_view(dynamic raw);
@@ -692,6 +711,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ModelInput sse_decode_box_autoadd_model_input(SseDeserializer deserializer);
 
   @protected
+  ModelTaskRequest sse_decode_box_autoadd_model_task_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ModelTaskSettings sse_decode_box_autoadd_model_task_settings(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PersonaView sse_decode_box_autoadd_persona_view(SseDeserializer deserializer);
 
   @protected
@@ -747,6 +776,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CharacterView sse_decode_character_view(SseDeserializer deserializer);
+
+  @protected
+  ChatSuggestions sse_decode_chat_suggestions(SseDeserializer deserializer);
 
   @protected
   ConversationSummaryView sse_decode_conversation_summary_view(
@@ -1040,6 +1072,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ModelInput sse_decode_model_input(SseDeserializer deserializer);
+
+  @protected
+  ModelTask sse_decode_model_task(SseDeserializer deserializer);
+
+  @protected
+  ModelTaskRequest sse_decode_model_task_request(SseDeserializer deserializer);
+
+  @protected
+  ModelTaskSettings sse_decode_model_task_settings(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ModelView sse_decode_model_view(SseDeserializer deserializer);
@@ -1430,6 +1473,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_model_task_request(
+    ModelTaskRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_model_task_settings(
+    ModelTaskSettings self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_persona_view(
     PersonaView self,
     SseSerializer serializer,
@@ -1497,6 +1552,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_character_view(CharacterView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_chat_suggestions(
+    ChatSuggestions self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_conversation_summary_view(
@@ -1875,6 +1936,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_model_input(ModelInput self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_model_task(ModelTask self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_model_task_request(
+    ModelTaskRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_model_task_settings(
+    ModelTaskSettings self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_model_view(ModelView self, SseSerializer serializer);

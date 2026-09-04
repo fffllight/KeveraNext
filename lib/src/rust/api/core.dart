@@ -6,6 +6,7 @@
 import '../error.dart';
 import '../frb_generated.dart';
 import '../moments/domain.dart';
+import 'model_tasks.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
@@ -66,6 +67,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<bool> cancelConversationGeneration({required String conversationId});
 
   Future<bool> cancelGeneration({required String generationId});
+
+  Future<void> cancelModelTask({required String requestId});
 
   Future<void> cancelModelTest({required String id});
 
@@ -193,6 +196,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<DisplaySettings> getDisplaySettings();
 
+  Future<ModelTaskSettings> getModelTaskSettings({required ModelTask task});
+
   Future<MomentSettingsView> getMomentSettings();
 
   Future<PersonaView?> getPersona({required String id});
@@ -260,6 +265,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String conversationId,
   });
 
+  Future<ChatSuggestions> loadChatSuggestions({required String conversationId});
+
   Future<List<MessageView>> loadMessages({required String conversationId});
 
   Future<List<MomentPostView>> momentFeed();
@@ -322,6 +329,12 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<bool> retryMomentJob({required String jobId});
 
+  Future<void> runModelTask({
+    required ModelTaskRequest request,
+    required String apiKey,
+    required List<RequestHeader> headers,
+  });
+
   Future<ModelView> saveModel({
     required String providerId,
     String? id,
@@ -329,6 +342,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     String? apiKey,
     required List<RequestHeader> headers,
   });
+
+  Future<void> saveModelTaskSettings({required ModelTaskSettings settings});
 
   Future<SupplierView> saveSupplier({
     String? id,

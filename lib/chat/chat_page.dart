@@ -5,11 +5,13 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:kevera_next/chat/chat_composer.dart';
+import 'package:kevera_next/chat/chat_model_tasks.dart';
 import 'package:kevera_next/chat/chat_timeline.dart';
 import 'package:kevera_next/chat/conversation_export_dialog.dart';
 import 'package:kevera_next/chat/frame_event_coalescer.dart';
 import 'package:kevera_next/chat/generation_presentation.dart';
 import 'package:kevera_next/chat/swipe_variant_info.dart';
+import 'package:kevera_next/chat/widgets/chat_suggestion_chips.dart';
 import 'package:kevera_next/chat/widgets/model_quick_switch_sheet.dart';
 import 'package:kevera_next/chat/widgets/prompt_context_quick_switch_sheet.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
@@ -97,10 +99,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   List<ProviderProfileView> _providerProfiles = const [];
   ProviderProfileView? _activeProfile;
   double _lastBottomInset = 0.0;
+  late final ChatModelTasks _modelTasks;
 
   @override
   void initState() {
     super.initState();
+    _modelTasks = ChatModelTasks(widget.core, widget.credentialStore);
+    _modelTasks.addListener(_tasksChanged);
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     _eventCoalescer = FrameEventCoalescer<GenerationEvent>(
@@ -152,6 +157,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _modelTasks.removeListener(_tasksChanged);
+    _modelTasks.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
     GenerationPlatformBridge.instance.setCancelHandler(
@@ -241,6 +248,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         }
       }
       _scrollAfterLayout();
+      await _modelTasks.load(conversation.id);
       await _loadProviderProfiles();
     } on Object {
       if (!mounted || projectionEpoch != _projectionEpoch) {
@@ -438,6 +446,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _composer.clear();
     _pendingImagePaths.clear();
     _composerFocus.requestFocus();
+    _modelTasks.cancel();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -500,6 +509,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         retainedAssets: List<RetainedAsset>.from(_retainedAssets),
       );
       _cancelEditing();
+      _modelTasks.cancel();
       final projectionEpoch = ++_projectionEpoch;
       unawaited(
         GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -550,6 +560,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _cancelEditing();
     }
     HapticFeedback.lightImpact();
+    _modelTasks.cancel();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -584,6 +595,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _cancelEditing();
     }
     HapticFeedback.lightImpact();
+    _modelTasks.cancel();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -614,6 +626,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _cancelEditing();
     }
     HapticFeedback.lightImpact();
+    _modelTasks.cancel();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -717,6 +730,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _selectVariant(String messageId) async {
+    _modelTasks.cancel();
     if (_generating) {
       return;
     }
@@ -746,6 +760,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _deleteMessageAndSubsequent(MessageView message) async {
+    _modelTasks.cancel();
     if (_generating) {
       return;
     }
@@ -1043,6 +1058,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     var shouldReloadMessages = false;
     var terminalReceived = false;
+    String? completedAnchor;
     final projectionEpoch = _projectionEpoch;
     setState(() {
       for (final event in events) {
@@ -1075,6 +1091,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _liveToolState = status;
           },
           completed: (generationId, assistantMessageId) {
+            completedAnchor = assistantMessageId;
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _generating = false;
@@ -1102,9 +1119,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (shouldReloadMessages) {
       unawaited(
         _reloadMessages(
-          clearTerminalProjection: terminalReceived,
-          projectionEpoch: projectionEpoch,
-        ),
+              clearTerminalProjection: terminalReceived,
+              projectionEpoch: projectionEpoch,
+            )
+            .then((_) async {
+              final conversation = _conversation;
+              if (!mounted ||
+                  projectionEpoch != _projectionEpoch ||
+                  completedAnchor == null ||
+                  conversation == null) {
+                return;
+              }
+              await _modelTasks.run(conversation.id, completedAnchor!);
+              if (!mounted || projectionEpoch != _projectionEpoch) return;
+              final conversations = await widget.core.listConversations();
+              if (!mounted || projectionEpoch != _projectionEpoch) return;
+              setState(() {
+                _conversation =
+                    conversations
+                        .where((c) => c.id == conversation.id)
+                        .firstOrNull ??
+                    _conversation;
+                _sceneStateRefreshEpoch++;
+              });
+            })
+            .catchError((Object _) {
+              if (mounted) _showError('Could not refresh model task results.');
+            }),
       );
     }
     _scrollAfterLayout();
@@ -1164,10 +1205,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _currentPresentation = null;
         }
       });
+      await _modelTasks.load(conversation.id);
       _scrollAfterLayout();
     } on Object {
       _showError('Could not refresh local messages.');
     }
+  }
+
+  void _tasksChanged() {
+    if (mounted) setState(() {});
   }
 
   void _clearLiveProjection() {
@@ -1461,6 +1507,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+              if (!_generating)
+                if (_modelTasks.suggestions case final suggestions?)
+                  if (_messages.isNotEmpty &&
+                      _messages.last.id == suggestions.anchorMessageId)
+                    ChatSuggestionChips(
+                      key: ValueKey(suggestions.anchorMessageId),
+                      suggestions: suggestions.suggestions,
+                      composer: _composer,
+                      status: suggestions.status,
+                    ),
+              if (!_generating && _modelTasks.busy)
+                const LinearProgressIndicator(minHeight: 2),
+              if (!_generating && _modelTasks.error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    _modelTasks.error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
               ChatComposer(
                 composer: _composer,
                 composerFocus: _composerFocus,

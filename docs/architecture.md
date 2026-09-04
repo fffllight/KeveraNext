@@ -18,6 +18,30 @@ Kevera Next has three deliberately narrow owners:
 There is no local HTTP server, compatibility layer, legacy importer, or second
 Flutter business model.
 
+## Model tasks and editable prompts
+
+`generation/model_tasks.rs` owns global chat instructions and title, suggestion and scene
+model selections in `business_settings`. The global chat selection reuses the
+active model ID and secure activation path. Defaults are defined once in Rust;
+Flutter edits and restores them from Settings → 模型设置. Existing RP prompt
+assembly still owns ordering and context projection.
+
+After a successful reply, the chat page requests bounded, cancellable auxiliary
+calls through the saved provider/model runtime. Core supplies recent text and
+character/persona context, validates structured output and requires an explicit
+successful provider terminal event. Each result is checked against its source
+transcript and settings before persistence; a new turn or page disposal cancels
+UI-owned requests. Title generation runs on the first user turn for an initial
+default title and uses a conditional update to preserve user renames.
+
+Suggestions are three user-voice drafts plus a short character status, persisted
+against the assistant variant with a transcript hash. They disappear when the
+visible transcript changes; tapping appends to the composer without sending.
+Scene State without a dedicated model uses the existing chat tool and editable
+tool instructions. With a dedicated model, the chat tool is omitted and a
+post-reply JSON patch uses the existing reducer, field locks, character whitelist
+and snapshot revision check. Failed auxiliary calls never change chat completion.
+
 ## Chat generation data flow
 
 ```text
@@ -301,7 +325,7 @@ The provider manager uses `listSuppliers`/`saveSupplier`, `listModels`/`saveMode
 Model edits and provider edits reserve the generation mutation boundary. Active
 edits validate and construct the replacement before committing; storage and the
 active runtime are updated while their locks are held. An invalid edit retains
-the prior runtime and budget. Active and Moments-referenced models cannot be
+the prior runtime and budget. Active, auxiliary-task and Moments-referenced models cannot be
 deleted, and batch deletion is transactional.
 
 API keys remain in secure storage under the provider's original ID. Provider and

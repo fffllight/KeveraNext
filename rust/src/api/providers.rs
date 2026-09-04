@@ -448,7 +448,8 @@ impl KeveraCore {
         let moments = crate::moments::storage::load_settings(&tx)?;
         for id in &ids {
             let m = model(&tx, id)?;
-            if m.is_active
+            if crate::generation::model_tasks::model_in_use(&tx, id)?
+                || m.is_active
                 || moments
                     .model_preset
                     .as_ref()
@@ -456,7 +457,7 @@ impl KeveraCore {
                     == Some(id)
             {
                 return Err(CoreError::invalid_input(
-                    "Change the current or Moments model before deleting it.",
+                    "Change the current, task or Moments model before deleting it.",
                 ));
             }
         }

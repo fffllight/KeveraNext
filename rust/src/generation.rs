@@ -24,6 +24,7 @@ pub(crate) use self::provider_config::ActiveProvider;
 pub use self::provider_config::{ProviderKind, ProviderSummary};
 use self::session::{SessionContext, SessionExit, run_session};
 
+pub(crate) mod model_tasks;
 mod provider_config;
 mod session;
 
@@ -66,6 +67,7 @@ pub struct CoreInner {
     moments_preset_api_key: Mutex<Option<String>>,
     pub(crate) provider_tests:
         Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
+    pub(crate) model_tasks: Mutex<HashMap<String, CancellationToken>>,
     pub(crate) moments_headers: Mutex<Option<MomentsHeaders>>,
     pub(crate) logs: Arc<LogStore>,
 }
@@ -226,6 +228,7 @@ impl CoreInner {
             prompt_budget: Mutex::new(None),
             moments_preset_api_key: Mutex::new(None),
             provider_tests: Mutex::new(Default::default()),
+            model_tasks: Mutex::new(HashMap::new()),
             moments_headers: Mutex::new(None),
             logs,
         })
@@ -890,7 +893,14 @@ impl CoreInner {
                 .map(|(id, _)| id.clone())
                 .collect::<Vec<_>>();
             let mut tool_definitions = self.tool_runtime.definitions();
-            if !scene_settings.enabled || !scene_settings.allow_model_updates {
+            let task_settings = model_tasks::load(
+                &*self.storage.lock()?,
+                crate::api::model_tasks::ModelTask::SceneState,
+            )?;
+            if !scene_settings.enabled
+                || !scene_settings.allow_model_updates
+                || task_settings.model_id.is_some()
+            {
                 tool_definitions.retain(|t| t.name != "update_scene_state");
             } else if let Some(definition) = tool_definitions
                 .iter_mut()
@@ -899,6 +909,8 @@ impl CoreInner {
                 *definition = self
                     .scene_state_tool
                     .definition_for_characters(&scene_characters);
+                definition.description =
+                    format!("{}\n{}", task_settings.prompt, definition.description);
             }
             Ok::<_, CoreError>((
                 continuations,
@@ -1078,6 +1090,18 @@ impl CoreInner {
         mandatory_history_message_id: Option<&str>,
     ) -> Result<PromptAssembly, CoreError> {
         let mut configuration = self.storage.resolve_prompt_configuration(conversation_id)?;
+        let global = model_tasks::load(
+            &*self.storage.lock()?,
+            crate::api::model_tasks::ModelTask::Chat,
+        )?
+        .prompt;
+        if configuration.system_prompt == crate::prompt::DEFAULT_SYSTEM_PROMPT {
+            configuration.system_prompt = global;
+        } else if global != crate::prompt::DEFAULT_SYSTEM_PROMPT
+            && configuration.system_prompt != global
+        {
+            configuration.system_prompt = format!("{global}\n\n{}", configuration.system_prompt);
+        }
         let scene_settings = self.storage.get_scene_state_settings()?;
         if scene_settings.enabled
             && scene_settings.inject_into_prompt

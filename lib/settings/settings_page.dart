@@ -9,6 +9,7 @@ import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/display_settings_page.dart';
 import 'package:kevera_next/settings/mcp_servers_page.dart';
+import 'package:kevera_next/settings/model_tasks_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -101,6 +102,21 @@ class _SettingsPageState extends State<SettingsPage> {
           KeListGroup(
             header: 'AI & Tools',
             children: [
+              KeListRow(
+                title: '模型设置',
+                subtitle: '全局聊天、标题总结、聊天建议、Scene State 与提示词',
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ModelTasksPage(
+                        core: widget.core,
+                        credentialStore: widget.credentialStore,
+                      ),
+                    ),
+                  );
+                  if (mounted) _refreshSubtitles();
+                },
+              ),
               KeListRow(
                 leading: Icon(
                   Icons.smart_toy_outlined,

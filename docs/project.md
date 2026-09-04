@@ -20,6 +20,16 @@ This update does not add proxy configuration, account balances, multiple-key
 rotation, OAuth, Vertex AI, provider sharing/groups, or provider-hosted tools.
 Deterministic tests do not constitute real-endpoint or HyperOS-device acceptance.
 
+## Model settings and chat suggestions
+
+Settings → 模型设置 now exposes the global chat model, title summary, chat
+suggestions and Scene State model selectors, each with editable instructions and
+a restore-preset action. Title and suggestions are off until a model is selected;
+Scene State defaults to the chat model's existing tool path. Dedicated task calls
+reuse saved model protocols, credentials and headers without activating a different
+chat model. Suggestions append to the draft and support multiple selections;
+manually editing the draft permits selecting a suggestion again.
+
 ## Current milestone
 
 Documentation baseline: `main` at `b658f85` (2026-09-05).
