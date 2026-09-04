@@ -202,6 +202,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
     final colors = tokens.colors;
+    final hasConversations = _characterConversations.isNotEmpty;
 
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -219,212 +220,257 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: EdgeInsets.fromLTRB(
-                tokens.spacing.md,
+                tokens.spacing.lg,
                 MediaQuery.viewPaddingOf(context).top +
                     tokens.sizes.navHeight +
                     12,
-                tokens.spacing.md,
+                tokens.spacing.lg,
                 MediaQuery.viewPaddingOf(context).bottom + 32,
               ),
               children: [
-                // Hero Card
-                KeCard(
-                  padding: EdgeInsets.all(tokens.spacing.lg),
-                  child: Column(
-                    children: [
-                      CharacterAvatar(
-                        core: widget.core,
-                        assetId: _character.cardImageAssetId,
-                        name: _character.name,
-                        size: 72,
-                      ),
-                      SizedBox(height: tokens.spacing.md),
-                      Text(
-                        _character.name,
-                        style: tokens.typography.headline.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      SizedBox(height: tokens.spacing.xs),
-                      if (_character.definition.isNotEmpty) ...[
-                        Text(
-                          _character.definition,
-                          style: tokens.typography.subheadline.copyWith(
-                            color: colors.textSecondary,
-                            height: 1.4,
-                          ),
-                          maxLines: _expandedDescription ? null : 3,
-                          overflow: _expandedDescription
-                              ? TextOverflow.visible
-                              : TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                        ),
-                        if (_character.definition.length > 120) ...[
-                          const SizedBox(height: 4),
-                          GestureDetector(
-                            onTap: () {
-                              setState(() {
-                                _expandedDescription = !_expandedDescription;
-                              });
-                            },
-                            child: Text(
-                              _expandedDescription ? 'Show less' : 'Read more',
-                              style: tokens.typography.caption.copyWith(
-                                color: colors.accent,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ] else ...[
-                        Text(
-                          'No definition provided.',
-                          style: tokens.typography.caption.copyWith(
-                            color: colors.textTertiary,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                      ],
-                      SizedBox(height: tokens.spacing.lg),
-
-                      // Primary Action Buttons
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                              ),
-                              onPressed: _continueRecentChat,
-                              icon: const Icon(
-                                Icons.chat_bubble_outline,
-                                size: 18,
-                              ),
-                              label: Text(
-                                _characterConversations.isNotEmpty
-                                    ? 'Continue Chat'
-                                    : 'Start Chat',
-                              ),
-                            ),
-                          ),
-                          SizedBox(width: tokens.spacing.sm),
-                          Expanded(
-                            child: FilledButton.tonalIcon(
-                              style: FilledButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                              ),
-                              onPressed: _startNewChat,
-                              icon: const Icon(
-                                Icons.add_comment_outlined,
-                                size: 18,
-                              ),
-                              label: const Text('New Chat'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                // Unboxed Hero Section
+                Center(
+                  child: CharacterAvatar(
+                    core: widget.core,
+                    assetId: _character.cardImageAssetId,
+                    name: _character.name,
+                    size: 80,
                   ),
                 ),
-
                 SizedBox(height: tokens.spacing.md),
-
-                // Media & Discover Section
-                KeListGroup(
-                  header: 'Media & Discover',
-                  children: [
-                    KeListRow(
-                      leading: Icon(
-                        Icons.photo_library_outlined,
-                        color: colors.accent,
-                      ),
-                      title: 'Gallery',
-                      subtitle: 'Visual assets & generated pictures',
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => AlbumShelfPage(
-                              repository: CoreAlbumRepository(widget.core),
-                              documentBridge:
-                                  widget.documentBridge ??
-                                  DocumentPlatformBridge.instance,
-                            ),
-                          ),
-                        );
-                      },
+                Text(
+                  _character.name,
+                  style: tokens.typography.headline.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                SizedBox(height: tokens.spacing.xs),
+                if (_character.definition.isNotEmpty) ...[
+                  Text(
+                    _character.definition,
+                    style: tokens.typography.subheadline.copyWith(
+                      color: colors.textSecondary,
+                      height: 1.4,
                     ),
-                    KeListRow(
-                      leading: Icon(
-                        Icons.bubble_chart_outlined,
-                        color: colors.accent,
-                      ),
-                      title: 'Moments',
-                      subtitle: 'Character updates and shared stories',
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () {
-                        final credStore =
-                            widget.credentialStore ?? ProviderCredentialStore();
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => MomentFeedPage(
-                              core: widget.core,
-                              credentialStore: credStore,
-                            ),
+                    maxLines: _expandedDescription ? null : 3,
+                    overflow: _expandedDescription
+                        ? TextOverflow.visible
+                        : TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                  ),
+                  if (_character.definition.length > 120) ...[
+                    const SizedBox(height: 4),
+                    Center(
+                      child: GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _expandedDescription = !_expandedDescription;
+                          });
+                        },
+                        child: Text(
+                          _expandedDescription ? 'Show less' : 'Read more',
+                          style: tokens.typography.caption.copyWith(
+                            color: colors.accent,
+                            fontWeight: FontWeight.w600,
                           ),
-                        );
-                      },
+                        ),
+                      ),
+                    ),
+                  ],
+                ] else ...[
+                  Text(
+                    'No definition provided.',
+                    style: tokens.typography.caption.copyWith(
+                      color: colors.textTertiary,
+                      fontStyle: FontStyle.italic,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+
+                SizedBox(height: tokens.spacing.lg),
+
+                // Primary Action Buttons
+                if (hasConversations)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          onPressed: _continueRecentChat,
+                          icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                          label: const Text('Continue Chat'),
+                        ),
+                      ),
+                      SizedBox(width: tokens.spacing.sm),
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          onPressed: _startNewChat,
+                          icon: const Icon(
+                            Icons.add_comment_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('New Chat'),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      onPressed: _startNewChat,
+                      icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                      label: const Text('Start Chat'),
+                    ),
+                  ),
+
+                SizedBox(height: tokens.spacing.sm),
+
+                // Media Quick Links
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          side: BorderSide(
+                            color: colors.separator.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        icon: Icon(
+                          Icons.photo_library_outlined,
+                          size: 18,
+                          color: colors.accent,
+                        ),
+                        label: Text(
+                          'Gallery',
+                          style: TextStyle(color: colors.textPrimary),
+                        ),
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => AlbumShelfPage(
+                                repository: CoreAlbumRepository(widget.core),
+                                documentBridge:
+                                    widget.documentBridge ??
+                                    DocumentPlatformBridge.instance,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    SizedBox(width: tokens.spacing.sm),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          side: BorderSide(
+                            color: colors.separator.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        icon: Icon(
+                          Icons.bubble_chart_outlined,
+                          size: 18,
+                          color: colors.accent,
+                        ),
+                        label: Text(
+                          'Moments',
+                          style: TextStyle(color: colors.textPrimary),
+                        ),
+                        onPressed: () {
+                          final credStore =
+                              widget.credentialStore ??
+                              ProviderCredentialStore();
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => MomentFeedPage(
+                                core: widget.core,
+                                credentialStore: credStore,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ],
                 ),
 
-                SizedBox(height: tokens.spacing.md),
-
-                // Recent Chats Section
-                KeListGroup(
-                  header: 'Recent Chats',
-                  children: [
-                    if (_characterConversations.isEmpty)
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: tokens.spacing.lg,
-                          vertical: tokens.spacing.md,
+                // Recent Chats Section (Capped at 3, lightweight, no management actions)
+                if (hasConversations) ...[
+                  SizedBox(height: tokens.spacing.xl),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Recent Chats',
+                      style: tokens.typography.caption.copyWith(
+                        color: colors.textTertiary,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: tokens.spacing.xs),
+                  for (final summary in _characterConversations.take(3))
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        summary.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tokens.typography.bodyMedium.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w500,
                         ),
-                        child: Text(
-                          'No conversations with ${_character.name} yet.',
-                          style: tokens.typography.subheadline.copyWith(
-                            color: colors.textTertiary,
-                          ),
-                        ),
-                      )
-                    else
-                      for (final summary in _characterConversations)
-                        KeListRow(
-                          title: summary.title,
-                          subtitle:
-                              summary.lastMessagePreview ?? 'No messages yet',
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                formatActivityTime(summary.lastActivityAtMs),
-                                style: tokens.typography.caption.copyWith(
-                                  color: colors.textTertiary,
-                                ),
+                      ),
+                      subtitle: summary.lastMessagePreview != null
+                          ? Text(
+                              summary.lastMessagePreview!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.typography.caption.copyWith(
+                                color: colors.textTertiary,
                               ),
-                              const SizedBox(width: 4),
-                              const Icon(Icons.chevron_right),
-                            ],
-                          ),
-                          onTap: () => _openChat(summary.id),
+                            )
+                          : null,
+                      trailing: Text(
+                        formatActivityTime(summary.lastActivityAtMs),
+                        style: tokens.typography.caption.copyWith(
+                          color: colors.textTertiary,
                         ),
-                  ],
+                      ),
+                      onTap: () => _openChat(summary.id),
+                    ),
+                ],
+
+                // Divider & Secondary Action
+                SizedBox(height: tokens.spacing.xl),
+                Divider(
+                  color: colors.separator.withValues(alpha: 0.3),
+                  height: 1,
+                ),
+                SizedBox(height: tokens.spacing.md),
+                Center(
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.textSecondary,
+                    ),
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    label: const Text('Edit Character'),
+                    onPressed: _editCharacter,
+                  ),
                 ),
               ],
             ),

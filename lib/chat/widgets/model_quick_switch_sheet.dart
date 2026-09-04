@@ -84,7 +84,7 @@ class ModelQuickSwitchSheet extends StatelessWidget {
                       ),
                       SizedBox(width: tokens.spacing.sm),
                       Text(
-                        'Quick Switch Model',
+                        'Current Model',
                         style: tokens.typography.headline.copyWith(
                           color: colors.textPrimary,
                           fontWeight: FontWeight.bold,
@@ -97,7 +97,7 @@ class ModelQuickSwitchSheet extends StatelessWidget {
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
                   child: Text(
-                    'Tap to immediately switch the active provider for generations',
+                    'Used for upcoming generations across all chats.',
                     style: tokens.typography.caption.copyWith(
                       color: colors.textTertiary,
                     ),
@@ -178,7 +178,7 @@ class ModelQuickSwitchSheet extends StatelessWidget {
                   ),
                   child: TextButton.icon(
                     icon: const Icon(Icons.settings_outlined, size: 18),
-                    label: const Text('Manage Providers in Settings'),
+                    label: const Text('Manage Provider Profiles'),
                     onPressed: () {
                       Navigator.pop(context);
                       Navigator.of(context).push(

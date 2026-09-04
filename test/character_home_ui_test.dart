@@ -70,7 +70,7 @@ class _FakeHomeCore implements KeveraCore {
 
 void main() {
   group('CharacterHomePage UI', () {
-    testWidgets('renders character name, definition, and action buttons', (
+    testWidgets('renders single Start Chat when no conversations exist', (
       tester,
     ) async {
       final char = CharacterView(
@@ -98,10 +98,68 @@ void main() {
       expect(find.text('Elena the Sorceress'), findsAtLeast(1));
       expect(find.text('A master of elemental magic.'), findsOneWidget);
       expect(find.text('Start Chat'), findsOneWidget);
-      expect(find.text('New Chat'), findsOneWidget);
+      expect(find.text('New Chat'), findsNothing);
       expect(find.text('Gallery'), findsOneWidget);
       expect(find.text('Moments'), findsOneWidget);
+      expect(find.text('Edit Character'), findsOneWidget);
+      expect(find.text('Recent Chats'), findsNothing);
     });
+
+    testWidgets(
+      'renders Continue Chat, New Chat, and max 3 recent chats when conversations exist',
+      (tester) async {
+        final char = CharacterView(
+          id: 'char-101',
+          name: 'Elena the Sorceress',
+          definition: 'A master of elemental magic.',
+          createdAtMs: 100,
+          updatedAtMs: 200,
+          alternateGreetings: const [],
+        );
+        final summaries = <ConversationSummaryView>[
+          for (int i = 1; i <= 5; i++)
+            ConversationSummaryView(
+              id: 'conv-$i',
+              title: 'Chat #$i',
+              characterId: 'char-101',
+              promptPresetId: 'default-preset',
+              promptPresetName: 'Default',
+              isPinned: false,
+              isArchived: false,
+              createdAtMs: 1000 * i,
+              lastActivityAtMs: 1000 * i,
+              lastMessagePreview: 'Message $i',
+            ),
+        ];
+        final core = _FakeHomeCore(character: char, summaries: summaries);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: CharacterHomePage(
+              character: char,
+              core: core,
+              credentialStore: ProviderCredentialStore(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Continue Chat'), findsOneWidget);
+        expect(find.text('New Chat'), findsOneWidget);
+        expect(find.text('Start Chat'), findsNothing);
+        expect(find.text('Recent Chats'), findsOneWidget);
+
+        // Max 3 conversations shown (Chat #5, #4, #3)
+        expect(find.text('Chat #5'), findsOneWidget);
+        expect(find.text('Chat #4'), findsOneWidget);
+        expect(find.text('Chat #3'), findsOneWidget);
+        expect(find.text('Chat #2'), findsNothing);
+        expect(find.text('Chat #1'), findsNothing);
+
+        expect(find.text('Edit Character'), findsOneWidget);
+      },
+    );
 
     testWidgets(
       'Continue Chat creates conversation bound to character if none exists',

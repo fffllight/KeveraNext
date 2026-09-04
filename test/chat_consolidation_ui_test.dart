@@ -204,6 +204,12 @@ void main() {
           ),
         );
 
+        final bubbleFinder = find.byType(AnimatedContainer);
+        await tester.tapAt(
+          tester.getTopLeft(bubbleFinder) + const Offset(8, 8),
+        );
+        await tester.pumpAndSettle();
+
         await tester.tap(find.byTooltip('Message actions'));
         await tester.pumpAndSettle();
 
@@ -229,6 +235,12 @@ void main() {
             ),
           ),
         );
+
+        final nonLastBubbleFinder = find.byType(AnimatedContainer);
+        await tester.tapAt(
+          tester.getTopLeft(nonLastBubbleFinder) + const Offset(8, 8),
+        );
+        await tester.pumpAndSettle();
 
         await tester.tap(find.byTooltip('Message actions'));
         await tester.pumpAndSettle();

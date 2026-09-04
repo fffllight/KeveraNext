@@ -88,6 +88,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   int _projectionEpoch = 0;
   int _reloadRevision = 0;
   String? _highlightedMessageId;
+  String? _selectedMessageId;
   List<ProviderProfileView> _providerProfiles = const [];
   ProviderProfileView? _activeProfile;
   double _lastBottomInset = 0.0;
@@ -397,6 +398,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     HapticFeedback.lightImpact();
+    _selectedMessageId = null;
     _pendingSubmission = _PendingSubmission(
       draftText: text,
       draftImagePaths: imagePaths,
@@ -1350,10 +1352,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     if (_composerFocus.hasFocus) {
                       _composerFocus.unfocus();
                     }
+                    if (_selectedMessageId != null) {
+                      setState(() {
+                        _selectedMessageId = null;
+                      });
+                    }
                   },
                   child: ChatTimeline(
                     scrollController: _scrollController,
                     messages: _messages,
+                    selectedMessageId: _selectedMessageId,
+                    onSelectMessage: (id) {
+                      setState(() {
+                        _selectedMessageId = _selectedMessageId == id
+                            ? null
+                            : id;
+                      });
+                    },
                     loading: _loading,
                     generating: _generating,
                     liveAssistantId: _assistantMessageId,

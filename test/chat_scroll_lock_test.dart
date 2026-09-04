@@ -56,7 +56,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Open message action bottom sheet via more_horiz button
+      // Verify overflow affordance is hidden in default unselected state
+      expect(find.byIcon(Icons.more_horiz), findsNothing);
+
+      // Tap non-interactive message bubble surface to select it and reveal temporary overflow affordance
+      final bubbleFinder = find.byType(AnimatedContainer);
+      await tester.tapAt(tester.getTopLeft(bubbleFinder) + const Offset(8, 8));
+      await tester.pumpAndSettle();
+
       final moreButton = find.byIcon(Icons.more_horiz);
       expect(moreButton, findsOneWidget);
       await tester.tap(moreButton);
@@ -71,8 +78,8 @@ void main() {
 
       expect(copiedClipboardText, equals('Hello from Kevera Next!'));
 
-      // Reopen menu to tap Quote reply
-      await tester.tap(moreButton);
+      // Reopen menu directly via long-press to tap Quote reply
+      await tester.longPress(find.byType(MessageBubble));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Quote reply'));

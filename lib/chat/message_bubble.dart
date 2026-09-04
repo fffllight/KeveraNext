@@ -12,11 +12,13 @@ import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 @visibleForTesting
-class MessageBubbleForTesting extends StatelessWidget {
+class MessageBubbleForTesting extends StatefulWidget {
   const MessageBubbleForTesting({
     required this.message,
     this.actionsEnabled = true,
     this.isLastAssistantMessage = false,
+    this.isSelected,
+    this.onTap,
     this.onEdit,
     this.onRegenerate,
     this.onRetry,
@@ -31,6 +33,8 @@ class MessageBubbleForTesting extends StatelessWidget {
   final MessageView message;
   final bool actionsEnabled;
   final bool isLastAssistantMessage;
+  final bool? isSelected;
+  final VoidCallback? onTap;
   final VoidCallback? onEdit;
   final VoidCallback? onRegenerate;
   final VoidCallback? onRetry;
@@ -41,25 +45,51 @@ class MessageBubbleForTesting extends StatelessWidget {
   final ValueChanged<String>? onSelectVariant;
 
   @override
+  State<MessageBubbleForTesting> createState() =>
+      _MessageBubbleForTestingState();
+}
+
+class _MessageBubbleForTestingState extends State<MessageBubbleForTesting> {
+  bool _internalSelected = false;
+
+  @override
+  void didUpdateWidget(covariant MessageBubbleForTesting oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.message.id != widget.message.id) {
+      _internalSelected = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final selected = widget.isSelected ?? _internalSelected;
     return MessageBubble(
-      message: message,
+      message: widget.message,
       liveAssistantId: null,
       liveReasoning: '',
       liveText: '',
       liveToolName: null,
       liveToolState: null,
       liveError: null,
-      actionsEnabled: actionsEnabled,
-      isLastAssistantMessage: isLastAssistantMessage,
-      onEdit: onEdit,
-      onRegenerate: onRegenerate,
-      onRetry: onRetry,
-      onDelete: onDelete,
-      onQuote: onQuote,
-      onContinue: onContinue,
-      variantInfo: variantInfo,
-      onSelectVariant: onSelectVariant,
+      actionsEnabled: widget.actionsEnabled,
+      isSelected: selected,
+      onTap: () {
+        widget.onTap?.call();
+        if (widget.isSelected == null) {
+          setState(() {
+            _internalSelected = !_internalSelected;
+          });
+        }
+      },
+      isLastAssistantMessage: widget.isLastAssistantMessage,
+      onEdit: widget.onEdit,
+      onRegenerate: widget.onRegenerate,
+      onRetry: widget.onRetry,
+      onDelete: widget.onDelete,
+      onQuote: widget.onQuote,
+      onContinue: widget.onContinue,
+      variantInfo: widget.variantInfo,
+      onSelectVariant: widget.onSelectVariant,
     );
   }
 }
@@ -74,6 +104,8 @@ class MessageBubble extends StatelessWidget {
     required this.liveToolState,
     required this.liveError,
     required this.actionsEnabled,
+    this.isSelected = false,
+    this.onTap,
     this.isLastAssistantMessage = false,
     this.onEdit,
     this.onRegenerate,
@@ -99,6 +131,8 @@ class MessageBubble extends StatelessWidget {
   final ToolStateView? liveToolState;
   final String? liveError;
   final bool actionsEnabled;
+  final bool isSelected;
+  final VoidCallback? onTap;
   final bool isLastAssistantMessage;
   final VoidCallback? onEdit;
   final VoidCallback? onRegenerate;
@@ -416,6 +450,7 @@ class MessageBubble extends StatelessWidget {
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onTap: (!isLive && _hasActions) ? onTap : null,
         onLongPress: !isLive && _hasActions
             ? () => _showActionMenu(context)
             : null,
@@ -488,7 +523,7 @@ class MessageBubble extends StatelessWidget {
                   ),
                 ),
               ],
-              if (!isLive && _hasActions)
+              if (!isLive && _hasActions && isSelected)
                 Align(
                   alignment: Alignment.centerRight,
                   child: IconButton(
@@ -581,14 +616,18 @@ class MessageBubble extends StatelessWidget {
     if (ref != null && File(ref).existsSync()) {
       return Padding(
         padding: EdgeInsets.only(bottom: tokens.spacing.sm),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(tokens.radii.control),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 320, maxHeight: 320),
-            child: Image.file(
-              File(ref),
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => const _ImageUnavailablePart(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {},
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(tokens.radii.control),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320, maxHeight: 320),
+              child: Image.file(
+                File(ref),
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const _ImageUnavailablePart(),
+              ),
             ),
           ),
         ),

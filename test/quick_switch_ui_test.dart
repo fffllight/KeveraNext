@@ -227,7 +227,12 @@ void main() {
 
     // Verify ModelQuickSwitchSheet is visible
     expect(find.byType(ModelQuickSwitchSheet), findsOneWidget);
-    expect(find.text('Quick Switch Model'), findsOneWidget);
+    expect(find.text('Current Model'), findsOneWidget);
+    expect(
+      find.text('Used for upcoming generations across all chats.'),
+      findsOneWidget,
+    );
+    expect(find.text('Manage Provider Profiles'), findsOneWidget);
     expect(find.text('Claude Sonnet'), findsOneWidget);
     expect(find.text('GPT-5 Mini'), findsOneWidget);
     expect(find.text('Mock Provider'), findsOneWidget);
