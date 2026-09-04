@@ -2,13 +2,30 @@ package com.ss.kevera_next
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.Executors
+
+internal fun copyDocument(
+    openInput: () -> InputStream?,
+    openOutput: () -> OutputStream?
+) {
+    val input = openInput() ?: throw IOException("Could not open source document")
+    input.use {
+        val output = openOutput() ?: throw IOException("Could not open destination document")
+        output.use { input.copyTo(it) }
+    }
+}
 
 class DocumentPlatformChannel(
     private val activity: Activity,
@@ -19,6 +36,27 @@ class DocumentPlatformChannel(
     private var pendingSaveResult: MethodChannel.Result? = null
     private var pendingSaveSourceFile: File? = null
     private var pendingOpenResult: MethodChannel.Result? = null
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var ioBusy = false
+
+    private fun runDocumentIo(result: MethodChannel.Result, errorCode: String, operation: () -> Any?) {
+        if (ioBusy) {
+            result.error("OPERATION_IN_PROGRESS", "Another file operation is in progress", null)
+            return
+        }
+        ioBusy = true
+        ioExecutor.execute {
+            val outcome = runCatching(operation)
+            mainHandler.post {
+                ioBusy = false
+                outcome.fold(
+                    onSuccess = { result.success(it) },
+                    onFailure = { result.error(errorCode, it.message, null) }
+                )
+            }
+        }
+    }
 
     init {
         channel.setMethodCallHandler(this)
@@ -81,7 +119,8 @@ class DocumentPlatformChannel(
                     return
                 }
 
-                try {
+                runDocumentIo(result, "GALLERY_SAVE_FAILED") {
+                    val resolver = activity.contentResolver
                     val values = android.content.ContentValues().apply {
                         put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, filename)
                         put(android.provider.MediaStore.Images.Media.MIME_TYPE, mimeType)
@@ -94,25 +133,27 @@ class DocumentPlatformChannel(
                     val collection = android.provider.MediaStore.Images.Media.getContentUri(
                         android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY
                     )
-                    val uri = activity.contentResolver.insert(collection, values)
-                    if (uri == null) {
-                        result.error("INSERT_FAILED", "Failed to create MediaStore entry", null)
-                        return
-                    }
-
-                    activity.contentResolver.openOutputStream(uri)?.use { output ->
-                        FileInputStream(sourceFile).use { input ->
-                            input.copyTo(output)
+                    val uri = resolver.insert(collection, values)
+                        ?: throw IOException("Failed to create MediaStore entry")
+                    try {
+                        copyDocument(
+                            { FileInputStream(sourceFile) },
+                            { resolver.openOutputStream(uri) }
+                        )
+                        values.clear()
+                        values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                        if (resolver.update(uri, values, null, null) != 1) {
+                            throw IOException("Failed to publish MediaStore entry")
                         }
+                    } catch (error: Exception) {
+                        try {
+                            resolver.delete(uri, null, null)
+                        } catch (cleanupError: Exception) {
+                            error.addSuppressed(cleanupError)
+                        }
+                        throw error
                     }
-
-                    values.clear()
-                    values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
-                    activity.contentResolver.update(uri, values, null, null)
-
-                    result.success(true)
-                } catch (e: Exception) {
-                    result.error("GALLERY_SAVE_FAILED", "Failed to save image to gallery: ${e.message}", null)
+                    true
                 }
             }
             "openDocument" -> {
@@ -155,15 +196,13 @@ class DocumentPlatformChannel(
                 if (res == null) return false
 
                 if (resultCode == Activity.RESULT_OK && data?.data != null && source != null) {
-                    try {
-                        activity.contentResolver.openOutputStream(data.data!!)?.use { output ->
-                            FileInputStream(source).use { input ->
-                                input.copyTo(output)
-                            }
-                        }
-                        res.success(true)
-                    } catch (e: Exception) {
-                        res.error("SAVE_FAILED", "Could not write to destination document: ${e.message}", null)
+                    val uri = data.data!!
+                    runDocumentIo(res, "SAVE_FAILED") {
+                        copyDocument(
+                            { FileInputStream(source) },
+                            { activity.contentResolver.openOutputStream(uri) }
+                        )
+                        true
                     }
                 } else {
                     // Cancelled by user
@@ -178,17 +217,20 @@ class DocumentPlatformChannel(
                 if (res == null) return false
 
                 if (resultCode == Activity.RESULT_OK && data?.data != null) {
-                    try {
+                    val uri = data.data!!
+                    runDocumentIo(res, "OPEN_FAILED") {
                         val importDir = File(activity.cacheDir, "imports").apply { mkdirs() }
                         val tempFile = File(importDir, "import_${UUID.randomUUID()}.kevera-backup")
-                        activity.contentResolver.openInputStream(data.data!!)?.use { input ->
-                            FileOutputStream(tempFile).use { output ->
-                                input.copyTo(output)
-                            }
+                        try {
+                            copyDocument(
+                                { activity.contentResolver.openInputStream(uri) },
+                                { FileOutputStream(tempFile) }
+                            )
+                            tempFile.absolutePath
+                        } catch (error: Exception) {
+                            tempFile.delete()
+                            throw error
                         }
-                        res.success(tempFile.absolutePath)
-                    } catch (e: Exception) {
-                        res.error("OPEN_FAILED", "Could not copy source document: ${e.message}", null)
                     }
                 } else {
                     // Cancelled by user
@@ -202,6 +244,13 @@ class DocumentPlatformChannel(
 
     fun cleanUp() {
         channel.setMethodCallHandler(null)
+        pendingSaveResult?.error("CHANNEL_CLOSED", "Document picker was closed", null)
+        pendingSaveResult = null
+        pendingSaveSourceFile = null
+        pendingOpenResult?.error("CHANNEL_CLOSED", "Document picker was closed", null)
+        pendingOpenResult = null
+        // Finish accepted copies so callers can release their prepared source files.
+        ioExecutor.shutdown()
         if (instance === this) {
             instance = null
         }

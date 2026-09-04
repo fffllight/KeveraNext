@@ -846,7 +846,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _switchToProfile(ProviderProfileView profile) async {
     if (profile.isActive && _activeProfile?.id == profile.id) return;
     try {
-      final key = await widget.credentialStore.readApiKey(profile.id);
+      final key = await widget.credentialStore.readApiKey(
+        profile.id,
+        target: ProviderProfileCredentialStore.profileCredentialTarget(
+          profile.kind,
+          profile.baseUrl,
+        ),
+      );
       await widget.core.activateProviderProfile(
         id: profile.id,
         apiKey: key ?? '',

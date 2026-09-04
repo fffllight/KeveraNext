@@ -240,7 +240,15 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
         if (profile == null) {
           throw Exception('请先选择一个供应商模型');
         }
-        final apiKey = await secureStore.readApiKey(profile.id) ?? '';
+        final apiKey =
+            await secureStore.readApiKey(
+              profile.id,
+              target: ProviderProfileCredentialStore.profileCredentialTarget(
+                profile.kind,
+                profile.baseUrl,
+              ),
+            ) ??
+            '';
         nextApiKey = apiKey;
 
         final kindStr = profile.kind == ProviderKindView.openAiCompatible

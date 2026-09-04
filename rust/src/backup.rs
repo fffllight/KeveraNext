@@ -833,6 +833,7 @@ pub fn validate_staged_database(
         "nonterminal generation recovered on restore",
     )?;
     crate::storage::generation::recover_nonterminal_tool_runs_in(&mut conn)?;
+    crate::storage::provider_profiles::clear_active_provider_profile_id(&conn)?;
 
     Ok(())
 }

@@ -1472,6 +1472,13 @@ impl CoreInner {
             .storage
             .list_mcp_servers_exclusive(reservation.storage()?)?;
 
+        let logging_settings = {
+            let connection = reservation.storage()?.lock_connection()?;
+            crate::moments::storage::load_business_setting(&connection, BUSINESS_KEY_LOGGING)?
+                .and_then(|raw| serde_json::from_str::<LoggingSettings>(&raw).ok())
+                .unwrap_or_default()
+        };
+        self.logs.apply_settings(logging_settings)?;
         self.reset_provider_after_restore()?;
         self.mcp_manager
             .sync_from_rows_and_runtime(mcp_rows, &self.tool_runtime)?;

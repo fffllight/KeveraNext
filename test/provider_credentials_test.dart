@@ -66,16 +66,58 @@ void main() {
 
   test('per-profile API keys can be written, read, and deleted', () async {
     final store = ProviderProfileCredentialStore();
-    await store.writeApiKey('p1', 'key-1');
-    await store.writeApiKey('p2', 'key-2');
+    await store.writeApiKey('p1', 'key-1', target: 'endpoint-1');
+    await store.writeApiKey('p2', 'key-2', target: 'endpoint-2');
 
-    expect(await store.readApiKey('p1'), 'key-1');
-    expect(await store.readApiKey('p2'), 'key-2');
+    expect(await store.readApiKey('p1', target: 'endpoint-1'), 'key-1');
+    expect(await store.readApiKey('p2', target: 'endpoint-2'), 'key-2');
 
     await store.deleteApiKey('p1');
-    expect(await store.readApiKey('p1'), isNull);
-    expect(await store.readApiKey('p2'), 'key-2');
+    expect(await store.readApiKey('p1', target: 'endpoint-1'), isNull);
+    expect(await store.readApiKey('p2', target: 'endpoint-2'), 'key-2');
   });
+
+  test(
+    'profile credentials reject restored endpoints and unbound legacy keys',
+    () async {
+      final store = ProviderProfileCredentialStore();
+      final original = ProviderProfileCredentialStore.profileCredentialTarget(
+        ProviderKindView.openAiCompatible,
+        'https://original.example/v1',
+      );
+      final restored = ProviderProfileCredentialStore.profileCredentialTarget(
+        ProviderKindView.openAiCompatible,
+        'https://restored.example/v1',
+      );
+      await store.writeApiKey('same-id', 'synthetic-key', target: original);
+      expect(await store.readApiKey('same-id', target: restored), isNull);
+      expect(
+        await store.readApiKey('same-id', target: original),
+        'synthetic-key',
+      );
+      FlutterSecureStorage.setMockInitialValues({
+        'profile.same-id.api_key': 'unbound-key',
+      });
+      expect(await store.readApiKey('same-id', target: original), isNull);
+    },
+  );
+
+  test(
+    'failed profile saves preserve the original credential target',
+    () async {
+      final store = ProviderProfileCredentialStore();
+      await store.writeApiKey('same-id', 'original-key', target: 'original');
+      final rollback = await store.captureApiKeyRollback('same-id');
+      expect(await store.readApiKey('same-id', target: 'restored'), isNull);
+      await store.writeApiKey('same-id', 'new-key', target: 'restored');
+      await rollback();
+      expect(
+        await store.readApiKey('same-id', target: 'original'),
+        'original-key',
+      );
+      expect(await store.readApiKey('same-id', target: 'restored'), isNull);
+    },
+  );
 
   test(
     'moments preset API key is stored and retrieved independently',
@@ -127,8 +169,26 @@ void main() {
     expect(core.activatedIds.length, 1);
     expect(core.activatedIds.first, 'prof-1');
 
-    expect(await store.readApiKey('prof-1'), 'sk-legacy-openai');
-    expect(await store.readApiKey('prof-2'), 'sk-legacy-gemini');
+    expect(
+      await store.readApiKey(
+        'prof-1',
+        target: ProviderProfileCredentialStore.profileCredentialTarget(
+          ProviderKindView.openAiCompatible,
+          'https://api.openai.com/v1',
+        ),
+      ),
+      'sk-legacy-openai',
+    );
+    expect(
+      await store.readApiKey(
+        'prof-2',
+        target: ProviderProfileCredentialStore.profileCredentialTarget(
+          ProviderKindView.gemini,
+          '',
+        ),
+      ),
+      'sk-legacy-gemini',
+    );
     expect(await store.getMomentsApiKey(), 'moments-legacy-key');
 
     // Calling migration again does nothing
@@ -161,8 +221,26 @@ void main() {
       await store.migrateLegacyCredentialsIfPresent(core);
 
       expect(core.createdProfiles, hasLength(2));
-      expect(await store.readApiKey('prof-1'), 'sk-legacy-openai');
-      expect(await store.readApiKey('prof-2'), 'sk-legacy-gemini');
+      expect(
+        await store.readApiKey(
+          'prof-1',
+          target: ProviderProfileCredentialStore.profileCredentialTarget(
+            ProviderKindView.openAiCompatible,
+            'https://api.openai.com/v1',
+          ),
+        ),
+        'sk-legacy-openai',
+      );
+      expect(
+        await store.readApiKey(
+          'prof-2',
+          target: ProviderProfileCredentialStore.profileCredentialTarget(
+            ProviderKindView.gemini,
+            '',
+          ),
+        ),
+        'sk-legacy-gemini',
+      );
     },
   );
 }

@@ -28,13 +28,21 @@ Future<void> main() async {
       final profiles = await core.listProviderProfiles();
       final active = profiles.where((p) => p.isActive).firstOrNull;
       if (active != null) {
-        final key = await credentialStore.readApiKey(active.id);
+        final key = await credentialStore.readApiKey(
+          active.id,
+          target: ProviderProfileCredentialStore.profileCredentialTarget(
+            active.kind,
+            active.baseUrl,
+          ),
+        );
         if (key != null && key.isNotEmpty) {
           try {
             await core.activateProviderProfile(id: active.id, apiKey: key);
           } on Object {
-            // Profile activation failure on boot should not prevent access to local conversations.
+            await core.useMockProvider();
           }
+        } else {
+          await core.useMockProvider();
         }
       }
       try {
@@ -72,7 +80,12 @@ Future<void> main() async {
         // Non-fatal
       }
     } on Object {
-      // Secure-storage failure must not prevent access to local conversations.
+      // Keep the persisted selection consistent with the default runtime.
+      try {
+        await core.useMockProvider();
+      } on Object {
+        // Storage failure must not prevent access to local conversations.
+      }
     }
     runApp(
       KeveraApp(

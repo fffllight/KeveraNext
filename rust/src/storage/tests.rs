@@ -4614,7 +4614,7 @@ async fn phase12c2_full_backup_roundtrip_restores_all_state_and_assets() {
             .get_active_provider_profile_id()
             .unwrap()
             .as_deref(),
-        Some(provider_profile.id.as_str())
+        None, // Restore starts with Mock until a profile is explicitly activated.
     );
 
     {

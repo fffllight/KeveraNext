@@ -358,7 +358,14 @@ void main() {
           ),
         ];
 
-        await credentialStore.writeApiKey('prof-1', 'deepseek-test-key');
+        await credentialStore.writeApiKey(
+          'prof-1',
+          'deepseek-test-key',
+          target: ProviderProfileCredentialStore.profileCredentialTarget(
+            ProviderKindView.openAiCompatible,
+            'https://api.deepseek.com/v1',
+          ),
+        );
 
         await tester.pumpWidget(
           MaterialApp(
@@ -514,7 +521,14 @@ void main() {
         ),
       ];
       fakeCore.updateSettingsError = Exception('commit failed');
-      await credentialStore.writeApiKey('prof-1', 'new-key');
+      await credentialStore.writeApiKey(
+        'prof-1',
+        'new-key',
+        target: ProviderProfileCredentialStore.profileCredentialTarget(
+          ProviderKindView.openAiCompatible,
+          'https://example.com/v1',
+        ),
+      );
       await credentialStore.saveMomentsApiKey('existing-key');
 
       await tester.pumpWidget(

@@ -77,7 +77,13 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
     }
     try {
       if (widget.profile != null) {
-        final key = await widget.credentialStore.readApiKey(widget.profile!.id);
+        final key = await widget.credentialStore.readApiKey(
+          widget.profile!.id,
+          target: ProviderProfileCredentialStore.profileCredentialTarget(
+            widget.profile!.kind,
+            widget.profile!.baseUrl,
+          ),
+        );
         if (mounted && key != null) {
           _apiKeyController.text = key;
         }
@@ -224,7 +230,14 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
         ProviderProfileView? created;
         try {
           created = await widget.core.createProviderProfile(input: input);
-          await widget.credentialStore.writeApiKey(created.id, apiKey);
+          await widget.credentialStore.writeApiKey(
+            created.id,
+            apiKey,
+            target: ProviderProfileCredentialStore.profileCredentialTarget(
+              input.kind,
+              input.baseUrl,
+            ),
+          );
           if (_saveAndActivate) {
             await widget.core.activateProviderProfile(
               id: created.id,
@@ -257,12 +270,25 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
         final previous = widget.profile!;
         final previousApiKey = await widget.credentialStore.readApiKey(
           previous.id,
+          target: ProviderProfileCredentialStore.profileCredentialTarget(
+            previous.kind,
+            previous.baseUrl,
+          ),
         );
+        final restoreApiKey = await widget.credentialStore
+            .captureApiKeyRollback(previous.id);
         var keyMayHaveChanged = false;
         var profileMayHaveChanged = false;
         try {
           keyMayHaveChanged = true;
-          await widget.credentialStore.writeApiKey(previous.id, apiKey);
+          await widget.credentialStore.writeApiKey(
+            previous.id,
+            apiKey,
+            target: ProviderProfileCredentialStore.profileCredentialTarget(
+              input.kind,
+              input.baseUrl,
+            ),
+          );
           profileMayHaveChanged = true;
           await widget.core.updateProviderProfile(
             id: previous.id,
@@ -288,10 +314,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
           }
           if (keyMayHaveChanged) {
             try {
-              await widget.credentialStore.writeApiKey(
-                previous.id,
-                previousApiKey ?? '',
-              );
+              await restoreApiKey();
             } on Object catch (restoreError) {
               rollbackError ??= restoreError;
             }

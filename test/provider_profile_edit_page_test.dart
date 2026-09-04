@@ -103,19 +103,23 @@ class FailingCredentialStore extends ProviderProfileCredentialStore {
   final bool failWrites;
 
   @override
-  Future<String?> readApiKey(String profileId) async {
+  Future<String?> readApiKey(String profileId, {required String target}) async {
     if (failReads) {
       throw StateError('secure storage read failed');
     }
-    return super.readApiKey(profileId);
+    return super.readApiKey(profileId, target: target);
   }
 
   @override
-  Future<void> writeApiKey(String profileId, String apiKey) async {
+  Future<void> writeApiKey(
+    String profileId,
+    String apiKey, {
+    required String target,
+  }) async {
     if (failWrites) {
       throw StateError('secure storage write failed');
     }
-    await super.writeApiKey(profileId, apiKey);
+    await super.writeApiKey(profileId, apiKey, target: target);
   }
 }
 
@@ -314,7 +318,14 @@ void main() {
     final core = MockProfileCore()
       ..nextActivationError = StateError('activation failed');
     final store = ProviderProfileCredentialStore();
-    await store.writeApiKey(profile.id, 'old-key');
+    await store.writeApiKey(
+      profile.id,
+      'old-key',
+      target: ProviderProfileCredentialStore.profileCredentialTarget(
+        profile.kind,
+        profile.baseUrl,
+      ),
+    );
     await tester.pumpWidget(
       createWidget(core: core, profile: profile, credentialStore: store),
     );
@@ -331,7 +342,16 @@ void main() {
     expect(core.updatedInputs, hasLength(2));
     expect(core.updatedInputs.first.displayName, 'Changed');
     expect(core.updatedInputs.last.displayName, 'Existing');
-    expect(await store.readApiKey(profile.id), 'old-key');
+    expect(
+      await store.readApiKey(
+        profile.id,
+        target: ProviderProfileCredentialStore.profileCredentialTarget(
+          profile.kind,
+          profile.baseUrl,
+        ),
+      ),
+      'old-key',
+    );
     expect(core.activationKeys, ['new-key', 'old-key']);
     expect(find.textContaining('Failed to save profile'), findsOneWidget);
   });

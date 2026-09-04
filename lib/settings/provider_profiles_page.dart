@@ -57,7 +57,13 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
   Future<void> _activateProfile(ProviderProfileView profile) async {
     if (profile.isActive) return;
     try {
-      final key = await widget.credentialStore.readApiKey(profile.id);
+      final key = await widget.credentialStore.readApiKey(
+        profile.id,
+        target: ProviderProfileCredentialStore.profileCredentialTarget(
+          profile.kind,
+          profile.baseUrl,
+        ),
+      );
       await widget.core.activateProviderProfile(
         id: profile.id,
         apiKey: key ?? '',

@@ -275,9 +275,10 @@ ProviderProfile (id, display_name, kind, base_url, model, allow_insecure_http, b
 
 Provider configuration supports multiple named profiles ordered by `position`:
 - **Persistence separation**: SQLite stores profile configuration (display name, kind `openai_compatible` or `gemini`, base URL, model name, cleartext HTTP allowance, token budgets, `reasoning_effort`, and `use_responses_api`). API keys **never enter SQLite** and are stored exclusively in platform secure storage under key `profile.<profile_id>.api_key`.
+- **Credential identity**: Secure records bind each key to the provider kind and API root. Restoring the same profile ID with another endpoint cannot reuse that key. Unbound per-profile keys from older builds require re-entry; the legacy single-slot migration can bind keys because it retains their original endpoint.
 - **Active profile pointer**: Stored in `business_settings` under key `active_provider_profile_id`. Activating a profile atomically applies its prompt budget (`context_window_tokens`, `response_reserve_tokens`) to Core. If unset on the profile, any active prompt budget is cleared to `None`.
 - **Deletion guard**: Deleting the active provider profile is rejected with `CoreError::invalid_input("Activate another provider before deleting this one.")`.
-- **Mock provider**: Mock is not a row in `provider_profiles`; selecting Mock clears the active profile pointer.
+- **Mock provider**: Mock is not a row in `provider_profiles`; selecting Mock clears the active profile pointer. Restore clears this pointer in the staged database and resets the runtime to Mock; the user must activate a profile again.
 - **Legacy migration**: `ProviderProfileCredentialStore.migrateLegacyCredentialsIfPresent` idempotently migrates legacy single-slot credentials to profile rows and securely migrates keys without data loss.
 
 ### Provider capability controls (Phase 22)
@@ -567,6 +568,7 @@ Flutter error / Provider request / CanonicalGenerationRequest
 - **Bounded and separate from business data**: active files rotate at 4 MiB;
   default retention is seven days with a 50 MiB total cap. Logs live outside
   SQLite and the asset manifest, so full Kevera backups do not contain them.
+  Logging settings are business data and are reapplied to the live log store after restore.
   Clearing requires an explicit UI confirmation, while exported JSONL uses the
   existing prepared-file cleanup boundary.
 

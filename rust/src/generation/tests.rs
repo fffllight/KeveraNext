@@ -5085,3 +5085,68 @@ async fn scene_state_disabled_strips_tool_and_injection() {
             .is_none()
     );
 }
+
+#[test]
+fn restore_active_profile_consistency() {
+    let (_dir, core, _) = test_core();
+    let row = crate::storage::provider_profiles::ProviderProfileRow {
+        id: "review-profile".into(),
+        display_name: "Review".into(),
+        kind: "openai_compatible".into(),
+        base_url: "https://example.invalid/v1".into(),
+        model: "review-model".into(),
+        allow_insecure_http: false,
+        context_window_tokens: None,
+        response_reserve_tokens: None,
+        position: 0,
+        created_at_ms: 1,
+        updated_at_ms: 1,
+        reasoning_effort: None,
+        use_responses_api: false,
+    };
+    core.storage.insert_provider_profile(&row).unwrap();
+    core.activate_provider_profile(&row.id, "synthetic-review-key")
+        .unwrap();
+    let backup = core.prepare_full_backup().unwrap();
+    core.apply_restore(&backup.local_path).unwrap();
+    assert_eq!(core.provider_summary().unwrap().kind, ProviderKind::Mock);
+    assert_eq!(
+        core.storage.get_active_provider_profile_id().unwrap(),
+        None,
+        "Mock runtime must not report a real profile as active"
+    );
+}
+
+#[test]
+fn restore_logging_settings_consistency() {
+    let (_dir, core, _) = test_core();
+    let backup = core.prepare_full_backup().unwrap();
+    let settings = crate::logging::LoggingSettings {
+        context_enabled: true,
+        ..Default::default()
+    };
+    {
+        let conn = core.storage.lock().unwrap();
+        crate::moments::storage::save_business_setting(
+            &conn,
+            crate::logging::BUSINESS_KEY_LOGGING,
+            &serde_json::to_string(&settings).unwrap(),
+        )
+        .unwrap();
+    }
+    core.logs.apply_settings(settings).unwrap();
+    core.apply_restore(&backup.local_path).unwrap();
+    let persisted = {
+        let conn = core.storage.lock().unwrap();
+        crate::moments::storage::load_business_setting(&conn, crate::logging::BUSINESS_KEY_LOGGING)
+            .unwrap()
+            .and_then(|raw| serde_json::from_str::<crate::logging::LoggingSettings>(&raw).ok())
+            .unwrap_or_default()
+    };
+    assert!(!persisted.context_enabled);
+    assert_eq!(
+        core.logs.settings(),
+        persisted,
+        "Runtime logging settings must match the restored database"
+    );
+}

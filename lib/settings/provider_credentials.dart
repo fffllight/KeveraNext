@@ -34,21 +34,51 @@ class ProviderProfileCredentialStore {
   static String _apiKeyKey(String profileId) =>
       '$_profileApiKeyPrefix$profileId$_profileApiKeySuffix';
 
-  Future<String?> readApiKey(String profileId) async {
-    final key = _apiKeyKey(profileId);
-    final val = await _storage.read(key: key);
-    final trimmed = val?.trim();
-    return (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+  static String profileCredentialTarget(
+    ProviderKindView kind,
+    String baseUrl,
+  ) => jsonEncode([kind.name, baseUrl.trim().replaceFirst(RegExp(r'/+$'), '')]);
+
+  Future<String?> readApiKey(String profileId, {required String target}) async {
+    final value = await _storage.read(key: _apiKeyKey(profileId));
+    if (value == null) return null;
+    try {
+      final record = jsonDecode(value);
+      if (record is! Map || record['target'] != target) return null;
+      final key = record['api_key'];
+      return key is String && key.trim().isNotEmpty ? key.trim() : null;
+    } on FormatException {
+      // Unbound keys cannot safely be attached to a restored endpoint.
+      return null;
+    }
   }
 
-  Future<void> writeApiKey(String profileId, String apiKey) async {
+  Future<void> writeApiKey(
+    String profileId,
+    String apiKey, {
+    required String target,
+  }) async {
     final key = _apiKeyKey(profileId);
     final trimmed = apiKey.trim();
     if (trimmed.isEmpty) {
       await _storage.delete(key: key);
     } else {
-      await _storage.write(key: key, value: trimmed);
+      await _storage.write(
+        key: key,
+        value: jsonEncode({'api_key': trimmed, 'target': target}),
+      );
     }
+  }
+
+  // Roll back the exact record, including keys bound to a different endpoint.
+  Future<Future<void> Function()> captureApiKeyRollback(
+    String profileId,
+  ) async {
+    final key = _apiKeyKey(profileId);
+    final previous = await _storage.read(key: key);
+    return () => previous == null
+        ? _storage.delete(key: key)
+        : _storage.write(key: key, value: previous);
   }
 
   Future<void> deleteApiKey(String profileId) async {
@@ -188,7 +218,11 @@ class ProviderProfileCredentialStore {
         profiles.add(view);
       }
       openAiProfileId = view.id;
-      await writeApiKey(view.id, openAiKey);
+      await writeApiKey(
+        view.id,
+        openAiKey,
+        target: profileCredentialTarget(view.kind, view.baseUrl),
+      );
     }
 
     String? geminiProfileId;
@@ -216,7 +250,11 @@ class ProviderProfileCredentialStore {
         profiles.add(view);
       }
       geminiProfileId = view.id;
-      await writeApiKey(view.id, geminiKey);
+      await writeApiKey(
+        view.id,
+        geminiKey,
+        target: profileCredentialTarget(view.kind, view.baseUrl),
+      );
     }
 
     if (selectedKind == 'openai_compatible' &&
