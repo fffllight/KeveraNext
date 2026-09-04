@@ -715,12 +715,12 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: tokens.colors.accent.withValues(alpha: 0.12),
+                  color: tokens.colors.surfaceElevated,
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
                   Icons.person_outline,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                   size: 24,
                 ),
               ),
@@ -813,12 +813,12 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: tokens.colors.accent.withValues(alpha: 0.12),
+                  color: tokens.colors.surfaceElevated,
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
                   Icons.tune_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                   size: 24,
                 ),
               ),

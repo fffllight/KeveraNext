@@ -74,7 +74,7 @@ class DiscoverPage extends StatelessWidget {
               KeListRow(
                 leading: Icon(
                   Icons.bubble_chart_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'Moments',
                 subtitle: 'Character updates and shared stories',
@@ -97,7 +97,7 @@ class DiscoverPage extends StatelessWidget {
               KeListRow(
                 leading: Icon(
                   Icons.photo_library_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'Gallery',
                 subtitle: 'Character visual assets & generated images',

@@ -101,7 +101,7 @@ class _SettingsPageState extends State<SettingsPage> {
               KeListRow(
                 leading: Icon(
                   Icons.smart_toy_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'Model Provider',
                 subtitle: _providerSubtitle,
@@ -120,7 +120,7 @@ class _SettingsPageState extends State<SettingsPage> {
               KeListRow(
                 leading: Icon(
                   Icons.extension_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'MCP Tools',
                 subtitle: _mcpSubtitle,
@@ -161,7 +161,7 @@ class _SettingsPageState extends State<SettingsPage> {
               KeListRow(
                 leading: Icon(
                   Icons.archive_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'Archived Chats',
                 subtitle: 'View and restore archived conversations',
@@ -179,7 +179,7 @@ class _SettingsPageState extends State<SettingsPage> {
               KeListRow(
                 leading: Icon(
                   Icons.backup_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'Backup Kevera',
                 subtitle: 'Export conversations & RP library to local file',
@@ -194,7 +194,7 @@ class _SettingsPageState extends State<SettingsPage> {
               KeListRow(
                 leading: Icon(
                   Icons.settings_backup_restore_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'Restore Kevera',
                 subtitle: 'Restore from a previous backup file',
@@ -218,7 +218,7 @@ class _SettingsPageState extends State<SettingsPage> {
               KeListRow(
                 leading: Icon(
                   Icons.person_outline,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'User Personas',
                 subtitle: 'Manage user persona definitions',
@@ -237,7 +237,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 },
               ),
               KeListRow(
-                leading: Icon(Icons.tune_outlined, color: tokens.colors.accent),
+                leading: Icon(
+                  Icons.tune_outlined,
+                  color: tokens.colors.textSecondary,
+                ),
                 title: 'Prompt Presets',
                 subtitle: 'Manage prompt templates & assembly presets',
                 onTap: () {

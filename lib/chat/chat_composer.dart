@@ -278,7 +278,9 @@ class ChatComposer extends StatelessWidget {
                       backgroundColor: isGenerating
                           ? colors.danger
                           : colors.accent,
-                      foregroundColor: Colors.white,
+                      foregroundColor: isGenerating
+                          ? colors.onDanger
+                          : colors.onAccent,
                     ),
                     onPressed: isGenerating
                         ? () {

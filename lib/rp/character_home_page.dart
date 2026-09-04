@@ -342,7 +342,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                         icon: Icon(
                           Icons.photo_library_outlined,
                           size: 18,
-                          color: colors.accent,
+                          color: colors.textSecondary,
                         ),
                         label: Text(
                           'Gallery',
@@ -381,7 +381,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                         icon: Icon(
                           Icons.bubble_chart_outlined,
                           size: 18,
-                          color: colors.accent,
+                          color: colors.textSecondary,
                         ),
                         label: Text(
                           'Moments',

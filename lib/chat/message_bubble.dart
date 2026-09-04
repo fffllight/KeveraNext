@@ -429,8 +429,8 @@ class MessageBubble extends StatelessWidget {
     ];
 
     final bubbleColor = isUser
-        ? (isDark ? const Color(0xFF1E3A5F) : const Color(0xFFE3F0FC))
-        : (isDark ? const Color(0xFF1E2227) : const Color(0xFFF1F3F5));
+        ? tokens.colors.userBubble
+        : tokens.colors.assistantBubble;
 
     final borderRadius = isUser
         ? BorderRadius.only(
@@ -570,7 +570,7 @@ class MessageBubble extends StatelessWidget {
             Icon(
               Icons.insert_drive_file_outlined,
               size: 16,
-              color: tokens.colors.accent,
+              color: tokens.colors.textSecondary,
             ),
             SizedBox(width: tokens.spacing.xs),
             Text(

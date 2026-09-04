@@ -35,7 +35,7 @@ class KeSegmentedControl<T> extends StatelessWidget {
       height: 38,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E2227) : const Color(0xFFE9ECEF),
+        color: colors.surfaceElevated,
         borderRadius: BorderRadius.circular(tokens.radii.control),
       ),
       child: LayoutBuilder(

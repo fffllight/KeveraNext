@@ -175,7 +175,11 @@ class _PromptContextQuickSwitchSheetState
                 padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
                 child: Row(
                   children: [
-                    Icon(Icons.tune_outlined, color: colors.accent, size: 20),
+                    Icon(
+                      Icons.tune_outlined,
+                      color: colors.textSecondary,
+                      size: 20,
+                    ),
                     SizedBox(width: tokens.spacing.sm),
                     Text(
                       'Chat Prompt Context',

@@ -37,7 +37,7 @@ class ConversationRow extends StatelessWidget {
               : '#');
 
     final rowBg = summary.isPinned
-        ? (isDark ? const Color(0x1A479EF5) : const Color(0x0C0F6CBD))
+        ? colors.accent.withValues(alpha: isDark ? 0.08 : 0.05)
         : Colors.transparent;
 
     void showBottomSheetMenu() {
