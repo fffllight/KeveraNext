@@ -288,27 +288,19 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                   Row(
                     children: [
                       Expanded(
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
+                        child: KeButton(
                           onPressed: _continueRecentChat,
-                          icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                          label: const Text('Continue Chat'),
+                          icon: Icons.chat_bubble_outline,
+                          label: 'Continue Chat',
                         ),
                       ),
                       SizedBox(width: tokens.spacing.sm),
                       Expanded(
-                        child: FilledButton.tonalIcon(
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
+                        child: KeButton(
                           onPressed: _startNewChat,
-                          icon: const Icon(
-                            Icons.add_comment_outlined,
-                            size: 18,
-                          ),
-                          label: const Text('New Chat'),
+                          icon: Icons.add_comment_outlined,
+                          label: 'New Chat',
+                          role: KeButtonRole.secondary,
                         ),
                       ),
                     ],
@@ -316,13 +308,10 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                 else
                   SizedBox(
                     width: double.infinity,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
+                    child: KeButton(
                       onPressed: _startNewChat,
-                      icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                      label: const Text('Start Chat'),
+                      icon: Icons.chat_bubble_outline,
+                      label: 'Start Chat',
                     ),
                   ),
 
@@ -332,22 +321,10 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          side: BorderSide(
-                            color: colors.separator.withValues(alpha: 0.3),
-                          ),
-                        ),
-                        icon: Icon(
-                          Icons.photo_library_outlined,
-                          size: 18,
-                          color: colors.textSecondary,
-                        ),
-                        label: Text(
-                          'Gallery',
-                          style: TextStyle(color: colors.textPrimary),
-                        ),
+                      child: KeButton(
+                        icon: Icons.photo_library_outlined,
+                        label: 'Gallery',
+                        role: KeButtonRole.secondary,
                         onPressed: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
@@ -371,22 +348,10 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                     ),
                     SizedBox(width: tokens.spacing.sm),
                     Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          side: BorderSide(
-                            color: colors.separator.withValues(alpha: 0.3),
-                          ),
-                        ),
-                        icon: Icon(
-                          Icons.bubble_chart_outlined,
-                          size: 18,
-                          color: colors.textSecondary,
-                        ),
-                        label: Text(
-                          'Moments',
-                          style: TextStyle(color: colors.textPrimary),
-                        ),
+                      child: KeButton(
+                        icon: Icons.bubble_chart_outlined,
+                        label: 'Moments',
+                        role: KeButtonRole.secondary,
                         onPressed: () {
                           final credStore =
                               widget.credentialStore ??
@@ -408,65 +373,39 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                 // Recent Chats Section (Capped at 3, lightweight, no management actions)
                 if (hasConversations) ...[
                   SizedBox(height: tokens.spacing.xl),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Recent Chats',
-                      style: tokens.typography.caption.copyWith(
-                        color: colors.textTertiary,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
+                  KeListGroup(
+                    header: 'Recent Chats',
+                    margin: EdgeInsets.zero,
+                    children: [
+                      for (final summary in _characterConversations.take(3))
+                        KeListRow(
+                          leading: Icon(
+                            Icons.chat_bubble_outline,
+                            size: 20,
+                            color: colors.textSecondary,
+                          ),
+                          title: summary.title,
+                          titleMaxLines: 1,
+                          subtitle: summary.lastMessagePreview,
+                          subtitleMaxLines: 1,
+                          trailing: Text(
+                            formatActivityTime(summary.lastActivityAtMs),
+                            style: tokens.typography.caption.copyWith(
+                              color: colors.textTertiary,
+                            ),
+                          ),
+                          onTap: () => _openChat(summary.id),
+                        ),
+                    ],
                   ),
-                  SizedBox(height: tokens.spacing.xs),
-                  for (final summary in _characterConversations.take(3))
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        summary.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tokens.typography.bodyMedium.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      subtitle: summary.lastMessagePreview != null
-                          ? Text(
-                              summary.lastMessagePreview!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tokens.typography.caption.copyWith(
-                                color: colors.textTertiary,
-                              ),
-                            )
-                          : null,
-                      trailing: Text(
-                        formatActivityTime(summary.lastActivityAtMs),
-                        style: tokens.typography.caption.copyWith(
-                          color: colors.textTertiary,
-                        ),
-                      ),
-                      onTap: () => _openChat(summary.id),
-                    ),
                 ],
 
-                // Divider & Secondary Action
                 SizedBox(height: tokens.spacing.xl),
-                Divider(
-                  color: colors.separator.withValues(alpha: 0.3),
-                  height: 1,
-                ),
-                SizedBox(height: tokens.spacing.md),
                 Center(
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: colors.textSecondary,
-                    ),
-                    icon: const Icon(Icons.edit_outlined, size: 16),
-                    label: const Text('Edit Character'),
+                  child: KeButton(
+                    icon: Icons.edit_outlined,
+                    label: 'Edit Character',
+                    role: KeButtonRole.secondary,
                     onPressed: _editCharacter,
                   ),
                 ),

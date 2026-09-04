@@ -6,6 +6,7 @@ import 'package:kevera_next/rp/character_home_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/buttons/ke_button.dart';
 import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
 
 class _FakeHomeCore implements KeveraCore {
@@ -115,6 +116,7 @@ void main() {
       expect(find.text('Moments'), findsOneWidget);
       expect(find.text('Edit Character'), findsOneWidget);
       expect(find.text('Recent Chats'), findsNothing);
+      expect(find.byType(KeButton), findsNWidgets(4));
     });
 
     testWidgets(
@@ -160,7 +162,7 @@ void main() {
         expect(find.text('Continue Chat'), findsOneWidget);
         expect(find.text('New Chat'), findsOneWidget);
         expect(find.text('Start Chat'), findsNothing);
-        expect(find.text('Recent Chats'), findsOneWidget);
+        expect(find.text('RECENT CHATS'), findsOneWidget);
 
         // Max 3 conversations shown (Chat #5, #4, #3)
         expect(find.text('Chat #5'), findsOneWidget);

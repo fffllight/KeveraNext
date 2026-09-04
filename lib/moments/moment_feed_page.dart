@@ -333,38 +333,30 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
           _loading
               ? const Center(child: CircularProgressIndicator())
               : _posts.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.bubble_chart_outlined,
-                        size: 64,
-                        color: tokens.colors.textTertiary,
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        '还没有任何朋友圈动态',
-                        style: tokens.typography.body.copyWith(
-                          color: tokens.colors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      KeButton(
-                        label: '发第一条动态',
-                        role: KeButtonRole.primary,
-                        onPressed: () async {
-                          final ok = await MomentComposeDialog.show(
-                            context,
-                            repository: _repository,
-                            characters: _characters,
-                          );
-                          if (ok == true) {
-                            _loadFeed(silent: true);
-                          }
-                        },
-                      ),
-                    ],
+              ? Padding(
+                  padding: EdgeInsets.only(
+                    top:
+                        MediaQuery.viewPaddingOf(context).top +
+                        tokens.sizes.navHeight,
+                  ),
+                  child: KeEmptyState(
+                    icon: Icons.bubble_chart_outlined,
+                    title: '还没有任何朋友圈动态',
+                    message: '角色动态与共同故事会显示在这里。',
+                    action: KeButton(
+                      label: '发第一条动态',
+                      role: KeButtonRole.primary,
+                      onPressed: () async {
+                        final ok = await MomentComposeDialog.show(
+                          context,
+                          repository: _repository,
+                          characters: _characters,
+                        );
+                        if (ok == true) {
+                          _loadFeed(silent: true);
+                        }
+                      },
+                    ),
                   ),
                 )
               : RefreshIndicator(

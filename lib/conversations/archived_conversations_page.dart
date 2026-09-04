@@ -144,17 +144,16 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final tokens = context.keTokens;
 
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: const KeAppBar(title: 'Archived'),
-      body: _buildBody(theme, tokens),
+      body: _buildBody(tokens),
     );
   }
 
-  Widget _buildBody(ThemeData theme, KeTokens tokens) {
+  Widget _buildBody(KeTokens tokens) {
     final topPadding =
         MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 8;
     final bottomPadding = MediaQuery.viewPaddingOf(context).bottom + 24;
@@ -163,23 +162,23 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(24, topPadding, 24, 24),
-          child: Text(_error!, textAlign: TextAlign.center),
+      return Padding(
+        padding: EdgeInsets.only(top: topPadding),
+        child: KeEmptyState(
+          icon: Icons.error_outline,
+          title: 'Could not load archived chats',
+          message: _error,
+          iconColor: tokens.colors.danger,
         ),
       );
     }
     if (_summaries.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(24, topPadding, 24, 24),
-          child: Text(
-            'No archived conversations.',
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: theme.colorScheme.outline,
-            ),
-          ),
+      return Padding(
+        padding: EdgeInsets.only(top: topPadding),
+        child: const KeEmptyState(
+          icon: Icons.archive_outlined,
+          title: 'No archived conversations.',
+          message: 'Chats you archive will appear here.',
         ),
       );
     }

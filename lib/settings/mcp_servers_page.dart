@@ -234,11 +234,11 @@ class _McpServersPageState extends State<McpServersPage> {
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: EdgeInsets.fromLTRB(
-                16,
+                0,
                 MediaQuery.viewPaddingOf(context).top +
                     tokens.sizes.navHeight +
                     12,
-                16,
+                0,
                 32,
               ),
               children: [
@@ -247,12 +247,36 @@ class _McpServersPageState extends State<McpServersPage> {
                     header: 'Servers',
                     children: [
                       for (final s in _servers)
-                        ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 4,
+                        KeListRow(
+                          leading: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: tokens.colors.surfaceElevated,
+                              borderRadius: BorderRadius.circular(
+                                tokens.radii.control,
+                              ),
+                            ),
+                            child: Center(
+                              child: Container(
+                                width: 9,
+                                height: 9,
+                                decoration: BoxDecoration(
+                                  color: switch (s.state) {
+                                    McpConnectionStateView.connected =>
+                                      tokens.colors.success,
+                                    McpConnectionStateView.connecting =>
+                                      tokens.colors.accent,
+                                    McpConnectionStateView.error =>
+                                      tokens.colors.danger,
+                                    _ => tokens.colors.textTertiary,
+                                  },
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            ),
                           ),
-                          title: Row(
+                          titleWidget: Row(
                             children: [
                               Expanded(
                                 child: Text(
@@ -270,10 +294,9 @@ class _McpServersPageState extends State<McpServersPage> {
                               _buildStateBadge(s, tokens),
                             ],
                           ),
-                          subtitle: Column(
+                          subtitleWidget: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const SizedBox(height: 2),
                               Text(
                                 s.serverUrl,
                                 style: tokens.typography.caption,
@@ -298,28 +321,34 @@ class _McpServersPageState extends State<McpServersPage> {
                             children: [
                               if (s.enabled)
                                 if (s.state == McpConnectionStateView.connected)
-                                  IconButton(
-                                    icon: const Icon(Icons.link_off_outlined),
+                                  KeIconButton(
+                                    icon: Icons.link_off_outlined,
                                     tooltip: 'Disconnect',
                                     onPressed: () => _disconnect(s),
                                   )
+                                else if (_connectingServerId == s.id)
+                                  const SizedBox(
+                                    width: 44,
+                                    height: 44,
+                                    child: Center(
+                                      child: SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                    ),
+                                  )
                                 else
-                                  IconButton(
-                                    icon: _connectingServerId == s.id
-                                        ? const SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          )
-                                        : const Icon(Icons.link_outlined),
+                                  KeIconButton(
+                                    icon: Icons.link_outlined,
                                     tooltip: 'Connect',
                                     onPressed: _connectingServerId != null
                                         ? null
                                         : () => _connect(s),
                                   ),
-                              Switch(
+                              KeSwitch(
                                 value: s.enabled,
                                 onChanged: (val) => _toggleEnabled(s),
                               ),
@@ -355,29 +384,16 @@ class _McpServersPageState extends State<McpServersPage> {
                 if (_servers.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 32),
-                    child: Center(
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.extension_outlined,
-                            size: 48,
-                            color: tokens.colors.textSecondary,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'No MCP servers configured',
-                            style: tokens.typography.body.copyWith(
-                              color: tokens.colors.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          KeButton(
-                            label: 'Add MCP Server',
-                            icon: Icons.add,
-                            role: KeButtonRole.secondary,
-                            onPressed: () => _openEdit(),
-                          ),
-                        ],
+                    child: KeEmptyState(
+                      icon: Icons.extension_outlined,
+                      title: 'No MCP servers configured',
+                      message:
+                          'Add a server to make tools available to models.',
+                      action: KeButton(
+                        label: 'Add MCP Server',
+                        icon: Icons.add,
+                        role: KeButtonRole.secondary,
+                        onPressed: () => _openEdit(),
                       ),
                     ),
                   ),

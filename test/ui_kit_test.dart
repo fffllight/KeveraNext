@@ -130,4 +130,27 @@ void main() {
     expect(find.text('Test Subtitle'), findsOneWidget);
     expect(find.byIcon(Icons.more_vert), findsOneWidget);
   });
+
+  testWidgets('KeEmptyState keeps status hierarchy and optional action', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KeveraTheme.light(),
+        home: Scaffold(
+          body: KeEmptyState(
+            icon: Icons.archive_outlined,
+            title: 'Nothing here',
+            message: 'Items will appear here later.',
+            action: KeButton(label: 'Add item', onPressed: () {}),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byIcon(Icons.archive_outlined), findsOneWidget);
+    expect(find.text('Nothing here'), findsOneWidget);
+    expect(find.text('Items will appear here later.'), findsOneWidget);
+    expect(find.byType(KeButton), findsOneWidget);
+  });
 }

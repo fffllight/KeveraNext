@@ -119,12 +119,16 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _jobs.isEmpty
-          ? Center(
-              child: Text(
-                '暂无后台任务',
-                style: tokens.typography.body.copyWith(
-                  color: tokens.colors.textSecondary,
-                ),
+          ? Padding(
+              padding: EdgeInsets.only(
+                top:
+                    MediaQuery.viewPaddingOf(context).top +
+                    tokens.sizes.navHeight,
+              ),
+              child: const KeEmptyState(
+                icon: Icons.task_alt_outlined,
+                title: '暂无后台任务',
+                message: '角色动态生成任务会显示在这里。',
               ),
             )
           : RefreshIndicator(

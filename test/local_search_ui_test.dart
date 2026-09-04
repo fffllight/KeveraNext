@@ -7,6 +7,7 @@ import 'package:kevera_next/search/local_search_page.dart';
 import 'package:kevera_next/chat/chat_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class FakeSearchKeveraCore implements KeveraCore {
   FakeSearchKeveraCore({this.onSearch});
@@ -56,6 +57,8 @@ void main() {
 
     expect(find.text('Search conversations and messages'), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
+    expect(find.byType(KeAppBar), findsOneWidget);
+    expect(find.byType(KeEmptyState), findsOneWidget);
     expect(core.searchCallCount, 0);
   });
 
@@ -110,6 +113,8 @@ void main() {
     expect(find.text('Archived Story'), findsOneWidget);
     expect(find.text('Archived'), findsOneWidget);
     expect(find.text('Title'), findsOneWidget);
+    expect(find.byType(KeListGroup), findsOneWidget);
+    expect(find.byType(KeListRow), findsNWidgets(2));
   });
 
   testWidgets('LocalSearchPage shows no matches when result list is empty', (
