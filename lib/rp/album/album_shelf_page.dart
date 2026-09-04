@@ -164,36 +164,42 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    tokens.spacing.md,
+                KeListGroup(
+                  margin: EdgeInsets.fromLTRB(
+                    tokens.spacing.lg,
                     MediaQuery.viewPaddingOf(context).top +
                         tokens.sizes.navHeight +
-                        8,
-                    tokens.spacing.md,
-                    tokens.spacing.xs,
+                        tokens.spacing.sm,
+                    tokens.spacing.lg,
+                    tokens.spacing.sm,
                   ),
-                  child: Row(
-                    children: [
-                      FilterChip(
-                        label: const Text(
-                          '包含我发送的图片',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        selected: _includeUploads,
-                        onSelected: (val) {
+                  children: [
+                    KeListRow(
+                      leading: Icon(
+                        Icons.upload_outlined,
+                        color: tokens.colors.textSecondary,
+                      ),
+                      title: '包含我发送的图片',
+                      subtitle: '与生成图片一起按角色整理',
+                      onTap: () {
+                        setState(() => _includeUploads = !_includeUploads);
+                        _loadBuckets();
+                      },
+                      trailing: KeSwitch(
+                        value: _includeUploads,
+                        onChanged: (val) {
                           setState(() => _includeUploads = val);
                           _loadBuckets();
                         },
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
                 Padding(
                   padding: EdgeInsets.fromLTRB(
-                    tokens.spacing.md,
+                    tokens.spacing.lg,
                     0,
-                    tokens.spacing.md,
+                    tokens.spacing.lg,
                     tokens.spacing.xs,
                   ),
                   child: GestureDetector(
@@ -207,7 +213,9 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                             width: 48,
                             height: 48,
                             decoration: BoxDecoration(
-                              color: Colors.redAccent.withAlpha(25),
+                              color: tokens.colors.danger.withValues(
+                                alpha: 0.10,
+                              ),
                               borderRadius: BorderRadius.circular(
                                 tokens.radii.sm,
                               ),
@@ -232,20 +240,20 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                                             fit: BoxFit.cover,
                                           );
                                         }
-                                        return const Center(
+                                        return Center(
                                           child: Icon(
                                             Icons.favorite,
-                                            color: Colors.redAccent,
+                                            color: tokens.colors.danger,
                                             size: 24,
                                           ),
                                         );
                                       },
                                     ),
                                   )
-                                : const Center(
+                                : Center(
                                     child: Icon(
                                       Icons.favorite,
-                                      color: Colors.redAccent,
+                                      color: tokens.colors.danger,
                                       size: 24,
                                     ),
                                   ),
@@ -257,8 +265,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                               children: [
                                 Text(
                                   '我的收藏',
-                                  style: TextStyle(
-                                    fontSize: 15,
+                                  style: tokens.typography.bodyMedium.copyWith(
                                     fontWeight: FontWeight.w600,
                                     color: tokens.colors.textPrimary,
                                   ),
@@ -269,8 +276,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                                           _favoriteBucket!.photoCount > 0
                                       ? '${_favoriteBucket!.photoCount} 张照片'
                                       : '暂无收藏照片',
-                                  style: TextStyle(
-                                    fontSize: 12,
+                                  style: tokens.typography.caption.copyWith(
                                     color: tokens.colors.textSecondary,
                                   ),
                                 ),
@@ -288,43 +294,16 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                 ),
                 Expanded(
                   child: _buckets.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.photo_library_outlined,
-                                size: 48,
-                                color: tokens.colors.textSecondary.withAlpha(
-                                  120,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                '相册中暂无照片',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  color: tokens.colors.textSecondary,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '聊天中生成的照片将按角色整理在此处',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: tokens.colors.textSecondary.withAlpha(
-                                    150,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                      ? const KeEmptyState(
+                          icon: Icons.photo_library_outlined,
+                          title: '相册中暂无照片',
+                          message: '聊天中生成的照片将按角色整理在此处。',
                         )
                       : GridView.builder(
                           padding: EdgeInsets.fromLTRB(
-                            tokens.spacing.md,
+                            tokens.spacing.lg,
                             tokens.spacing.xs,
-                            tokens.spacing.md,
+                            tokens.spacing.lg,
                             MediaQuery.viewPaddingOf(context).bottom + 24,
                           ),
                           gridDelegate:

@@ -109,15 +109,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verify secondary menu button is present
-      final moreButton = find.byTooltip('More actions');
-      expect(moreButton, findsOneWidget);
+      // Verify conversation options menu button is present
+      final optionsButton = find.byTooltip('Conversation options');
+      expect(optionsButton, findsOneWidget);
 
-      await tester.tap(moreButton);
+      await tester.tap(optionsButton);
       await tester.pumpAndSettle();
 
       // Expect Export menu item
-      final exportItem = find.text('Export');
+      final exportItem = find.text('Export Conversation');
       expect(exportItem, findsOneWidget);
 
       await tester.tap(exportItem);
@@ -173,10 +173,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('More actions'));
+      await tester.tap(find.byTooltip('Conversation options'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Export'));
+      await tester.tap(find.text('Export Conversation'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Markdown (.md)'));
@@ -234,10 +234,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('More actions'));
+      await tester.tap(find.byTooltip('Conversation options'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Export'));
+      await tester.tap(find.text('Export Conversation'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('JSON (.json)'));
@@ -277,10 +277,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('More actions'));
+    await tester.tap(find.byTooltip('Conversation options'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Export'));
+    await tester.tap(find.text('Export Conversation'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Markdown (.md)'));

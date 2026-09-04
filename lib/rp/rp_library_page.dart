@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
+import 'package:kevera_next/rp/character_home_page.dart';
 import 'package:kevera_next/rp/prompt_settings_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -15,21 +16,22 @@ class RpLibraryPage extends StatefulWidget {
     required this.core,
     this.credentialStore,
     DocumentPlatformBridge? documentBridge,
+    this.initialTab = 0,
+    this.title,
     super.key,
   }) : documentBridge = documentBridge ?? DocumentPlatformBridge.instance;
 
   final KeveraCore core;
   final ProviderCredentialStore? credentialStore;
   final DocumentPlatformBridge documentBridge;
+  final int initialTab;
+  final String? title;
 
   @override
   State<RpLibraryPage> createState() => _RpLibraryPageState();
 }
 
-class _RpLibraryPageState extends State<RpLibraryPage>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
-
+class _RpLibraryPageState extends State<RpLibraryPage> {
   List<CharacterView> _characters = [];
   List<PersonaView> _personas = [];
   List<PromptPresetSummaryView> _presets = [];
@@ -39,17 +41,7 @@ class _RpLibraryPageState extends State<RpLibraryPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-    _tabController.addListener(() {
-      setState(() {});
-    });
     _loadAll();
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
   }
 
   Future<void> _loadAll() async {
@@ -519,96 +511,71 @@ class _RpLibraryPageState extends State<RpLibraryPage>
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
+    final isCharactersTab = widget.initialTab == 0;
+    final isSecondaryPage = Navigator.of(context).canPop();
 
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
-        title: 'RP Library',
-        automaticallyImplyLeading: false,
-        actions: [
-          PopupMenuButton<String>(
-            key: const ValueKey('rp_library_overflow_menu'),
-            icon: const Icon(Icons.more_vert),
-            onSelected: (value) {
-              if (value == 'import_card') {
-                _importCharacterCard();
-              }
+        title:
+            widget.title ??
+            switch (widget.initialTab) {
+              0 => 'Characters',
+              1 => 'Personas',
+              _ => 'Prompt Presets',
             },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 'import_card',
-                child: Text('Import character card'),
-              ),
-            ],
-          ),
+        automaticallyImplyLeading: isSecondaryPage,
+        actions: [
+          if (isCharactersTab)
+            PopupMenuButton<String>(
+              key: const ValueKey('rp_library_overflow_menu'),
+              icon: const Icon(Icons.more_vert),
+              onSelected: (value) {
+                if (value == 'import_card') {
+                  _importCharacterCard();
+                }
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'import_card',
+                  child: Text('Import character card'),
+                ),
+              ],
+            ),
+          if (isSecondaryPage)
+            KeIconButton(
+              icon: Icons.add,
+              tooltip: switch (widget.initialTab) {
+                0 => 'Add Character',
+                1 => 'Add Persona',
+                _ => 'Add Preset',
+              },
+              onPressed: switch (widget.initialTab) {
+                0 => _createCharacter,
+                1 => _createPersona,
+                _ => _createPreset,
+              },
+            ),
+          if (isSecondaryPage) const SizedBox(width: 8),
         ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    tokens.spacing.md,
-                    MediaQuery.viewPaddingOf(context).top +
-                        tokens.sizes.navHeight +
-                        8,
-                    tokens.spacing.md,
-                    tokens.spacing.xs,
-                  ),
-                  child: KeSegmentedControl<int>(
-                    segments: const [
-                      KeSegment(
-                        value: 0,
-                        label: 'Characters',
-                        icon: Icons.face_outlined,
-                      ),
-                      KeSegment(
-                        value: 1,
-                        label: 'Personas',
-                        icon: Icons.person_outline,
-                      ),
-                      KeSegment(
-                        value: 2,
-                        label: 'Presets',
-                        icon: Icons.tune_outlined,
-                      ),
-                    ],
-                    selected: _tabController.index,
-                    onChanged: (index) {
-                      _tabController.animateTo(index);
-                      setState(() {});
-                    },
-                  ),
-                ),
-                Expanded(
-                  child: TabBarView(
-                    controller: _tabController,
-                    children: [
-                      _buildCharactersList(tokens),
-                      _buildPersonasList(tokens),
-                      _buildPresetsList(tokens),
-                    ],
-                  ),
-                ),
-              ],
+          : switch (widget.initialTab) {
+              0 => _buildCharactersList(tokens),
+              1 => _buildPersonasList(tokens),
+              _ => _buildPresetsList(tokens),
+            },
+      floatingActionButton: isSecondaryPage
+          ? null
+          : Padding(
+              padding: EdgeInsets.only(bottom: tokens.sizes.tabHeight + 12),
+              child: FloatingActionButton(
+                onPressed: _createCharacter,
+                tooltip: 'Add Character',
+                child: const Icon(Icons.add),
+              ),
             ),
-      floatingActionButton: Padding(
-        padding: EdgeInsets.only(bottom: tokens.sizes.tabHeight + 12),
-        child: FloatingActionButton(
-          onPressed: switch (_tabController.index) {
-            0 => _createCharacter,
-            1 => _createPersona,
-            _ => _createPreset,
-          },
-          tooltip: switch (_tabController.index) {
-            0 => 'Add Character',
-            1 => 'Add Persona',
-            _ => 'Add Preset',
-          },
-          child: const Icon(Icons.add),
-        ),
-      ),
     );
   }
 
@@ -621,12 +588,19 @@ class _RpLibraryPageState extends State<RpLibraryPage>
         ),
       );
     }
+    final topPadding =
+        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12;
+    final bottomPadding =
+        (Navigator.of(context).canPop()
+            ? MediaQuery.viewPaddingOf(context).bottom
+            : tokens.sizes.tabHeight) +
+        36;
     return ListView.separated(
       padding: EdgeInsets.fromLTRB(
         tokens.spacing.md,
-        tokens.spacing.sm,
+        topPadding,
         tokens.spacing.md,
-        tokens.sizes.tabHeight + 36,
+        bottomPadding,
       ),
       itemCount: _characters.length,
       separatorBuilder: (context, index) => SizedBox(height: tokens.spacing.sm),
@@ -634,7 +608,19 @@ class _RpLibraryPageState extends State<RpLibraryPage>
         final character = _characters[index];
         return KeCard(
           padding: EdgeInsets.all(tokens.spacing.sm),
-          onTap: () => _editCharacter(character),
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => CharacterHomePage(
+                  character: character,
+                  core: widget.core,
+                  credentialStore: widget.credentialStore,
+                  documentBridge: widget.documentBridge,
+                  onCharacterChanged: _loadAll,
+                ),
+              ),
+            );
+          },
           child: Row(
             children: [
               CharacterAvatar(
@@ -699,203 +685,194 @@ class _RpLibraryPageState extends State<RpLibraryPage>
 
   Widget _buildPersonasList(KeTokens tokens) {
     if (_personas.isEmpty) {
-      return const Center(
-        child: Text(
-          'No personas in library.\nTap + to create one.',
-          textAlign: TextAlign.center,
+      return Padding(
+        padding: EdgeInsets.only(
+          top: MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight,
+        ),
+        child: const KeEmptyState(
+          icon: Icons.person_outline,
+          title: 'No personas in library',
+          message: 'Create a persona to define who you are in roleplay chats.',
         ),
       );
     }
-    return ListView.separated(
-      padding: EdgeInsets.fromLTRB(
-        tokens.spacing.md,
-        tokens.spacing.sm,
-        tokens.spacing.md,
-        tokens.sizes.tabHeight + 36,
-      ),
-      itemCount: _personas.length,
-      separatorBuilder: (context, index) => SizedBox(height: tokens.spacing.sm),
-      itemBuilder: (context, index) {
-        final persona = _personas[index];
-        return KeCard(
-          padding: EdgeInsets.all(tokens.spacing.sm),
-          onTap: () => _editPersona(persona),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: tokens.colors.accent.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
+    final topPadding =
+        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12;
+    final bottomPadding =
+        (Navigator.of(context).canPop()
+            ? MediaQuery.viewPaddingOf(context).bottom
+            : tokens.sizes.tabHeight) +
+        36;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(0, topPadding, 0, bottomPadding),
+      children: [
+        KeListGroup(
+          header: 'Personas',
+          children: [
+            for (final persona in _personas)
+              KeListRow(
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: tokens.colors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(tokens.radii.control),
+                  ),
+                  child: Icon(
+                    Icons.person_outline,
+                    color: tokens.colors.textSecondary,
+                    size: 20,
+                  ),
                 ),
-                child: Icon(
-                  Icons.person_outline,
-                  color: tokens.colors.accent,
-                  size: 24,
-                ),
-              ),
-              SizedBox(width: tokens.spacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      persona.name,
-                      style: tokens.typography.headline.copyWith(
-                        color: tokens.colors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      persona.content.isEmpty ? 'No content' : persona.content,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: tokens.typography.subheadline.copyWith(
-                        color: tokens.colors.textSecondary,
-                      ),
-                    ),
+                title: persona.name,
+                titleMaxLines: 1,
+                subtitle: persona.content.isEmpty
+                    ? 'No content'
+                    : persona.content,
+                subtitleMaxLines: 2,
+                onTap: () => _editPersona(persona),
+                trailing: PopupMenuButton<String>(
+                  icon: Icon(
+                    Icons.more_vert,
+                    color: tokens.colors.textTertiary,
+                  ),
+                  onSelected: (value) {
+                    switch (value) {
+                      case 'edit':
+                        _editPersona(persona);
+                      case 'duplicate':
+                        _duplicatePersona(persona);
+                      case 'delete':
+                        _deletePersona(persona);
+                    }
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
+                    PopupMenuItem(value: 'delete', child: Text('Delete')),
                   ],
                 ),
               ),
-              PopupMenuButton<String>(
-                icon: Icon(Icons.more_vert, color: tokens.colors.textTertiary),
-                onSelected: (value) {
-                  switch (value) {
-                    case 'edit':
-                      _editPersona(persona);
-                    case 'duplicate':
-                      _duplicatePersona(persona);
-                    case 'delete':
-                      _deletePersona(persona);
-                  }
-                },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit')),
-                  PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete')),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
+          ],
+        ),
+      ],
     );
   }
 
   Widget _buildPresetsList(KeTokens tokens) {
     if (_presets.isEmpty) {
-      return const Center(child: Text('No prompt presets in library.'));
+      return Padding(
+        padding: EdgeInsets.only(
+          top: MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight,
+        ),
+        child: const KeEmptyState(
+          icon: Icons.tune_outlined,
+          title: 'No prompt presets in library',
+          message: 'Create a preset to control prompt assembly.',
+        ),
+      );
     }
-    return ListView.separated(
-      padding: EdgeInsets.fromLTRB(
-        tokens.spacing.md,
-        tokens.spacing.sm,
-        tokens.spacing.md,
-        tokens.sizes.tabHeight + 36,
-      ),
-      itemCount: _presets.length,
-      separatorBuilder: (context, index) => SizedBox(height: tokens.spacing.sm),
-      itemBuilder: (context, index) {
-        final preset = _presets[index];
-        return KeCard(
-          padding: EdgeInsets.all(tokens.spacing.sm),
-          onTap: () async {
-            await Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (context) => PromptPresetEditorPage(
-                  core: widget.core,
-                  presetId: preset.id,
+    final topPadding =
+        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12;
+    final bottomPadding =
+        (Navigator.of(context).canPop()
+            ? MediaQuery.viewPaddingOf(context).bottom
+            : tokens.sizes.tabHeight) +
+        36;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(0, topPadding, 0, bottomPadding),
+      children: [
+        KeListGroup(
+          header: 'Prompt Presets',
+          children: [
+            for (final preset in _presets)
+              KeListRow(
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: tokens.colors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(tokens.radii.control),
+                  ),
+                  child: Icon(
+                    Icons.tune_outlined,
+                    color: tokens.colors.textSecondary,
+                    size: 20,
+                  ),
                 ),
-              ),
-            );
-            _loadAll();
-          },
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: tokens.colors.accent.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.tune_outlined,
-                  color: tokens.colors.accent,
-                  size: 24,
-                ),
-              ),
-              SizedBox(width: tokens.spacing.md),
-              Expanded(
-                child: Row(
+                titleWidget: Row(
                   children: [
                     Expanded(
                       child: Text(
                         preset.name,
-                        style: tokens.typography.headline.copyWith(
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tokens.typography.bodyMedium.copyWith(
                           color: tokens.colors.textPrimary,
                         ),
                       ),
                     ),
                     if (preset.isDefault)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: tokens.colors.accent.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(
-                            tokens.radii.full,
-                          ),
-                        ),
-                        child: Text(
-                          'Default',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.colors.accent,
-                          ),
+                      Text(
+                        'Default',
+                        style: tokens.typography.caption.copyWith(
+                          color: tokens.colors.accent,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                   ],
                 ),
-              ),
-              PopupMenuButton<String>(
-                icon: Icon(Icons.more_vert, color: tokens.colors.textTertiary),
-                onSelected: (value) async {
-                  switch (value) {
-                    case 'edit':
-                      await Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (context) => PromptPresetEditorPage(
-                            core: widget.core,
-                            presetId: preset.id,
-                          ),
-                        ),
-                      );
-                      _loadAll();
-                    case 'duplicate':
-                      _duplicatePreset(preset);
-                    case 'delete':
-                      _deletePreset(preset);
-                  }
+                onTap: () async {
+                  await Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (context) => PromptPresetEditorPage(
+                        core: widget.core,
+                        presetId: preset.id,
+                      ),
+                    ),
+                  );
+                  _loadAll();
                 },
-                itemBuilder: (context) => [
-                  const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                  const PopupMenuItem(
-                    value: 'duplicate',
-                    child: Text('Duplicate'),
+                trailing: PopupMenuButton<String>(
+                  icon: Icon(
+                    Icons.more_vert,
+                    color: tokens.colors.textTertiary,
                   ),
-                  if (!preset.isDefault)
-                    const PopupMenuItem(value: 'delete', child: Text('Delete')),
-                ],
+                  onSelected: (value) async {
+                    switch (value) {
+                      case 'edit':
+                        await Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (context) => PromptPresetEditorPage(
+                              core: widget.core,
+                              presetId: preset.id,
+                            ),
+                          ),
+                        );
+                        _loadAll();
+                      case 'duplicate':
+                        _duplicatePreset(preset);
+                      case 'delete':
+                        _deletePreset(preset);
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    const PopupMenuItem(
+                      value: 'duplicate',
+                      child: Text('Duplicate'),
+                    ),
+                    if (!preset.isDefault)
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Delete'),
+                      ),
+                  ],
+                ),
               ),
-            ],
-          ),
-        );
-      },
+          ],
+        ),
+      ],
     );
   }
 }

@@ -130,16 +130,29 @@ void main() {
         expect(find.text('Story Planning'), findsOneWidget);
         expect(find.text('Aria the Bard'), findsOneWidget);
 
-        // 2. Verify top-right button directly opens character settings
-        final characterSettings = find.byTooltip('Character settings');
-        expect(characterSettings, findsOneWidget);
-        await tester.tap(characterSettings);
-        await tester.pumpAndSettle();
-        expect(find.text('Conversation Profile'), findsOneWidget);
-        await tester.tap(find.text('Cancel'));
+        // 2. Verify top-right button opens conversation options overflow menu
+        final conversationOptions = find.byTooltip('Conversation options');
+        expect(conversationOptions, findsOneWidget);
+        await tester.tap(conversationOptions);
         await tester.pumpAndSettle();
 
-        // 3. Verify plus button opens secondary menu with consolidated functions
+        expect(find.text('Prompt Preview'), findsOneWidget);
+        expect(find.text('Conversation Settings'), findsOneWidget);
+        expect(find.text('Export Conversation'), findsOneWidget);
+        expect(find.text('Provider settings'), findsNothing);
+        expect(find.text('MCP tools'), findsNothing);
+
+        // Tap Prompt Preview and verify navigation
+        await tester.tap(find.text('Prompt Preview'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PromptPreviewPage), findsOneWidget);
+
+        // Pop back to chat page
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        // 3. Verify plus button opens composer menu containing only composing actions
         final moreActions = find.byTooltip('More actions');
         expect(moreActions, findsOneWidget);
 
@@ -147,17 +160,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Attach images'), findsOneWidget);
-        expect(find.text('Conversation profile'), findsOneWidget);
-        expect(find.text('Prompt preview'), findsOneWidget);
-        expect(find.text('Export'), findsOneWidget);
-        expect(find.text('Provider settings'), findsOneWidget);
-        expect(find.text('MCP tools'), findsOneWidget);
-
-        // 4. Tap Prompt preview and verify navigation
-        await tester.tap(find.text('Prompt preview'));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(PromptPreviewPage), findsOneWidget);
+        expect(find.text('Draft my next message'), findsOneWidget);
+        expect(find.text('Conversation profile'), findsNothing);
+        expect(find.text('Prompt preview'), findsNothing);
+        expect(find.text('Export'), findsNothing);
+        expect(find.text('Provider settings'), findsNothing);
+        expect(find.text('MCP tools'), findsNothing);
       },
     );
 
@@ -204,6 +212,12 @@ void main() {
           ),
         );
 
+        final bubbleFinder = find.byType(AnimatedContainer);
+        await tester.tapAt(
+          tester.getTopLeft(bubbleFinder) + const Offset(8, 8),
+        );
+        await tester.pumpAndSettle();
+
         await tester.tap(find.byTooltip('Message actions'));
         await tester.pumpAndSettle();
 
@@ -229,6 +243,12 @@ void main() {
             ),
           ),
         );
+
+        final nonLastBubbleFinder = find.byType(AnimatedContainer);
+        await tester.tapAt(
+          tester.getTopLeft(nonLastBubbleFinder) + const Offset(8, 8),
+        );
+        await tester.pumpAndSettle();
 
         await tester.tap(find.byTooltip('Message actions'));
         await tester.pumpAndSettle();
@@ -301,11 +321,6 @@ void main() {
       (tester) async {
         var pickImagesCalled = false;
         var impersonateCalled = false;
-        var profileCalled = false;
-        var promptPreviewCalled = false;
-        var exportCalled = false;
-        var providerCalled = false;
-        var mcpCalled = false;
 
         final controller = TextEditingController();
         final focusNode = FocusNode();
@@ -329,11 +344,6 @@ void main() {
                 onSendMessage: () {},
                 onCancelGeneration: () {},
                 onImpersonate: () => impersonateCalled = true,
-                onShowProfile: () => profileCalled = true,
-                onShowPromptPreview: () => promptPreviewCalled = true,
-                onExportConversation: () => exportCalled = true,
-                onShowProviderSettings: () => providerCalled = true,
-                onShowMcpSettings: () => mcpCalled = true,
                 onRemoveRetainedAsset: (_) {},
                 onRemovePendingImage: (_) {},
               ),
@@ -350,14 +360,14 @@ void main() {
         await tester.tap(find.byTooltip('More actions'));
         await tester.pumpAndSettle();
 
-        // 3. Verify menu items exist
+        // 3. Verify composing menu items exist, administrative items are absent
         expect(find.text('Attach images'), findsOneWidget);
         expect(find.text('Draft my next message'), findsOneWidget);
-        expect(find.text('Conversation profile'), findsOneWidget);
-        expect(find.text('Prompt preview'), findsOneWidget);
-        expect(find.text('Export'), findsOneWidget);
-        expect(find.text('Provider settings'), findsOneWidget);
-        expect(find.text('MCP tools'), findsOneWidget);
+        expect(find.text('Conversation profile'), findsNothing);
+        expect(find.text('Prompt preview'), findsNothing);
+        expect(find.text('Export'), findsNothing);
+        expect(find.text('Provider settings'), findsNothing);
+        expect(find.text('MCP tools'), findsNothing);
 
         // 4. Tap Attach images and verify callback
         await tester.tap(find.text('Attach images'));
@@ -370,37 +380,6 @@ void main() {
         await tester.tap(find.text('Draft my next message'));
         await tester.pumpAndSettle();
         expect(impersonateCalled, isTrue);
-
-        // 6. Test remaining secondary menu actions
-        await tester.tap(find.byTooltip('More actions'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Conversation profile'));
-        await tester.pumpAndSettle();
-        expect(profileCalled, isTrue);
-
-        await tester.tap(find.byTooltip('More actions'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Prompt preview'));
-        await tester.pumpAndSettle();
-        expect(promptPreviewCalled, isTrue);
-
-        await tester.tap(find.byTooltip('More actions'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Export'));
-        await tester.pumpAndSettle();
-        expect(exportCalled, isTrue);
-
-        await tester.tap(find.byTooltip('More actions'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Provider settings'));
-        await tester.pumpAndSettle();
-        expect(providerCalled, isTrue);
-
-        await tester.tap(find.byTooltip('More actions'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('MCP tools'));
-        await tester.pumpAndSettle();
-        expect(mcpCalled, isTrue);
       },
     );
   });

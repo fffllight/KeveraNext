@@ -3,6 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/discover/discover_page.dart';
 import 'package:kevera_next/rp/album/album_shelf_page.dart';
+import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/shell/kevera_shell_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -131,12 +132,38 @@ void main() {
       expect(find.text('Chats'), findsWidgets);
 
       // Tap Discover tab
-      await tester.tap(find.text('Discover'));
+      await tester.tap(find.byKey(const ValueKey('ke-tab-item-2')));
       await tester.pumpAndSettle();
 
       expect(find.byType(DiscoverPage), findsOneWidget);
       expect(find.text('Moments'), findsOneWidget);
       expect(find.text('Gallery'), findsOneWidget);
     });
+
+    testWidgets(
+      'KeveraShellPage has primary tabs Chats, Characters, Discover, Settings',
+      (tester) async {
+        final core = _FakeShellCore();
+        final store = ProviderCredentialStore();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: KeveraShellPage(core: core, credentialStore: store),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        for (int index = 0; index < 4; index++) {
+          expect(find.byKey(ValueKey('ke-tab-item-$index')), findsOneWidget);
+        }
+
+        // Tap Characters tab
+        await tester.tap(find.byKey(const ValueKey('ke-tab-item-1')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(RpLibraryPage), findsOneWidget);
+      },
+    );
   });
 }

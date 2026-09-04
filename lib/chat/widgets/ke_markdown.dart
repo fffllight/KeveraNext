@@ -16,10 +16,12 @@ class KeMarkdown extends StatelessWidget {
     required this.data,
     this.selectable = true,
     this.fontFamily,
+    this.onTapLink,
   });
 
   final String data;
   final bool selectable;
+  final MarkdownTapLinkCallback? onTapLink;
 
   /// Prose family override for this markdown body; null inherits the
   /// ambient app font (Anthropic Sans). Assistant messages pass
@@ -40,6 +42,7 @@ class KeMarkdown extends StatelessWidget {
 
     final styleSheet = MarkdownStyleSheet(
       p: baseStyle,
+      pPadding: EdgeInsets.only(bottom: tokens.spacing.sm),
       h1: typography.title.copyWith(
         color: colors.textPrimary,
         fontWeight: FontWeight.bold,
@@ -116,6 +119,7 @@ class KeMarkdown extends StatelessWidget {
       selectable: selectable,
       styleSheet: styleSheet,
       builders: {'pre': _KeCodeBlockBuilder(tokens: tokens)},
+      onTapLink: onTapLink ?? (text, href, title) {},
     );
   }
 }

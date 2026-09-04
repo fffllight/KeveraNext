@@ -24,7 +24,7 @@ class KeSwitch extends StatelessWidget {
     final isInteractive = enabled && onChanged != null;
     final trackColor = value
         ? colors.accent
-        : (colors.isDark ? const Color(0xFF33383F) : const Color(0xFFE2E5E9));
+        : (colors.isDark ? const Color(0xFF3A3630) : const Color(0xFFEAE6E0));
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,

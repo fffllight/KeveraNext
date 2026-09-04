@@ -8,6 +8,7 @@ import 'package:kevera_next/rp/album/album_repository.dart';
 import 'package:kevera_next/rp/album/album_shelf_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class FakeAlbumRepository implements AlbumRepository {
   List<AlbumBucketView> buckets = [];
@@ -130,6 +131,8 @@ void main() {
 
       expect(find.text('相册中暂无照片'), findsOneWidget);
       expect(find.byIcon(Icons.photo_library_outlined), findsOneWidget);
+      expect(find.byType(KeEmptyState), findsOneWidget);
+      expect(find.byType(KeSwitch), findsOneWidget);
     });
 
     testWidgets('renders character bucket cards and responds to tap', (

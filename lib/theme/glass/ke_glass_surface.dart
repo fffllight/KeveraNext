@@ -22,32 +22,53 @@ class KeGlassSurface extends StatelessWidget {
     required this.role,
     required this.child,
     this.border,
+    this.borderRadius,
+    this.forceFallback = false,
   });
 
   final KeGlassRole role;
   final Widget child;
   final BoxBorder? border;
+  final BorderRadius? borderRadius;
+  final bool forceFallback;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
     final isDark = tokens.colors.isDark;
-    final spec = _resolveSpec(role, tokens, isDark);
+    var spec = _resolveSpec(role, tokens, isDark);
+    if (borderRadius != null) {
+      spec = spec.copyWith(borderRadius: borderRadius);
+    }
 
+    final isTabBar = role == KeGlassRole.tabBar;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: spec.resolvedBorderRadius,
         border:
-            border ?? Border.all(color: tokens.colors.separator, width: 0.5),
+            border ??
+            Border.all(
+              color: isTabBar
+                  ? (isDark ? const Color(0x12FFFFFF) : const Color(0x0A000000))
+                  : tokens.colors.separator,
+              width: 0.5,
+            ),
         boxShadow: [
           BoxShadow(
-            color: isDark ? const Color(0x33000000) : const Color(0x0F000000),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
+            color: isTabBar
+                ? (isDark ? const Color(0x1E000000) : const Color(0x06000000))
+                : (isDark ? const Color(0x33000000) : const Color(0x0F000000)),
+            blurRadius: isTabBar ? 14 : 16,
+            offset: isTabBar ? const Offset(0, 3) : const Offset(0, 4),
+            spreadRadius: isTabBar ? -1 : 0,
           ),
         ],
       ),
-      child: KeveraLiquidGlassFilter(spec: spec, child: child),
+      child: KeveraLiquidGlassFilter(
+        spec: spec,
+        forceFallback: forceFallback,
+        child: child,
+      ),
     );
   }
 
@@ -74,13 +95,13 @@ class KeGlassSurface extends StatelessWidget {
         );
       case KeGlassRole.tabBar:
         return KeveraLiquidGlassSpec(
-          blurSigma: 14,
-          radius: radii.navigation,
-          refractionHeight: 14,
-          refractionAmount: 10,
-          tint: colors.glassFill,
-          highlightAlpha: defaultHighlightAlpha,
-          saturation: 1.15,
+          blurSigma: 18,
+          radius: 27,
+          refractionHeight: 6,
+          refractionAmount: 3,
+          tint: colors.glassFill.withValues(alpha: isDark ? 0.44 : 0.36),
+          highlightAlpha: defaultHighlightAlpha * 0.40,
+          saturation: 1.06,
         );
       case KeGlassRole.composer:
         return KeveraLiquidGlassSpec(

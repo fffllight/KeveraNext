@@ -8,22 +8,30 @@ enum KeListRowRole { standard, destructive }
 class KeListRow extends StatelessWidget {
   const KeListRow({
     super.key,
-    required this.title,
+    this.title,
+    this.titleWidget,
     this.subtitle,
+    this.subtitleWidget,
     this.leading,
     this.trailing,
     this.onTap,
     this.role = KeListRowRole.standard,
     this.enabled = true,
-  });
+    this.titleMaxLines,
+    this.subtitleMaxLines,
+  }) : assert(title != null || titleWidget != null);
 
-  final String title;
+  final String? title;
+  final Widget? titleWidget;
   final String? subtitle;
+  final Widget? subtitleWidget;
   final Widget? leading;
   final Widget? trailing;
   final VoidCallback? onTap;
   final KeListRowRole role;
   final bool enabled;
+  final int? titleMaxLines;
+  final int? subtitleMaxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -69,20 +77,31 @@ class KeListRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        title,
-                        style: tokens.typography.bodyMedium.copyWith(
-                          color: titleColor,
-                        ),
-                      ),
-                      if (subtitle != null && subtitle!.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle!,
-                          style: tokens.typography.subheadline.copyWith(
-                            color: colors.textSecondary,
+                      titleWidget ??
+                          Text(
+                            title!,
+                            maxLines: titleMaxLines,
+                            overflow: titleMaxLines == null
+                                ? null
+                                : TextOverflow.ellipsis,
+                            style: tokens.typography.bodyMedium.copyWith(
+                              color: titleColor,
+                            ),
                           ),
-                        ),
+                      if (subtitleWidget != null ||
+                          (subtitle != null && subtitle!.isNotEmpty)) ...[
+                        const SizedBox(height: 2),
+                        subtitleWidget ??
+                            Text(
+                              subtitle!,
+                              maxLines: subtitleMaxLines,
+                              overflow: subtitleMaxLines == null
+                                  ? null
+                                  : TextOverflow.ellipsis,
+                              style: tokens.typography.subheadline.copyWith(
+                                color: colors.textSecondary,
+                              ),
+                            ),
                       ],
                     ],
                   ),

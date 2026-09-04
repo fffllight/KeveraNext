@@ -37,8 +37,70 @@ class ConversationRow extends StatelessWidget {
               : '#');
 
     final rowBg = summary.isPinned
-        ? (isDark ? const Color(0x1A479EF5) : const Color(0x0C0F6CBD))
+        ? colors.accent.withValues(alpha: isDark ? 0.08 : 0.05)
         : Colors.transparent;
+
+    void showBottomSheetMenu() {
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        backgroundColor: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(tokens.radii.sheet),
+          ),
+        ),
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: Icon(
+                    summary.isPinned ? Icons.push_pin_outlined : Icons.push_pin,
+                    color: colors.accent,
+                  ),
+                  title: Text(summary.isPinned ? 'Unpin' : 'Pin'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    onPinToggle();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('Rename'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    onRename();
+                  },
+                ),
+                ListTile(
+                  leading: Icon(
+                    isArchivedPage
+                        ? Icons.unarchive_outlined
+                        : Icons.archive_outlined,
+                  ),
+                  title: Text(isArchivedPage ? 'Unarchive' : 'Archive'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    onArchiveToggle();
+                  },
+                ),
+                ListTile(
+                  leading: Icon(Icons.delete_outline, color: colors.danger),
+                  title: Text('Delete', style: TextStyle(color: colors.danger)),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    onDelete();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Material(
       color: rowBg,
@@ -47,8 +109,8 @@ class ConversationRow extends StatelessWidget {
           horizontal: tokens.spacing.lg,
           vertical: 2,
         ),
-
         onTap: onTap,
+        onLongPress: showBottomSheetMenu,
         leading: Container(
           width: 44,
           height: 44,
@@ -143,76 +205,6 @@ class ConversationRow extends StatelessWidget {
               ),
             ],
           ),
-        ),
-        trailing: PopupMenuButton<String>(
-          icon: Icon(Icons.more_vert, color: colors.textTertiary, size: 20),
-          tooltip: 'Conversation options',
-          onSelected: (action) {
-            switch (action) {
-              case 'pin':
-                onPinToggle();
-              case 'rename':
-                onRename();
-              case 'archive':
-                onArchiveToggle();
-              case 'delete':
-                onDelete();
-            }
-          },
-          itemBuilder: (context) => [
-            if (!isArchivedPage)
-              PopupMenuItem(
-                value: 'pin',
-                child: Row(
-                  children: [
-                    Icon(
-                      summary.isPinned
-                          ? Icons.push_pin_outlined
-                          : Icons.push_pin,
-                      size: 20,
-                      color: colors.accent,
-                    ),
-                    const SizedBox(width: 12),
-                    Text(summary.isPinned ? 'Unpin' : 'Pin'),
-                  ],
-                ),
-              ),
-            const PopupMenuItem(
-              value: 'rename',
-              child: Row(
-                children: [
-                  Icon(Icons.edit_outlined, size: 20),
-                  SizedBox(width: 12),
-                  Text('Rename'),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'archive',
-              child: Row(
-                children: [
-                  Icon(
-                    isArchivedPage
-                        ? Icons.unarchive_outlined
-                        : Icons.archive_outlined,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Text(isArchivedPage ? 'Unarchive' : 'Archive'),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'delete',
-              child: Row(
-                children: [
-                  Icon(Icons.delete_outline, size: 20, color: colors.danger),
-                  const SizedBox(width: 12),
-                  Text('Delete', style: TextStyle(color: colors.danger)),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );

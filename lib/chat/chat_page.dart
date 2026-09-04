@@ -10,14 +10,15 @@ import 'package:kevera_next/chat/conversation_export_dialog.dart';
 import 'package:kevera_next/chat/frame_event_coalescer.dart';
 import 'package:kevera_next/chat/generation_presentation.dart';
 import 'package:kevera_next/chat/swipe_variant_info.dart';
+import 'package:kevera_next/chat/widgets/model_quick_switch_sheet.dart';
+import 'package:kevera_next/chat/widgets/prompt_context_quick_switch_sheet.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/rp/conversation_profile_dialog.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
-import 'package:kevera_next/settings/mcp_servers_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
-import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
 
 class _PendingSubmission {
@@ -50,7 +51,7 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> {
+class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _composer = TextEditingController();
   final _composerFocus = FocusNode();
   final _scrollController = ScrollController();
@@ -85,10 +86,15 @@ class _ChatPageState extends State<ChatPage> {
   int _projectionEpoch = 0;
   int _reloadRevision = 0;
   String? _highlightedMessageId;
+  String? _selectedMessageId;
+  List<ProviderProfileView> _providerProfiles = const [];
+  ProviderProfileView? _activeProfile;
+  double _lastBottomInset = 0.0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     _eventCoalescer = FrameEventCoalescer<GenerationEvent>(
       onFlush: _applyGenerationEvents,
@@ -99,6 +105,27 @@ class _ChatPageState extends State<ChatPage> {
       }
     });
     unawaited(_loadInitialConversation());
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    if (views.isNotEmpty) {
+      final bottomInset = views.first.viewInsets.bottom;
+      if (bottomInset > _lastBottomInset && _isNearBottom) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _scrollController.hasClients) {
+            _scrollController.animateTo(
+              _scrollController.position.maxScrollExtent,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+            );
+          }
+        });
+      }
+      _lastBottomInset = bottomInset;
+    }
   }
 
   void _onScroll() {
@@ -115,6 +142,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
     GenerationPlatformBridge.instance.setCancelHandler(null);
     final generationId = _generationId;
@@ -198,6 +226,7 @@ class _ChatPageState extends State<ChatPage> {
         }
       }
       _scrollAfterLayout();
+      await _loadProviderProfiles();
     } on Object {
       if (!mounted || projectionEpoch != _projectionEpoch) {
         return;
@@ -366,6 +395,8 @@ class _ChatPageState extends State<ChatPage> {
         _generating) {
       return;
     }
+    HapticFeedback.lightImpact();
+    _selectedMessageId = null;
     _pendingSubmission = _PendingSubmission(
       draftText: text,
       draftImagePaths: imagePaths,
@@ -395,6 +426,7 @@ class _ChatPageState extends State<ChatPage> {
     if (editingId == null || conversation == null || _generating) {
       return;
     }
+    HapticFeedback.lightImpact();
 
     final text = _composer.text.trim();
     final retainedIds = _retainedAssets.map((a) => a.assetId).toList();
@@ -482,6 +514,7 @@ class _ChatPageState extends State<ChatPage> {
     if (_editingMessageId != null) {
       _cancelEditing();
     }
+    HapticFeedback.lightImpact();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -515,6 +548,7 @@ class _ChatPageState extends State<ChatPage> {
     if (_editingMessageId != null) {
       _cancelEditing();
     }
+    HapticFeedback.lightImpact();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -544,6 +578,7 @@ class _ChatPageState extends State<ChatPage> {
     if (_editingMessageId != null) {
       _cancelEditing();
     }
+    HapticFeedback.lightImpact();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -570,6 +605,7 @@ class _ChatPageState extends State<ChatPage> {
     if (_editingMessageId != null) {
       _cancelEditing();
     }
+    HapticFeedback.lightImpact();
     final draft = StringBuffer();
     setState(() {
       _generating = true;
@@ -658,6 +694,7 @@ class _ChatPageState extends State<ChatPage> {
         conversationId: conversation.id,
         messageId: messageId,
       );
+      HapticFeedback.selectionClick();
     } on Object catch (error) {
       _showError(
         error is CoreError ? error.userMessage : 'Could not switch variant.',
@@ -742,6 +779,7 @@ class _ChatPageState extends State<ChatPage> {
     if (generationId == null && conversation == null) {
       return;
     }
+    HapticFeedback.lightImpact();
     try {
       if (generationId != null) {
         await widget.core.cancelGeneration(generationId: generationId);
@@ -755,29 +793,129 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _showProviderSettings() async {
-    if (_generating) {
-      return;
+  Future<void> _loadProviderProfiles() async {
+    try {
+      final list = await widget.core.listProviderProfiles();
+      final active = list.where((p) => p.isActive).firstOrNull;
+      if (mounted) {
+        setState(() {
+          _providerProfiles = list;
+          _activeProfile = active;
+        });
+      }
+    } on Object {
+      // Safe fallback
     }
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ProviderProfilesPage(
-          core: widget.core,
-          credentialStore: widget.credentialStore,
-        ),
+  }
+
+  Future<void> _switchToProfile(ProviderProfileView profile) async {
+    if (profile.isActive && _activeProfile?.id == profile.id) return;
+    try {
+      final key = await widget.credentialStore.readApiKey(profile.id);
+      await widget.core.activateProviderProfile(
+        id: profile.id,
+        apiKey: key ?? '',
+      );
+      HapticFeedback.selectionClick();
+      await _loadProviderProfiles();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Activated ${profile.displayName}')),
+        );
+      }
+    } on Object catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is CoreError
+                  ? e.userMessage
+                  : 'Could not activate provider: $e',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _switchToMock() async {
+    if (_activeProfile == null) return;
+    try {
+      await widget.core.useMockProvider();
+      HapticFeedback.selectionClick();
+      await _loadProviderProfiles();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Switched to Mock Provider')),
+        );
+      }
+    } on Object catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is CoreError ? e.userMessage : 'Could not switch to mock: $e',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  void _openModelQuickSwitch() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(
+      ModelQuickSwitchSheet.show(
+        context: context,
+        profiles: _providerProfiles,
+        activeProfile: _activeProfile,
+        onSelectProfile: _switchToProfile,
+        onSelectMock: _switchToMock,
+        core: widget.core,
+        credentialStore: widget.credentialStore,
       ),
     );
   }
 
-  Future<void> _showMcpSettings() async {
-    if (_generating) {
-      return;
-    }
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => McpServersPage(core: widget.core),
+  void _openPromptContextQuickSwitch() {
+    final conversation = _conversation;
+    if (conversation == null) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(
+      PromptContextQuickSwitchSheet.show(
+        context: context,
+        conversation: conversation,
+        core: widget.core,
+        onProfileUpdated: _onConversationProfileUpdated,
+        onOpenFullProfileDialog: () => unawaited(_showConversationProfile()),
       ),
     );
+  }
+
+  void _onConversationProfileUpdated(ConversationView updated) {
+    setState(() {
+      _conversation = updated;
+    });
+    if (updated.characterId != null) {
+      unawaited(
+        widget.core
+            .getCharacter(id: updated.characterId!)
+            .then((c) {
+              if (mounted) {
+                setState(() {
+                  _characterName = c?.name;
+                  _characterAssetId = c?.cardImageAssetId;
+                });
+              }
+            })
+            .catchError((_) {}),
+      );
+    } else {
+      setState(() {
+        _characterName = null;
+        _characterAssetId = null;
+      });
+    }
   }
 
   Future<void> _exportConversation() async {
@@ -812,31 +950,7 @@ class _ChatPageState extends State<ChatPage> {
         core: widget.core,
         conversation: conversation,
         currentUserInput: _composer.text,
-        onProfileUpdated: (updated) {
-          setState(() {
-            _conversation = updated;
-          });
-          if (updated.characterId != null) {
-            unawaited(
-              widget.core
-                  .getCharacter(id: updated.characterId!)
-                  .then((c) {
-                    if (mounted) {
-                      setState(() {
-                        _characterName = c?.name;
-                        _characterAssetId = c?.cardImageAssetId;
-                      });
-                    }
-                  })
-                  .catchError((_) {}),
-            );
-          } else {
-            setState(() {
-              _characterName = null;
-              _characterAssetId = null;
-            });
-          }
-        },
+        onProfileUpdated: _onConversationProfileUpdated,
       ),
     );
   }
@@ -1085,21 +1199,161 @@ class _ChatPageState extends State<ChatPage> {
     HapticFeedback.selectionClick();
   }
 
+  Widget _buildAppBarTitle(BuildContext context) {
+    final tokens = context.keTokens;
+    final colors = tokens.colors;
+    final conversation = _conversation;
+    final modelLabel = _activeProfile != null
+        ? '${_activeProfile!.model}${_activeProfile!.reasoningEffort != null ? ' · ${_activeProfile!.reasoningEffort}' : ''}'
+        : 'Mock';
+    final characterLabel = _characterName ?? 'Default Assistant';
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          conversation?.title ?? 'Kevera Next',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: tokens.typography.headline.copyWith(color: colors.textPrimary),
+        ),
+        const SizedBox(height: 1),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(tokens.radii.sm),
+              onTap: (!_generating && !_loading) ? _openModelQuickSwitch : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      modelLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.typography.caption.copyWith(
+                        color: colors.accent,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    Icon(Icons.arrow_drop_down, size: 14, color: colors.accent),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Text(
+                '·',
+                style: tokens.typography.caption.copyWith(
+                  color: colors.textTertiary,
+                ),
+              ),
+            ),
+            Flexible(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(tokens.radii.sm),
+                onTap: (!_generating && !_loading && conversation != null)
+                    ? _openPromptContextQuickSwitch
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 1,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          characterLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.typography.caption.copyWith(
+                            color: colors.textSecondary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.arrow_drop_down,
+                        size: 14,
+                        color: colors.textSecondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tokens = context.keTokens;
     final conversation = _conversation;
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
         title: conversation?.title ?? 'Kevera Next',
-        subtitle: _characterName,
+        titleWidget: _buildAppBarTitle(context),
         actions: [
-          IconButton(
-            tooltip: 'Character settings',
-            icon: const Icon(Icons.manage_accounts_outlined),
-            onPressed: (!_generating && !_loading && _conversation != null)
-                ? () => unawaited(_showConversationProfile())
-                : null,
+          PopupMenuButton<String>(
+            tooltip: 'Conversation options',
+            icon: const Icon(Icons.more_vert),
+            enabled: !_generating && !_loading && _conversation != null,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radii.card),
+            ),
+            onSelected: (value) {
+              switch (value) {
+                case 'prompt_preview':
+                  unawaited(_showPromptPreview());
+                case 'settings':
+                  unawaited(_showConversationProfile());
+                case 'export':
+                  unawaited(_exportConversation());
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'prompt_preview',
+                child: Row(
+                  children: [
+                    Icon(Icons.preview_outlined, size: 20),
+                    SizedBox(width: 12),
+                    Expanded(child: Text('Prompt Preview')),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'settings',
+                child: Row(
+                  children: [
+                    Icon(Icons.settings_outlined, size: 20),
+                    SizedBox(width: 12),
+                    Expanded(child: Text('Conversation Settings')),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'export',
+                child: Row(
+                  children: [
+                    Icon(Icons.ios_share, size: 20),
+                    SizedBox(width: 12),
+                    Expanded(child: Text('Export Conversation')),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1108,30 +1362,51 @@ class _ChatPageState extends State<ChatPage> {
           Column(
             children: [
               Expanded(
-                child: ChatTimeline(
-                  scrollController: _scrollController,
-                  messages: _messages,
-                  loading: _loading,
-                  generating: _generating,
-                  liveAssistantId: _assistantMessageId,
-                  liveReasoning: _liveReasoning,
-                  liveText: _liveText,
-                  liveToolName: _liveToolName,
-                  liveToolState: _liveToolState,
-                  liveError: _liveError,
-                  highlightedMessageId: _highlightedMessageId,
-                  core: widget.core,
-                  characterName: _characterName,
-                  characterAssetId: _characterAssetId,
-                  tokenUsageText: _tokenUsageText(),
-                  onQuote: _quoteMessage,
-                  onEdit: _startEditing,
-                  onRegenerate: _regenerateAssistant,
-                  onRetry: _retryGeneration,
-                  onDelete: _deleteMessageAndSubsequent,
-                  onContinue: _continueGeneration,
-                  variantInfoByMessage: _swipeInfo,
-                  onSelectVariant: _selectVariant,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () {
+                    if (_composerFocus.hasFocus) {
+                      _composerFocus.unfocus();
+                    }
+                    if (_selectedMessageId != null) {
+                      setState(() {
+                        _selectedMessageId = null;
+                      });
+                    }
+                  },
+                  child: ChatTimeline(
+                    scrollController: _scrollController,
+                    messages: _messages,
+                    selectedMessageId: _selectedMessageId,
+                    onSelectMessage: (id) {
+                      setState(() {
+                        _selectedMessageId = _selectedMessageId == id
+                            ? null
+                            : id;
+                      });
+                    },
+                    loading: _loading,
+                    generating: _generating,
+                    liveAssistantId: _assistantMessageId,
+                    liveReasoning: _liveReasoning,
+                    liveText: _liveText,
+                    liveToolName: _liveToolName,
+                    liveToolState: _liveToolState,
+                    liveError: _liveError,
+                    highlightedMessageId: _highlightedMessageId,
+                    core: widget.core,
+                    characterName: _characterName,
+                    characterAssetId: _characterAssetId,
+                    tokenUsageText: _tokenUsageText(),
+                    onQuote: _quoteMessage,
+                    onEdit: _startEditing,
+                    onRegenerate: _regenerateAssistant,
+                    onRetry: _retryGeneration,
+                    onDelete: _deleteMessageAndSubsequent,
+                    onContinue: _continueGeneration,
+                    variantInfoByMessage: _swipeInfo,
+                    onSelectVariant: _selectVariant,
+                  ),
                 ),
               ),
               ChatComposer(
@@ -1149,12 +1424,6 @@ class _ChatPageState extends State<ChatPage> {
                 onSendMessage: _sendMessage,
                 onCancelGeneration: _cancelGeneration,
                 onImpersonate: _impersonate,
-                onShowProfile: () => unawaited(_showConversationProfile()),
-                onShowPromptPreview: () => unawaited(_showPromptPreview()),
-                onExportConversation: () => unawaited(_exportConversation()),
-                onShowProviderSettings: () =>
-                    unawaited(_showProviderSettings()),
-                onShowMcpSettings: () => unawaited(_showMcpSettings()),
                 onRemoveRetainedAsset: (i) {
                   setState(() {
                     _retainedAssets.removeAt(i);

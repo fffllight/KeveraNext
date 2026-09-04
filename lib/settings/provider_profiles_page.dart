@@ -170,11 +170,11 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: EdgeInsets.fromLTRB(
-                16,
+                0,
                 MediaQuery.viewPaddingOf(context).top +
                     tokens.sizes.navHeight +
                     12,
-                16,
+                0,
                 32,
               ),
               children: [
@@ -183,7 +183,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                     header: 'Configured Providers',
                     children: [
                       for (final p in _profiles)
-                        ListTile(
+                        KeListRow(
                           leading: Icon(
                             p.isActive
                                 ? Icons.check_circle
@@ -192,62 +192,28 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                                 ? tokens.colors.accent
                                 : tokens.colors.textSecondary,
                           ),
-                          title: Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  p.displayName,
-                                  style: tokens.typography.body.copyWith(
-                                    fontWeight: p.isActive
-                                        ? FontWeight.bold
-                                        : FontWeight.normal,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: tokens.colors.surfaceElevated,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  p.kind == ProviderKindView.gemini
-                                      ? 'Gemini'
-                                      : 'OpenAI',
-                                  style: tokens.typography.caption.copyWith(
-                                    color: tokens.colors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          subtitle: Text(
-                            p.model.isNotEmpty ? p.model : 'No model set',
-                            style: tokens.typography.caption,
-                          ),
+                          title: p.displayName,
+                          titleMaxLines: 1,
+                          subtitle:
+                              '${p.kind == ProviderKindView.gemini ? 'Gemini' : 'OpenAI'} · '
+                              '${p.model.isNotEmpty ? p.model : 'No model set'}',
+                          subtitleMaxLines: 1,
                           onTap: () => _activateProfile(p),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit_outlined),
+                              KeIconButton(
+                                icon: Icons.edit_outlined,
                                 onPressed: () => _openEditPage(p),
                                 tooltip: 'Edit',
                               ),
-                              IconButton(
-                                icon: Icon(
-                                  Icons.delete_outline,
-                                  color: p.isActive
-                                      ? tokens.colors.textSecondary.withValues(
-                                          alpha: 0.3,
-                                        )
-                                      : tokens.colors.danger,
-                                ),
+                              KeIconButton(
+                                icon: Icons.delete_outline,
+                                color: p.isActive
+                                    ? tokens.colors.textSecondary.withValues(
+                                        alpha: 0.3,
+                                      )
+                                    : tokens.colors.danger,
                                 onPressed: p.isActive
                                     ? null
                                     : () => _deleteProfile(p),
@@ -261,29 +227,15 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                 if (_profiles.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 32),
-                    child: Center(
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.dns_outlined,
-                            size: 48,
-                            color: tokens.colors.textSecondary,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'No providers configured',
-                            style: tokens.typography.body.copyWith(
-                              color: tokens.colors.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          KeButton(
-                            label: 'Add First Provider',
-                            icon: Icons.add,
-                            role: KeButtonRole.secondary,
-                            onPressed: () => _openEditPage(),
-                          ),
-                        ],
+                    child: KeEmptyState(
+                      icon: Icons.dns_outlined,
+                      title: 'No providers configured',
+                      message: 'Add a provider to use remote models.',
+                      action: KeButton(
+                        label: 'Add First Provider',
+                        icon: Icons.add,
+                        role: KeButtonRole.secondary,
+                        onPressed: () => _openEditPage(),
                       ),
                     ),
                   ),
@@ -291,7 +243,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                 KeListGroup(
                   header: 'Local Testing',
                   children: [
-                    ListTile(
+                    KeListRow(
                       leading: Icon(
                         _isMockActive
                             ? Icons.check_circle
@@ -300,17 +252,9 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                             ? tokens.colors.accent
                             : tokens.colors.textSecondary,
                       ),
-                      title: Text(
-                        'Mock Provider',
-                        style: tokens.typography.body.copyWith(
-                          fontWeight: _isMockActive
-                              ? FontWeight.bold
-                              : FontWeight.normal,
-                        ),
-                      ),
-                      subtitle: const Text(
-                        'Simulates assistant streaming responses locally without network',
-                      ),
+                      title: 'Mock Provider',
+                      subtitle: 'Simulates assistant streaming responses locally without network',
+                      subtitleMaxLines: 2,
                       onTap: _switchToMock,
                     ),
                   ],

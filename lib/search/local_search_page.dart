@@ -5,6 +5,8 @@ import 'package:kevera_next/chat/chat_page.dart';
 import 'package:kevera_next/conversations/format_time.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/theme/tokens/ke_tokens.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class LocalSearchPage extends StatefulWidget {
   const LocalSearchPage({
@@ -96,7 +98,7 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
     );
   }
 
-  Widget _buildSourceChip(ThemeData theme, SearchResultView result) {
+  (String, IconData) _sourceMetadata(SearchResultView result) {
     final String label;
     final IconData icon;
 
@@ -120,195 +122,205 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
         icon = Icons.smart_toy_outlined;
         break;
     }
+    return (label, icon);
+  }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: theme.colorScheme.onSurfaceVariant),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.keTokens;
+    final topInset =
+        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight;
+
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: KeAppBar(
+        title: 'Search',
+        titleWidget: Container(
+          height: 40,
+          decoration: BoxDecoration(
+            color: tokens.colors.surfaceElevated,
+            borderRadius: BorderRadius.circular(tokens.radii.full),
+            border: Border.all(color: tokens.colors.separator, width: 0.5),
           ),
+          child: TextField(
+            controller: _controller,
+            focusNode: _focusNode,
+            autofocus: true,
+            style: tokens.typography.body.copyWith(
+              color: tokens.colors.textPrimary,
+            ),
+            decoration: InputDecoration(
+              hintText: 'Search',
+              hintStyle: tokens.typography.body.copyWith(
+                color: tokens.colors.textTertiary,
+              ),
+              border: InputBorder.none,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(vertical: 9),
+              prefixIcon: Icon(
+                Icons.search,
+                size: 18,
+                color: tokens.colors.textSecondary,
+              ),
+              prefixIconConstraints: const BoxConstraints(minWidth: 40),
+              suffixIcon: _controller.text.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.cancel, size: 18),
+                      color: tokens.colors.textTertiary,
+                      tooltip: 'Clear search',
+                      onPressed: () {
+                        _controller.clear();
+                        _performSearch('');
+                      },
+                    )
+                  : null,
+            ),
+            onChanged: _onQueryChanged,
+            onSubmitted: _performSearch,
+          ),
+        ),
+      ),
+      body: Stack(
+        children: [
+          _buildBody(tokens, topInset),
+          if (_loading)
+            Positioned(
+              top: topInset,
+              left: tokens.spacing.lg,
+              right: tokens.spacing.lg,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(tokens.radii.full),
+                child: const LinearProgressIndicator(minHeight: 2),
+              ),
+            ),
         ],
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Scaffold(
-      appBar: AppBar(
-        title: TextField(
-          controller: _controller,
-          focusNode: _focusNode,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: 'Search conversations and messages...',
-            border: InputBorder.none,
-            suffixIcon: _controller.text.isNotEmpty
-                ? IconButton(
-                    icon: const Icon(Icons.clear),
-                    onPressed: () {
-                      _controller.clear();
-                      _performSearch('');
-                    },
-                  )
-                : null,
-          ),
-          onChanged: _onQueryChanged,
-          onSubmitted: _performSearch,
-        ),
-        bottom: _loading
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(2),
-                child: LinearProgressIndicator(),
-              )
-            : null,
-      ),
-      body: _buildBody(theme),
-    );
-  }
-
-  Widget _buildBody(ThemeData theme) {
+  Widget _buildBody(KeTokens tokens, double topInset) {
     if (_error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            _error!,
-            style: TextStyle(color: theme.colorScheme.error),
-            textAlign: TextAlign.center,
-          ),
+      return Padding(
+        padding: EdgeInsets.only(top: topInset),
+        child: KeEmptyState(
+          icon: Icons.error_outline,
+          title: 'Search unavailable',
+          message: _error!,
+          iconColor: tokens.colors.danger,
         ),
       );
     }
 
     if (_currentQuery.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.search,
-              size: 48,
-              color: theme.colorScheme.outlineVariant,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Search conversations and messages',
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
+      return Padding(
+        padding: EdgeInsets.only(top: topInset),
+        child: const KeEmptyState(
+          icon: Icons.search,
+          title: 'Search conversations and messages',
+          message: 'Find conversation titles, characters, and message text.',
         ),
       );
     }
 
     if (!_loading && _results.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.search_off,
-              size: 48,
-              color: theme.colorScheme.outlineVariant,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'No matches found',
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
+      return Padding(
+        padding: EdgeInsets.only(top: topInset),
+        child: const KeEmptyState(
+          icon: Icons.search_off,
+          title: 'No matches found',
+          message: 'Try a different name or phrase.',
         ),
       );
     }
 
-    return ListView.separated(
-      itemCount: _results.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final result = _results[index];
-        final timeStr = formatActivityTime(result.timestampMs);
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        0,
+        topInset + tokens.spacing.md,
+        0,
+        MediaQuery.viewPaddingOf(context).bottom + tokens.spacing.lg,
+      ),
+      children: [
+        KeListGroup(
+          header: 'Results',
+          children: [
+            for (final result in _results)
+              Builder(
+                builder: (context) {
+                  final (sourceLabel, sourceIcon) = _sourceMetadata(result);
+                  final timeStr = formatActivityTime(result.timestampMs);
+                  final showSnippet =
+                      result.snippet.isNotEmpty &&
+                      (result.source !=
+                              SearchResultSourceView.conversationTitle ||
+                          result.snippet != result.conversationTitle);
 
-        return ListTile(
-          onTap: () => _openResult(result),
-          title: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  result.conversationTitle,
-                  style: theme.textTheme.titleMedium,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (result.isArchived) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.secondaryContainer,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    'Archived',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSecondaryContainer,
+                  return KeListRow(
+                    leading: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: tokens.colors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(
+                          tokens.radii.control,
+                        ),
+                      ),
+                      child: Icon(
+                        sourceIcon,
+                        size: 18,
+                        color: tokens.colors.textSecondary,
+                      ),
                     ),
-                  ),
-                ),
-              ],
-              if (timeStr.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Text(
-                  timeStr,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.outline,
-                  ),
-                ),
-              ],
-            ],
-          ),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 4),
-              _buildSourceChip(theme, result),
-              if (result.snippet.isNotEmpty &&
-                  (result.source != SearchResultSourceView.conversationTitle ||
-                      result.snippet != result.conversationTitle)) ...[
-                const SizedBox(height: 4),
-                Text(
-                  result.snippet,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ],
-          ),
-        );
-      },
+                    title: result.conversationTitle,
+                    titleMaxLines: 1,
+                    subtitleWidget: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          sourceLabel,
+                          style: tokens.typography.caption.copyWith(
+                            color: tokens.colors.accent,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (showSnippet)
+                          Text(
+                            result.snippet,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.typography.subheadline.copyWith(
+                              color: tokens.colors.textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                    trailing: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (timeStr.isNotEmpty)
+                          Text(
+                            timeStr,
+                            style: tokens.typography.caption.copyWith(
+                              color: tokens.colors.textTertiary,
+                            ),
+                          ),
+                        if (result.isArchived)
+                          Text(
+                            'Archived',
+                            style: tokens.typography.caption.copyWith(
+                              color: tokens.colors.textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                    onTap: () => _openResult(result),
+                  );
+                },
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

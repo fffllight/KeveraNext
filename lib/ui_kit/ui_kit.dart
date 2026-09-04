@@ -5,5 +5,6 @@ export 'cards/ke_list_group.dart';
 export 'cards/ke_list_row.dart';
 export 'controls/ke_segmented_control.dart';
 export 'controls/ke_switch.dart';
+export 'feedback/ke_empty_state.dart';
 export 'menus/ke_context_menu.dart';
 export 'navigation/ke_app_bar.dart';

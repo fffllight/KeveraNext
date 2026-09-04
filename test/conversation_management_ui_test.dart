@@ -270,8 +270,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Open popup menu on conversation row
-    await tester.tap(find.byIcon(Icons.more_vert));
+    // Verify no permanent more_vert on conversation row
+    expect(find.byIcon(Icons.more_vert), findsNothing);
+
+    // Open action menu via long-press on conversation row
+    await tester.longPress(find.text('My Chat'));
     await tester.pumpAndSettle();
 
     // Tap 'Pin'
@@ -310,7 +313,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.longPress(find.text('Original Title'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Rename'));
@@ -357,7 +360,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.longPress(find.text('To Archive'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Archive'));
@@ -402,7 +405,7 @@ void main() {
       expect(find.text('Archived Chat'), findsOneWidget);
       expect(find.text('Saved message'), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.longPress(find.text('Archived Chat'));
       await tester.pumpAndSettle();
 
       expect(find.text('Unarchive'), findsOneWidget);
@@ -443,7 +446,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.longPress(find.text('Doomed Conversation'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Delete'));
@@ -498,7 +501,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.longPress(find.text('Doomed Conversation'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Delete'));

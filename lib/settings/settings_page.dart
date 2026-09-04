@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:kevera_next/conversations/archived_conversations_page.dart';
 import 'package:kevera_next/conversations/backup_restore_dialogs.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
+import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/display_settings_page.dart';
 import 'package:kevera_next/settings/mcp_servers_page.dart';
@@ -100,7 +101,7 @@ class _SettingsPageState extends State<SettingsPage> {
               KeListRow(
                 leading: Icon(
                   Icons.smart_toy_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'Model Provider',
                 subtitle: _providerSubtitle,
@@ -119,7 +120,7 @@ class _SettingsPageState extends State<SettingsPage> {
               KeListRow(
                 leading: Icon(
                   Icons.extension_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'MCP Tools',
                 subtitle: _mcpSubtitle,
@@ -160,7 +161,7 @@ class _SettingsPageState extends State<SettingsPage> {
               KeListRow(
                 leading: Icon(
                   Icons.archive_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'Archived Chats',
                 subtitle: 'View and restore archived conversations',
@@ -178,7 +179,7 @@ class _SettingsPageState extends State<SettingsPage> {
               KeListRow(
                 leading: Icon(
                   Icons.backup_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'Backup Kevera',
                 subtitle: 'Export conversations & RP library to local file',
@@ -193,7 +194,7 @@ class _SettingsPageState extends State<SettingsPage> {
               KeListRow(
                 leading: Icon(
                   Icons.settings_backup_restore_outlined,
-                  color: tokens.colors.accent,
+                  color: tokens.colors.textSecondary,
                 ),
                 title: 'Restore Kevera',
                 subtitle: 'Restore from a previous backup file',
@@ -208,6 +209,53 @@ class _SettingsPageState extends State<SettingsPage> {
                     documentBridge: widget.documentBridge,
                   ),
                 ),
+              ),
+            ],
+          ),
+          KeListGroup(
+            header: 'Roleplay & Personas',
+            children: [
+              KeListRow(
+                leading: Icon(
+                  Icons.person_outline,
+                  color: tokens.colors.textSecondary,
+                ),
+                title: 'User Personas',
+                subtitle: 'Manage user persona definitions',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => RpLibraryPage(
+                        core: widget.core,
+                        credentialStore: widget.credentialStore,
+                        documentBridge: widget.documentBridge,
+                        initialTab: 1,
+                        title: 'Personas',
+                      ),
+                    ),
+                  );
+                },
+              ),
+              KeListRow(
+                leading: Icon(
+                  Icons.tune_outlined,
+                  color: tokens.colors.textSecondary,
+                ),
+                title: 'Prompt Presets',
+                subtitle: 'Manage prompt templates & assembly presets',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => RpLibraryPage(
+                        core: widget.core,
+                        credentialStore: widget.credentialStore,
+                        documentBridge: widget.documentBridge,
+                        initialTab: 2,
+                        title: 'Prompt Presets',
+                      ),
+                    ),
+                  );
+                },
               ),
             ],
           ),

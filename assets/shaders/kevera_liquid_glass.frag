@@ -5,6 +5,8 @@
 // Rounded-rectangle SDF and edge-refraction math are adapted from
 // Kyant0/AndroidLiquidGlass. Kevera changes the shader pipeline, sampling,
 // dispersion, tint/vibrancy and highlight composition for Flutter/Impeller.
+// The interaction-dependent opposing inner edge is adapted from the
+// Highlight/InnerShadow composition used by LiquidBottomTabs.
 
 #include <flutter/runtime_effect.glsl>
 
@@ -24,6 +26,7 @@ uniform float u_saturation;
 uniform float u_highlight_angle;
 uniform float u_highlight_alpha;
 uniform float u_highlight_width;
+uniform float u_inner_shadow_alpha;
 
 out vec4 frag_color;
 
@@ -113,6 +116,11 @@ void main() {
   );
   float highlight = pow(directional, 1.7) * highlight_band * u_highlight_alpha;
   tinted = mix(tinted, vec3(1.0), clamp(highlight, 0.0, 1.0));
+
+  float opposing = max(dot(surface_normal, -light), 0.0);
+  float inner_shadow =
+    pow(opposing, 1.7) * highlight_band * u_inner_shadow_alpha;
+  tinted *= 1.0 - clamp(inner_shadow, 0.0, 0.35);
 
   frag_color = vec4(tinted, base.a);
 }

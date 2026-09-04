@@ -56,7 +56,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Open message action bottom sheet via more_horiz button
+      // Verify overflow affordance is hidden in default unselected state
+      expect(find.byIcon(Icons.more_horiz), findsNothing);
+
+      // Tap non-interactive message bubble surface to select it and reveal temporary overflow affordance
+      final bubbleFinder = find.byType(AnimatedContainer);
+      await tester.tapAt(tester.getTopLeft(bubbleFinder) + const Offset(8, 8));
+      await tester.pumpAndSettle();
+
       final moreButton = find.byIcon(Icons.more_horiz);
       expect(moreButton, findsOneWidget);
       await tester.tap(moreButton);
@@ -71,8 +78,8 @@ void main() {
 
       expect(copiedClipboardText, equals('Hello from Kevera Next!'));
 
-      // Reopen menu to tap Quote reply
-      await tester.tap(moreButton);
+      // Reopen menu directly via long-press to tap Quote reply
+      await tester.longPress(find.byType(MessageBubble));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Quote reply'));
@@ -135,5 +142,82 @@ void main() {
 
       expect(find.text('A'), findsOneWidget);
     });
+
+    testWidgets(
+      'MessageBubble displays inline Continue button for last completed assistant message and invokes callback on tap',
+      (tester) async {
+        var continued = false;
+        final message = MessageView(
+          id: 'msg-ast-1',
+          conversationId: 'conv-1',
+          role: MessageRoleView.assistant,
+          status: MessageStatusView.complete,
+          parts: const [
+            MessagePartView(
+              kind: MessagePartKindView.text,
+              text: 'Here is the story continuation.',
+            ),
+          ],
+          createdAtMs: 1000,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: Scaffold(
+              body: MessageBubbleForTesting(
+                message: message,
+                isLastAssistantMessage: true,
+                onContinue: () => continued = true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // The inline Continue button should be visible directly on the bubble
+        final continueButton = find.widgetWithText(FilledButton, 'Continue');
+        expect(continueButton, findsOneWidget);
+
+        await tester.tap(continueButton);
+        await tester.pumpAndSettle();
+        expect(continued, isTrue);
+      },
+    );
+
+    testWidgets(
+      'MessageBubble does not display inline Continue button for non-last assistant message',
+      (tester) async {
+        final message = MessageView(
+          id: 'msg-ast-historical',
+          conversationId: 'conv-1',
+          role: MessageRoleView.assistant,
+          status: MessageStatusView.complete,
+          parts: const [
+            MessagePartView(
+              kind: MessagePartKindView.text,
+              text: 'Old response.',
+            ),
+          ],
+          createdAtMs: 500,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: Scaffold(
+              body: MessageBubbleForTesting(
+                message: message,
+                isLastAssistantMessage: false,
+                onContinue: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.widgetWithText(FilledButton, 'Continue'), findsNothing);
+      },
+    );
   });
 }

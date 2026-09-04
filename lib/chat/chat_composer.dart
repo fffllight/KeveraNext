@@ -30,11 +30,6 @@ class ChatComposer extends StatelessWidget {
     required this.onRemoveRetainedAsset,
     required this.onRemovePendingImage,
     this.onImpersonate,
-    this.onShowProfile,
-    this.onShowPromptPreview,
-    this.onExportConversation,
-    this.onShowProviderSettings,
-    this.onShowMcpSettings,
     super.key,
   });
 
@@ -52,11 +47,6 @@ class ChatComposer extends StatelessWidget {
   final VoidCallback onSendMessage;
   final VoidCallback onCancelGeneration;
   final VoidCallback? onImpersonate;
-  final VoidCallback? onShowProfile;
-  final VoidCallback? onShowPromptPreview;
-  final VoidCallback? onExportConversation;
-  final VoidCallback? onShowProviderSettings;
-  final VoidCallback? onShowMcpSettings;
   final ValueChanged<int> onRemoveRetainedAsset;
   final ValueChanged<int> onRemovePendingImage;
 
@@ -194,16 +184,6 @@ class ChatComposer extends StatelessWidget {
                           onPickImages();
                         case '__impersonate__':
                           onImpersonate?.call();
-                        case '__profile__':
-                          onShowProfile?.call();
-                        case '__prompt_preview__':
-                          onShowPromptPreview?.call();
-                        case '__export__':
-                          onExportConversation?.call();
-                        case '__provider__':
-                          onShowProviderSettings?.call();
-                        case '__mcp__':
-                          onShowMcpSettings?.call();
                       }
                     },
                     itemBuilder: (context) => [
@@ -225,67 +205,6 @@ class ChatComposer extends StatelessWidget {
                               Icon(Icons.auto_fix_high_outlined, size: 20),
                               SizedBox(width: 12),
                               Expanded(child: Text('Draft my next message')),
-                            ],
-                          ),
-                        ),
-                      if (onShowProfile != null ||
-                          onShowPromptPreview != null ||
-                          onExportConversation != null ||
-                          onShowProviderSettings != null ||
-                          onShowMcpSettings != null)
-                        const PopupMenuDivider(),
-                      if (onShowProfile != null)
-                        const PopupMenuItem(
-                          value: '__profile__',
-                          child: Row(
-                            children: [
-                              Icon(Icons.manage_accounts_outlined, size: 20),
-                              SizedBox(width: 12),
-                              Expanded(child: Text('Conversation profile')),
-                            ],
-                          ),
-                        ),
-                      if (onShowPromptPreview != null)
-                        const PopupMenuItem(
-                          value: '__prompt_preview__',
-                          child: Row(
-                            children: [
-                              Icon(Icons.preview_outlined, size: 20),
-                              SizedBox(width: 12),
-                              Expanded(child: Text('Prompt preview')),
-                            ],
-                          ),
-                        ),
-                      if (onExportConversation != null)
-                        const PopupMenuItem(
-                          value: '__export__',
-                          child: Row(
-                            children: [
-                              Icon(Icons.ios_share, size: 20),
-                              SizedBox(width: 12),
-                              Expanded(child: Text('Export')),
-                            ],
-                          ),
-                        ),
-                      if (onShowProviderSettings != null)
-                        const PopupMenuItem(
-                          value: '__provider__',
-                          child: Row(
-                            children: [
-                              Icon(Icons.tune_outlined, size: 20),
-                              SizedBox(width: 12),
-                              Expanded(child: Text('Provider settings')),
-                            ],
-                          ),
-                        ),
-                      if (onShowMcpSettings != null)
-                        const PopupMenuItem(
-                          value: '__mcp__',
-                          child: Row(
-                            children: [
-                              Icon(Icons.hub_outlined, size: 20),
-                              SizedBox(width: 12),
-                              Expanded(child: Text('MCP tools')),
                             ],
                           ),
                         ),
@@ -359,7 +278,9 @@ class ChatComposer extends StatelessWidget {
                       backgroundColor: isGenerating
                           ? colors.danger
                           : colors.accent,
-                      foregroundColor: Colors.white,
+                      foregroundColor: isGenerating
+                          ? colors.onDanger
+                          : colors.onAccent,
                     ),
                     onPressed: isGenerating
                         ? () {

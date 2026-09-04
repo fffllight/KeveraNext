@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:kevera_next/conversations/conversation_list_page.dart';
 import 'package:kevera_next/discover/discover_page.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
@@ -28,58 +29,130 @@ class KeveraShellPage extends StatefulWidget {
 
 class _KeveraShellPageState extends State<KeveraShellPage> {
   int _currentIndex = 0;
+  bool _isTabBarMinimized = false;
+  double _scrollAccumulator = 0.0;
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+
+    // Scroll back to top: always expand
+    if (notification.metrics.pixels <= 12.0) {
+      if (_isTabBarMinimized) {
+        setState(() {
+          _isTabBarMinimized = false;
+          _scrollAccumulator = 0.0;
+        });
+      }
+      return false;
+    }
+
+    if (notification is ScrollUpdateNotification) {
+      // Observe user drag motion with dead-zone threshold to ignore tiny jitter
+      if (notification.dragDetails != null) {
+        final delta = notification.scrollDelta;
+        if (delta != null) {
+          if ((delta > 0 && _scrollAccumulator < 0) ||
+              (delta < 0 && _scrollAccumulator > 0)) {
+            _scrollAccumulator = 0.0;
+          }
+          _scrollAccumulator += delta;
+
+          // Downward scroll (reading deeper, delta > 0) -> minimize
+          if (_scrollAccumulator > 24.0 && !_isTabBarMinimized) {
+            setState(() {
+              _isTabBarMinimized = true;
+              _scrollAccumulator = 0.0;
+            });
+          }
+          // Upward scroll (heading back toward top, delta < 0) -> expand
+          else if (_scrollAccumulator < -18.0 && _isTabBarMinimized) {
+            setState(() {
+              _isTabBarMinimized = false;
+              _scrollAccumulator = 0.0;
+            });
+          }
+        }
+      }
+    } else if (notification is UserScrollNotification) {
+      if (notification.direction == ScrollDirection.idle) {
+        _scrollAccumulator = 0.0;
+      }
+    }
+    return false;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      extendBody: true,
-      body: IndexedStack(
-        index: _currentIndex,
-        children: [
-          ConversationListPage(
-            core: widget.core,
-            credentialStore: widget.credentialStore,
+    return PopScope(
+      canPop: _currentIndex == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _currentIndex != 0) {
+          setState(() {
+            _currentIndex = 0;
+            _isTabBarMinimized = false;
+          });
+        }
+      },
+      child: Scaffold(
+        extendBody: true,
+        body: NotificationListener<ScrollNotification>(
+          onNotification: _onScrollNotification,
+          child: IndexedStack(
+            index: _currentIndex,
+            children: [
+              ConversationListPage(
+                core: widget.core,
+                credentialStore: widget.credentialStore,
+              ),
+              RpLibraryPage(
+                core: widget.core,
+                credentialStore: widget.credentialStore,
+              ),
+              DiscoverPage(
+                core: widget.core,
+                credentialStore: widget.credentialStore,
+              ),
+              SettingsPage(
+                core: widget.core,
+                credentialStore: widget.credentialStore,
+                displaySettings: widget.displaySettings,
+              ),
+            ],
           ),
-          RpLibraryPage(
-            core: widget.core,
-            credentialStore: widget.credentialStore,
-          ),
-          DiscoverPage(
-            core: widget.core,
-            credentialStore: widget.credentialStore,
-          ),
-          SettingsPage(
-            core: widget.core,
-            credentialStore: widget.credentialStore,
-            displaySettings: widget.displaySettings,
-          ),
-        ],
-      ),
-      bottomNavigationBar: KeTabBar(
-        currentIndex: _currentIndex,
-        items: const [
-          KeTabItem(
-            label: 'Chats',
-            icon: Icons.chat_bubble_outline,
-            selectedIcon: Icons.chat_bubble,
-          ),
-          KeTabItem(
-            label: 'RP Library',
-            icon: Icons.auto_stories_outlined,
-            selectedIcon: Icons.auto_stories,
-          ),
-          KeTabItem(
-            label: 'Discover',
-            icon: Icons.explore_outlined,
-            selectedIcon: Icons.explore,
-          ),
-          KeTabItem(
-            label: 'Settings',
-            icon: Icons.settings_outlined,
-            selectedIcon: Icons.settings,
-          ),
-        ],
-        onSelected: (index) => setState(() => _currentIndex = index),
+        ),
+        bottomNavigationBar: KeTabBar(
+          currentIndex: _currentIndex,
+          isMinimized: _isTabBarMinimized,
+          items: const [
+            KeTabItem(
+              label: 'Chats',
+              icon: Icons.chat_bubble_outline_rounded,
+              selectedIcon: Icons.chat_bubble_rounded,
+            ),
+            KeTabItem(
+              label: 'Characters',
+              icon: Icons.person_outline_rounded,
+              selectedIcon: Icons.person_rounded,
+            ),
+            KeTabItem(
+              label: 'Discover',
+              icon: Icons.explore_outlined,
+              selectedIcon: Icons.explore,
+            ),
+            KeTabItem(
+              label: 'Settings',
+              icon: Icons.settings_outlined,
+              selectedIcon: Icons.settings,
+            ),
+          ],
+          onSelected: (index) => setState(() {
+            _currentIndex = index;
+            _isTabBarMinimized = false;
+            _scrollAccumulator = 0.0;
+          }),
+        ),
       ),
     );
   }

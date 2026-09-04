@@ -22,16 +22,14 @@ class _ReasoningDrawerState extends State<ReasoningDrawer>
   @override
   void initState() {
     super.initState();
-    // Live reasoning starts expanded; completed reasoning defaults to collapsed.
-    _expanded = widget.isLive;
+    // Default to collapsed so streaming reasoning does not push the viewport around
+    _expanded = false;
   }
 
   @override
   void didUpdateWidget(covariant ReasoningDrawer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!oldWidget.isLive && widget.isLive) {
-      _expanded = true;
-    }
+    // Keep user's chosen expansion state across widget rebuilds
   }
 
   @override
@@ -44,10 +42,10 @@ class _ReasoningDrawerState extends State<ReasoningDrawer>
     return Container(
       margin: EdgeInsets.only(bottom: tokens.spacing.sm),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0x1AFFFFFF) : const Color(0x0A000000),
+        color: isDark ? const Color(0x10FFFFFF) : const Color(0x06000000),
         borderRadius: BorderRadius.circular(tokens.radii.control),
         border: Border.all(
-          color: colors.separator.withValues(alpha: 0.25),
+          color: colors.separator.withValues(alpha: 0.15),
           width: 0.5,
         ),
       ),
@@ -122,16 +120,21 @@ class _ReasoningDrawerState extends State<ReasoningDrawer>
                 tokens.spacing.md,
                 tokens.spacing.sm,
               ),
-              child: display.markdownReasoning
-                  ? KeMarkdown(data: widget.text, selectable: true)
-                  : SelectableText(
-                      widget.text,
-                      style: tokens.typography.subheadline.copyWith(
-                        color: colors.textSecondary,
-                        fontStyle: FontStyle.italic,
-                        height: 1.45,
-                      ),
-                    ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: SingleChildScrollView(
+                  child: display.markdownReasoning
+                      ? KeMarkdown(data: widget.text, selectable: true)
+                      : SelectableText(
+                          widget.text,
+                          style: tokens.typography.subheadline.copyWith(
+                            color: colors.textSecondary,
+                            fontStyle: FontStyle.italic,
+                            height: 1.45,
+                          ),
+                        ),
+                ),
+              ),
             ),
             secondChild: const SizedBox.shrink(),
           ),

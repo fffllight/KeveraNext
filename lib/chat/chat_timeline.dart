@@ -29,6 +29,8 @@ class ChatTimeline extends StatelessWidget {
     this.variantInfoByMessage = const {},
     this.onSelectVariant,
     this.highlightedMessageId,
+    this.selectedMessageId,
+    this.onSelectMessage,
     super.key,
   });
 
@@ -43,6 +45,8 @@ class ChatTimeline extends StatelessWidget {
   final ToolStateView? liveToolState;
   final String? liveError;
   final String? highlightedMessageId;
+  final String? selectedMessageId;
+  final ValueChanged<String>? onSelectMessage;
   final ValueChanged<MessageView> onEdit;
   final ValueChanged<MessageView> onRegenerate;
   final ValueChanged<MessageView> onRetry;
@@ -96,9 +100,12 @@ class ChatTimeline extends StatelessWidget {
       itemBuilder: (context, index) {
         final message = messages[index];
         final isLastAssistant = index == lastAssistantIndex;
+        final isSelected = message.id == selectedMessageId;
         return MessageBubble(
           key: ValueKey(message.id),
           message: message,
+          isSelected: isSelected,
+          onTap: () => onSelectMessage?.call(message.id),
           liveAssistantId: liveAssistantId,
           liveReasoning: liveReasoning,
           liveText: liveText,
