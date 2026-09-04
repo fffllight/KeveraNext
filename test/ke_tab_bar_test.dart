@@ -8,6 +8,7 @@ void main() {
     required int currentIndex,
     required ValueChanged<int> onSelected,
     List<KeTabItem>? items,
+    bool isMinimized = false,
   }) {
     return MaterialApp(
       theme: KeveraTheme.light(),
@@ -18,6 +19,7 @@ void main() {
               alignment: Alignment.bottomCenter,
               child: KeTabBar(
                 currentIndex: currentIndex,
+                isMinimized: isMinimized,
                 items:
                     items ??
                     const [
@@ -105,14 +107,16 @@ void main() {
       );
 
       // Selected tab 0 has filled icon with Wine accent
-      final selectedIcon =
-          tester.widget<Icon>(find.byIcon(Icons.chat_bubble_rounded));
+      final selectedIcon = tester.widget<Icon>(
+        find.byIcon(Icons.chat_bubble_rounded),
+      );
       expect(selectedIcon.color, tokens.colors.accent);
       expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsNothing);
 
       // Unselected tab 1 has outline icon with neutral color
-      final unselectedIcon =
-          tester.widget<Icon>(find.byIcon(Icons.person_outline_rounded));
+      final unselectedIcon = tester.widget<Icon>(
+        find.byIcon(Icons.person_outline_rounded),
+      );
       expect(unselectedIcon.color, expectedUnselectedColor);
       expect(find.byIcon(Icons.person_rounded), findsNothing);
 
@@ -121,13 +125,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // Now tab 1 has filled icon with Wine accent and tab 0 has outline icon
-      final newlySelectedIcon =
-          tester.widget<Icon>(find.byIcon(Icons.person_rounded));
+      final newlySelectedIcon = tester.widget<Icon>(
+        find.byIcon(Icons.person_rounded),
+      );
       expect(newlySelectedIcon.color, tokens.colors.accent);
       expect(find.byIcon(Icons.person_outline_rounded), findsNothing);
 
-      final newlyUnselectedIcon =
-          tester.widget<Icon>(find.byIcon(Icons.chat_bubble_outline_rounded));
+      final newlyUnselectedIcon = tester.widget<Icon>(
+        find.byIcon(Icons.chat_bubble_outline_rounded),
+      );
       expect(newlyUnselectedIcon.color, expectedUnselectedColor);
       expect(find.byIcon(Icons.chat_bubble_rounded), findsNothing);
     },
@@ -210,4 +216,97 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+    'KeTabBar minimized state resolves smaller real layout dimensions',
+    (tester) async {
+      await tester.pumpWidget(
+        buildTestTabBar(
+          currentIndex: 0,
+          isMinimized: false,
+          onSelected: (_) {},
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final expandedFinder = find.byWidgetPredicate(
+        (w) => w is SizedBox && w.height == 54.0,
+      );
+      expect(expandedFinder, findsWidgets);
+      final expandedSize = tester.getSize(expandedFinder.first);
+      expect(expandedSize.height, 54.0);
+
+      // Rebuild with isMinimized: true
+      await tester.pumpWidget(
+        buildTestTabBar(currentIndex: 0, isMinimized: true, onSelected: (_) {}),
+      );
+      await tester.pumpAndSettle();
+
+      final minimizedFinder = find.byWidgetPredicate(
+        (w) => w is SizedBox && (w.height! - 43.2).abs() < 0.01,
+      );
+      expect(minimizedFinder, findsWidgets);
+      final minimizedSize = tester.getSize(minimizedFinder.first);
+      expect(minimizedSize.height, closeTo(43.2, 0.1));
+      expect(minimizedSize.width, closeTo(expandedSize.width * 0.80, 0.5));
+    },
+  );
+
+  testWidgets(
+    'KeTabBar horizontal drag across tabs settles to correct destination on release',
+    (tester) async {
+      int selectedIndex = 0;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            return buildTestTabBar(
+              currentIndex: selectedIndex,
+              onSelected: (idx) => setState(() => selectedIndex = idx),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Perform horizontal drag from Chats across to Discover (300px to the right)
+      await tester.drag(find.text('Chats'), const Offset(300, 0));
+      await tester.pumpAndSettle();
+
+      expect(selectedIndex, 2);
+    },
+  );
+
+  testWidgets(
+    'KeTabBar tapping while minimized expands and performs selection',
+    (tester) async {
+      int selectedIndex = 0;
+      bool isMinimized = true;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            return buildTestTabBar(
+              currentIndex: selectedIndex,
+              isMinimized: isMinimized,
+              onSelected: (idx) {
+                setState(() {
+                  selectedIndex = idx;
+                  isMinimized = false;
+                });
+              },
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap Characters while minimized
+      await tester.tap(find.text('Characters'));
+      await tester.pumpAndSettle();
+
+      expect(selectedIndex, 1);
+      expect(isMinimized, isFalse);
+    },
+  );
 }

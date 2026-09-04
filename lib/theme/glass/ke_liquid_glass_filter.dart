@@ -92,6 +92,24 @@ class _KeveraLiquidGlassFilterState extends State<KeveraLiquidGlassFilter> {
   ui.FragmentShader? _shader;
   Object? _loadError;
 
+  static bool _diagnosticsReported = false;
+
+  static void _reportDiagnostics({
+    required bool shaderFilterSupported,
+    required bool programLoaded,
+    required bool fallbackActive,
+  }) {
+    if (_diagnosticsReported) return;
+    _diagnosticsReported = true;
+    if (kDebugMode) {
+      debugPrint(
+        'Impeller shader filter supported: $shaderFilterSupported\n'
+        'Liquid Glass fragment program loaded: $programLoaded\n'
+        'Liquid Glass fallback active: $fallbackActive',
+      );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -99,19 +117,37 @@ class _KeveraLiquidGlassFilterState extends State<KeveraLiquidGlassFilter> {
   }
 
   Future<void> _loadShader() async {
-    if (!ui.ImageFilter.isShaderFilterSupported) return;
+    final supported = ui.ImageFilter.isShaderFilterSupported;
+    if (!supported) {
+      _reportDiagnostics(
+        shaderFilterSupported: false,
+        programLoaded: false,
+        fallbackActive: true,
+      );
+      return;
+    }
     try {
       final program = await (_programFuture ??= ui.FragmentProgram.fromAsset(
         _shaderAsset,
       ));
       if (!mounted) return;
       setState(() => _shader = program.fragmentShader());
+      _reportDiagnostics(
+        shaderFilterSupported: true,
+        programLoaded: true,
+        fallbackActive: widget.forceFallback,
+      );
     } catch (error, stackTrace) {
       if (kDebugMode) {
         debugPrint('Kevera Liquid Glass shader unavailable: $error');
         debugPrintStack(stackTrace: stackTrace);
       }
       if (mounted) setState(() => _loadError = error);
+      _reportDiagnostics(
+        shaderFilterSupported: true,
+        programLoaded: false,
+        fallbackActive: true,
+      );
     }
   }
 

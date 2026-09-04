@@ -22,17 +22,22 @@ class KeGlassSurface extends StatelessWidget {
     required this.role,
     required this.child,
     this.border,
+    this.borderRadius,
   });
 
   final KeGlassRole role;
   final Widget child;
   final BoxBorder? border;
+  final BorderRadius? borderRadius;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
     final isDark = tokens.colors.isDark;
-    final spec = _resolveSpec(role, tokens, isDark);
+    var spec = _resolveSpec(role, tokens, isDark);
+    if (borderRadius != null) {
+      spec = spec.copyWith(borderRadius: borderRadius);
+    }
 
     final isTabBar = role == KeGlassRole.tabBar;
     return DecoratedBox(
