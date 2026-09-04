@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -19,13 +20,16 @@ class FakeInteropBridge extends DocumentPlatformBridge {
   bool saveDocumentResult;
   Object? saveError;
   final List<String> deletedPaths = [];
+  late Completer<void> importCleanup;
   String? lastSavedSourcePath;
   String? lastSavedSuggestedName;
   String? lastSavedMimeType;
 
   @override
-  Future<String?> openDocument({List<String>? mimeTypes}) async =>
-      openDocumentResult;
+  Future<String?> openDocument({List<String>? mimeTypes}) async {
+    importCleanup = Completer<void>();
+    return openDocumentResult;
+  }
 
   @override
   Future<bool> saveDocument({
@@ -45,6 +49,7 @@ class FakeInteropBridge extends DocumentPlatformBridge {
   @override
   Future<void> deleteImportedDocument(String path) async {
     deletedPaths.add(path);
+    if (!importCleanup.isCompleted) importCleanup.complete();
   }
 }
 
@@ -129,7 +134,7 @@ void main() {
       } catch (_) {}
     });
 
-    testWidgets('Import character card through overflow menu', (tester) async {
+    testWidgets('Import character card from overflow action', (tester) async {
       final sampleCardFile = File('${tempDir.path}/card.json');
       sampleCardFile.writeAsStringSync('{"name":"Imported Hero"}');
 
@@ -148,13 +153,15 @@ void main() {
         findsOneWidget,
       );
 
-      // Open overflow menu
-      await tester.tap(find.byKey(const ValueKey('rp_library_overflow_menu')));
-      await tester.pumpAndSettle();
-
-      // Tap import option
-      expect(find.text('Import character card'), findsOneWidget);
-      await tester.tap(find.text('Import character card'));
+      await tester.runAsync(() async {
+        // Start the menu action outside the fake async zone for real file I/O.
+        tester
+            .widget<PopupMenuButton<String>>(
+              find.byKey(const ValueKey('rp_library_overflow_menu')),
+            )
+            .onSelected!('import_card');
+        await bridge.importCleanup.future.timeout(const Duration(seconds: 5));
+      });
       await tester.pumpAndSettle();
 
       // Verify core import called
@@ -269,12 +276,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Open overflow menu
-      await tester.tap(find.byKey(const ValueKey('rp_library_overflow_menu')));
-      await tester.pumpAndSettle();
-
-      // Tap import option
-      await tester.tap(find.text('Import character card'));
+      await tester.runAsync(() async {
+        // Start the menu action outside the fake async zone for real file I/O.
+        tester
+            .widget<PopupMenuButton<String>>(
+              find.byKey(const ValueKey('rp_library_overflow_menu')),
+            )
+            .onSelected!('import_card');
+        await bridge.importCleanup.future.timeout(const Duration(seconds: 5));
+      });
       await tester.pumpAndSettle();
 
       expect(bridge.deletedPaths, contains(sampleCardFile.path));
@@ -312,9 +322,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('rp_library_overflow_menu')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Import character card'));
+      await tester.runAsync(() async {
+        // Start the menu action outside the fake async zone for real file I/O.
+        tester
+            .widget<PopupMenuButton<String>>(
+              find.byKey(const ValueKey('rp_library_overflow_menu')),
+            )
+            .onSelected!('import_card');
+        await bridge.importCleanup.future.timeout(const Duration(seconds: 5));
+      });
       await tester.pumpAndSettle();
 
       expect(core.importCalled, isTrue);

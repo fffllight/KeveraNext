@@ -91,6 +91,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   int _projectionEpoch = 0;
   int _reloadRevision = 0;
   int _sceneStateRefreshEpoch = 0;
+  final _messageAnchorKey = GlobalKey();
   String? _highlightedMessageId;
   String? _selectedMessageId;
   List<ProviderProfileView> _providerProfiles = const [];
@@ -198,6 +199,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final messages = await widget.core.loadMessages(
         conversationId: conversation.id,
       );
+      final swipeInfo = await _loadSwipeInfo(conversation.id);
       String? characterName;
       String? characterAssetId;
       if (conversation.characterId != null) {
@@ -219,6 +221,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _characterName = characterName;
         _characterAssetId = characterAssetId;
         _messages = messages;
+        _swipeInfo = swipeInfo;
         _loading = false;
       });
       if (widget.initialMessageId != null) {
@@ -226,6 +229,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           (m) => m.id == widget.initialMessageId,
         );
         if (targetIndex != -1) {
+          _isNearBottom = false;
           _highlightedMessageId = widget.initialMessageId;
           Timer(const Duration(seconds: 2), () {
             if (mounted && _highlightedMessageId == widget.initialMessageId) {
@@ -1067,6 +1071,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     var shouldReloadMessages = false;
+    var terminalReceived = false;
     final projectionEpoch = _projectionEpoch;
     setState(() {
       for (final event in events) {
@@ -1102,18 +1107,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _generating = false;
+            terminalReceived = true;
             shouldReloadMessages = true;
           },
           cancelled: (generationId, assistantMessageId) {
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _generating = false;
+            terminalReceived = true;
             shouldReloadMessages = true;
           },
           failed: (generationId, assistantMessageId, error) {
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _generating = false;
+            terminalReceived = true;
             _liveError = error.userMessage;
             shouldReloadMessages = true;
           },
@@ -1123,12 +1131,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (shouldReloadMessages) {
       unawaited(
         _reloadMessages(
-          clearTerminalProjection: !_generating,
+          clearTerminalProjection: terminalReceived,
           projectionEpoch: projectionEpoch,
         ),
       );
     }
     _scrollAfterLayout();
+  }
+
+  Future<Map<String, SwipeVariantInfo>> _loadSwipeInfo(
+    String conversationId,
+  ) async {
+    final swipeGroups = await widget.core.listSwipeGroups(
+      conversationId: conversationId,
+    );
+    final swipeInfo = <String, SwipeVariantInfo>{};
+    for (final group in swipeGroups) {
+      final activeIndex = group.variants.indexWhere((v) => v.isActive);
+      if (activeIndex == -1) {
+        continue;
+      }
+      swipeInfo[group.variants[activeIndex].id] = SwipeVariantInfo(
+        index: activeIndex,
+        variantIds: [for (final variant in group.variants) variant.id],
+      );
+    }
+    return swipeInfo;
   }
 
   Future<void> _reloadMessages({
@@ -1144,25 +1172,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final messages = await widget.core.loadMessages(
         conversationId: conversation.id,
       );
-      final swipeGroups = await widget.core.listSwipeGroups(
-        conversationId: conversation.id,
-      );
+      final swipeInfo = await _loadSwipeInfo(conversation.id);
       if (!mounted ||
           _conversation?.id != conversation.id ||
           projectionEpoch != _projectionEpoch ||
           reloadRevision != _reloadRevision) {
         return;
-      }
-      final swipeInfo = <String, SwipeVariantInfo>{};
-      for (final group in swipeGroups) {
-        final activeIndex = group.variants.indexWhere((v) => v.isActive);
-        if (activeIndex == -1) {
-          continue;
-        }
-        swipeInfo[group.variants[activeIndex].id] = SwipeVariantInfo(
-          index: activeIndex,
-          variantIds: [for (final variant in group.variants) variant.id],
-        );
       }
       setState(() {
         _messages = messages;
@@ -1178,21 +1193,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _currentPresentation = null;
         }
       });
-      if (widget.initialMessageId != null) {
-        final targetIndex = messages.indexWhere(
-          (m) => m.id == widget.initialMessageId,
-        );
-        if (targetIndex != -1) {
-          _highlightedMessageId = widget.initialMessageId;
-          Timer(const Duration(seconds: 2), () {
-            if (mounted && _highlightedMessageId == widget.initialMessageId) {
-              setState(() {
-                _highlightedMessageId = null;
-              });
-            }
-          });
-        }
-      }
       _scrollAfterLayout();
     } on Object {
       _showError('Could not refresh local messages.');
@@ -1454,6 +1454,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   },
                   child: ChatTimeline(
                     scrollController: _scrollController,
+                    anchorMessageId: widget.initialMessageId,
+                    anchorKey: _messageAnchorKey,
                     messages: _messages,
                     selectedMessageId: _selectedMessageId,
                     onSelectMessage: (id) {

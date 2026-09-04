@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
@@ -148,15 +149,27 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
       final path = await widget.documentBridge.openDocument(
         mimeTypes: ['application/json', 'image/png'],
       );
-      if (path == null || !mounted) {
+      if (path == null) {
         return;
       }
       try {
+        if (!mounted) return;
         final file = File(path);
-        // Synchronous read: flutter_test runs in a fake async zone where the
-        // microtask from an async read would not be flushed by pumpAndSettle,
-        // and the 10 MiB import cap keeps the read cheap on the UI isolate.
-        final bytes = file.readAsBytesSync();
+        // Match the Core payload cap before allocating bytes across the bridge.
+        const maxCardBytes = 10 * 1024 * 1024;
+        final input = await file.open();
+        final Uint8List bytes;
+        try {
+          if (await input.length() > maxCardBytes) {
+            throw const FormatException('Character card exceeds 10 MiB.');
+          }
+          bytes = await input.read(maxCardBytes + 1);
+          if (bytes.length > maxCardBytes) {
+            throw const FormatException('Character card exceeds 10 MiB.');
+          }
+        } finally {
+          await input.close();
+        }
         // The bridge sniffs the container format from the PNG magic bytes, so
         // content URIs without file extensions work as well.
         final isPng =

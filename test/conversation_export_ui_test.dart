@@ -73,6 +73,11 @@ class FakeExportKeveraCore implements KeveraCore {
   }
 
   @override
+  Future<List<SwipeGroupView>> listSwipeGroups({
+    required String conversationId,
+  }) async => [];
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

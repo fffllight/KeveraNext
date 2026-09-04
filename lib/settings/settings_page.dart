@@ -22,12 +22,14 @@ class SettingsPage extends StatefulWidget {
     required this.credentialStore,
     this.displaySettings,
     this.documentBridge,
+    this.onRestored,
   });
 
   final KeveraCore core;
   final ProviderProfileCredentialStore credentialStore;
   final DisplaySettingsController? displaySettings;
   final DocumentPlatformBridge? documentBridge;
+  final VoidCallback? onRestored;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -204,7 +206,10 @@ class _SettingsPageState extends State<SettingsPage> {
                     context: context,
                     core: widget.core,
                     onRestored: () async {
-                      if (mounted) setState(() {});
+                      await _displaySettings.load();
+                      if (!mounted) return;
+                      await _refreshSubtitles();
+                      if (mounted) widget.onRestored?.call();
                     },
                     onMessage: (msg) => _showSnackbar(context, msg),
                     documentBridge: widget.documentBridge,

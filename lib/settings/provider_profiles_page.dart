@@ -23,6 +23,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
   List<ProviderProfileView> _profiles = [];
   bool _isMockActive = false;
   bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -31,13 +32,24 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
   }
 
   Future<void> _refresh() async {
-    final list = await widget.core.listProviderProfiles();
-    final hasActive = list.any((p) => p.isActive);
-    if (mounted) {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final list = await widget.core.listProviderProfiles();
+      if (!mounted) return;
       setState(() {
         _profiles = list;
-        _isMockActive = !hasActive;
+        _isMockActive = !list.any((p) => p.isActive);
         _loading = false;
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = 'Could not load provider profiles.';
       });
     }
   }
@@ -168,6 +180,12 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : _loadError != null
+          ? KeEmptyState(
+              icon: Icons.error_outline,
+              title: _loadError!,
+              action: KeButton(label: 'Retry', onPressed: _refresh),
+            )
           : ListView(
               padding: EdgeInsets.fromLTRB(
                 0,

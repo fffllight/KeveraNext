@@ -26,6 +26,7 @@ class MomentSettingsPage extends StatefulWidget {
 class _MomentSettingsPageState extends State<MomentSettingsPage> {
   bool _loading = true;
   bool _saving = false;
+  bool _settingsLoaded = false;
 
   late TextEditingController _nameController;
   late TextEditingController _postPromptController;
@@ -81,9 +82,13 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
   }
 
   Future<void> _loadSettings() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _settingsLoaded = false;
+    });
     try {
       final s = await widget.repository.getSettings();
+      if (!mounted) return;
       _nameController.text = s.userDisplayName;
       _postPromptController.text = s.postPrompt;
       _commentPromptController.text = s.commentPrompt;
@@ -98,6 +103,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
       final profiles = await widget.repository.core.listProviderProfiles();
       _profiles = profiles;
       _mcpServers = await widget.repository.core.listMcpServers();
+      if (!mounted) return;
 
       if (s.imageTool != null) {
         _useImageTool = true;
@@ -143,6 +149,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
         _selectedProfileId =
             active?.id ?? (profiles.isNotEmpty ? profiles.first.id : null);
       }
+      _settingsLoaded = true;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -206,6 +213,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
   }
 
   Future<void> _saveSettings() async {
+    if (_saving || _loading || !_settingsLoaded) return;
     setState(() => _saving = true);
     try {
       final patch = <String, dynamic>{
@@ -338,12 +346,20 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
           KeButton(
             label: _saving ? '保存中...' : '保存',
             role: KeButtonRole.primary,
-            onPressed: _saving ? null : _saveSettings,
+            onPressed: _saving || _loading || !_settingsLoaded
+                ? null
+                : _saveSettings,
           ),
         ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : !_settingsLoaded
+          ? KeEmptyState(
+              icon: Icons.error_outline,
+              title: '加载设置失败',
+              action: KeButton(label: '重试', onPressed: _loadSettings),
+            )
           : ListView(
               padding: EdgeInsets.fromLTRB(
                 16,

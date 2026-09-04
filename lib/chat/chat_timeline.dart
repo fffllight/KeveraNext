@@ -7,6 +7,8 @@ import 'package:kevera_next/theme/kevera_theme.dart';
 class ChatTimeline extends StatelessWidget {
   const ChatTimeline({
     required this.scrollController,
+    this.anchorMessageId,
+    this.anchorKey,
     required this.messages,
     required this.loading,
     required this.generating,
@@ -36,6 +38,8 @@ class ChatTimeline extends StatelessWidget {
   });
 
   final ScrollController scrollController;
+  final String? anchorMessageId;
+  final Key? anchorKey;
   final List<MessageView> messages;
   final bool loading;
   final bool generating;
@@ -95,54 +99,86 @@ class ChatTimeline extends StatelessWidget {
     final actionsEnabled = !generating && !loading;
     final lastAssistantIndex = _findLastAssistantIndex();
 
-    return ListView.builder(
+    Widget buildMessage(BuildContext context, int index) {
+      final message = messages[index];
+      final isLastAssistant = index == lastAssistantIndex;
+      final isSelected = message.id == selectedMessageId;
+      return MessageBubble(
+        key: ValueKey(message.id),
+        message: message,
+        isSelected: isSelected,
+        onTap: () => onSelectMessage?.call(message.id),
+        liveAssistantId: liveAssistantId,
+        liveReasoning: liveReasoning,
+        liveText: liveText,
+        liveToolName: liveToolName,
+        liveToolState: liveToolState,
+        liveError: liveError,
+        actionsEnabled: actionsEnabled,
+        isLastAssistantMessage: isLastAssistant,
+        isHighlighted: message.id == highlightedMessageId,
+        core: core,
+        characterName: characterName,
+        characterAssetId: characterAssetId,
+        tokenUsageText: (isLastAssistant || message.id == liveAssistantId)
+            ? tokenUsageText
+            : null,
+        sceneStateRefreshEpoch: sceneStateRefreshEpoch,
+        onEdit: message.role == MessageRoleView.user
+            ? () => onEdit(message)
+            : null,
+        onRegenerate: message.role == MessageRoleView.assistant
+            ? () => onRegenerate(message)
+            : null,
+        onRetry: message.role == MessageRoleView.assistant
+            ? () => onRetry(message)
+            : null,
+        onDelete: () => onDelete(message),
+        onQuote: onQuote,
+        onContinue:
+            message.role == MessageRoleView.assistant && onContinue != null
+            ? () => onContinue!(message)
+            : null,
+        variantInfo: variantInfoByMessage[message.id],
+        onSelectVariant: onSelectVariant,
+      );
+    }
+
+    final anchorIndex = anchorMessageId == null
+        ? -1
+        : messages.indexWhere((message) => message.id == anchorMessageId);
+    if (anchorIndex < 0 || anchorKey == null) {
+      return ListView.builder(
+        controller: scrollController,
+        padding: EdgeInsets.fromLTRB(12, topPadding, 12, 16),
+        itemCount: messages.length,
+        itemBuilder: buildMessage,
+      );
+    }
+    // Slivers before the center grow upwards, so offset zero opens the target
+    // without measuring or eagerly building the preceding conversation.
+    return CustomScrollView(
       controller: scrollController,
-      padding: EdgeInsets.fromLTRB(12, topPadding, 12, 16),
-      itemCount: messages.length,
-      itemBuilder: (context, index) {
-        final message = messages[index];
-        final isLastAssistant = index == lastAssistantIndex;
-        final isSelected = message.id == selectedMessageId;
-        return MessageBubble(
-          key: ValueKey(message.id),
-          message: message,
-          isSelected: isSelected,
-          onTap: () => onSelectMessage?.call(message.id),
-          liveAssistantId: liveAssistantId,
-          liveReasoning: liveReasoning,
-          liveText: liveText,
-          liveToolName: liveToolName,
-          liveToolState: liveToolState,
-          liveError: liveError,
-          actionsEnabled: actionsEnabled,
-          isLastAssistantMessage: isLastAssistant,
-          isHighlighted: message.id == highlightedMessageId,
-          core: core,
-          characterName: characterName,
-          characterAssetId: characterAssetId,
-          tokenUsageText: (isLastAssistant || message.id == liveAssistantId)
-              ? tokenUsageText
-              : null,
-          sceneStateRefreshEpoch: sceneStateRefreshEpoch,
-          onEdit: message.role == MessageRoleView.user
-              ? () => onEdit(message)
-              : null,
-          onRegenerate: message.role == MessageRoleView.assistant
-              ? () => onRegenerate(message)
-              : null,
-          onRetry: message.role == MessageRoleView.assistant
-              ? () => onRetry(message)
-              : null,
-          onDelete: () => onDelete(message),
-          onQuote: onQuote,
-          onContinue:
-              message.role == MessageRoleView.assistant && onContinue != null
-              ? () => onContinue!(message)
-              : null,
-          variantInfo: variantInfoByMessage[message.id],
-          onSelectVariant: onSelectVariant,
-        );
-      },
+      center: anchorKey,
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(12, topPadding, 12, 0),
+          sliver: SliverList.builder(
+            itemCount: anchorIndex,
+            itemBuilder: (context, index) =>
+                buildMessage(context, anchorIndex - index - 1),
+          ),
+        ),
+        SliverPadding(
+          key: anchorKey,
+          padding: EdgeInsets.fromLTRB(12, topPadding, 12, 16),
+          sliver: SliverList.builder(
+            itemCount: messages.length - anchorIndex,
+            itemBuilder: (context, index) =>
+                buildMessage(context, anchorIndex + index),
+          ),
+        ),
+      ],
     );
   }
 }

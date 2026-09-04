@@ -68,6 +68,7 @@ class LogViewerPage extends StatefulWidget {
 }
 
 class _LogViewerPageState extends State<LogViewerPage> {
+  int _loadEpoch = 0;
   LogCategoryView _category = LogCategoryView.request;
   List<LogEntryView> _entries = const [];
   bool _loading = true;
@@ -80,19 +81,20 @@ class _LogViewerPageState extends State<LogViewerPage> {
   }
 
   Future<void> _load() async {
+    final epoch = ++_loadEpoch;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final entries = await widget.dataSource.listEntries(_category);
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
       setState(() {
         _entries = entries;
         _loading = false;
       });
     } on Object catch (error) {
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
       setState(() {
         _entries = const [];
         _error = '$error';

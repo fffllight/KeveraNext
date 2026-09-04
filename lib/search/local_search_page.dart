@@ -43,6 +43,7 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
 
   void _onQueryChanged(String query) {
     _debounceTimer?.cancel();
+    _searchGeneration++;
     _debounceTimer = Timer(const Duration(milliseconds: 300), () {
       _performSearch(query);
     });
@@ -50,6 +51,7 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
   }
 
   Future<void> _performSearch(String rawQuery) async {
+    _debounceTimer?.cancel();
     final query = rawQuery.trim();
     final generation = ++_searchGeneration;
     if (query.isEmpty) {

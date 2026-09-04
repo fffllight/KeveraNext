@@ -131,10 +131,12 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
     try {
       await widget.repository.setFavorite(photo.assetId, newFavorite);
       if (!mounted) return;
+      final index = _photos.indexWhere((item) => item.assetId == photo.assetId);
+      if (index < 0) return;
       HapticFeedback.lightImpact();
       _showSnackBar(newFavorite ? '已添加到收藏' : '已取消收藏');
       setState(() {
-        _photos[_currentIndex] = AlbumPhotoView(
+        _photos[index] = AlbumPhotoView(
           assetId: photo.assetId,
           conversationId: photo.conversationId,
           messageId: photo.messageId,
@@ -157,9 +159,12 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
     try {
       await widget.repository.setHidden(photo.assetId, true);
       if (!mounted) return;
+      final index = _photos.indexWhere((item) => item.assetId == photo.assetId);
+      if (index < 0) return;
       _showSnackBar('照片已隐藏');
       setState(() {
-        _photos.removeAt(_currentIndex);
+        _photos.removeAt(index);
+        if (index < _currentIndex) _currentIndex--;
         if (_currentIndex >= _photos.length && _photos.isNotEmpty) {
           _currentIndex = _photos.length - 1;
         }
@@ -167,6 +172,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
       if (_photos.isEmpty) {
         Navigator.of(context).pop();
       } else {
+        _pageController.jumpToPage(_currentIndex);
         _preloadCurrent();
       }
     } catch (e) {

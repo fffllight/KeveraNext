@@ -29,6 +29,7 @@ class KeveraShellPage extends StatefulWidget {
 
 class _KeveraShellPageState extends State<KeveraShellPage> {
   int _currentIndex = 0;
+  int _dataRevision = 0;
   bool _isTabBarMinimized = false;
   double _scrollAccumulator = 0.0;
 
@@ -103,10 +104,12 @@ class _KeveraShellPageState extends State<KeveraShellPage> {
             index: _currentIndex,
             children: [
               ConversationListPage(
+                key: ValueKey('chats-$_dataRevision'),
                 core: widget.core,
                 credentialStore: widget.credentialStore,
               ),
               RpLibraryPage(
+                key: ValueKey('characters-$_dataRevision'),
                 core: widget.core,
                 credentialStore: widget.credentialStore,
               ),
@@ -115,6 +118,7 @@ class _KeveraShellPageState extends State<KeveraShellPage> {
                 credentialStore: widget.credentialStore,
               ),
               SettingsPage(
+                onRestored: () => setState(() => _dataRevision++),
                 core: widget.core,
                 credentialStore: widget.credentialStore,
                 displaySettings: widget.displaySettings,
