@@ -100,7 +100,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Navigate to Characters tab
-        await tester.tap(find.text('Characters'));
+        await tester.tap(find.byKey(const ValueKey('ke-tab-item-1')));
         await tester.pumpAndSettle();
 
         // 1. Verify Character page is visible with character content

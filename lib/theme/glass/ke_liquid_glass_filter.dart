@@ -21,6 +21,7 @@ class KeveraLiquidGlassSpec {
     this.highlightAngle = -0.8,
     this.highlightAlpha = 0.45,
     this.highlightWidth = 1.3,
+    this.innerShadowAlpha = 0,
   });
 
   final double blurSigma;
@@ -35,6 +36,7 @@ class KeveraLiquidGlassSpec {
   final double highlightAngle;
   final double highlightAlpha;
   final double highlightWidth;
+  final double innerShadowAlpha;
 
   BorderRadius get resolvedBorderRadius =>
       borderRadius ?? BorderRadius.circular(radius);
@@ -52,6 +54,7 @@ class KeveraLiquidGlassSpec {
     double? highlightAngle,
     double? highlightAlpha,
     double? highlightWidth,
+    double? innerShadowAlpha,
   }) => KeveraLiquidGlassSpec(
     blurSigma: blurSigma ?? this.blurSigma,
     radius: radius ?? this.radius,
@@ -65,6 +68,7 @@ class KeveraLiquidGlassSpec {
     highlightAngle: highlightAngle ?? this.highlightAngle,
     highlightAlpha: highlightAlpha ?? this.highlightAlpha,
     highlightWidth: highlightWidth ?? this.highlightWidth,
+    innerShadowAlpha: innerShadowAlpha ?? this.innerShadowAlpha,
   );
 }
 
@@ -186,7 +190,8 @@ class _KeveraLiquidGlassFilterState extends State<KeveraLiquidGlassFilter> {
       ..setFloat(14, widget.spec.saturation)
       ..setFloat(15, widget.spec.highlightAngle)
       ..setFloat(16, widget.spec.highlightAlpha)
-      ..setFloat(17, widget.spec.highlightWidth * scale);
+      ..setFloat(17, widget.spec.highlightWidth * scale)
+      ..setFloat(18, widget.spec.innerShadowAlpha);
 
     return ui.ImageFilter.compose(
       outer: ui.ImageFilter.shader(shader),

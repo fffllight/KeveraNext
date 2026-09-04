@@ -124,4 +124,47 @@ No Rust, FRB, storage, provider, prompt, RP, Moments, Album, new dependency, nat
 
 ## Final status
 
-Pre-implementation audit complete. This section will be replaced after implementation with the per-capability result (`ported`, `adapted`, `kept Kevera implementation`, `intentionally omitted`, or `blocked by Flutter/Impeller limitation`) and real-device evidence.
+Implementation is complete at the Flutter/Impeller layer. The exact Kyant hidden-layer replay cannot be expressed by Flutter's `BackdropFilter` without capturing and feeding a second texture, so V4 uses the bounded approximation specified above: the lens now samples the already-painted outer panel and neutral row, while a real aligned Wine row is clipped inside the lens as foreground content. This avoids continuous snapshots, a second shader and a second renderer.
+
+| Capability | Result | Implementation result |
+| --- | --- | --- |
+| outer backdrop | kept Kevera implementation | Retained `KeGlassSurface` and its page backdrop; added force-fallback propagation for an honest full-surface fallback test. |
+| local selection lens | adapted | Reordered after neutral content, gained spring state, press optics and deformation while keeping V3 dimensions. |
+| combined backdrop | adapted | The lens samples page + outer glass + previously painted neutral tabs. Exact inclusion of the hidden Wine texture is blocked by Flutter/Impeller's lack of a coordinate-aware `LayerBackdrop`; the Wine replica is aligned inside the same lens clip instead. |
+| base blur | kept Kevera implementation | Retained the existing composed Gaussian blur and role tuning. |
+| vibrancy | kept Kevera implementation | Retained Paper/Wine-appropriate saturation rather than copying Kyant's 1.5 value. |
+| lens refraction | adapted | Existing attributed SDF shader now ramps local lens height/amount/depth from unified press progress. |
+| chromatic aberration | adapted | Existing `u_dispersion` is local to the selection lens and ramps from 0.04 at rest to 0.75 engaged. |
+| rim highlight | adapted | Existing directional band now follows contact-derived angle and press strength. |
+| outer shadow | adapted | Soft lens `BoxShadow` remains and responds modestly to press progress. |
+| inner shadow | ported | Added `innerShadowAlpha` to the existing spec/shader; the opposing directional edge darkens only with engagement. |
+| interactive highlight | ported | A bounded panel-local radial wash follows contact position; the lens rim direction uses the same contact. |
+| unified press progress | ported | One critically damped controller drives refraction, dispersion, highlights, inner edge, shadow and scale. |
+| drag following | adapted | Drag accumulates logical deltas while the lens follows through a critical spring instead of jumping to absolute finger X. |
+| drag damping | ported | Flutter `SpringSimulation`, mass 1/stiffness 1000/damping ratio 1; no dependency. |
+| release spring | ported | Release rounds the clamped logical target, settles through the same spring and returns press progress after settlement. |
+| nearest-tab snapping | adapted | Preview and final commit now use the rounded logical target. |
+| velocity deformation | ported | Controller velocity produces bounded symmetric X stretch/Y compression only while engaged; both return to 1 at rest. |
+| pressed deformation | adapted | Lens grows to 1.06; Wine content grows only to 1.02 after emulator screenshots showed 1.06 created distracting neutral/Wine ghosting. |
+| selected tint masking | ported | Neutral base content stays neutral; a moving lens clip reveals the Wine replica and its active filled icon. |
+| duplicate selected layer | ported | One pointer-free, semantics-free row is generated from the same item data. Badges are deliberately not duplicated. |
+| panel translation | intentionally omitted | Kevera's scroll-resizing root navigation stays spatially stable. |
+| capsule geometry | kept Kevera implementation | Preserved V3 half-height circular pills and all static dimensions. |
+| RTL handling | ported | Logical-to-visual position and drag delta are mirrored; callback indices stay logical. |
+| badges | kept Kevera implementation | Single base-layer badge remains visible and is sampled by the lens without duplicate Wine tint. |
+| scroll-driven shrink | kept Kevera implementation | Existing shell notifications and real geometry interpolation are unchanged. |
+| haptics | kept Kevera implementation | Preview/tap selection clicks remain discrete. |
+| shader fallback | kept Kevera implementation | Blur/tint fallback now has a full KeTabBar force path; spring drag and Wine selection remain functional. |
+
+### Validation evidence
+
+- `flutter analyze`: no issues.
+- Focused widget tests pass for tap/spring placement, neutral + Wine layer composition, badge singularity, external index changes, full touch allocations, minimized geometry, damped drag/preview/nearest snap, edge constraints, velocity deformation, press lifecycle, RTL and forced fallback.
+- Shell/navigation tests pass for back behavior, scroll minimize/expand, Discover navigation and Characters navigation.
+- Full Flutter suite: all 160 tests pass.
+- Android debug build succeeds and compiles the modified registered shader.
+- API 37, 16 KB-page x86_64 emulator: Flutter reports Impeller OpenGLES, shader-filter support `true`, fragment program loaded `true`, fallback `false`; drag commits correctly across tabs. The Kyant catalog APK from the audited repository was installed on the same emulator and its `Bottom tabs` rest composition was compared directly.
+
+### Remaining acceptance boundary
+
+No physical Android/HyperOS device was connected during this run. Emulator screenshots and logs cannot prove HyperOS 4 visual fidelity, 120 Hz frame pacing, touch feel or power cost. The mandatory real-device comparison therefore remains **blocked by device availability**, not silently counted as passed. In particular, the exact Wine-replica foreground approximation, subtle dispersion, inner edge and scroll-shrink interaction still require final tuning on the target display.

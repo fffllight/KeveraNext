@@ -132,7 +132,7 @@ void main() {
       expect(find.text('Chats'), findsWidgets);
 
       // Tap Discover tab
-      await tester.tap(find.text('Discover'));
+      await tester.tap(find.byKey(const ValueKey('ke-tab-item-2')));
       await tester.pumpAndSettle();
 
       expect(find.byType(DiscoverPage), findsOneWidget);
@@ -154,13 +154,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Chats'), findsWidgets);
-        expect(find.text('Characters'), findsOneWidget);
-        expect(find.text('Discover'), findsOneWidget);
-        expect(find.text('Settings'), findsOneWidget);
+        for (int index = 0; index < 4; index++) {
+          expect(find.byKey(ValueKey('ke-tab-item-$index')), findsOneWidget);
+        }
 
         // Tap Characters tab
-        await tester.tap(find.text('Characters'));
+        await tester.tap(find.byKey(const ValueKey('ke-tab-item-1')));
         await tester.pumpAndSettle();
 
         expect(find.byType(RpLibraryPage), findsOneWidget);

@@ -55,7 +55,7 @@ void main() {
       expect(popScope.canPop, isTrue);
 
       // Switch to Characters (tab 1)
-      await tester.tap(find.text('Characters'));
+      await tester.tap(find.byKey(const ValueKey('ke-tab-item-1')));
       await tester.pumpAndSettle();
 
       popScope = tester.widget<PopScope>(popScopeFinder);

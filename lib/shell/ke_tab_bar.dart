@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/glass/ke_glass_surface.dart';
@@ -37,20 +38,30 @@ abstract final class _KeTabBarGeometry {
   static const double iconLabelGap = 2.5;
   static const double minimizedIconLabelGap = 1.5;
 
-  static const double pressScale = 0.98;
-  static const double pressOpacity = 0.85;
-
   static const double lensWidth = 60.0;
   static const double minimizedLensWidth = 48.0;
   static const double lensHeight = 40.0;
   static const double minimizedLensHeight = 32.0;
+  static const double lensPressedScale = 1.06;
+  static const double selectedContentPressedScale = 1.02;
 }
 
-/// Floating Liquid Glass navigation bar inspired by iOS 26.
-///
-/// Features dynamic scroll-driven geometry compacting (~80% scale),
-/// a moving refractive selection lens with subtle edge highlights,
-/// and smooth horizontal drag interaction across destinations.
+final SpringDescription _lensSpring = SpringDescription.withDampingRatio(
+  mass: 1,
+  stiffness: 1000,
+  ratio: 1,
+);
+
+final SpringDescription _pressSpring = SpringDescription.withDampingRatio(
+  mass: 1,
+  stiffness: 1000,
+  ratio: 1,
+);
+
+const Tolerance _lensTolerance = Tolerance(distance: 0.001, velocity: 0.01);
+
+/// Floating Liquid Glass navigation bar inspired by iOS 26 and Kyant's
+/// AndroidLiquidGlass `LiquidBottomTabs` interaction/layer model.
 class KeTabBar extends StatefulWidget {
   const KeTabBar({
     super.key,
@@ -58,130 +69,269 @@ class KeTabBar extends StatefulWidget {
     required this.currentIndex,
     required this.onSelected,
     this.isMinimized = false,
-  }) : assert(items.length >= 2);
+    this.forceGlassFallback = false,
+  }) : assert(items.length >= 2),
+       assert(currentIndex >= 0 && currentIndex < items.length);
 
   final List<KeTabItem> items;
   final int currentIndex;
   final ValueChanged<int> onSelected;
   final bool isMinimized;
 
+  /// Keeps interaction and selected-state behavior testable without a shader.
+  final bool forceGlassFallback;
+
   @override
   State<KeTabBar> createState() => _KeTabBarState();
 }
 
-class _KeTabBarState extends State<KeTabBar>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _lensController;
-  Animation<double>? _lensAnimation;
-  double _lensIndex = 0.0;
+class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
+  late final AnimationController _lensController;
+  late final AnimationController _pressController;
 
+  double _lensTargetIndex = 0;
+  double _dragTargetIndex = 0;
   bool _isDragging = false;
   int? _previewIndex;
-  int? _dragStartIndex;
+  Offset _interactionPosition = Offset.zero;
+  int _interactionEpoch = 0;
+
+  double get _lensIndex => _lensController.value;
+  double get _pressProgress => _pressController.value.clamp(0.0, 1.0);
 
   @override
   void initState() {
     super.initState();
-    _lensIndex = widget.currentIndex.toDouble();
-    _lensController = AnimationController(
+    _lensTargetIndex = widget.currentIndex.toDouble();
+    _dragTargetIndex = _lensTargetIndex;
+    _lensController = AnimationController.unbounded(
       vsync: this,
-      duration: const Duration(milliseconds: 260),
-    );
+      value: _lensTargetIndex,
+    )..addListener(_onAnimationTick);
+    _pressController = AnimationController.unbounded(vsync: this)
+      ..addListener(_onAnimationTick);
   }
 
   @override
   void didUpdateWidget(KeTabBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_isDragging && widget.currentIndex != oldWidget.currentIndex) {
-      _animateLensTo(widget.currentIndex.toDouble());
+    final maxIndex = (widget.items.length - 1).toDouble();
+    if (_lensController.value > maxIndex) {
+      _lensController.value = maxIndex;
+      _lensTargetIndex = maxIndex;
+    }
+    if (!_isDragging &&
+        widget.currentIndex != oldWidget.currentIndex &&
+        (_lensTargetIndex - widget.currentIndex).abs() > 0.001) {
+      _startLensSpring(widget.currentIndex.toDouble());
     }
   }
 
   @override
   void dispose() {
     _lensController.dispose();
+    _pressController.dispose();
     super.dispose();
   }
 
-  void _animateLensTo(double targetIndex) {
-    _lensAnimation =
-        Tween<double>(begin: _lensIndex, end: targetIndex).animate(
-          CurvedAnimation(parent: _lensController, curve: Curves.easeOutCubic),
-        )..addListener(() {
-          setState(() {
-            _lensIndex = _lensAnimation!.value;
-          });
-        });
-    _lensController.forward(from: 0.0);
+  void _onAnimationTick() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
-  void _onHorizontalDragStart(DragStartDetails details, double barWidth) {
-    _isDragging = true;
-    _dragStartIndex = widget.currentIndex;
-    _previewIndex = widget.currentIndex;
-    _lensController.stop();
-  }
-
-  void _onHorizontalDragUpdate(DragUpdateDetails details, double barWidth) {
-    final localX = details.localPosition.dx;
-    final tabWidth = barWidth / widget.items.length;
-    final fractionalIndex = (localX / tabWidth - 0.5).clamp(
+  TickerFuture _startLensSpring(double target, {double? velocity}) {
+    final clampedTarget = target.clamp(
       0.0,
       (widget.items.length - 1).toDouble(),
     );
-    final nearestIndex = (localX / tabWidth).floor().clamp(
+    _lensTargetIndex = clampedTarget;
+    final currentVelocity = velocity ?? _lensController.velocity;
+    _lensController.stop();
+    return _lensController.animateWith(
+      SpringSimulation(
+        _lensSpring,
+        _lensController.value,
+        clampedTarget,
+        currentVelocity.clamp(-20.0, 20.0),
+        tolerance: _lensTolerance,
+      ),
+    );
+  }
+
+  void _animatePressTo(double target) {
+    final currentVelocity = _pressController.velocity;
+    _pressController.stop();
+    _pressController.animateWith(
+      SpringSimulation(
+        _pressSpring,
+        _pressController.value,
+        target,
+        currentVelocity.clamp(-10.0, 10.0),
+        tolerance: _lensTolerance,
+      ),
+    );
+  }
+
+  void _beginInteraction(Offset position) {
+    _interactionEpoch++;
+    setState(() {
+      _interactionPosition = position;
+    });
+    _animatePressTo(1);
+  }
+
+  Future<void> _settleLensAndRelease(double targetIndex) async {
+    final epoch = ++_interactionEpoch;
+    try {
+      await _startLensSpring(targetIndex).orCancel;
+    } on TickerCanceled {
+      return;
+    }
+    if (mounted && !_isDragging && epoch == _interactionEpoch) {
+      _animatePressTo(0);
+    }
+  }
+
+  int _logicalIndexAt(double localX, double barWidth, TextDirection direction) {
+    final tabWidth = barWidth / widget.items.length;
+    final visualIndex = (localX / tabWidth).floor().clamp(
       0,
       widget.items.length - 1,
     );
-
-    setState(() {
-      _lensIndex = fractionalIndex;
-      if (nearestIndex != _previewIndex) {
-        _previewIndex = nearestIndex;
-        HapticFeedback.selectionClick();
-      }
-    });
+    return direction == TextDirection.rtl
+        ? widget.items.length - 1 - visualIndex
+        : visualIndex;
   }
 
-  void _onHorizontalDragEnd(DragEndDetails details) {
-    _isDragging = false;
-    final targetIndex = _previewIndex ?? widget.currentIndex;
-    _animateLensTo(targetIndex.toDouble());
-    if (targetIndex != _dragStartIndex) {
-      HapticFeedback.selectionClick();
-    }
+  double _visualCenterFor(
+    int logicalIndex,
+    double barWidth,
+    TextDirection direction,
+  ) {
+    final visualIndex = direction == TextDirection.rtl
+        ? widget.items.length - 1 - logicalIndex
+        : logicalIndex;
+    return (visualIndex + 0.5) * (barWidth / widget.items.length);
+  }
+
+  void _commitSelection(int targetIndex) {
     if (targetIndex != widget.currentIndex || widget.isMinimized) {
       widget.onSelected(targetIndex);
     }
+  }
+
+  void _handleItemTap(
+    int index,
+    double barWidth,
+    double touchHeight,
+    TextDirection direction,
+  ) {
+    if (_pressProgress < 0.01) {
+      _beginInteraction(
+        Offset(_visualCenterFor(index, barWidth, direction), touchHeight / 2),
+      );
+    }
+    if (index != widget.currentIndex || widget.isMinimized) {
+      HapticFeedback.selectionClick();
+    }
+    _commitSelection(index);
     _previewIndex = null;
-    _dragStartIndex = null;
+    _settleLensAndRelease(index.toDouble());
+  }
+
+  void _onTapUp(
+    TapUpDetails details,
+    double barWidth,
+    double touchHeight,
+    TextDirection direction,
+  ) {
+    setState(() {
+      _interactionPosition = details.localPosition;
+    });
+    _handleItemTap(
+      _logicalIndexAt(details.localPosition.dx, barWidth, direction),
+      barWidth,
+      touchHeight,
+      direction,
+    );
+  }
+
+  void _onTapCancel() {
+    if (!_isDragging) {
+      _animatePressTo(0);
+    }
+  }
+
+  void _onHorizontalDragStart(DragStartDetails details) {
+    _interactionEpoch++;
+    _lensController.stop();
+    setState(() {
+      _isDragging = true;
+      _dragTargetIndex = _lensIndex;
+      _previewIndex = widget.currentIndex;
+      _interactionPosition = details.localPosition;
+    });
+    _animatePressTo(1);
+  }
+
+  void _onHorizontalDragUpdate(
+    DragUpdateDetails details,
+    double barWidth,
+    TextDirection direction,
+  ) {
+    final tabWidth = barWidth / widget.items.length;
+    final directionSign = direction == TextDirection.rtl ? -1.0 : 1.0;
+    _dragTargetIndex =
+        (_dragTargetIndex +
+                (details.primaryDelta ?? 0) / tabWidth * directionSign)
+            .clamp(0.0, (widget.items.length - 1).toDouble());
+    final nextPreview = _dragTargetIndex.round().clamp(
+      0,
+      widget.items.length - 1,
+    );
+    if (nextPreview != _previewIndex) {
+      HapticFeedback.selectionClick();
+    }
+    setState(() {
+      _previewIndex = nextPreview;
+      _interactionPosition = details.localPosition;
+    });
+    _startLensSpring(_dragTargetIndex);
+  }
+
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    if (!_isDragging) {
+      return;
+    }
+    final targetIndex = _dragTargetIndex.round().clamp(
+      0,
+      widget.items.length - 1,
+    );
+    setState(() {
+      _isDragging = false;
+      _previewIndex = null;
+    });
+    _commitSelection(targetIndex);
+    _settleLensAndRelease(targetIndex.toDouble());
   }
 
   void _onHorizontalDragCancel() {
-    _isDragging = false;
-    _animateLensTo(widget.currentIndex.toDouble());
-    _previewIndex = null;
-    _dragStartIndex = null;
-  }
-
-  void _handleItemTap(int index) {
-    if (widget.isMinimized) {
-      HapticFeedback.selectionClick();
-      _animateLensTo(index.toDouble());
-      widget.onSelected(index);
+    if (!_isDragging) {
       return;
     }
-    if (index != widget.currentIndex) {
-      HapticFeedback.selectionClick();
-      _animateLensTo(index.toDouble());
-      widget.onSelected(index);
-    }
+    setState(() {
+      _isDragging = false;
+      _previewIndex = null;
+    });
+    _settleLensAndRelease(widget.currentIndex.toDouble());
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
     final isDark = tokens.colors.isDark;
+    final textDirection = Directionality.of(context);
 
     final screenWidth = MediaQuery.sizeOf(context).width;
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
@@ -192,7 +342,6 @@ class _KeTabBarState extends State<KeTabBar>
     final expandedWidth = (screenWidth - _KeTabBarGeometry.horizontalInset * 2)
         .clamp(200.0, 600.0);
     final minimizedWidth = expandedWidth * 0.80;
-
     final activeDisplayIndex = _previewIndex ?? widget.currentIndex;
 
     return TweenAnimationBuilder<double>(
@@ -239,71 +388,146 @@ class _KeTabBarState extends State<KeTabBar>
         )!;
 
         final tabWidth = currentWidth / widget.items.length;
-        final lensCenterX = (_lensIndex + 0.5) * tabWidth;
+        final visualLensIndex = textDirection == TextDirection.rtl
+            ? widget.items.length - 1 - _lensIndex
+            : _lensIndex;
+        final lensCenterX = (visualLensIndex + 0.5) * tabWidth;
         final lensLeft = (lensCenterX - lensWidth / 2).clamp(
           0.0,
           currentWidth - lensWidth,
         );
         final lensTop = (currentHeight - lensHeight) / 2;
-
         final touchHeight = math.max(
           currentHeight,
           _KeTabBarGeometry.minTouchTargetHeight,
         );
 
+        final normalizedVelocity =
+            _lensController.velocity / math.max(1, widget.items.length - 1);
+        final velocityDeformation =
+            (normalizedVelocity.abs() / 10).clamp(0.0, 0.10) * _pressProgress;
+        final pressedScale = ui.lerpDouble(
+          1,
+          _KeTabBarGeometry.lensPressedScale,
+          _pressProgress,
+        )!;
+        final lensScaleX = pressedScale * (1 + velocityDeformation * 0.75);
+        final lensScaleY = pressedScale * (1 - velocityDeformation * 0.25);
+
+        final panelTop = (touchHeight - currentHeight) / 2;
+        final localInteractionY =
+            _interactionPosition.dy - panelTop.clamp(0.0, touchHeight);
+        final highlightAlignment = Alignment(
+          (_interactionPosition.dx / currentWidth * 2 - 1).clamp(-1.0, 1.0),
+          (localInteractionY / currentHeight * 2 - 1).clamp(-1.0, 1.0),
+        );
+        final lightOffset = Offset(
+          _interactionPosition.dx - lensCenterX,
+          _interactionPosition.dy - touchHeight / 2,
+        );
+        final highlightAngle = lightOffset.distanceSquared < 1
+            ? -0.85
+            : math.atan2(lightOffset.dy, lightOffset.dx);
+
+        Widget buildTabRow({required bool selectedReplica}) {
+          return _KeTabContentRow(
+            key: ValueKey(
+              selectedReplica ? 'ke-tab-wine-layer' : 'ke-tab-neutral-layer',
+            ),
+            items: widget.items,
+            semanticSelectedIndex: widget.currentIndex,
+            activeDisplayIndex: activeDisplayIndex,
+            selectedReplica: selectedReplica,
+            iconSize: iconSize,
+            labelFontSize: labelFontSize,
+            iconLabelGap: iconLabelGap,
+            itemScale: selectedReplica
+                ? ui.lerpDouble(
+                    1,
+                    _KeTabBarGeometry.selectedContentPressedScale,
+                    _pressProgress,
+                  )!
+                : 1,
+            onTap: (index) =>
+                _handleItemTap(index, currentWidth, touchHeight, textDirection),
+          );
+        }
+
         return Align(
           alignment: Alignment.bottomCenter,
           child: Padding(
             padding: EdgeInsets.only(bottom: bottomPadding),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onHorizontalDragStart: (d) =>
-                  _onHorizontalDragStart(d, currentWidth),
-              onHorizontalDragUpdate: (d) =>
-                  _onHorizontalDragUpdate(d, currentWidth),
-              onHorizontalDragEnd: _onHorizontalDragEnd,
-              onHorizontalDragCancel: _onHorizontalDragCancel,
-              child: SizedBox(
-                width: currentWidth,
-                height: touchHeight,
-                child: Center(
-                  child: SizedBox(
-                    width: currentWidth,
-                    height: currentHeight,
-                    child: KeGlassSurface(
-                      role: KeGlassRole.tabBar,
-                      borderRadius: BorderRadius.circular(currentRadius),
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Positioned(
-                            left: lensLeft,
-                            top: lensTop,
-                            width: lensWidth,
-                            height: lensHeight,
-                            child: _KeTabSelectionLens(
+            child: Listener(
+              onPointerDown: (event) => _beginInteraction(event.localPosition),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (details) =>
+                    _onTapUp(details, currentWidth, touchHeight, textDirection),
+                onTapCancel: _onTapCancel,
+                onHorizontalDragStart: _onHorizontalDragStart,
+                onHorizontalDragUpdate: (details) => _onHorizontalDragUpdate(
+                  details,
+                  currentWidth,
+                  textDirection,
+                ),
+                onHorizontalDragEnd: _onHorizontalDragEnd,
+                onHorizontalDragCancel: _onHorizontalDragCancel,
+                child: SizedBox(
+                  width: currentWidth,
+                  height: touchHeight,
+                  child: Center(
+                    child: SizedBox(
+                      width: currentWidth,
+                      height: currentHeight,
+                      child: KeGlassSurface(
+                        role: KeGlassRole.tabBar,
+                        borderRadius: BorderRadius.circular(currentRadius),
+                        forceFallback: widget.forceGlassFallback,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            buildTabRow(selectedReplica: false),
+                            if (_pressProgress > 0.001)
+                              Positioned.fill(
+                                child: _KeTabInteractiveHighlight(
+                                  alignment: highlightAlignment,
+                                  progress: _pressProgress,
+                                  radius: currentRadius,
+                                  isDark: isDark,
+                                ),
+                              ),
+                            Positioned(
+                              left: lensLeft,
+                              top: lensTop,
                               width: lensWidth,
                               height: lensHeight,
-                              isDark: isDark,
-                            ),
-                          ),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (int i = 0; i < widget.items.length; i++)
-                                Expanded(
-                                  child: _KeTabItemWidget(
-                                    item: widget.items[i],
-                                    isSelected: i == activeDisplayIndex,
-                                    iconSize: iconSize,
-                                    labelFontSize: labelFontSize,
-                                    iconLabelGap: iconLabelGap,
-                                    onTap: () => _handleItemTap(i),
+                              child: Transform(
+                                key: const ValueKey('ke-tab-selection-lens'),
+                                alignment: Alignment.center,
+                                transform: Matrix4.diagonal3Values(
+                                  lensScaleX,
+                                  lensScaleY,
+                                  1,
+                                ),
+                                child: _KeTabSelectionLens(
+                                  width: lensWidth,
+                                  height: lensHeight,
+                                  barWidth: currentWidth,
+                                  barHeight: currentHeight,
+                                  lensLeft: lensLeft,
+                                  lensTop: lensTop,
+                                  pressProgress: _pressProgress,
+                                  highlightAngle: highlightAngle,
+                                  isDark: isDark,
+                                  forceFallback: widget.forceGlassFallback,
+                                  selectedContent: buildTabRow(
+                                    selectedReplica: true,
                                   ),
                                 ),
-                            ],
-                          ),
-                        ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -317,32 +541,99 @@ class _KeTabBarState extends State<KeTabBar>
   }
 }
 
+class _KeTabInteractiveHighlight extends StatelessWidget {
+  const _KeTabInteractiveHighlight({
+    required this.alignment,
+    required this.progress,
+    required this.radius,
+    required this.isDark,
+  });
+
+  final Alignment alignment;
+  final double progress;
+  final double radius;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    final peakAlpha = (isDark ? 0.14 : 0.10) * progress;
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          gradient: RadialGradient(
+            center: alignment,
+            radius: 0.9,
+            colors: [
+              Colors.white.withValues(alpha: peakAlpha),
+              Colors.white.withValues(alpha: peakAlpha * 0.35),
+              Colors.transparent,
+            ],
+            stops: const [0, 0.45, 1],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _KeTabSelectionLens extends StatelessWidget {
   const _KeTabSelectionLens({
     required this.width,
     required this.height,
+    required this.barWidth,
+    required this.barHeight,
+    required this.lensLeft,
+    required this.lensTop,
+    required this.pressProgress,
+    required this.highlightAngle,
     required this.isDark,
+    required this.forceFallback,
+    required this.selectedContent,
   });
 
   final double width;
   final double height;
+  final double barWidth;
+  final double barHeight;
+  final double lensLeft;
+  final double lensTop;
+  final double pressProgress;
+  final double highlightAngle;
   final bool isDark;
+  final bool forceFallback;
+  final Widget selectedContent;
 
   @override
   Widget build(BuildContext context) {
     final radius = height / 2;
     final lensSpec = KeveraLiquidGlassSpec(
-      blurSigma: 6.0,
+      blurSigma: ui.lerpDouble(4, 6, pressProgress)!,
       radius: radius,
-      refractionHeight: 12.0,
-      refractionAmount: 10.0,
-      depthEffect: 0.12,
-      dispersion: 0.8,
-      tint: isDark ? const Color(0x12FFFFFF) : const Color(0x0AFFFFFF),
-      saturation: 1.08,
-      highlightAngle: -0.85,
-      highlightAlpha: isDark ? 0.38 : 0.48,
-      highlightWidth: 1.1,
+      refractionHeight: ui.lerpDouble(4, 10, pressProgress)!,
+      refractionAmount: ui.lerpDouble(3, 14, pressProgress)!,
+      depthEffect: ui.lerpDouble(0.04, 0.12, pressProgress)!,
+      dispersion: ui.lerpDouble(0.04, 0.75, pressProgress)!,
+      tint: isDark
+          ? Color.lerp(
+              const Color(0x1FFFFFFF),
+              const Color(0x08000000),
+              pressProgress,
+            )!
+          : Color.lerp(
+              const Color(0x1A000000),
+              const Color(0x08000000),
+              pressProgress,
+            )!,
+      saturation: ui.lerpDouble(1.06, 1.12, pressProgress)!,
+      highlightAngle: highlightAngle,
+      highlightAlpha: ui.lerpDouble(
+        isDark ? 0.14 : 0.18,
+        isDark ? 0.42 : 0.50,
+        pressProgress,
+      )!,
+      highlightWidth: ui.lerpDouble(0.8, 1.1, pressProgress)!,
+      innerShadowAlpha: ui.lerpDouble(0, 0.18, pressProgress)!,
     );
 
     return IgnorePointer(
@@ -350,148 +641,205 @@ class _KeTabSelectionLens extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(radius),
           border: Border.all(
-            color: isDark ? const Color(0x24FFFFFF) : const Color(0x14000000),
+            color: isDark
+                ? Color.lerp(
+                    const Color(0x24FFFFFF),
+                    const Color(0x2AFFFFFF),
+                    pressProgress,
+                  )!
+                : Color.lerp(
+                    const Color(0x20000000),
+                    const Color(0x1C000000),
+                    pressProgress,
+                  )!,
             width: 0.5,
           ),
           boxShadow: [
             BoxShadow(
-              color: isDark ? const Color(0x28000000) : const Color(0x0A000000),
-              blurRadius: 8,
-              offset: const Offset(0, 1.5),
+              color: isDark
+                  ? Color.lerp(
+                      const Color(0x18000000),
+                      const Color(0x30000000),
+                      pressProgress,
+                    )!
+                  : Color.lerp(
+                      const Color(0x08000000),
+                      const Color(0x16000000),
+                      pressProgress,
+                    )!,
+              blurRadius: ui.lerpDouble(8, 12, pressProgress)!,
+              offset: Offset(0, ui.lerpDouble(1.5, 2.5, pressProgress)!),
               spreadRadius: -0.5,
             ),
           ],
         ),
         child: KeveraLiquidGlassFilter(
+          key: const ValueKey('ke-tab-selection-lens-filter'),
           spec: lensSpec,
-          child: const SizedBox.expand(),
+          forceFallback: forceFallback,
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              Positioned(
+                left: -lensLeft,
+                top: -lensTop,
+                width: barWidth,
+                height: barHeight,
+                child: IgnorePointer(
+                  child: ExcludeSemantics(child: selectedContent),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _KeTabItemWidget extends StatefulWidget {
-  const _KeTabItemWidget({
-    required this.item,
-    required this.isSelected,
+class _KeTabContentRow extends StatelessWidget {
+  const _KeTabContentRow({
+    super.key,
+    required this.items,
+    required this.semanticSelectedIndex,
+    required this.activeDisplayIndex,
+    required this.selectedReplica,
     required this.iconSize,
     required this.labelFontSize,
     required this.iconLabelGap,
+    required this.itemScale,
+    required this.onTap,
+  });
+
+  final List<KeTabItem> items;
+  final int semanticSelectedIndex;
+  final int activeDisplayIndex;
+  final bool selectedReplica;
+  final double iconSize;
+  final double labelFontSize;
+  final double iconLabelGap;
+  final double itemScale;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (int i = 0; i < items.length; i++)
+          Expanded(
+            child: _KeTabItemWidget(
+              key: ValueKey(
+                selectedReplica ? 'ke-tab-wine-item-$i' : 'ke-tab-item-$i',
+              ),
+              item: items[i],
+              isSemanticallySelected: i == semanticSelectedIndex,
+              useSelectedIcon: selectedReplica && i == activeDisplayIndex,
+              selectedReplica: selectedReplica,
+              iconSize: iconSize,
+              labelFontSize: labelFontSize,
+              iconLabelGap: iconLabelGap,
+              scale: itemScale,
+              onTap: () => onTap(i),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _KeTabItemWidget extends StatelessWidget {
+  const _KeTabItemWidget({
+    super.key,
+    required this.item,
+    required this.isSemanticallySelected,
+    required this.useSelectedIcon,
+    required this.selectedReplica,
+    required this.iconSize,
+    required this.labelFontSize,
+    required this.iconLabelGap,
+    required this.scale,
     required this.onTap,
   });
 
   final KeTabItem item;
-  final bool isSelected;
+  final bool isSemanticallySelected;
+  final bool useSelectedIcon;
+  final bool selectedReplica;
   final double iconSize;
   final double labelFontSize;
   final double iconLabelGap;
+  final double scale;
   final VoidCallback onTap;
 
   @override
-  State<_KeTabItemWidget> createState() => _KeTabItemWidgetState();
-}
-
-class _KeTabItemWidgetState extends State<_KeTabItemWidget> {
-  bool _isPressed = false;
-
-  @override
   Widget build(BuildContext context) {
-    final tokens = context.keTokens;
-    final colors = tokens.colors;
-    final isSelected = widget.isSelected;
-
+    final colors = context.keTokens.colors;
     final selectedColor = colors.accent;
     final unselectedColor = Color.lerp(
       colors.textTertiary,
       colors.textSecondary,
       0.35,
     )!;
+    final color = selectedReplica ? selectedColor : unselectedColor;
+    final icon = useSelectedIcon ? item.selectedIcon ?? item.icon : item.icon;
 
-    final targetColor = isSelected ? selectedColor : unselectedColor;
-    final activeIcon = widget.item.selectedIcon ?? widget.item.icon;
-    final currentIcon = isSelected ? activeIcon : widget.item.icon;
-
-    return Semantics(
-      label: widget.item.label,
-      selected: isSelected,
-      button: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _isPressed = true),
-        onTapUp: (_) => setState(() => _isPressed = false),
-        onTapCancel: () => setState(() => _isPressed = false),
-        onTap: widget.onTap,
-        child: Center(
-          child: AnimatedScale(
-            duration: tokens.motion.durationFast,
-            curve: Curves.easeOutCubic,
-            scale: _isPressed ? _KeTabBarGeometry.pressScale : 1.0,
-            child: AnimatedOpacity(
-              duration: tokens.motion.durationFast,
-              curve: Curves.easeOutCubic,
-              opacity: _isPressed ? _KeTabBarGeometry.pressOpacity : 1.0,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      AnimatedSwitcher(
-                        duration: tokens.motion.durationFast,
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeOutCubic,
-                        transitionBuilder: (child, animation) =>
-                            FadeTransition(opacity: animation, child: child),
-                        child: Icon(
-                          currentIcon,
-                          key: ValueKey<IconData>(currentIcon),
-                          size: widget.iconSize,
-                          color: targetColor,
-                        ),
+    final content = Center(
+      child: Transform.scale(
+        scale: scale,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(icon, size: iconSize, color: color),
+                if (!selectedReplica && item.badgeCount > 0)
+                  Positioned(
+                    top: -2,
+                    right: -6,
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: colors.danger,
+                        shape: BoxShape.circle,
                       ),
-                      if (widget.item.badgeCount > 0)
-                        Positioned(
-                          top: -2,
-                          right: -6,
-                          child: Container(
-                            padding: const EdgeInsets.all(3),
-                            decoration: BoxDecoration(
-                              color: colors.danger,
-                              shape: BoxShape.circle,
-                            ),
-                            constraints: const BoxConstraints(
-                              minWidth: 8,
-                              minHeight: 8,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  SizedBox(height: widget.iconLabelGap),
-                  AnimatedDefaultTextStyle(
-                    duration: tokens.motion.durationFast,
-                    curve: Curves.easeOutCubic,
-                    style: tokens.typography.caption.copyWith(
-                      fontSize: widget.labelFontSize,
-                      height: 1.15,
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                      color: targetColor,
-                      letterSpacing: -0.1,
+                      constraints: const BoxConstraints(
+                        minWidth: 8,
+                        minHeight: 8,
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    child: Text(widget.item.label),
                   ),
-                ],
+              ],
+            ),
+            SizedBox(height: iconLabelGap),
+            Text(
+              item.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.keTokens.typography.caption.copyWith(
+                fontSize: labelFontSize,
+                height: 1.15,
+                fontWeight: useSelectedIcon ? FontWeight.w600 : FontWeight.w400,
+                color: color,
+                letterSpacing: -0.1,
               ),
             ),
-          ),
+          ],
         ),
       ),
+    );
+
+    if (selectedReplica) {
+      return content;
+    }
+    return Semantics(
+      label: item.label,
+      selected: isSemanticallySelected,
+      button: true,
+      onTap: onTap,
+      child: content,
     );
   }
 }

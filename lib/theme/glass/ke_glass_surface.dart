@@ -23,12 +23,14 @@ class KeGlassSurface extends StatelessWidget {
     required this.child,
     this.border,
     this.borderRadius,
+    this.forceFallback = false,
   });
 
   final KeGlassRole role;
   final Widget child;
   final BoxBorder? border;
   final BorderRadius? borderRadius;
+  final bool forceFallback;
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +64,11 @@ class KeGlassSurface extends StatelessWidget {
           ),
         ],
       ),
-      child: KeveraLiquidGlassFilter(spec: spec, child: child),
+      child: KeveraLiquidGlassFilter(
+        spec: spec,
+        forceFallback: forceFallback,
+        child: child,
+      ),
     );
   }
 
