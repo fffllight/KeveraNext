@@ -67,13 +67,13 @@ class _KeveraShellPageState extends State<KeveraShellPage> {
           items: const [
             KeTabItem(
               label: 'Chats',
-              icon: Icons.chat_bubble_outline,
-              selectedIcon: Icons.chat_bubble,
+              icon: Icons.chat_bubble_outline_rounded,
+              selectedIcon: Icons.chat_bubble_rounded,
             ),
             KeTabItem(
               label: 'Characters',
-              icon: Icons.face_outlined,
-              selectedIcon: Icons.face,
+              icon: Icons.person_outline_rounded,
+              selectedIcon: Icons.person_rounded,
             ),
             KeTabItem(
               label: 'Discover',

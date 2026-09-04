@@ -4,52 +4,193 @@ import 'package:kevera_next/shell/ke_tab_bar.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 void main() {
+  Widget buildTestTabBar({
+    required int currentIndex,
+    required ValueChanged<int> onSelected,
+    List<KeTabItem>? items,
+  }) {
+    return MaterialApp(
+      theme: KeveraTheme.light(),
+      home: Scaffold(
+        body: StatefulBuilder(
+          builder: (context, setState) {
+            return Align(
+              alignment: Alignment.bottomCenter,
+              child: KeTabBar(
+                currentIndex: currentIndex,
+                items:
+                    items ??
+                    const [
+                      KeTabItem(
+                        label: 'Chats',
+                        icon: Icons.chat_bubble_outline_rounded,
+                        selectedIcon: Icons.chat_bubble_rounded,
+                      ),
+                      KeTabItem(
+                        label: 'Characters',
+                        icon: Icons.person_outline_rounded,
+                        selectedIcon: Icons.person_rounded,
+                      ),
+                      KeTabItem(
+                        label: 'Discover',
+                        icon: Icons.explore_outlined,
+                        selectedIcon: Icons.explore,
+                      ),
+                      KeTabItem(
+                        label: 'Settings',
+                        icon: Icons.settings_outlined,
+                        selectedIcon: Icons.settings,
+                      ),
+                    ],
+                onSelected: onSelected,
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   testWidgets('KeTabBar switches tab and fires onSelected callback', (
     tester,
   ) async {
     int selectedIndex = 0;
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: KeveraTheme.light(),
-        home: Scaffold(
-          body: StatefulBuilder(
-            builder: (context, setState) {
-              return Stack(
-                children: [
-                  Align(
-                    alignment: Alignment.bottomCenter,
-                    child: KeTabBar(
-                      currentIndex: selectedIndex,
-                      items: const [
-                        KeTabItem(
-                          label: 'Chats',
-                          icon: Icons.chat_bubble_outline,
-                        ),
-                        KeTabItem(
-                          label: 'RP',
-                          icon: Icons.auto_stories_outlined,
-                        ),
-                        KeTabItem(label: 'Search', icon: Icons.search),
-                      ],
-                      onSelected: (idx) => setState(() => selectedIndex = idx),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
+      StatefulBuilder(
+        builder: (context, setState) {
+          return buildTestTabBar(
+            currentIndex: selectedIndex,
+            onSelected: (idx) => setState(() => selectedIndex = idx),
+          );
+        },
       ),
     );
+    await tester.pumpAndSettle();
 
     expect(find.text('Chats'), findsOneWidget);
-    expect(find.text('RP'), findsOneWidget);
-    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Characters'), findsOneWidget);
+    expect(find.text('Discover'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
 
-    await tester.tap(find.text('RP'));
+    await tester.tap(find.text('Characters'));
     await tester.pumpAndSettle();
 
     expect(selectedIndex, 1);
+  });
+
+  testWidgets(
+    'KeTabBar displays active selectedIcon for selected tab and outline icon for unselected tab',
+    (tester) async {
+      int selectedIndex = 0;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            return buildTestTabBar(
+              currentIndex: selectedIndex,
+              onSelected: (idx) => setState(() => selectedIndex = idx),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Selected tab 0 has filled icon
+      expect(find.byIcon(Icons.chat_bubble_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsNothing);
+
+      // Unselected tab 1 has outline icon
+      expect(find.byIcon(Icons.person_outline_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.person_rounded), findsNothing);
+
+      // Tap tab 1
+      await tester.tap(find.text('Characters'));
+      await tester.pumpAndSettle();
+
+      // Now tab 1 has filled icon and tab 0 has outline icon
+      expect(find.byIcon(Icons.person_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.person_outline_rounded), findsNothing);
+      expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.chat_bubble_rounded), findsNothing);
+    },
+  );
+
+  testWidgets('KeTabBar renders badge when badgeCount > 0', (tester) async {
+    await tester.pumpWidget(
+      buildTestTabBar(
+        currentIndex: 0,
+        onSelected: (_) {},
+        items: const [
+          KeTabItem(
+            label: 'Chats',
+            icon: Icons.chat_bubble_outline_rounded,
+            selectedIcon: Icons.chat_bubble_rounded,
+            badgeCount: 3,
+          ),
+          KeTabItem(
+            label: 'Characters',
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_rounded,
+            badgeCount: 0,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The badge is rendered as a Positioned circle container inside the Chats tab item stack
+    final positionedBadges = find.descendant(
+      of: find.byType(Stack),
+      matching: find.byWidgetPredicate((widget) {
+        if (widget is Container && widget.decoration is BoxDecoration) {
+          final box = widget.decoration as BoxDecoration;
+          return box.shape == BoxShape.circle;
+        }
+        return false;
+      }),
+    );
+
+    expect(positionedBadges, findsOneWidget);
+  });
+
+  testWidgets('KeTabBar survives rebuild and reflects updated currentIndex', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildTestTabBar(currentIndex: 0, onSelected: (_) {}),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.chat_bubble_rounded), findsOneWidget);
+
+    await tester.pumpWidget(
+      buildTestTabBar(currentIndex: 3, onSelected: (_) {}),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.settings), findsOneWidget);
+    expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsOneWidget);
+  });
+
+  testWidgets('KeTabBar touch targets span each destination allocation', (
+    tester,
+  ) async {
+    int tappedIndex = -1;
+
+    await tester.pumpWidget(
+      buildTestTabBar(currentIndex: 0, onSelected: (idx) => tappedIndex = idx),
+    );
+    await tester.pumpAndSettle();
+
+    // Tap all 4 tabs in sequence
+    for (int i = 0; i < 4; i++) {
+      final labels = ['Chats', 'Characters', 'Discover', 'Settings'];
+      await tester.tap(find.text(labels[i]));
+      await tester.pumpAndSettle();
+      if (i != 0) {
+        expect(tappedIndex, i);
+      }
+    }
   });
 }

@@ -18,7 +18,14 @@ class KeTabItem {
   final int badgeCount;
 }
 
-/// Floating Liquid Glass capsule navigation bar.
+const double _kTabBarHeight = 60.0;
+
+/// Floating Liquid Glass navigation bar inspired by iOS 26.
+///
+/// Presents a compact, floating translucent glass capsule above application content.
+/// Destination selection is expressed through adaptive monochromatic emphasis
+/// (filled vs outline icon, high-emphasis vs muted text) without large sliding
+/// tiles or segmented control thumbs.
 class KeTabBar extends StatelessWidget {
   const KeTabBar({
     super.key,
@@ -34,121 +41,147 @@ class KeTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
-    final colors = tokens.colors;
-    final isDark = colors.isDark;
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
         tokens.spacing.xl,
         0,
         tokens.spacing.xl,
-        MediaQuery.viewPaddingOf(context).bottom + tokens.spacing.sm,
+        bottomInset + tokens.spacing.sm,
       ),
       child: SizedBox(
-        height: tokens.sizes.tabHeight,
+        height: _kTabBarHeight,
         child: KeGlassSurface(
           role: KeGlassRole.tabBar,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final count = items.length;
-              final itemWidth = constraints.maxWidth / count;
-              final thumbPadding = tokens.spacing.xs;
-
-              return Stack(
-                children: [
-                  // Animated selected thumb
-                  AnimatedPositioned(
-                    duration: tokens.motion.durationFast,
-                    curve: Curves.easeOutCubic,
-                    left: currentIndex * itemWidth + thumbPadding,
-                    top: thumbPadding,
-                    bottom: thumbPadding,
-                    width: itemWidth - (thumbPadding * 2),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? const Color(0x33FFFFFF)
-                            : const Color(0x24000000),
-                        borderRadius: BorderRadius.circular(
-                          tokens.radii.navigation - thumbPadding,
-                        ),
-                      ),
-                    ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (int i = 0; i < items.length; i++)
+                Expanded(
+                  child: _KeTabItemWidget(
+                    item: items[i],
+                    isSelected: i == currentIndex,
+                    onTap: () {
+                      if (i != currentIndex) {
+                        HapticFeedback.selectionClick();
+                        onSelected(i);
+                      }
+                    },
                   ),
-                  // Tabs row
-                  Row(
-                    children: [
-                      for (int i = 0; i < items.length; i++)
-                        Expanded(child: _buildTabItem(context, items[i], i)),
-                    ],
-                  ),
-                ],
-              );
-            },
+                ),
+            ],
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildTabItem(BuildContext context, KeTabItem item, int index) {
+class _KeTabItemWidget extends StatefulWidget {
+  const _KeTabItemWidget({
+    required this.item,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final KeTabItem item;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  State<_KeTabItemWidget> createState() => _KeTabItemWidgetState();
+}
+
+class _KeTabItemWidgetState extends State<_KeTabItemWidget> {
+  bool _isPressed = false;
+
+  @override
+  Widget build(BuildContext context) {
     final tokens = context.keTokens;
     final colors = tokens.colors;
-    final isSelected = index == currentIndex;
+    final isSelected = widget.isSelected;
 
-    final iconColor = isSelected ? colors.accent : colors.textSecondary;
-    final textColor = isSelected ? colors.textPrimary : colors.textTertiary;
+    // Adaptive monochromatic hierarchy:
+    // Selected: high-emphasis primary text color, filled icon, semi-bold label.
+    // Unselected: muted tertiary/secondary foreground, outline icon, regular label.
+    final selectedColor = colors.textPrimary;
+    final unselectedColor = Color.lerp(
+      colors.textTertiary,
+      colors.textSecondary,
+      0.35,
+    )!;
+
+    final targetColor = isSelected ? selectedColor : unselectedColor;
+    final activeIcon = widget.item.selectedIcon ?? widget.item.icon;
+    final currentIcon = isSelected ? activeIcon : widget.item.icon;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () {
-        if (index != currentIndex) {
-          HapticFeedback.selectionClick();
-          onSelected(index);
-        }
-      },
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Icon(
-                  isSelected ? (item.selectedIcon ?? item.icon) : item.icon,
-                  size: 22,
-                  color: iconColor,
-                ),
-                if (item.badgeCount > 0)
-                  Positioned(
-                    top: -2,
-                    right: -6,
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: colors.danger,
-                        shape: BoxShape.circle,
-                      ),
-                      constraints: const BoxConstraints(
-                        minWidth: 8,
-                        minHeight: 8,
-                      ),
+      onTapDown: (_) => setState(() => _isPressed = true),
+      onTapUp: (_) => setState(() => _isPressed = false),
+      onTapCancel: () => setState(() => _isPressed = false),
+      onTap: widget.onTap,
+      child: AnimatedOpacity(
+        duration: tokens.motion.durationFast,
+        curve: Curves.easeOutCubic,
+        opacity: _isPressed ? 0.72 : 1.0,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  AnimatedSwitcher(
+                    duration: tokens.motion.durationFast,
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeOutCubic,
+                    transitionBuilder: (child, animation) =>
+                        FadeTransition(opacity: animation, child: child),
+                    child: Icon(
+                      currentIcon,
+                      key: ValueKey<IconData>(currentIcon),
+                      size: 21,
+                      color: targetColor,
                     ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 2),
-            Text(
-              item.label,
-              style: tokens.typography.caption.copyWith(
-                fontSize: 10,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                color: textColor,
+                  if (widget.item.badgeCount > 0)
+                    Positioned(
+                      top: -2,
+                      right: -6,
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: colors.danger,
+                          shape: BoxShape.circle,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 8,
+                          minHeight: 8,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              maxLines: 1,
-            ),
-          ],
+              const SizedBox(height: 2.5),
+              AnimatedDefaultTextStyle(
+                duration: tokens.motion.durationFast,
+                curve: Curves.easeOutCubic,
+                style: tokens.typography.caption.copyWith(
+                  fontSize: 10.5,
+                  height: 1.15,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                  color: targetColor,
+                  letterSpacing: -0.1,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                child: Text(widget.item.label),
+              ),
+            ],
+          ),
         ),
       ),
     );

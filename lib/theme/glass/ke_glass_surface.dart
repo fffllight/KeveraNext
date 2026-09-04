@@ -34,16 +34,26 @@ class KeGlassSurface extends StatelessWidget {
     final isDark = tokens.colors.isDark;
     final spec = _resolveSpec(role, tokens, isDark);
 
+    final isTabBar = role == KeGlassRole.tabBar;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: spec.resolvedBorderRadius,
         border:
-            border ?? Border.all(color: tokens.colors.separator, width: 0.5),
+            border ??
+            Border.all(
+              color: isTabBar
+                  ? (isDark ? const Color(0x18FFFFFF) : const Color(0x12000000))
+                  : tokens.colors.separator,
+              width: 0.5,
+            ),
         boxShadow: [
           BoxShadow(
-            color: isDark ? const Color(0x33000000) : const Color(0x0F000000),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
+            color: isTabBar
+                ? (isDark ? const Color(0x2E000000) : const Color(0x0A000000))
+                : (isDark ? const Color(0x33000000) : const Color(0x0F000000)),
+            blurRadius: isTabBar ? 20 : 16,
+            offset: isTabBar ? const Offset(0, 6) : const Offset(0, 4),
+            spreadRadius: isTabBar ? -2 : 0,
           ),
         ],
       ),
@@ -74,13 +84,13 @@ class KeGlassSurface extends StatelessWidget {
         );
       case KeGlassRole.tabBar:
         return KeveraLiquidGlassSpec(
-          blurSigma: 14,
+          blurSigma: 16,
           radius: radii.navigation,
-          refractionHeight: 14,
-          refractionAmount: 10,
+          refractionHeight: 8,
+          refractionAmount: 4,
           tint: colors.glassFill,
-          highlightAlpha: defaultHighlightAlpha,
-          saturation: 1.15,
+          highlightAlpha: defaultHighlightAlpha * 0.6,
+          saturation: 1.08,
         );
       case KeGlassRole.composer:
         return KeveraLiquidGlassSpec(
