@@ -205,6 +205,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
       };
 
       final secureStore = widget.credentialStore ?? ProviderCredentialStore();
+      String? nextApiKey;
 
       if (_useCustomPreset) {
         final profile = _profiles
@@ -214,8 +215,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
           throw Exception('请先选择一个供应商模型');
         }
         final apiKey = await secureStore.readApiKey(profile.id) ?? '';
-        await secureStore.saveMomentsApiKey(apiKey);
-        widget.repository.setMomentsPresetApiKey(apiKey);
+        nextApiKey = apiKey;
 
         final kindStr = profile.kind == ProviderKindView.openAiCompatible
             ? 'openai_compatible'
@@ -232,8 +232,6 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
           'allow_insecure_http': profile.allowInsecureHttp,
         };
       } else {
-        await secureStore.saveMomentsApiKey('');
-        widget.repository.setMomentsPresetApiKey(null);
         patch['model_preset'] = null;
       }
 
@@ -257,7 +255,22 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
         patch['image_tool'] = null;
       }
 
-      await widget.repository.updateSettings(jsonEncode(patch));
+      final previousApiKey = await secureStore.getMomentsApiKey();
+      var credentialUpdated = false;
+      try {
+        await secureStore.saveMomentsApiKey(nextApiKey ?? '');
+        credentialUpdated = true;
+        await widget.repository.updateSettings(jsonEncode(patch));
+      } catch (error) {
+        if (credentialUpdated) {
+          try {
+            await secureStore.saveMomentsApiKey(previousApiKey ?? '');
+          } on Object catch (rollbackError) {
+            throw Exception('设置保存失败，且无法恢复原凭据: $error; $rollbackError');
+          }
+        }
+        rethrow;
+      }
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('设置已保存')));

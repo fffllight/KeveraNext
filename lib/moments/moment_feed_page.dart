@@ -69,7 +69,6 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
   void dispose() {
     _revisionSub?.cancel();
     _jobsPollTimer?.cancel();
-    _repository.clearForegroundPresentation();
     _repository.dispose();
     _commentController.dispose();
     _commentFocusNode.dispose();

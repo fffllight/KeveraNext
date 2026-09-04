@@ -1067,7 +1067,7 @@ fn test_cancel_retry_and_pruning() {
 }
 
 #[test]
-fn test_runner_starts_from_std_thread_without_ambient_tokio_runtime() {
+fn test_runner_waits_for_explicit_start_without_ambient_tokio_runtime() {
     let handle = std::thread::spawn(|| {
         assert!(tokio::runtime::Handle::try_current().is_err());
         let temp = tempfile::tempdir().unwrap();
@@ -1079,6 +1079,18 @@ fn test_runner_starts_from_std_thread_without_ambient_tokio_runtime() {
             .create_character("Alice".to_owned(), "system".to_owned())
             .unwrap();
         let job_id = core.create_moment_post_job(character.id, vec![]).unwrap();
+
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let queued = core
+            .list_moment_jobs()
+            .unwrap()
+            .into_iter()
+            .find(|job| job.id == job_id)
+            .unwrap();
+        assert_eq!(queued.state, "queued");
+
+        core.start_moment_runner();
+        core.start_moment_runner();
 
         let mut completed = false;
         for _ in 0..100 {

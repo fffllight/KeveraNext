@@ -152,10 +152,10 @@ class GenerationForegroundService : Service() {
             activeGenerationId: String?,
             payload: GenerationPresentationPayload
         ): Boolean {
-            return if (activeGenerationId != null) {
+            return if (payload.terminal) {
                 payload.generationId == activeGenerationId
             } else {
-                !payload.terminal
+                true
             }
         }
 

@@ -334,6 +334,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String characterId,
   });
 
+  Future<void> startMomentRunner();
+
   Future<ProviderTestResult> testProviderProfile({
     required ProviderProfileInput input,
     String? apiKey,

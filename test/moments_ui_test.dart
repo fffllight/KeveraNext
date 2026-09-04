@@ -52,6 +52,7 @@ class _FakeMomentsCore implements KeveraCore {
   List<ProviderProfileView> providerProfiles = [];
   String? lastUpdatePatchJson;
   String? presetApiKey;
+  Object? updateSettingsError;
 
   @override
   Future<void> setMomentsPresetApiKey({String? apiKey}) async {
@@ -83,6 +84,8 @@ class _FakeMomentsCore implements KeveraCore {
     required String patchJson,
   }) async {
     lastUpdatePatchJson = patchJson;
+    final error = updateSettingsError;
+    if (error != null) throw error;
     return settings;
   }
 
@@ -410,5 +413,108 @@ void main() {
         expect(find.text('前往供应商管理'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'invalid image arguments do not replace the saved Moments key',
+      (tester) async {
+        fakeCore.settings = const MomentSettingsView(
+          imageTool: ImageToolPresetView(
+            serverId: 'server-1',
+            toolName: 'generate_image',
+            argumentsJson: '{"prompt":"{{prompt}}"}',
+          ),
+          postPrompt: 'post prompt',
+          commentPrompt: 'comment prompt',
+          replyPrompt: 'reply prompt',
+          outreachPrompt: 'outreach prompt',
+          autoReply: true,
+          staggerEnabled: false,
+          pullToPost: false,
+          banterLevel: 'normal',
+          concurrency: 2,
+          userDisplayName: '我',
+        );
+        await credentialStore.saveMomentsApiKey('existing-key');
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: MomentSettingsPage(
+              repository: repository,
+              credentialStore: credentialStore,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final argumentsField = find.byWidgetPredicate(
+          (widget) =>
+              widget is TextField &&
+              widget.decoration?.labelText == '工具参数 JSON',
+        );
+        await tester.ensureVisible(argumentsField);
+        await tester.enterText(argumentsField, '{');
+        await tester.tap(find.text('保存'));
+        await tester.pumpAndSettle();
+
+        expect(fakeCore.lastUpdatePatchJson, isNull);
+        expect(await credentialStore.getMomentsApiKey(), 'existing-key');
+        expect(find.textContaining('保存设置失败'), findsOneWidget);
+      },
+    );
+
+    testWidgets('failed settings commit restores the previous Moments key', (
+      tester,
+    ) async {
+      fakeCore.providerProfiles = [
+        const ProviderProfileView(
+          id: 'prof-1',
+          displayName: 'Provider',
+          kind: ProviderKindView.openAiCompatible,
+          baseUrl: 'https://example.com/v1',
+          model: 'model',
+          allowInsecureHttp: false,
+          contextWindowTokens: null,
+          responseReserveTokens: null,
+          isActive: true,
+          position: 0,
+          createdAtMs: 1000,
+          updatedAtMs: 1000,
+          reasoningEffort: null,
+          useResponsesApi: false,
+        ),
+      ];
+      fakeCore.updateSettingsError = Exception('commit failed');
+      await credentialStore.writeApiKey('prof-1', 'new-key');
+      await credentialStore.saveMomentsApiKey('existing-key');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: MomentSettingsPage(
+            repository: repository,
+            credentialStore: credentialStore,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final customPresetSwitch = find.descendant(
+        of: find.ancestor(
+          of: find.text('使用独立模型配置'),
+          matching: find.byType(KeListRow),
+        ),
+        matching: find.byType(KeSwitch),
+      );
+      await tester.drag(find.byType(ListView), const Offset(0, -250));
+      await tester.pumpAndSettle();
+      await tester.tap(customPresetSwitch);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      expect(await credentialStore.getMomentsApiKey(), 'existing-key');
+      expect(find.textContaining('保存设置失败'), findsOneWidget);
+    });
   });
 }

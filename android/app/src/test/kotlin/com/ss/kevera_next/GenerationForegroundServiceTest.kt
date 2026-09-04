@@ -39,11 +39,11 @@ class GenerationForegroundServiceTest {
     }
 
     @Test
-    fun testActiveB_ignoresLateNonTerminalA() {
+    fun testActiveB_acceptsCoordinatorSwitchToNonTerminalA() {
         val activeGenerationId = "gen-B"
         val payloadA = createPayload("gen-A", terminal = false)
-        assertFalse(
-            "Active generation B must ignore late non-terminal payload A",
+        assertTrue(
+            "The coordinator must be able to switch the foreground lane",
             GenerationForegroundService.shouldAcceptPayload(activeGenerationId, payloadA)
         )
     }

@@ -956,6 +956,7 @@ pub struct MomentRunner {
     cancellations: Arc<Mutex<HashMap<String, CancellationToken>>>,
     step_aborts: Arc<Mutex<HashMap<(String, String), AbortHandle>>>,
     loop_abort: Mutex<Option<AbortHandle>>,
+    started: AtomicBool,
     shutdown: AtomicBool,
 }
 
@@ -968,6 +969,7 @@ impl MomentRunner {
             cancellations: Arc::new(Mutex::new(HashMap::new())),
             step_aborts: Arc::new(Mutex::new(HashMap::new())),
             loop_abort: Mutex::new(None),
+            started: AtomicBool::new(false),
             shutdown: AtomicBool::new(false),
         }
     }
@@ -991,6 +993,13 @@ impl MomentRunner {
     }
 
     pub fn start(self: &Arc<Self>) {
+        if self
+            .started
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return;
+        }
         let this = Arc::clone(self);
         let task = self.core.async_handle().spawn(async move {
             this.run_loop().await;

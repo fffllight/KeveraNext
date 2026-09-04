@@ -649,11 +649,14 @@ impl KeveraCore {
             enable_debug_tools,
         )?);
         let moment_runner = Arc::new(MomentRunner::new(Arc::clone(&inner)));
-        moment_runner.start();
         Ok(Self {
             inner,
             moment_runner,
         })
+    }
+
+    pub fn start_moment_runner(&self) {
+        self.moment_runner.start();
     }
 
     pub fn create_conversation(&self, title: String) -> Result<ConversationView, CoreError> {
@@ -1902,7 +1905,19 @@ impl KeveraCore {
             revision: initial_rev,
         });
         self.inner.async_handle().spawn(async move {
-            while let Ok(event) = rx.recv().await {
+            let mut last_revision = initial_rev;
+            loop {
+                let event = match rx.recv().await {
+                    Ok(event) => event,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => MomentWatchEvent {
+                        revision: crate::moments::storage::current_revision(),
+                    },
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                };
+                if event.revision <= last_revision {
+                    continue;
+                }
+                last_revision = event.revision;
                 if sink.add(event).is_err() {
                     break;
                 }
@@ -2185,6 +2200,7 @@ impl KeveraCore {
     ) -> Result<MomentSettingsView, CoreError> {
         let conn = self.inner.storage.lock()?;
         let mut settings = crate::moments::storage::load_settings(&conn)?;
+        let mut next_preset_api_key = None;
 
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&patch_json) {
             if let Some(name) = val.get("user_display_name").and_then(|v| v.as_str()) {
@@ -2224,14 +2240,12 @@ impl KeveraCore {
             if let Some(preset_val) = val.get("model_preset") {
                 if preset_val.is_null() {
                     settings.model_preset = None;
-                    self.inner.set_moments_preset_api_key(None);
+                    next_preset_api_key = Some(None);
                 } else if let Ok(preset) =
                     serde_json::from_value::<ProviderPreset>(preset_val.clone())
                 {
-                    if !preset.api_key.is_empty() {
-                        self.inner
-                            .set_moments_preset_api_key(Some(preset.api_key.clone()));
-                    }
+                    next_preset_api_key =
+                        Some((!preset.api_key.trim().is_empty()).then(|| preset.api_key.clone()));
                     settings.model_preset = Some(preset);
                 }
             }
@@ -2251,6 +2265,10 @@ impl KeveraCore {
         }
 
         crate::moments::storage::save_settings(&conn, &settings)?;
+        drop(conn);
+        if let Some(api_key) = next_preset_api_key {
+            self.inner.set_moments_preset_api_key(api_key);
+        }
         Ok(settings.into())
     }
 
