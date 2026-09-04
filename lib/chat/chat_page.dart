@@ -1108,30 +1108,38 @@ class _ChatPageState extends State<ChatPage> {
           Column(
             children: [
               Expanded(
-                child: ChatTimeline(
-                  scrollController: _scrollController,
-                  messages: _messages,
-                  loading: _loading,
-                  generating: _generating,
-                  liveAssistantId: _assistantMessageId,
-                  liveReasoning: _liveReasoning,
-                  liveText: _liveText,
-                  liveToolName: _liveToolName,
-                  liveToolState: _liveToolState,
-                  liveError: _liveError,
-                  highlightedMessageId: _highlightedMessageId,
-                  core: widget.core,
-                  characterName: _characterName,
-                  characterAssetId: _characterAssetId,
-                  tokenUsageText: _tokenUsageText(),
-                  onQuote: _quoteMessage,
-                  onEdit: _startEditing,
-                  onRegenerate: _regenerateAssistant,
-                  onRetry: _retryGeneration,
-                  onDelete: _deleteMessageAndSubsequent,
-                  onContinue: _continueGeneration,
-                  variantInfoByMessage: _swipeInfo,
-                  onSelectVariant: _selectVariant,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () {
+                    if (_composerFocus.hasFocus) {
+                      _composerFocus.unfocus();
+                    }
+                  },
+                  child: ChatTimeline(
+                    scrollController: _scrollController,
+                    messages: _messages,
+                    loading: _loading,
+                    generating: _generating,
+                    liveAssistantId: _assistantMessageId,
+                    liveReasoning: _liveReasoning,
+                    liveText: _liveText,
+                    liveToolName: _liveToolName,
+                    liveToolState: _liveToolState,
+                    liveError: _liveError,
+                    highlightedMessageId: _highlightedMessageId,
+                    core: widget.core,
+                    characterName: _characterName,
+                    characterAssetId: _characterAssetId,
+                    tokenUsageText: _tokenUsageText(),
+                    onQuote: _quoteMessage,
+                    onEdit: _startEditing,
+                    onRegenerate: _regenerateAssistant,
+                    onRetry: _retryGeneration,
+                    onDelete: _deleteMessageAndSubsequent,
+                    onContinue: _continueGeneration,
+                    variantInfoByMessage: _swipeInfo,
+                    onSelectVariant: _selectVariant,
+                  ),
                 ),
               ),
               ChatComposer(

@@ -326,36 +326,68 @@ class MessageBubble extends StatelessWidget {
           ),
         ),
       if (!isUser &&
-          variantInfo != null &&
-          variantInfo!.count > 1 &&
-          onSelectVariant != null)
+          ((variantInfo != null &&
+                  variantInfo!.count > 1 &&
+                  onSelectVariant != null) ||
+              (isLastAssistantMessage &&
+                  message.status == MessageStatusView.complete &&
+                  onContinue != null)))
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              IconButton(
-                tooltip: 'Previous variant',
-                visualDensity: VisualDensity.compact,
-                onPressed: (actionsEnabled && variantInfo!.previous != null)
-                    ? () => onSelectVariant!(variantInfo!.previous!)
-                    : null,
-                icon: const Icon(Icons.chevron_left, size: 18),
-              ),
-              Text(
-                '${variantInfo!.index + 1}/${variantInfo!.count}',
-                style: tokens.typography.caption.copyWith(
-                  color: colors.textSecondary,
+              if (variantInfo != null &&
+                  variantInfo!.count > 1 &&
+                  onSelectVariant != null) ...[
+                IconButton(
+                  tooltip: 'Previous variant',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: (actionsEnabled && variantInfo!.previous != null)
+                      ? () => onSelectVariant!(variantInfo!.previous!)
+                      : null,
+                  icon: const Icon(Icons.chevron_left, size: 18),
                 ),
-              ),
-              IconButton(
-                tooltip: 'Next variant',
-                visualDensity: VisualDensity.compact,
-                onPressed: (actionsEnabled && variantInfo!.next != null)
-                    ? () => onSelectVariant!(variantInfo!.next!)
-                    : null,
-                icon: const Icon(Icons.chevron_right, size: 18),
-              ),
+                Text(
+                  '${variantInfo!.index + 1}/${variantInfo!.count}',
+                  style: tokens.typography.caption.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Next variant',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: (actionsEnabled && variantInfo!.next != null)
+                      ? () => onSelectVariant!(variantInfo!.next!)
+                      : null,
+                  icon: const Icon(Icons.chevron_right, size: 18),
+                ),
+              ],
+              if (variantInfo != null &&
+                  variantInfo!.count > 1 &&
+                  isLastAssistantMessage &&
+                  message.status == MessageStatusView.complete &&
+                  onContinue != null)
+                const SizedBox(width: 8),
+              if (isLastAssistantMessage &&
+                  message.status == MessageStatusView.complete &&
+                  onContinue != null)
+                FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  onPressed: actionsEnabled ? onContinue : null,
+                  icon: const Icon(Icons.more_time_outlined, size: 14),
+                  label: const Text('Continue'),
+                ),
             ],
           ),
         ),
