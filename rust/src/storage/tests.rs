@@ -13,6 +13,51 @@ use crate::{
 };
 
 #[test]
+#[ignore = "manual release-mode performance measurement"]
+fn benchmark_load_messages() {
+    use std::{hint::black_box, time::Instant};
+
+    for count in [100, 1_000, 10_000] {
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let conversation_id = storage.create_conversation("Benchmark").unwrap().id;
+        {
+            let mut connection = storage.lock().unwrap();
+            let transaction = connection.transaction().unwrap();
+            let parts = [MessagePart::Text {
+                text: "对话 benchmark text. ".repeat(50),
+            }];
+            for position in 0..count {
+                let id = format!("message-{position}");
+                transaction.execute(
+                    "INSERT INTO messages(id, conversation_id, role, status, position, created_at_ms)
+                     VALUES (?1, ?2, 'user', 'complete', ?3, 0)",
+                    params![id, conversation_id, position],
+                ).unwrap();
+                message::insert_parts(&transaction, &id, &parts).unwrap();
+            }
+            transaction.commit().unwrap();
+        }
+        assert_eq!(
+            storage.load_messages(&conversation_id).unwrap().len(),
+            count as usize
+        );
+        let mut samples = Vec::new();
+        for _ in 0..21 {
+            let start = Instant::now();
+            let messages = storage.load_messages(black_box(&conversation_id)).unwrap();
+            samples.push(start.elapsed());
+            black_box(messages);
+        }
+        samples.sort();
+        eprintln!(
+            "load_messages count={count} median={:?} p95={:?}",
+            samples[10], samples[19]
+        );
+    }
+}
+
+#[test]
 fn messages_survive_reopen_and_keep_order() {
     let directory = tempfile::tempdir().unwrap();
     let conversation_id;
@@ -46,6 +91,53 @@ fn messages_survive_reopen_and_keep_order() {
             text: "world".to_owned()
         }]
     );
+}
+
+#[test]
+fn transcript_load_preserves_empty_messages_and_part_order_and_rejects_corruption() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation = storage.create_conversation("Transcript").unwrap();
+    let started = storage
+        .start_generation(&conversation.id, "hello", &[], "mock")
+        .unwrap();
+    let parts = vec![
+        MessagePart::NativeReasoning {
+            text: "reasoning".into(),
+        },
+        MessagePart::Text {
+            text: "answer".into(),
+        },
+    ];
+    {
+        let connection = storage.lock().unwrap();
+        // Insert in reverse physical order: logical order comes from part_index.
+        for index in [1, 0] {
+            connection.execute(
+                "INSERT INTO message_parts(message_id, part_index, part_json) VALUES (?1, ?2, ?3)",
+                params![started.assistant_message_id, index as i64, serde_json::to_string(&parts[index]).unwrap()],
+            ).unwrap();
+        }
+        connection
+            .execute(
+                "DELETE FROM message_parts WHERE message_id = ?1",
+                [&started.user_message_id],
+            )
+            .unwrap();
+    }
+    let messages = storage.load_messages(&conversation.id).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert!(messages[0].parts.is_empty());
+    assert_eq!(messages[0].id, started.user_message_id.unwrap());
+    assert_eq!(messages[1].id, started.assistant_message_id);
+    assert_eq!(messages[1].parts, parts);
+    assert!(storage.load_messages("missing").unwrap().is_empty());
+
+    storage.lock().unwrap().execute(
+        "UPDATE message_parts SET part_json = 'invalid json' WHERE message_id = ?1 AND part_index = 1",
+        [&started.assistant_message_id],
+    ).unwrap();
+    assert!(storage.load_messages(&conversation.id).is_err());
 }
 
 #[test]

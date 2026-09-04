@@ -22,6 +22,8 @@ impl SseDecoder {
                 "SSE input chunk exceeded the size limit",
             ));
         }
+        // The trailing buffer was already checked for line endings by the previous push.
+        let previously_scanned = self.buffer.len();
         self.buffer.extend_from_slice(bytes);
         let mut events = Vec::new();
         let mut consumed = 0;
@@ -33,13 +35,14 @@ impl SseDecoder {
                     continue;
                 }
             }
-            let Some(relative_newline) = self.buffer[consumed..]
+            let scan_start = consumed.max(previously_scanned);
+            let Some(relative_newline) = self.buffer[scan_start..]
                 .iter()
                 .position(|byte| matches!(byte, b'\r' | b'\n'))
             else {
                 break;
             };
-            let newline = consumed + relative_newline;
+            let newline = scan_start + relative_newline;
             let line = self.buffer[consumed..newline].to_vec();
             self.skip_lf = self.buffer[newline] == b'\r';
             consumed = newline + 1;
@@ -133,6 +136,32 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "manual release-mode performance measurement"]
+    fn benchmark_fragmented_sse_line() {
+        use std::{hint::black_box, time::Instant};
+
+        for size in [4_096, 65_536, 524_288] {
+            let input = format!("data: {}\n\n", "x".repeat(size));
+            let mut samples = Vec::new();
+            for _ in 0..21 {
+                let mut decoder = SseDecoder::default();
+                let start = Instant::now();
+                let mut events = Vec::new();
+                for chunk in black_box(input.as_bytes()).chunks(64) {
+                    events.extend(decoder.push(chunk).unwrap());
+                }
+                samples.push(start.elapsed());
+                assert_eq!(events, ["x".repeat(size)]);
+            }
+            samples.sort();
+            eprintln!(
+                "fragmented_sse bytes={size} chunk=64 median={:?} p95={:?}",
+                samples[10], samples[19]
+            );
+        }
+    }
+
+    #[test]
     fn frames_cr_and_split_crlf_without_delaying_dispatch() {
         let mut decoder = SseDecoder::default();
         assert_eq!(decoder.push(b"data: first\r\r").unwrap(), ["first"]);
@@ -141,6 +170,25 @@ mod tests {
         assert_eq!(decoder.push(b"\n\r").unwrap(), ["second\nthird"]);
         assert!(decoder.push(b"\n").unwrap().is_empty());
         assert!(decoder.finish().unwrap().is_empty());
+    }
+
+    #[test]
+    fn fragmented_long_lines_preserve_events_and_unterminated_tail() {
+        let long = "你好🙂".repeat(100);
+        let input = format!("data: {long}\r\ndata: second\r\n\r\ndata: third\n\ndata: tail");
+        for chunk_size in [1, 7, 64, 1024, input.len()] {
+            let mut decoder = SseDecoder::default();
+            let mut events = Vec::new();
+            for chunk in input.as_bytes().chunks(chunk_size) {
+                events.extend(decoder.push(chunk).unwrap());
+                assert!(decoder.push(&[]).unwrap().is_empty());
+            }
+            events.extend(decoder.finish().unwrap());
+            assert_eq!(
+                events,
+                [format!("{long}\nsecond"), "third".into(), "tail".into()]
+            );
+        }
     }
 
     #[test]

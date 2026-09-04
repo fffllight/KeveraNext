@@ -12,37 +12,49 @@ impl Storage {
     pub fn load_messages(&self, conversation_id: &str) -> Result<Vec<Message>, CoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(
-            "SELECT id, generation_id, role, status, created_at_ms
-             FROM messages
-             WHERE conversation_id = ?1
-               AND (variant_group_id IS NULL OR variant_active = 1)
-             ORDER BY position ASC",
+            "SELECT m.id, m.generation_id, m.role, m.status, m.created_at_ms, p.part_json
+             FROM messages m
+             LEFT JOIN message_parts p ON p.message_id = m.id
+             WHERE m.conversation_id = ?1
+               AND (m.variant_group_id IS NULL OR m.variant_active = 1)
+             ORDER BY m.position ASC, p.part_index ASC",
         )?;
-        let rows = statement.query_map([conversation_id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, i64>(4)?,
-            ))
-        })?;
-        let records = rows.collect::<Result<Vec<_>, _>>()?;
-        let mut messages = Vec::with_capacity(records.len());
-        for (id, generation_id, role, status, created_at_ms) in records {
-            let role = MessageRole::parse(&role)
-                .ok_or_else(|| CoreError::storage(format!("unknown message role for {id}")))?;
-            let status = MessageStatus::parse(&status)
-                .ok_or_else(|| CoreError::storage(format!("unknown message status for {id}")))?;
-            messages.push(Message {
-                parts: load_parts(&connection, &id)?,
-                id,
-                conversation_id: conversation_id.to_owned(),
-                generation_id,
-                role,
-                status,
-                created_at_ms,
-            });
+        let mut rows = statement.query([conversation_id])?;
+        let mut messages: Vec<Message> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+            if messages.last().is_none_or(|message| message.id != id) {
+                let role =
+                    MessageRole::parse(row.get_ref(2)?.as_str().map_err(rusqlite::Error::from)?)
+                        .ok_or_else(|| {
+                            CoreError::storage(format!("unknown message role for {id}"))
+                        })?;
+                let status =
+                    MessageStatus::parse(row.get_ref(3)?.as_str().map_err(rusqlite::Error::from)?)
+                        .ok_or_else(|| {
+                            CoreError::storage(format!("unknown message status for {id}"))
+                        })?;
+                messages.push(Message {
+                    parts: Vec::new(),
+                    id: id.to_owned(),
+                    conversation_id: conversation_id.to_owned(),
+                    generation_id: row.get(1)?,
+                    role,
+                    status,
+                    created_at_ms: row.get(4)?,
+                });
+            }
+            if let Some(json) = row
+                .get_ref(5)?
+                .as_str_or_null()
+                .map_err(rusqlite::Error::from)?
+            {
+                let part = serde_json::from_str(json)
+                    .map_err(|error| CoreError::storage(error.to_string()))?;
+                if let Some(message) = messages.last_mut() {
+                    message.parts.push(part);
+                }
+            }
         }
         Ok(messages)
     }
