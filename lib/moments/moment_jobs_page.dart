@@ -317,9 +317,8 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                                     label: '取消任务',
                                     role: KeButtonRole.secondary,
                                     onPressed: () async {
-                                      await widget.repository.core.cancelMomentJob(
-                                        jobId: job.id,
-                                      );
+                                      await widget.repository.core
+                                          .cancelMomentJob(jobId: job.id);
                                       _loadJobs(silent: true);
                                     },
                                   ),
@@ -328,9 +327,8 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                                     label: '重试失败步骤',
                                     role: KeButtonRole.primary,
                                     onPressed: () async {
-                                      await widget.repository.core.retryMomentJob(
-                                        jobId: job.id,
-                                      );
+                                      await widget.repository.core
+                                          .retryMomentJob(jobId: job.id);
                                       _loadJobs(silent: true);
                                     },
                                   ),

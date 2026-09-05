@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/moments/moment_feed_page.dart';
@@ -15,6 +18,10 @@ import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class _FakeMomentsCore implements KeveraCore {
   final List<MomentPostView> feed = [];
+  final Map<String, AssetView> assets = {};
+
+  @override
+  Future<AssetView?> getAsset({required String id}) async => assets[id];
   Object? feedError;
   Future<List<MomentJobView>> Function()? onListJobs;
   final List<MomentJobView> jobs = [];
@@ -222,6 +229,7 @@ void main() {
           author: const MomentAuthorView.character(id: 'c1', name: 'Alice'),
           createdAtMs: DateTime.now().millisecondsSinceEpoch - 60000,
           body: 'Hello from wonderland!',
+          imagePrompt: 'Internal illustration prompt: woodland in watercolor',
           promptVersion: 'moment-v1',
           images: const [],
           likes: const [MomentAuthorView.user(name: '我')],
@@ -252,6 +260,7 @@ void main() {
 
       expect(find.text('Alice'), findsWidgets);
       expect(find.text('Hello from wonderland!'), findsOneWidget);
+      expect(find.textContaining('Internal illustration prompt'), findsNothing);
       expect(
         find.byWidgetPredicate(
           (w) =>
@@ -262,6 +271,97 @@ void main() {
       );
       expect(find.text('我'), findsOneWidget); // like text
     });
+
+    testWidgets(
+      'feed images retain the full source in single and multi-image posts',
+      (tester) async {
+        final directory = Directory.systemTemp.createTempSync('moment-images-');
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final file = File('${directory.path}/landscape.png');
+        await tester.runAsync(() async {
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder);
+          canvas.drawRect(
+            const Rect.fromLTWH(0, 0, 80, 40),
+            Paint()..color = Colors.blue,
+          );
+          final picture = recorder.endRecording();
+          final image = await picture.toImage(80, 40);
+          final png = await image.toByteData(format: ui.ImageByteFormat.png);
+          file.writeAsBytesSync(png!.buffer.asUint8List());
+          image.dispose();
+          picture.dispose();
+        });
+        await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+        await tester.runAsync(
+          () => precacheImage(
+            FileImage(file),
+            tester.element(find.byType(MaterialApp)),
+          ),
+        );
+        fakeCore.assets['landscape'] = AssetView(
+          id: 'landscape',
+          mimeType: 'image/png',
+          byteSize: BigInt.from(file.lengthSync()),
+          width: 80,
+          height: 40,
+          displayPath: file.path,
+        );
+        const attachment = MomentImageView(
+          assetId: 'landscape',
+          mimeType: 'image/png',
+          width: 80,
+          height: 40,
+        );
+        for (final count in [1, 2]) {
+          fakeCore.feed
+            ..clear()
+            ..add(
+              MomentPostView(
+                id: 'with-images',
+                author: const MomentAuthorView.user(name: '我'),
+                createdAtMs: 0,
+                body: 'A complete landscape',
+                promptVersion: 'moment-v1',
+                images: List.filled(count, attachment),
+                likes: const [],
+                userLiked: false,
+                comments: const [],
+              ),
+            );
+          await tester.pumpWidget(
+            MaterialApp(
+              home: MomentFeedPage(
+                key: ValueKey(count),
+                core: fakeCore,
+                credentialStore: credentialStore,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final images = find.byType(RawImage);
+          expect(images, findsNWidgets(count));
+          for (final element in images.evaluate()) {
+            final rendered = element.renderObject! as RenderImage;
+            expect(rendered.image, isNotNull);
+            final sourceSize = Size(
+              rendered.image!.width.toDouble(),
+              rendered.image!.height.toDouble(),
+            );
+            expect(
+              applyBoxFit(rendered.fit!, sourceSize, rendered.size).source,
+              sourceSize,
+            );
+          }
+          await tester.tap(find.byType(Image).first);
+          await tester.pumpAndSettle();
+          expect(find.text('1/$count'), findsOneWidget);
+          expect(find.byType(InteractiveViewer), findsWidgets);
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+        }
+      },
+    );
 
     testWidgets('newer job refresh wins over a delayed initial load', (
       tester,

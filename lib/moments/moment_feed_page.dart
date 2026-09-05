@@ -581,7 +581,9 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                     _showInviteDialog(post.id);
                   } else if (val == 'banter') {
                     try {
-                      await _repository.core.startMomentBanter(momentId: post.id);
+                      await _repository.core.startMomentBanter(
+                        momentId: post.id,
+                      );
                       _checkActiveJobs();
                     } catch (e) {
                       if (mounted) {
@@ -636,39 +638,6 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
             _buildImageGrid(post.images),
           ],
 
-          // Image Prompt Badge if generated
-          if (post.imagePrompt != null) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: tokens.colors.surfaceElevated,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.image_outlined,
-                    size: 16,
-                    color: tokens.colors.textSecondary,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      post.imagePrompt!,
-                      style: tokens.typography.caption.copyWith(
-                        fontStyle: FontStyle.italic,
-                        color: tokens.colors.textSecondary,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
           const SizedBox(height: 10),
 
           // Action row (Like & Comment)
@@ -678,7 +647,9 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
               InkWell(
                 borderRadius: BorderRadius.circular(4),
                 onTap: () async {
-                  await _repository.core.toggleUserMomentLike(momentId: post.id);
+                  await _repository.core.toggleUserMomentLike(
+                    momentId: post.id,
+                  );
                   _loadFeed(silent: true);
                 },
                 child: Padding(
@@ -811,9 +782,10 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                                       onTap: () async {
                                         Navigator.of(ctx).pop();
                                         try {
-                                          await _repository.core.regenerateMomentReaction(
-                                            reactionId: comment.id,
-                                          );
+                                          await _repository.core
+                                              .regenerateMomentReaction(
+                                                reactionId: comment.id,
+                                              );
                                           _checkActiveJobs();
                                         } catch (e) {
                                           if (mounted) {
@@ -918,7 +890,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                     }
                     return Image.file(
                       File(asset.displayPath),
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
                       errorBuilder: (_, _, _) => const Center(
                         child: Icon(Icons.broken_image_outlined),
                       ),
