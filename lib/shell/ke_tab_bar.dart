@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -24,26 +25,25 @@ class KeTabItem {
 }
 
 abstract final class _KeTabBarGeometry {
-  static const double height = 54.0;
-  static const double minimizedHeight = 43.2;
+  // HyperOS clock reference: 1200 px wide at the existing 24 dp side inset.
+  static const double height = 56.0;
+  static const double minimizedHeight = 44.8;
   static const double horizontalInset = 24.0;
+  static const double contentInset = 8.0;
   static const double bottomGap = 6.0;
-  static const double minBottomPadding = 12.0;
+  static const double minBottomPadding = 24.0;
   static const double minTouchTargetHeight = 48.0;
 
-  static const double iconSize = 20.5;
+  static const double iconSize = 24.0;
   static const double minimizedIconSize = 17.0;
-  static const double labelFontSize = 10.5;
+  static const double labelFontSize = 11.0;
   static const double minimizedLabelFontSize = 9.5;
   static const double iconLabelGap = 2.5;
   static const double minimizedIconLabelGap = 1.5;
 
-  static const double lensWidth = 60.0;
-  static const double minimizedLensWidth = 48.0;
-  static const double lensHeight = 40.0;
-  static const double minimizedLensHeight = 32.0;
-  static const double lensPressedScale = 1.06;
-  static const double selectedContentPressedScale = 1.02;
+  static const double lensSlotOverlap = 10.0;
+  static const double lensHeight = 48.0;
+  static const double minimizedLensHeight = 38.4;
 }
 
 final SpringDescription _lensSpring = SpringDescription.withDampingRatio(
@@ -56,6 +56,12 @@ final SpringDescription _pressSpring = SpringDescription.withDampingRatio(
   mass: 1,
   stiffness: 1000,
   ratio: 1,
+);
+
+final SpringDescription _wobbleSpring = SpringDescription.withDampingRatio(
+  mass: 1,
+  stiffness: 700,
+  ratio: 0.3,
 );
 
 const Tolerance _lensTolerance = Tolerance(distance: 0.001, velocity: 0.01);
@@ -88,6 +94,7 @@ class KeTabBar extends StatefulWidget {
 class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
   late final AnimationController _lensController;
   late final AnimationController _pressController;
+  late final AnimationController _wobbleController;
 
   double _lensTargetIndex = 0;
   double _dragTargetIndex = 0;
@@ -110,6 +117,8 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
     )..addListener(_onAnimationTick);
     _pressController = AnimationController.unbounded(vsync: this)
       ..addListener(_onAnimationTick);
+    _wobbleController = AnimationController.unbounded(vsync: this)
+      ..addListener(_onAnimationTick);
   }
 
   @override
@@ -131,6 +140,7 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
   void dispose() {
     _lensController.dispose();
     _pressController.dispose();
+    _wobbleController.dispose();
     super.dispose();
   }
 
@@ -175,13 +185,17 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
 
   void _beginInteraction(Offset position) {
     _interactionEpoch++;
+    _wobbleController.value = 0;
     setState(() {
       _interactionPosition = position;
     });
     _animatePressTo(1);
   }
 
-  Future<void> _settleLensAndRelease(double targetIndex) async {
+  Future<void> _settleLensAndRelease(
+    double targetIndex, {
+    bool wobble = false,
+  }) async {
     final epoch = ++_interactionEpoch;
     try {
       await _startLensSpring(targetIndex).orCancel;
@@ -190,15 +204,22 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
     }
     if (mounted && !_isDragging && epoch == _interactionEpoch) {
       _animatePressTo(0);
+      if (wobble && !MediaQuery.disableAnimationsOf(context)) {
+        _wobbleController.animateWith(
+          SpringSimulation(_wobbleSpring, 0, 0, 40, tolerance: _lensTolerance),
+        );
+      }
     }
   }
 
+  double _tabWidthFor(double barWidth) =>
+      (barWidth - _KeTabBarGeometry.contentInset * 2) / widget.items.length;
+
   int _logicalIndexAt(double localX, double barWidth, TextDirection direction) {
-    final tabWidth = barWidth / widget.items.length;
-    final visualIndex = (localX / tabWidth).floor().clamp(
-      0,
-      widget.items.length - 1,
-    );
+    final tabWidth = _tabWidthFor(barWidth);
+    final visualIndex = ((localX - _KeTabBarGeometry.contentInset) / tabWidth)
+        .floor()
+        .clamp(0, widget.items.length - 1);
     return direction == TextDirection.rtl
         ? widget.items.length - 1 - visualIndex
         : visualIndex;
@@ -212,7 +233,8 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
     final visualIndex = direction == TextDirection.rtl
         ? widget.items.length - 1 - logicalIndex
         : logicalIndex;
-    return (visualIndex + 0.5) * (barWidth / widget.items.length);
+    return _KeTabBarGeometry.contentInset +
+        (visualIndex + 0.5) * _tabWidthFor(barWidth);
   }
 
   void _commitSelection(int targetIndex) {
@@ -237,7 +259,7 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
     }
     _commitSelection(index);
     _previewIndex = null;
-    _settleLensAndRelease(index.toDouble());
+    _settleLensAndRelease(index.toDouble(), wobble: true);
   }
 
   void _onTapUp(
@@ -280,7 +302,7 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
     double barWidth,
     TextDirection direction,
   ) {
-    final tabWidth = barWidth / widget.items.length;
+    final tabWidth = _tabWidthFor(barWidth);
     final directionSign = direction == TextDirection.rtl ? -1.0 : 1.0;
     _dragTargetIndex =
         (_dragTargetIndex +
@@ -335,9 +357,10 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
 
     final screenWidth = MediaQuery.sizeOf(context).width;
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-    final bottomPadding = bottomInset > 0
-        ? bottomInset + _KeTabBarGeometry.bottomGap
-        : _KeTabBarGeometry.minBottomPadding;
+    final bottomPadding = math.max(
+      bottomInset + _KeTabBarGeometry.bottomGap,
+      _KeTabBarGeometry.minBottomPadding,
+    );
 
     final expandedWidth = (screenWidth - _KeTabBarGeometry.horizontalInset * 2)
         .clamp(200.0, 600.0);
@@ -361,11 +384,8 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
         )!;
         final currentRadius = currentHeight / 2;
 
-        final lensWidth = ui.lerpDouble(
-          _KeTabBarGeometry.lensWidth,
-          _KeTabBarGeometry.minimizedLensWidth,
-          minimizeProgress,
-        )!;
+        final tabWidth = _tabWidthFor(currentWidth);
+        final lensWidth = tabWidth + _KeTabBarGeometry.lensSlotOverlap;
         final lensHeight = ui.lerpDouble(
           _KeTabBarGeometry.lensHeight,
           _KeTabBarGeometry.minimizedLensHeight,
@@ -387,11 +407,11 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
           minimizeProgress,
         )!;
 
-        final tabWidth = currentWidth / widget.items.length;
         final visualLensIndex = textDirection == TextDirection.rtl
             ? widget.items.length - 1 - _lensIndex
             : _lensIndex;
-        final lensCenterX = (visualLensIndex + 0.5) * tabWidth;
+        final lensCenterX =
+            _KeTabBarGeometry.contentInset + (visualLensIndex + 0.5) * tabWidth;
         final lensLeft = (lensCenterX - lensWidth / 2).clamp(
           0.0,
           currentWidth - lensWidth,
@@ -404,15 +424,11 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
 
         final normalizedVelocity =
             _lensController.velocity / math.max(1, widget.items.length - 1);
-        final velocityDeformation =
-            (normalizedVelocity.abs() / 10).clamp(0.0, 0.10) * _pressProgress;
-        final pressedScale = ui.lerpDouble(
-          1,
-          _KeTabBarGeometry.lensPressedScale,
-          _pressProgress,
-        )!;
-        final lensScaleX = pressedScale * (1 + velocityDeformation * 0.75);
-        final lensScaleY = pressedScale * (1 - velocityDeformation * 0.25);
+        final velocityDeformation = _isDragging
+            ? (normalizedVelocity.abs() / 10).clamp(0.0, 0.10) * _pressProgress
+            : 0.0;
+        final lensScaleX = 1 + velocityDeformation * 0.75;
+        final lensScaleY = 1 - velocityDeformation * 0.25;
 
         final panelTop = (touchHeight - currentHeight) / 2;
         final localInteractionY =
@@ -441,13 +457,6 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
             iconSize: iconSize,
             labelFontSize: labelFontSize,
             iconLabelGap: iconLabelGap,
-            itemScale: selectedReplica
-                ? ui.lerpDouble(
-                    1,
-                    _KeTabBarGeometry.selectedContentPressedScale,
-                    _pressProgress,
-                  )!
-                : 1,
             onTap: (index) =>
                 _handleItemTap(index, currentWidth, touchHeight, textDirection),
           );
@@ -461,6 +470,7 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
               onPointerDown: (event) => _beginInteraction(event.localPosition),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
+                dragStartBehavior: DragStartBehavior.down,
                 onTapUp: (details) =>
                     _onTapUp(details, currentWidth, touchHeight, textDirection),
                 onTapCancel: _onTapCancel,
@@ -504,11 +514,16 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
                               child: Transform(
                                 key: const ValueKey('ke-tab-selection-lens'),
                                 alignment: Alignment.center,
-                                transform: Matrix4.diagonal3Values(
-                                  lensScaleX,
-                                  lensScaleY,
-                                  1,
-                                ),
+                                transform:
+                                    Matrix4.diagonal3Values(
+                                      lensScaleX,
+                                      lensScaleY,
+                                      1,
+                                    )..setTranslationRaw(
+                                      _wobbleController.value,
+                                      0,
+                                      0,
+                                    ),
                                 child: _KeTabSelectionLens(
                                   width: lensWidth,
                                   height: lensHeight,
@@ -707,7 +722,6 @@ class _KeTabContentRow extends StatelessWidget {
     required this.iconSize,
     required this.labelFontSize,
     required this.iconLabelGap,
-    required this.itemScale,
     required this.onTap,
   });
 
@@ -718,32 +732,35 @@ class _KeTabContentRow extends StatelessWidget {
   final double iconSize;
   final double labelFontSize;
   final double iconLabelGap;
-  final double itemScale;
   final ValueChanged<int> onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (int i = 0; i < items.length; i++)
-          Expanded(
-            child: _KeTabItemWidget(
-              key: ValueKey(
-                selectedReplica ? 'ke-tab-wine-item-$i' : 'ke-tab-item-$i',
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: _KeTabBarGeometry.contentInset,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (int i = 0; i < items.length; i++)
+            Expanded(
+              child: _KeTabItemWidget(
+                key: ValueKey(
+                  selectedReplica ? 'ke-tab-wine-item-$i' : 'ke-tab-item-$i',
+                ),
+                item: items[i],
+                isSemanticallySelected: i == semanticSelectedIndex,
+                useSelectedIcon: selectedReplica && i == activeDisplayIndex,
+                selectedReplica: selectedReplica,
+                iconSize: iconSize,
+                labelFontSize: labelFontSize,
+                iconLabelGap: iconLabelGap,
+                onTap: () => onTap(i),
               ),
-              item: items[i],
-              isSemanticallySelected: i == semanticSelectedIndex,
-              useSelectedIcon: selectedReplica && i == activeDisplayIndex,
-              selectedReplica: selectedReplica,
-              iconSize: iconSize,
-              labelFontSize: labelFontSize,
-              iconLabelGap: iconLabelGap,
-              scale: itemScale,
-              onTap: () => onTap(i),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -758,7 +775,6 @@ class _KeTabItemWidget extends StatelessWidget {
     required this.iconSize,
     required this.labelFontSize,
     required this.iconLabelGap,
-    required this.scale,
     required this.onTap,
   });
 
@@ -769,7 +785,6 @@ class _KeTabItemWidget extends StatelessWidget {
   final double iconSize;
   final double labelFontSize;
   final double iconLabelGap;
-  final double scale;
   final VoidCallback onTap;
 
   @override
@@ -785,49 +800,46 @@ class _KeTabItemWidget extends StatelessWidget {
     final icon = useSelectedIcon ? item.selectedIcon ?? item.icon : item.icon;
 
     final content = Center(
-      child: Transform.scale(
-        scale: scale,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Icon(icon, size: iconSize, color: color),
-                if (!selectedReplica && item.badgeCount > 0)
-                  Positioned(
-                    top: -2,
-                    right: -6,
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: colors.danger,
-                        shape: BoxShape.circle,
-                      ),
-                      constraints: const BoxConstraints(
-                        minWidth: 8,
-                        minHeight: 8,
-                      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Icon(icon, size: iconSize, color: color),
+              if (!selectedReplica && item.badgeCount > 0)
+                Positioned(
+                  top: -2,
+                  right: -6,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: colors.danger,
+                      shape: BoxShape.circle,
+                    ),
+                    constraints: const BoxConstraints(
+                      minWidth: 8,
+                      minHeight: 8,
                     ),
                   ),
-              ],
+                ),
+            ],
+          ),
+          SizedBox(height: iconLabelGap),
+          Text(
+            item.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.keTokens.typography.caption.copyWith(
+              fontSize: labelFontSize,
+              height: 1.15,
+              fontWeight: useSelectedIcon ? FontWeight.w600 : FontWeight.w400,
+              color: color,
+              letterSpacing: -0.1,
             ),
-            SizedBox(height: iconLabelGap),
-            Text(
-              item.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.keTokens.typography.caption.copyWith(
-                fontSize: labelFontSize,
-                height: 1.15,
-                fontWeight: useSelectedIcon ? FontWeight.w600 : FontWeight.w400,
-                color: color,
-                letterSpacing: -0.1,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
 

@@ -62,6 +62,75 @@ void main() {
   Finder lensFilter() =>
       find.byKey(const ValueKey('ke-tab-selection-lens-filter'));
 
+  testWidgets('expanded geometry matches the HyperOS device reference', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 3;
+    tester.view.physicalSize = const Size(1200, 2608);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetViewPadding);
+
+    await tester.pumpWidget(
+      buildTestTabBar(currentIndex: 2, onSelected: (_) {}),
+    );
+    await tester.pumpAndSettle();
+
+    final bar = tester.getRect(neutralLayer());
+    final capsule = tester.getRect(lens());
+    // Screenshot bounds in physical pixels; allow for the antialiased edge.
+    expect(bar.left * 3, closeTo(72, 2));
+    expect(bar.top * 3, closeTo(2370, 2));
+    expect(bar.right * 3, closeTo(1128, 2));
+    expect(bar.bottom * 3, closeTo(2536, 2));
+    expect(capsule.left * 3, closeTo(584, 2));
+    expect(capsule.top * 3, closeTo(2380, 2));
+    expect(capsule.width * 3, closeTo(284, 2));
+    expect(capsule.height * 3, closeTo(146, 2));
+    expect(tester.getCenter(item(2)).dx * 3, closeTo(726, 1));
+
+    tester.view.viewPadding = const FakeViewPadding(bottom: 102);
+    await tester.pumpAndSettle();
+    expect(
+      2608 - tester.getRect(neutralLayer()).bottom * 3,
+      closeTo(102 + 18, 1),
+    );
+  });
+
+  testWidgets('tap keeps capsule size and settles with a small damped wobble', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildTestTabBar(currentIndex: 0, onSelected: (_) {}),
+    );
+    await tester.pumpAndSettle();
+
+    final gesture = await tester.startGesture(tester.getCenter(item(0)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 160));
+    final pressed = tester.widget<Transform>(lens()).transform;
+    expect(pressed.storage[0], 1);
+    expect(pressed.storage[5], 1);
+    await gesture.up();
+
+    final offsets = <double>[];
+    for (var frame = 0; frame < 60; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final transform = tester.widget<Transform>(lens()).transform;
+      expect(transform.storage[0], 1);
+      expect(transform.storage[5], 1);
+      offsets.add(transform.storage[12]);
+    }
+    expect(offsets.any((offset) => offset > 0.3), isTrue);
+    expect(offsets.any((offset) => offset < -0.1), isTrue);
+    expect(offsets.every((offset) => offset.abs() < 1.5), isTrue);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Transform>(lens()).transform.storage[12],
+      closeTo(0, 0.001),
+    );
+  });
+
   testWidgets('tap selection commits and the spring lens reaches its tab', (
     tester,
   ) async {
@@ -268,7 +337,7 @@ void main() {
     await tester.pumpAndSettle();
     final minimizedSize = tester.getSize(neutralLayer());
 
-    expect(minimizedSize.height, closeTo(43.2, 0.1));
+    expect(minimizedSize.height, closeTo(44.8, 0.1));
     expect(minimizedSize.width, closeTo(expandedSize.width * 0.80, 0.5));
 
     await tester.tap(item(1));
@@ -311,6 +380,10 @@ void main() {
       find.descendant(of: wineLayer(), matching: find.byIcon(Icons.explore)),
       findsOneWidget,
     );
+
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(lens()).dx, closeTo(initialLensX + 300, 0.1));
+    expect(selectedIndex, 0);
 
     await gesture.up();
     await tester.pumpAndSettle();

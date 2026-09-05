@@ -1,5 +1,13 @@
 # KeTabBar V4: AndroidLiquidGlass `LiquidBottomTabs` audit
 
+## 2026-09-05 HyperOS device-reference adjustment
+
+The later user-supplied 1200 × 2608 clock screenshots supersede the static geometry and press-scale decisions below. The resting outer capsule is approximately `(72, 2370)–(1128, 2536)` px; the selected stopwatch capsule is approximately `(584, 2380)–(868, 2526)` px. Matching the existing 24 dp horizontal inset implies a 3 px/dp reference scale; device density was not queried.
+
+`KeTabBar` now uses a 56 dp expanded height, at least 24 dp bottom clearance (or the runtime bottom inset plus 6 dp, whichever is larger), and 8 dp inner horizontal padding. The lens spans one slot plus 10 dp at 48 dp high: 94 × 48 dp on the inferred 400 dp viewport. Scroll minimization remains, with a 44.8 dp panel and 38.4 dp lens height. Icons/labels use 24/11 dp when expanded.
+
+Tap feedback preserves capsule/content scale and adds a roughly 1 dp damped horizontal wobble on settlement; drag retains spring following and velocity deformation and now includes movement from pointer down. Wobble timing follows the user's requested behavior, not motion reconstructed from static screenshots. Material, shader parameters, Paper/Wine colors and tint-through-lens composition remain unchanged. Geometry, tap motion, drag displacement, RTL, fallback and shell navigation pass focused widget checks; these checks do not establish physical-device animation or shader fidelity.
+
 ## Audit identity and scope
 
 This audit was completed before production implementation.
