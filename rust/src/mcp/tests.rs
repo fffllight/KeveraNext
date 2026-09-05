@@ -328,6 +328,85 @@ async fn auto_lifecycle_falls_back_to_legacy_initialize() {
 }
 
 #[tokio::test]
+async fn fastmcp_uncorrelated_error_falls_back_to_initialize() {
+    let cancellation = CancellationToken::new();
+    let delay_started = Arc::new(Notify::new());
+    let handler = TestMcpHandler {
+        legacy: true,
+        delay_started,
+    };
+    let config = StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(true)
+        .with_json_response(true)
+        .with_cancellation_token(cancellation.child_token());
+    let service: StreamableHttpService<TestMcpHandler, LocalSessionManager> =
+        StreamableHttpService::new(move || Ok(handler.clone()), Default::default(), config);
+
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+        middleware::{Next, from_fn},
+        response::{IntoResponse, Response},
+    };
+
+    async fn reject_discover(req: Request<Body>, next: Next) -> Response {
+        let (parts, body) = req.into_parts();
+        let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+        if String::from_utf8_lossy(&bytes).contains("server/discover") {
+            return (
+                StatusCode::BAD_REQUEST,
+                [("content-type", "application/json")],
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": "server-error",
+                    "error": {
+                        "code": -32600,
+                        "message": "Bad Request: Missing session ID"
+                    }
+                })
+                .to_string(),
+            )
+                .into_response();
+        }
+        let req = Request::from_parts(parts, Body::from(bytes));
+        next.run(req).await
+    }
+
+    let router = Router::new()
+        .nest_service("/mcp", service)
+        .layer(from_fn(reject_discover));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn({
+        let cancellation = cancellation.clone();
+        async move {
+            let _ = axum::serve(listener, router)
+                .with_graceful_shutdown(async move { cancellation.cancelled_owned().await })
+                .await;
+        }
+    });
+
+    let runtime = ToolRuntime::empty();
+    let client = McpManager::new();
+    let url = format!("http://{address}/mcp");
+    client
+        .apply_config_change("server", Some(&server_row(&url)), &runtime)
+        .await;
+    let temp = tempfile::tempdir().unwrap();
+    let store = crate::asset::AssetStore::new(temp.path()).unwrap();
+
+    let status = client
+        .connect_server("server", &runtime, &store)
+        .await
+        .unwrap();
+    assert_eq!(status.protocol_version.as_deref(), Some("2025-11-25"));
+    assert_eq!(status.tool_count, 5);
+
+    cancellation.cancel();
+    let _ = task.await;
+}
+
+#[tokio::test]
 async fn collision_rejects_the_entire_remote_snapshot() {
     let server = spawn_server(false).await;
     let runtime = ToolRuntime::with_echo();

@@ -398,9 +398,9 @@ async fn establish_connection(
     asset_store: &crate::asset::AssetStore,
 ) -> Result<(McpConnection, Vec<Arc<dyn Tool>>, String), ToolError> {
     let transport = StreamableHttpClientTransport::from_config(
-        StreamableHttpClientTransportConfig::with_uri(server_url),
+        StreamableHttpClientTransportConfig::with_uri(server_url.clone()),
     );
-    let service = ClientInfo::default()
+    let auto_result = ClientInfo::default()
         .serve_with_lifecycle(
             transport,
             ClientLifecycleMode::Auto {
@@ -408,13 +408,28 @@ async fn establish_connection(
                 legacy_version: Some(ProtocolVersion::V_2025_11_25),
             },
         )
-        .await
-        .map_err(|error| {
-            ToolError::execution(
-                "Could not connect to the MCP server.",
-                format!("rmcp lifecycle failed: {error}"),
-            )
-        })?;
+        .await;
+
+    let service = match auto_result {
+        Ok(service) => service,
+        Err(auto_error) => {
+            tracing::info!(
+                "MCP Auto lifecycle failed ({auto_error}), falling back to Initialize lifecycle"
+            );
+            let fallback_transport = StreamableHttpClientTransport::from_config(
+                StreamableHttpClientTransportConfig::with_uri(server_url),
+            );
+            ClientInfo::default()
+                .serve_with_lifecycle(fallback_transport, ClientLifecycleMode::Initialize)
+                .await
+                .map_err(|error| {
+                    ToolError::execution(
+                        "Could not connect to the MCP server.",
+                        format!("rmcp lifecycle failed: {error} (auto error: {auto_error})"),
+                    )
+                })?
+        }
+    };
     let protocol_version = service
         .peer_info()
         .map(|info| info.protocol_version.to_string())
