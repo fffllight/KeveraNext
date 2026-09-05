@@ -48,6 +48,7 @@ class SceneStateDiffSheet extends StatefulWidget {
 
 class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
   List<SceneStateChangeView>? _changes;
+  final Map<String, String> _characterNames = {};
   bool _loading = false;
   String? _errorMessage;
 
@@ -56,6 +57,7 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
     super.initState();
     if (widget.initialChanges != null) {
       _changes = widget.initialChanges;
+      _loadCharacterNames(widget.initialChanges!);
     } else {
       _loadChanges();
     }
@@ -76,6 +78,7 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
         _changes = changes;
         _loading = false;
       });
+      _loadCharacterNames(changes);
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {
@@ -85,6 +88,37 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
             : 'Failed to load scene state changes.';
       });
     }
+  }
+
+  Future<void> _loadCharacterNames(List<SceneStateChangeView> changes) async {
+    final ids = changes
+        .map((change) => change.path.split('.'))
+        .where((parts) => parts.length >= 3 && parts.first == 'characters')
+        .map((parts) => parts[1])
+        .toSet();
+    for (final id in ids) {
+      try {
+        final character = await widget.core.getCharacter(id: id);
+        if (!mounted) return;
+        if (character != null && character.name.trim().isNotEmpty) {
+          setState(() => _characterNames[id] = character.name);
+        }
+      } on Object {
+        // A missing character name must not hide the recorded changes.
+        if (!mounted) return;
+      }
+    }
+  }
+
+  String _changeTitle(SceneStateChangeView change) {
+    final parts = change.path.split('.');
+    if (parts.length < 3 || parts.first != 'characters') return change.label;
+    final field = parts.last
+        .split('_')
+        .where((word) => word.isNotEmpty)
+        .map((word) => '${word[0].toUpperCase()}${word.substring(1)}')
+        .join(' ');
+    return '${_characterNames[parts[1]] ?? 'Character'} · $field';
   }
 
   @override
@@ -258,26 +292,17 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      change.label,
-                      style: tokens.typography.bodyMedium.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: colors.textPrimary,
-                      ),
-                    ),
+              Tooltip(
+                message: '${_changeTitle(change)}\n${change.path}',
+                child: Text(
+                  _changeTitle(change),
+                  style: tokens.typography.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
                   ),
-                  Text(
-                    change.path,
-                    style: tokens.typography.caption.copyWith(
-                      color: colors.textTertiary,
-                      fontFamily: 'monospace',
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
               SizedBox(height: tokens.spacing.sm),
               Row(

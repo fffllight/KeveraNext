@@ -172,6 +172,57 @@ void main() {
   });
 
   group('SceneStateDiffSheet', () {
+    testWidgets('UUID changes stay compact on a narrow phone', (tester) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const characterId = '7dfda8d7-396b-4213-8b07-2b9ad47180ef';
+      const changes = [
+        SceneStateChangeView(
+          path: 'characters.$characterId.present',
+          label: '$characterId.present',
+          oldValue: 'false',
+          newValue: 'true',
+        ),
+        SceneStateChangeView(
+          path: 'characters.$characterId.affect.stress',
+          label: '$characterId.stress',
+          oldValue: '0',
+          newValue: '1',
+        ),
+      ];
+      await tester.pumpWidget(
+        wrapWithTheme(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(393, 852),
+              textScaler: TextScaler.linear(1.3),
+            ),
+            child: SceneStateDiffSheet(
+              core: FakeSceneStateCore(),
+              conversationId: 'conv-1',
+              messageId: 'msg-1',
+              initialChanges: changes,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Alice · Present'), findsOneWidget);
+      expect(find.text('Alice · Stress'), findsOneWidget);
+      expect(find.text(changes.first.path), findsNothing);
+      final firstValue = tester.getRect(find.text('true'));
+      final secondValue = tester.getRect(find.text('1'));
+      expect(secondValue.bottom - firstValue.top, lessThan(200));
+      expect(
+        find.text('View Current Scene State').hitTestable(),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('renders changes list', (tester) async {
       final fakeCore = FakeSceneStateCore(
         changes: const [
@@ -206,7 +257,7 @@ void main() {
       expect(find.text('Scene location'), findsOneWidget);
       expect(find.text('Courtyard'), findsOneWidget);
       expect(find.text('Library'), findsOneWidget);
-      expect(find.text('Affect: valence'), findsOneWidget);
+      expect(find.text('Alice · Valence'), findsOneWidget);
       expect(find.text('45'), findsOneWidget);
       expect(find.text('View Current Scene State'), findsOneWidget);
     });
