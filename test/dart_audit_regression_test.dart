@@ -253,6 +253,8 @@ class SlowLogs implements LoggingDataSource {
 class FailingProfilesCore implements KeveraCore {
   bool fail = true;
   @override
+  Future<List<ModelView>> listModels({String? providerId}) async => [];
+  @override
   Future<List<SupplierView>> listSuppliers() async {
     if (fail) throw StateError('load failed');
     return [];
@@ -318,11 +320,11 @@ void loadingAndRestoreRegressions() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Could not load provider profiles.'), findsOneWidget);
+    expect(find.text('操作失败，请重试。'), findsOneWidget);
     core.fail = false;
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
-    expect(find.text('No providers configured'), findsOneWidget);
+    expect(find.text('连接你的模型供应商'), findsOneWidget);
   });
   testWidgets('oversized card is rejected before crossing the bridge', (
     tester,

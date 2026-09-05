@@ -73,6 +73,19 @@ pub(crate) fn model(conn: &rusqlite::Connection, id: &str) -> Result<ModelView, 
     })).optional()?.ok_or_else(|| CoreError::not_found("Model not found."))
 }
 
+fn persist_model(
+    conn: &rusqlite::Connection,
+    provider_id: &str,
+    id: &str,
+    input: &ModelInput,
+) -> Result<(), CoreError> {
+    conn.execute("INSERT INTO provider_models(id,provider_id,display_name,model,protocol,context_window_tokens,response_reserve_tokens,reasoning_effort,custom_body,vision,tools,reasoning,favorite,position,created_at_ms,updated_at_ms)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,(SELECT COALESCE(MAX(position),-1)+1 FROM provider_models WHERE provider_id=?2),?14,?14)
+            ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,model=excluded.model,protocol=excluded.protocol,context_window_tokens=excluded.context_window_tokens,response_reserve_tokens=excluded.response_reserve_tokens,reasoning_effort=excluded.reasoning_effort,custom_body=excluded.custom_body,vision=excluded.vision,tools=excluded.tools,reasoning=excluded.reasoning,favorite=excluded.favorite,updated_at_ms=excluded.updated_at_ms",
+            params![id,provider_id,input.display_name.trim(),input.model.trim(),input.protocol,input.context_window_tokens.map(|v|v as i64),input.response_reserve_tokens.map(|v|v as i64),input.reasoning_effort,input.custom_body,input.vision,input.tools,input.reasoning,input.favorite,now_ms()?])?;
+    Ok(())
+}
+
 pub(crate) fn validate_supplier(input: &SupplierInput) -> Result<(), CoreError> {
     if input.display_name.trim().is_empty() {
         return Err(CoreError::invalid_input("Provider name is required."));
@@ -387,10 +400,7 @@ impl KeveraCore {
             .lock()
             .map_err(|_| CoreError::internal("Prompt budget lock poisoned."))?;
         let tx = conn.unchecked_transaction()?;
-        tx.execute("INSERT INTO provider_models(id,provider_id,display_name,model,protocol,context_window_tokens,response_reserve_tokens,reasoning_effort,custom_body,vision,tools,reasoning,favorite,position,created_at_ms,updated_at_ms)
-            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,(SELECT COALESCE(MAX(position),-1)+1 FROM provider_models WHERE provider_id=?2),?14,?14)
-            ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,model=excluded.model,protocol=excluded.protocol,context_window_tokens=excluded.context_window_tokens,response_reserve_tokens=excluded.response_reserve_tokens,reasoning_effort=excluded.reasoning_effort,custom_body=excluded.custom_body,vision=excluded.vision,tools=excluded.tools,reasoning=excluded.reasoning,favorite=excluded.favorite,updated_at_ms=excluded.updated_at_ms",
-            params![id,provider_id,input.display_name.trim(),input.model.trim(),input.protocol,input.context_window_tokens.map(|v|v as i64),input.response_reserve_tokens.map(|v|v as i64),input.reasoning_effort,input.custom_body,input.vision,input.tools,input.reasoning,input.favorite,now_ms()?])?;
+        persist_model(&tx, &provider_id, &id, &input)?;
         let result = model(&tx, &id)?;
         tx.commit()?;
         if let Some(replacement) = replacement {
@@ -407,6 +417,63 @@ impl KeveraCore {
         }
         Ok(result)
     }
+    /// Adds a discovery selection atomically, preserving existing model settings.
+    pub fn add_discovered_models(
+        &self,
+        provider_id: String,
+        inputs: Vec<ModelInput>,
+        headers: Vec<RequestHeader>,
+    ) -> Result<Vec<ModelView>, CoreError> {
+        let _reservation = self.inner.reserve_provider_mutation()?;
+        let mut conn = self.inner.storage.lock()?;
+        let tx = conn.transaction()?;
+        let provider = supplier(&tx, &provider_id)?;
+        let mut existing = tx
+            .prepare("SELECT model,protocol FROM provider_models WHERE provider_id=?1")?
+            .query_map([&provider_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<Result<std::collections::HashSet<_>, _>>()?;
+        let mut added = Vec::new();
+        for input in inputs {
+            options(&provider.config, &input, &headers)?;
+            if !existing.insert((input.model.trim().to_owned(), input.protocol.clone())) {
+                continue;
+            }
+            let id = uuid::Uuid::new_v4().to_string();
+            persist_model(&tx, &provider_id, &id, &input)?;
+            added.push(model(&tx, &id)?);
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    pub fn reorder_suppliers(&self, ids: Vec<String>) -> Result<(), CoreError> {
+        let mut conn = self.inner.storage.lock()?;
+        let tx = conn.transaction()?;
+        let current = tx
+            .prepare("SELECT id FROM providers")?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<std::collections::HashSet<_>, _>>()?;
+        let requested = ids
+            .iter()
+            .cloned()
+            .collect::<std::collections::HashSet<_>>();
+        if current != requested || ids.len() != requested.len() {
+            return Err(CoreError::invalid_input(
+                "Order must contain every provider exactly once.",
+            ));
+        }
+        for (position, id) in ids.iter().enumerate() {
+            tx.execute(
+                "UPDATE providers SET position=?2 WHERE id=?1",
+                params![id, position as i64],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn set_model_favorite(&self, id: String, favorite: bool) -> Result<(), CoreError> {
         let conn = self.inner.storage.lock()?;
         model(&conn, &id)?;
@@ -680,6 +747,44 @@ mod tests {
             Some(p.id)
         );
     }
+    #[test]
+    fn discovery_batch_is_atomic_idempotent_and_preserves_customizations() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
+        let p = core.save_supplier(None, provider(), None, vec![]).unwrap();
+        let first = config();
+        let mut invalid = config();
+        invalid.model = "second".into();
+        invalid.protocol = "claude_messages".into();
+        assert!(
+            core.add_discovered_models(p.id.clone(), vec![first.clone(), invalid], vec![])
+                .is_err()
+        );
+        assert!(core.list_models(None).unwrap().is_empty());
+        let added = core
+            .add_discovered_models(p.id.clone(), vec![first.clone(), first.clone()], vec![])
+            .unwrap();
+        assert_eq!(added.len(), 1);
+        core.set_model_favorite(added[0].id.clone(), true).unwrap();
+        assert!(
+            core.add_discovered_models(p.id.clone(), vec![first], vec![])
+                .unwrap()
+                .is_empty()
+        );
+        assert!(core.list_models(None).unwrap()[0].config.favorite);
+        let second = core.save_supplier(None, provider(), None, vec![]).unwrap();
+        assert!(
+            core.reorder_suppliers(vec![p.id.clone(), p.id.clone()])
+                .is_err()
+        );
+        core.reorder_suppliers(vec![second.id.clone(), p.id.clone()])
+            .unwrap();
+        drop(core);
+        let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
+        assert_eq!(core.list_suppliers().unwrap()[0].id, second.id);
+        assert_eq!(core.list_models(None).unwrap().len(), 1);
+    }
+
     #[tokio::test]
     async fn cancelling_a_model_test_releases_its_request_slot() {
         let dir = tempfile::tempdir().unwrap();

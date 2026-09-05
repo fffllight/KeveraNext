@@ -344,9 +344,17 @@ canonical requests before HTTP. Reasoning settings are validated against the
 model's reasoning capability.
 
 Model discovery handles provider pagination and deduplicates upstream IDs without
-changing saved models. Flutter presents the discovered list for selection. Tests
-use the current draft, complete only after a valid terminal event, have a 30-second
-limit, and support cancellation without activating or saving the draft. Batch
+changing saved models. Flutter presents a searchable selection with select-all and
+existing-model markers. `addDiscoveredModels` validates and inserts the selection
+in one Rust transaction; repeated upstream ID/protocol pairs preserve existing
+settings. Provider ordering uses `reorderSuppliers`, which requires every current
+provider ID exactly once. Both ordering and model additions survive restart.
+
+The provider manager supports supplier/model search, model counts, favorite
+filtering, explicit default-model actions, and a separate batch selection mode.
+Connection, capability, context-budget and request-override editors use grouped
+sections; API keys can be revealed locally. Tests use the current draft, complete
+only after a valid terminal event, have a 30-second limit, and support cancellation without activating or saving the draft. Batch
 model tests run sequentially. Favorites appear first in the chat model picker;
 search matches supplier name, model alias, and upstream ID.
 

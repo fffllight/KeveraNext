@@ -34,6 +34,9 @@ class _SecondarySettingsCore implements KeveraCore {
   ];
 
   @override
+  Future<List<ModelView>> listModels({String? providerId}) async => [];
+
+  @override
   Future<List<McpServerView>> listMcpServers() async => servers;
 
   @override
@@ -76,10 +79,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(KeAppBar), findsOneWidget);
-    expect(find.widgetWithText(KeListGroup, 'Daily model'), findsOneWidget);
+    expect(find.widgetWithText(KeCard, 'Daily model'), findsOneWidget);
     expect(find.widgetWithText(KeListRow, 'Daily model'), findsOneWidget);
-    expect(find.text('openai_compatible'), findsOneWidget);
-    expect(find.byTooltip('Add Provider'), findsOneWidget);
+    expect(find.text('OpenAI Chat Completions · 0 个模型'), findsOneWidget);
+    expect(find.byTooltip('添加供应商'), findsOneWidget);
     expect(find.byType(ListTile), findsNothing);
   });
 

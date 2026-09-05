@@ -295,6 +295,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MessageView> dco_decode_list_message_view(dynamic raw);
 
   @protected
+  List<ModelInput> dco_decode_list_model_input(dynamic raw);
+
+  @protected
   List<ModelView> dco_decode_list_model_view(dynamic raw);
 
   @protected
@@ -931,6 +934,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<MessageView> sse_decode_list_message_view(SseDeserializer deserializer);
+
+  @protected
+  List<ModelInput> sse_decode_list_model_input(SseDeserializer deserializer);
 
   @protected
   List<ModelView> sse_decode_list_model_view(SseDeserializer deserializer);
@@ -1752,6 +1758,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_message_view(
     List<MessageView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_model_input(
+    List<ModelInput> self,
     SseSerializer serializer,
   );
 

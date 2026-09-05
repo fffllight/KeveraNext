@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +26,45 @@ class EditorCore implements KeveraCore {
   final deleted = <String>[];
   ModelInput? tested;
   final models = <ModelView>[];
+  final suppliers = <SupplierView>[supplier];
+  final testedModels = <String>[];
+  Completer<ProviderTestResult>? pendingTest;
+  String? activated;
+  @override
+  Future<List<SupplierView>> listSuppliers() async => suppliers;
+  @override
+  Future<List<ModelView>> addDiscoveredModels({
+    required String providerId,
+    required List<ModelInput> inputs,
+    required List<RequestHeader> headers,
+  }) async {
+    return [
+      for (final input in inputs)
+        await saveModel(providerId: providerId, input: input, headers: headers),
+    ];
+  }
+
+  @override
+  Future<ProviderSummaryView> activateModel({
+    required String id,
+    required String apiKey,
+    required List<RequestHeader> headers,
+  }) async {
+    activated = id;
+    return const ProviderSummaryView(
+      kind: ProviderKindView.openAiCompatible,
+      model: 'upstream',
+    );
+  }
+
+  @override
+  Future<void> cancelModelTest({required String id}) async {
+    pendingTest?.complete(
+      const ProviderTestResult(ok: false, latencyMs: 1, message: '已取消'),
+    );
+    pendingTest = null;
+  }
+
   @override
   Future<SupplierView> saveSupplier({
     String? id,
@@ -33,7 +74,10 @@ class EditorCore implements KeveraCore {
   }) async {
     saves++;
     if (failSave) throw StateError('save failed');
-    return SupplierView(id: id ?? 'created', config: input);
+    final saved = SupplierView(id: id ?? 'created', config: input);
+    suppliers.removeWhere((p) => p.id == saved.id);
+    suppliers.add(saved);
+    return saved;
   }
 
   @override
@@ -56,7 +100,7 @@ class EditorCore implements KeveraCore {
     required List<RequestHeader> headers,
   }) async {
     final model = ModelView(
-      id: id ?? 'new-model',
+      id: id ?? 'new-model-${models.length}',
       providerId: providerId,
       config: input,
       isActive: false,
@@ -79,6 +123,8 @@ class EditorCore implements KeveraCore {
     required List<RequestHeader> headers,
   }) async {
     tested = model;
+    testedModels.add(model.model);
+    if (pendingTest != null) return pendingTest!.future;
     return const ProviderTestResult(ok: true, latencyMs: 5, message: 'OK');
   }
 
@@ -122,9 +168,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Could not load credentials.'), findsOneWidget);
-    expect(find.text('Retry'), findsOneWidget);
-    await tester.tap(find.text('Save'));
+    expect(find.text('无法读取安全凭据，请重试。'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    await tester.tap(find.text('保存'));
     await tester.pump();
     expect(core.saves, 0);
   });
@@ -152,11 +198,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'API key'),
-      'changed',
-    );
-    await tester.tap(find.text('Save'));
+    await tester.enterText(find.widgetWithText(TextField, 'API 密钥'), 'changed');
+    await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(core.saves, 1);
     expect(
@@ -181,11 +224,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Provider name'),
-      'Gateway',
-    );
-    await tester.tap(find.text('Save'));
+    await tester.enterText(find.widgetWithText(TextField, '供应商名称'), 'Gateway');
+    await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(core.deleted, ['created']);
   });
@@ -207,16 +247,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '显示名称'), 'Draft');
     await tester.enterText(
-      find.widgetWithText(TextField, 'Display name'),
-      'Draft',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Upstream model ID'),
+      find.widgetWithText(TextField, '模型 ID'),
       'draft-model',
     );
-    await tester.ensureVisible(find.text('Test connection'));
-    await tester.tap(find.text('Test connection'));
+    await tester.ensureVisible(find.text('测试连接'));
+    await tester.tap(find.text('测试连接'));
     await tester.pumpAndSettle();
     expect(core.tested?.model, 'draft-model');
     expect(core.tested?.protocol, 'openai_compatible');
@@ -236,14 +273,207 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Fetch models'));
+    await tester.tap(find.byTooltip('获取模型'));
     await tester.pumpAndSettle();
     expect(core.models, isEmpty);
     await tester.tap(find.widgetWithText(CheckboxListTile, 'Second model'));
-    await tester.tap(find.text('Add selected'));
+    await tester.pump();
+    await tester.tap(find.text('添加所选'));
     await tester.pumpAndSettle();
     expect(core.models.single.config.model, 'upstream-two');
     expect(core.models.single.providerId, supplier.id);
     expect(find.text('Second model'), findsOneWidget);
+  });
+  testWidgets(
+    'discovery selects filtered results and excludes existing models',
+    (tester) async {
+      final core = EditorCore();
+      await core.saveModel(
+        providerId: supplier.id,
+        input: defaultModel('openai_compatible', 'upstream-one', 'First model'),
+        headers: [],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ProviderModelsPage(
+            core: core,
+            credentials: ProviderProfileCredentialStore(),
+            provider: supplier,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('获取模型'));
+      await tester.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
+      await tester.enterText(
+        find.descendant(of: dialog, matching: find.byType(TextField)),
+        'Second',
+      );
+      await tester.tap(find.text('全选当前结果'));
+      await tester.pump();
+      expect(find.text('已选择 1 个'), findsOneWidget);
+      await tester.tap(find.text('添加所选'));
+      await tester.pumpAndSettle();
+      expect(core.models.map((m) => m.config.model), [
+        'upstream-one',
+        'upstream-two',
+      ]);
+    },
+  );
+
+  testWidgets('batch test cancellation stops before the next model', (
+    tester,
+  ) async {
+    final core = EditorCore()..pendingTest = Completer<ProviderTestResult>();
+    for (final id in ['one', 'two']) {
+      await core.saveModel(
+        providerId: supplier.id,
+        input: defaultModel('openai_compatible', id, id),
+        headers: [],
+      );
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProviderModelsPage(
+          core: core,
+          credentials: ProviderProfileCredentialStore(),
+          provider: supplier,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Checkbox), findsNothing);
+    await tester.tap(find.text('批量管理'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全选当前结果'));
+    await tester.pump();
+    await tester.tap(find.text('测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(core.testedModels, ['one']);
+    await tester.tap(find.text('取消测试'));
+    await tester.pumpAndSettle();
+    expect(core.testedModels, ['one']);
+    expect(find.text('已取消'), findsOneWidget);
+    expect(find.text('取消测试'), findsNothing);
+  });
+
+  testWidgets(
+    'supplier search matches model IDs and narrow layout remains usable',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final core = EditorCore();
+      await core.saveModel(
+        providerId: supplier.id,
+        input: defaultModel('openai_compatible', 'needle-model', 'Custom'),
+        headers: [],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ProviderProfilesPage(
+            core: core,
+            credentialStore: ProviderProfileCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'needle');
+      await tester.pumpAndSettle();
+      expect(find.text('Gateway'), findsOneWidget);
+      await tester.tap(find.text('Gateway'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('模型操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('设为默认模型'));
+      await tester.pumpAndSettle();
+      expect(core.activated, core.models.single.id);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('quick start sets protocol and secrets can be revealed', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProviderProfileEditPage(
+          core: EditorCore(),
+          credentialStore: ProviderProfileCredentialStore(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ActionChip, 'Google Gemini'));
+    await tester.pump();
+    expect(
+      tester
+          .widget<TextField>(find.widgetWithText(TextField, '供应商名称'))
+          .controller!
+          .text,
+      'Google Gemini',
+    );
+    final keyField = find.widgetWithText(TextField, 'API 密钥');
+    await tester.ensureVisible(keyField);
+    expect(tester.widget<TextField>(keyField).obscureText, isTrue);
+    await tester.tap(find.byTooltip('显示密钥'));
+    await tester.pump();
+    expect(tester.widget<TextField>(keyField).obscureText, isFalse);
+  });
+  testWidgets('saving a new supplier opens its model manager', (tester) async {
+    final core = EditorCore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProviderProfilesPage(
+          core: core,
+          credentialStore: ProviderProfileCredentialStore(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('添加供应商'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, '供应商名称'),
+      'My provider',
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(core.saves, 1);
+    expect(find.byType(ProviderModelsPage), findsOneWidget);
+    expect(find.text('My provider'), findsOneWidget);
+  });
+
+  testWidgets('model editor fits narrow screens with enlarged text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(1.3)),
+          child: child!,
+        ),
+        home: ModelEditPage(
+          core: EditorCore(),
+          credentials: ProviderProfileCredentialStore(),
+          provider: supplier,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('模型能力'));
+    await tester.tap(find.text('模型能力'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }

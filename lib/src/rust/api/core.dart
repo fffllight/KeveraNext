@@ -43,6 +43,13 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<String> triggers,
   });
 
+  /// Adds a discovery selection atomically, preserving existing model settings.
+  Future<List<ModelView>> addDiscoveredModels({
+    required String providerId,
+    required List<ModelInput> inputs,
+    required List<RequestHeader> headers,
+  });
+
   Future<MomentReactionView> addUserMomentComment({
     required String momentId,
     required String body,
@@ -321,6 +328,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String presetId,
     required List<PromptLayoutEntryView> orderedEntries,
   });
+
+  Future<void> reorderSuppliers({required List<String> ids});
 
   Stream<GenerationEvent> retryGeneration({
     required String conversationId,

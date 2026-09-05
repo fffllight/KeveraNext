@@ -315,7 +315,9 @@ void main() {
 
     await tester.tap(find.text('GPT-5 Mini'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ListTile, 'GPT-5 Mini'));
+    await tester.tap(find.byTooltip('模型操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设为默认模型'));
     await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();
