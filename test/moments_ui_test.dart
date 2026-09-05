@@ -275,6 +275,9 @@ void main() {
     testWidgets(
       'feed images retain the full source in single and multi-image posts',
       (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
         final directory = Directory.systemTemp.createTempSync('moment-images-');
         addTearDown(() => directory.deleteSync(recursive: true));
         final file = File('${directory.path}/landscape.png');
@@ -344,6 +347,10 @@ void main() {
           for (final element in images.evaluate()) {
             final rendered = element.renderObject! as RenderImage;
             expect(rendered.image, isNotNull);
+            expect(rendered.size.width, greaterThan(count == 1 ? 320 : 150));
+            if (count == 1) {
+              expect(rendered.size.aspectRatio, closeTo(2, 0.01));
+            }
             final sourceSize = Size(
               rendered.image!.width.toDouble(),
               rendered.image!.height.toDouble(),

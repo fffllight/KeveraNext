@@ -853,55 +853,51 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
   }
 
   Widget _buildImageGrid(List<MomentImageView> images) {
-    final columns = images.length == 1
-        ? 1
-        : images.length == 4
-        ? 2
-        : 3;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = images.length == 1
-            ? constraints.maxWidth.clamp(0, 320).toDouble()
-            : constraints.maxWidth;
-        return SizedBox(
-          width: width,
-          child: GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              crossAxisSpacing: 4,
-              mainAxisSpacing: 4,
-            ),
-            itemCount: images.length,
-            itemBuilder: (context, index) {
-              final image = images[index];
-              return InkWell(
-                onTap: () => _openImages(images, index),
-                child: FutureBuilder<AssetView?>(
-                  future: _loadAsset(image.assetId),
-                  builder: (context, snapshot) {
-                    final asset = snapshot.data;
-                    if (asset == null) {
-                      return ColoredBox(
-                        color: context.keTokens.colors.surfaceElevated,
-                        child: const Center(child: Icon(Icons.image_outlined)),
-                      );
-                    }
-                    return Image.file(
-                      File(asset.displayPath),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => const Center(
-                        child: Icon(Icons.broken_image_outlined),
-                      ),
-                    );
-                  },
+    Widget preview(int index) {
+      final image = images[index];
+      return InkWell(
+        onTap: () => _openImages(images, index),
+        child: FutureBuilder<AssetView?>(
+          future: _loadAsset(image.assetId),
+          builder: (context, snapshot) {
+            final asset = snapshot.data;
+            if (asset == null) {
+              return ColoredBox(
+                color: context.keTokens.colors.surfaceElevated,
+                child: const SizedBox(
+                  height: 160,
+                  child: Center(child: Icon(Icons.image_outlined)),
                 ),
               );
-            },
-          ),
-        );
-      },
+            }
+            return Image.file(
+              File(asset.displayPath),
+              width: double.infinity,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) =>
+                  const Center(child: Icon(Icons.broken_image_outlined)),
+            );
+          },
+        ),
+      );
+    }
+
+    if (images.length == 1) {
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 480),
+        child: preview(0),
+      );
+    }
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: images.length <= 4 ? 2 : 3,
+        crossAxisSpacing: 4,
+        mainAxisSpacing: 4,
+      ),
+      itemCount: images.length,
+      itemBuilder: (context, index) => preview(index),
     );
   }
 }
