@@ -512,6 +512,7 @@ The generation presentation layer provides background task survivability and vis
 - **Single cancellation path**: Tapping the "Cancel" notification action triggers `ACTION_CANCEL` on `GenerationForegroundService`, which routes `cancelGeneration` via MethodChannel to Flutter, invoking `core.cancelGeneration(generationId: id)`. Cancellation reuses the existing Rust `GenerationSession` cancellation token.
 - **Ephemeral presentation**: Presentations are never written to SQLite or treated as authoritative state. On process death, subsequent app restart relies on existing Rust storage recovery (`interrupted`), leaving no ghost notifications.
 - **Permission decoupling**: Android 13+ `POST_NOTIFICATIONS` is queried gracefully. Revoking notification permission hides the notification drawer entry without crashing or stopping FGS background generation.
+- **Local network access**: `MainActivity.onPostResume` requests missing Android 17 `ACCESS_LOCAL_NETWORK` (Nearby devices) permission once per Activity instance. The native permission prompt supports LAN model and MCP endpoints; denial does not block app startup.
 
 ## Conversation mutation and causal truncation
 

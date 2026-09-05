@@ -1,5 +1,7 @@
 package com.ss.kevera_next
 
+import android.Manifest
+import android.content.pm.PackageManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterSurfaceView
 import io.flutter.embedding.engine.FlutterEngine
@@ -9,6 +11,8 @@ class MainActivity : FlutterActivity() {
     private val displayFrameRateController by lazy {
         DisplayFrameRateController(this)
     }
+
+    private var localNetworkPermissionRequested = false
 
     private var generationPlatformChannel: GenerationPlatformChannel? = null
     private var documentPlatformChannel: DocumentPlatformChannel? = null
@@ -60,6 +64,19 @@ class MainActivity : FlutterActivity() {
     override fun onFlutterSurfaceViewCreated(flutterSurfaceView: FlutterSurfaceView) {
         super.onFlutterSurfaceViewCreated(flutterSurfaceView)
         displayFrameRateController.attach(flutterSurfaceView)
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        // API 37 protects LAN model and MCP endpoints with Nearby devices permission.
+        if (!localNetworkPermissionRequested) {
+            localNetworkPermissionRequested = true
+            if (checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK), 10102)
+            }
+        }
     }
 
     override fun onResume() {
