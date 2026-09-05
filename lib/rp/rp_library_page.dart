@@ -6,6 +6,7 @@ import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/character_home_page.dart';
 import 'package:kevera_next/rp/prompt_settings_page.dart';
+import 'package:kevera_next/rp/rp_entity_editor_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -80,43 +81,35 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
 
   // --- Character Handlers ---
   Future<void> _createCharacter() async {
-    final result = await _showEntityDialog(
+    await RpEntityEditorPage.show(
+      context: context,
       title: 'New Character',
       nameLabel: 'Character Name',
       contentLabel: 'Character Definition',
+      onSave: (name, content) async {
+        await widget.core.createCharacter(name: name, definition: content);
+        _loadAll();
+      },
     );
-    if (result == null) {
-      return;
-    }
-    try {
-      await widget.core.createCharacter(name: result.$1, definition: result.$2);
-      _loadAll();
-    } on Object catch (error) {
-      _showError(error, 'Could not create character.');
-    }
   }
 
   Future<void> _editCharacter(CharacterView character) async {
-    final result = await _showEntityDialog(
+    await RpEntityEditorPage.show(
+      context: context,
       title: 'Edit Character',
       initialName: character.name,
       initialContent: character.definition,
       nameLabel: 'Character Name',
       contentLabel: 'Character Definition',
+      onSave: (name, content) async {
+        await widget.core.updateCharacter(
+          id: character.id,
+          name: name,
+          definition: content,
+        );
+        _loadAll();
+      },
     );
-    if (result == null) {
-      return;
-    }
-    try {
-      await widget.core.updateCharacter(
-        id: character.id,
-        name: result.$1,
-        definition: result.$2,
-      );
-      _loadAll();
-    } on Object catch (error) {
-      _showError(error, 'Could not update character.');
-    }
   }
 
   Future<void> _duplicateCharacter(CharacterView character) async {
@@ -282,43 +275,35 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
 
   // --- Persona Handlers ---
   Future<void> _createPersona() async {
-    final result = await _showEntityDialog(
+    await RpEntityEditorPage.show(
+      context: context,
       title: 'New Persona',
       nameLabel: 'Persona Name',
       contentLabel: 'Persona Content',
+      onSave: (name, content) async {
+        await widget.core.createPersona(name: name, content: content);
+        _loadAll();
+      },
     );
-    if (result == null) {
-      return;
-    }
-    try {
-      await widget.core.createPersona(name: result.$1, content: result.$2);
-      _loadAll();
-    } on Object catch (error) {
-      _showError(error, 'Could not create persona.');
-    }
   }
 
   Future<void> _editPersona(PersonaView persona) async {
-    final result = await _showEntityDialog(
+    await RpEntityEditorPage.show(
+      context: context,
       title: 'Edit Persona',
       initialName: persona.name,
       initialContent: persona.content,
       nameLabel: 'Persona Name',
       contentLabel: 'Persona Content',
+      onSave: (name, content) async {
+        await widget.core.updatePersona(
+          id: persona.id,
+          name: name,
+          content: content,
+        );
+        _loadAll();
+      },
     );
-    if (result == null) {
-      return;
-    }
-    try {
-      await widget.core.updatePersona(
-        id: persona.id,
-        name: result.$1,
-        content: result.$2,
-      );
-      _loadAll();
-    } on Object catch (error) {
-      _showError(error, 'Could not update persona.');
-    }
   }
 
   Future<void> _duplicatePersona(PersonaView persona) async {
@@ -406,67 +391,6 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
   }
 
   // --- Dialog Helpers ---
-  Future<(String, String)?> _showEntityDialog({
-    required String title,
-    String initialName = '',
-    String initialContent = '',
-    required String nameLabel,
-    required String contentLabel,
-  }) async {
-    final nameCtrl = TextEditingController(text: initialName);
-    final contentCtrl = TextEditingController(text: initialContent);
-    final result = await showDialog<(String, String)>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: nameLabel,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: contentCtrl,
-                minLines: 3,
-                maxLines: 8,
-                decoration: InputDecoration(
-                  labelText: contentLabel,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final name = nameCtrl.text.trim();
-              if (name.isEmpty) {
-                return;
-              }
-              Navigator.pop(context, (name, contentCtrl.text));
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    nameCtrl.dispose();
-    contentCtrl.dispose();
-    return result;
-  }
-
   Future<String?> _showSingleInputDialog({
     required String title,
     required String label,
@@ -544,6 +468,19 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
             },
         automaticallyImplyLeading: isSecondaryPage,
         actions: [
+          KeIconButton(
+            icon: Icons.add,
+            tooltip: switch (widget.initialTab) {
+              0 => 'Add Character',
+              1 => 'Add Persona',
+              _ => 'Add Preset',
+            },
+            onPressed: switch (widget.initialTab) {
+              0 => _createCharacter,
+              1 => _createPersona,
+              _ => _createPreset,
+            },
+          ),
           if (isCharactersTab)
             PopupMenuButton<String>(
               key: const ValueKey('rp_library_overflow_menu'),
@@ -560,21 +497,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                 ),
               ],
             ),
-          if (isSecondaryPage)
-            KeIconButton(
-              icon: Icons.add,
-              tooltip: switch (widget.initialTab) {
-                0 => 'Add Character',
-                1 => 'Add Persona',
-                _ => 'Add Preset',
-              },
-              onPressed: switch (widget.initialTab) {
-                0 => _createCharacter,
-                1 => _createPersona,
-                _ => _createPreset,
-              },
-            ),
-          if (isSecondaryPage) const SizedBox(width: 8),
+          const SizedBox(width: 8),
         ],
       ),
       body: _loading
@@ -584,16 +507,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
               1 => _buildPersonasList(tokens),
               _ => _buildPresetsList(tokens),
             },
-      floatingActionButton: isSecondaryPage
-          ? null
-          : Padding(
-              padding: EdgeInsets.only(bottom: tokens.sizes.tabHeight + 12),
-              child: FloatingActionButton(
-                onPressed: _createCharacter,
-                tooltip: 'Add Character',
-                child: const Icon(Icons.add),
-              ),
-            ),
+      floatingActionButton: null,
     );
   }
 
@@ -624,77 +538,77 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
       separatorBuilder: (context, index) => SizedBox(height: tokens.spacing.sm),
       itemBuilder: (context, index) {
         final character = _characters[index];
-        return KeCard(
-          padding: EdgeInsets.all(tokens.spacing.sm),
-          onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => CharacterHomePage(
-                  character: character,
-                  core: widget.core,
-                  credentialStore: widget.credentialStore,
-                  documentBridge: widget.documentBridge,
-                  onCharacterChanged: _loadAll,
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => CharacterHomePage(
+                    character: character,
+                    core: widget.core,
+                    credentialStore: widget.credentialStore,
+                    documentBridge: widget.documentBridge,
+                    onCharacterChanged: _loadAll,
+                  ),
                 ),
-              ),
-            );
-          },
-          child: Row(
-            children: [
-              CharacterAvatar(
-                core: widget.core,
-                assetId: character.cardImageAssetId,
-                name: character.name,
-                size: 44,
-              ),
-              SizedBox(width: tokens.spacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
+              );
+            },
+            child: Padding(
+              padding: EdgeInsets.all(tokens.spacing.sm),
+              child: Row(
+                children: [
+                  CharacterAvatar(
+                    core: widget.core,
+                    assetId: character.cardImageAssetId,
+                    name: character.name,
+                    size: 44,
+                  ),
+                  SizedBox(width: tokens.spacing.md),
+                  Expanded(
+                    child: Text(
                       character.name,
                       style: tokens.typography.headline.copyWith(
                         color: tokens.colors.textPrimary,
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      character.definition.isEmpty
-                          ? 'No definition'
-                          : character.definition,
-                      maxLines: 2,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: tokens.typography.subheadline.copyWith(
-                        color: tokens.colors.textSecondary,
-                      ),
                     ),
-                  ],
-                ),
-              ),
-              PopupMenuButton<String>(
-                key: ValueKey('character_popup_${character.id}'),
-                icon: Icon(Icons.more_vert, color: tokens.colors.textTertiary),
-                onSelected: (value) {
-                  switch (value) {
-                    case 'edit':
-                      _editCharacter(character);
-                    case 'duplicate':
-                      _duplicateCharacter(character);
-                    case 'export':
-                      _exportCharacterCard(character);
-                    case 'delete':
-                      _deleteCharacter(character);
-                  }
-                },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit')),
-                  PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
-                  PopupMenuItem(value: 'export', child: Text('Export card')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  ),
+                  PopupMenuButton<String>(
+                    key: ValueKey('character_popup_${character.id}'),
+                    icon: Icon(
+                      Icons.more_vert,
+                      color: tokens.colors.textTertiary,
+                    ),
+                    onSelected: (value) {
+                      switch (value) {
+                        case 'edit':
+                          _editCharacter(character);
+                        case 'duplicate':
+                          _duplicateCharacter(character);
+                        case 'export':
+                          _exportCharacterCard(character);
+                        case 'delete':
+                          _deleteCharacter(character);
+                      }
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(value: 'edit', child: Text('Edit')),
+                      PopupMenuItem(
+                        value: 'duplicate',
+                        child: Text('Duplicate'),
+                      ),
+                      PopupMenuItem(
+                        value: 'export',
+                        child: Text('Export card'),
+                      ),
+                      PopupMenuItem(value: 'delete', child: Text('Delete')),
+                    ],
+                  ),
                 ],
               ),
-            ],
+            ),
           ),
         );
       },

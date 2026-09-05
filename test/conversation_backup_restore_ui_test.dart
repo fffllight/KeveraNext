@@ -204,6 +204,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.text('Backup Kevera'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Backup Kevera'));
       await tester.pumpAndSettle();
 
@@ -276,6 +278,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.text('Restore Kevera'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Restore Kevera'));
       await tester.pumpAndSettle();
 
@@ -342,6 +346,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Try Backup while busy
+    await tester.ensureVisible(find.text('Backup Kevera'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Backup Kevera'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Backup'));

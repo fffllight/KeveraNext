@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:kevera_next/chat/swipe_variant_info.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
+import 'package:kevera_next/chat/widgets/chat_image_viewer.dart';
 import 'package:kevera_next/chat/widgets/ke_markdown.dart';
 import 'package:kevera_next/chat/widgets/reasoning_drawer.dart';
 import 'package:kevera_next/chat/widgets/tool_run_card.dart';
@@ -187,6 +188,69 @@ class MessageBubble extends StatelessWidget {
     }
   }
 
+  void _showMessageInfo(BuildContext context) {
+    final tokens = context.keTokens;
+    final colors = tokens.colors;
+
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(tokens.radii.sheet),
+        ),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            tokens.spacing.lg,
+            0,
+            tokens.spacing.lg,
+            tokens.spacing.lg,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Message Information',
+                style: tokens.typography.headline.copyWith(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (tokenUsageText != null && tokenUsageText!.isNotEmpty) ...[
+                Text(
+                  'Token usage',
+                  style: tokens.typography.caption.copyWith(
+                    color: colors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  tokenUsageText!,
+                  style: tokens.typography.body.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              Text(
+                'Status: ${message.status.name}',
+                style: tokens.typography.caption.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _showActionMenu(BuildContext context) {
     if (!actionsEnabled) return;
     HapticFeedback.selectionClick();
@@ -213,6 +277,17 @@ class MessageBubble extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (!isUser &&
+                    tokenUsageText != null &&
+                    tokenUsageText!.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.info_outline),
+                    title: const Text('Message details'),
+                    onTap: () {
+                      Navigator.of(bottomSheetContext).pop();
+                      _showMessageInfo(context);
+                    },
+                  ),
                 if (extracted.isNotEmpty)
                   ListTile(
                     leading: const Icon(Icons.copy_outlined),
@@ -313,7 +388,6 @@ class MessageBubble extends StatelessWidget {
     final tokens = context.keTokens;
     final colors = tokens.colors;
     final isDark = colors.isDark;
-    final display = DisplaySettingsScope.of(context);
 
     final isUser = message.role == MessageRoleView.user;
     final isLive = message.id == liveAssistantId;
@@ -331,14 +405,7 @@ class MessageBubble extends StatelessWidget {
       if (isLive && liveToolName != null && liveToolState != null)
         ToolRunCard(name: liveToolName!, isLive: true),
       if (isLive && liveText.isNotEmpty)
-        display.markdownAssistant
-            ? KeMarkdown(data: liveText)
-            : SelectableText(
-                liveText,
-                style: tokens.typography.body.copyWith(
-                  color: tokens.colors.textPrimary,
-                ),
-              ),
+        _buildProse(context, liveText, isUser: false),
       if (isLive && liveError != null) _ErrorPart(text: liveError!),
       if (isLive &&
           liveReasoning.isEmpty &&
@@ -437,9 +504,7 @@ class MessageBubble extends StatelessWidget {
         ),
     ];
 
-    final bubbleColor = isUser
-        ? tokens.colors.userBubble
-        : tokens.colors.assistantBubble;
+    final bubbleColor = isUser ? tokens.colors.userBubble : Colors.transparent;
 
     final borderRadius = isUser
         ? BorderRadius.only(
@@ -448,12 +513,9 @@ class MessageBubble extends StatelessWidget {
             bottomLeft: Radius.circular(tokens.radii.card),
             bottomRight: Radius.circular(tokens.radii.xs),
           )
-        : BorderRadius.only(
-            topLeft: Radius.circular(tokens.radii.card),
-            topRight: Radius.circular(tokens.radii.card),
-            bottomLeft: Radius.circular(tokens.radii.xs),
-            bottomRight: Radius.circular(tokens.radii.card),
-          );
+        : (isHighlighted
+              ? BorderRadius.circular(tokens.radii.card)
+              : BorderRadius.zero);
 
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
@@ -470,28 +532,37 @@ class MessageBubble extends StatelessWidget {
           duration: tokens.motion.durationFast,
           constraints: const BoxConstraints(maxWidth: 560),
           margin: EdgeInsets.only(bottom: tokens.spacing.md),
-          padding: EdgeInsets.symmetric(
-            horizontal: tokens.spacing.lg,
-            vertical: tokens.spacing.md,
-          ),
+          padding: isUser
+              ? EdgeInsets.symmetric(
+                  horizontal: tokens.spacing.lg,
+                  vertical: tokens.spacing.md,
+                )
+              : EdgeInsets.symmetric(
+                  horizontal: isHighlighted ? tokens.spacing.sm : 0,
+                  vertical: tokens.spacing.xs,
+                ),
           decoration: BoxDecoration(
             color: bubbleColor,
             borderRadius: borderRadius,
             border: isHighlighted
                 ? Border.all(color: colors.accent, width: 2)
-                : Border.all(
-                    color: colors.separator.withValues(alpha: 0.25),
-                    width: 0.5,
-                  ),
-            boxShadow: [
-              BoxShadow(
-                color: isDark
-                    ? const Color(0x1F000000)
-                    : const Color(0x08000000),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
+                : (isUser
+                      ? Border.all(
+                          color: colors.separator.withValues(alpha: 0.25),
+                          width: 0.5,
+                        )
+                      : null),
+            boxShadow: isUser
+                ? [
+                    BoxShadow(
+                      color: isDark
+                          ? const Color(0x1F000000)
+                          : const Color(0x08000000),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -520,18 +591,6 @@ class MessageBubble extends StatelessWidget {
                 SizedBox(height: tokens.spacing.xs),
               ],
               ...parts,
-              if (tokenUsageText != null &&
-                  tokenUsageText!.isNotEmpty &&
-                  !isUser) ...[
-                SizedBox(height: tokens.spacing.xs),
-                Text(
-                  tokenUsageText!,
-                  style: tokens.typography.caption.copyWith(
-                    color: colors.textTertiary,
-                    fontSize: 11,
-                  ),
-                ),
-              ],
               if (!isUser &&
                   !isLive &&
                   core != null &&
@@ -543,23 +602,31 @@ class MessageBubble extends StatelessWidget {
                   refreshEpoch: sceneStateRefreshEpoch,
                 ),
               ],
-              if (!isLive && _hasActions && isSelected)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: IconButton(
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 24,
-                      minHeight: 20,
-                    ),
-                    iconSize: 16,
-                    icon: Icon(Icons.more_horiz, color: colors.textTertiary),
-                    tooltip: 'Message actions',
-                    onPressed: actionsEnabled
-                        ? () => _showActionMenu(context)
-                        : null,
-                  ),
+              if (!isLive && _hasActions)
+                SizedBox(
+                  height: 48,
+                  child: isSelected
+                      ? Align(
+                          alignment: Alignment.centerRight,
+                          child: IconButton(
+                            visualDensity: VisualDensity.standard,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            iconSize: 16,
+                            icon: Icon(
+                              Icons.more_horiz,
+                              color: colors.textTertiary,
+                            ),
+                            tooltip: 'Message actions',
+                            onPressed: actionsEnabled
+                                ? () => _showActionMenu(context)
+                                : null,
+                          ),
+                        )
+                      : const SizedBox.shrink(),
                 ),
             ],
           ),
@@ -614,24 +681,42 @@ class MessageBubble extends StatelessWidget {
   }
 
   Widget _buildTextPart(BuildContext context, String text) {
+    return _buildProse(
+      context,
+      text,
+      isUser: message.role == MessageRoleView.user,
+    );
+  }
+
+  Widget _buildProse(
+    BuildContext context,
+    String text, {
+    required bool isUser,
+  }) {
     final display = DisplaySettingsScope.of(context);
-    final isUser = message.role == MessageRoleView.user;
     final useMarkdown = isUser
         ? display.markdownUser
         : display.markdownAssistant;
-    // Assistant prose renders in Anthropic Serif (Claude-style); user
-    // bubbles keep the app font. CJK falls back to Noto Sans CJK SC.
-    final proseFont = isUser ? null : kKeFontSerif;
+    // User uses Sans, Assistant uses Serif. CJK falls back to Noto Sans CJK SC.
+    final proseFont = isUser ? kKeFontSans : kKeFontSerif;
     if (useMarkdown) {
-      return KeMarkdown(data: text, fontFamily: proseFont);
+      return KeMarkdown(
+        data: text,
+        fontFamily: proseFont,
+        fontSize: 16,
+        lineHeight: 1.6,
+        pPadding: const EdgeInsets.only(bottom: 10),
+      );
     }
     final tokens = context.keTokens;
     return SelectableText(
       text,
       style: tokens.typography.body.copyWith(
         color: tokens.colors.textPrimary,
+        fontSize: 16,
+        height: 1.6,
         fontFamily: proseFont,
-        fontFamilyFallback: proseFont == null ? null : kKeFontFallback,
+        fontFamilyFallback: kKeFontFallback,
       ),
     );
   }
@@ -644,7 +729,7 @@ class MessageBubble extends StatelessWidget {
         padding: EdgeInsets.only(bottom: tokens.spacing.sm),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () {},
+          onTap: () => ChatImageViewer.show(context, ref),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(tokens.radii.control),
             child: ConstrainedBox(

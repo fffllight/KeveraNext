@@ -175,66 +175,6 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           KeListGroup(
-            header: 'Data & Conversations',
-            children: [
-              KeListRow(
-                leading: Icon(
-                  Icons.archive_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
-                title: 'Archived Chats',
-                subtitle: 'View and restore archived conversations',
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ArchivedConversationsPage(
-                        core: widget.core,
-                        credentialStore: widget.credentialStore,
-                      ),
-                    ),
-                  );
-                },
-              ),
-              KeListRow(
-                leading: Icon(
-                  Icons.backup_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
-                title: 'Backup Kevera',
-                subtitle: 'Export conversations & RP library to local file',
-                onTap: () => unawaited(
-                  handleBackupDialog(
-                    context: context,
-                    core: widget.core,
-                    onMessage: (msg) => _showSnackbar(context, msg),
-                  ),
-                ),
-              ),
-              KeListRow(
-                leading: Icon(
-                  Icons.settings_backup_restore_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
-                title: 'Restore Kevera',
-                subtitle: 'Restore from a previous backup file',
-                onTap: () => unawaited(
-                  handleRestoreDialog(
-                    context: context,
-                    core: widget.core,
-                    onRestored: () async {
-                      await _displaySettings.load();
-                      if (!mounted) return;
-                      await _refreshSubtitles();
-                      if (mounted) widget.onRestored?.call();
-                    },
-                    onMessage: (msg) => _showSnackbar(context, msg),
-                    documentBridge: widget.documentBridge,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          KeListGroup(
             header: 'Roleplay & Personas',
             children: [
               KeListRow(
@@ -243,7 +183,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   color: tokens.colors.textSecondary,
                 ),
                 title: 'User Personas',
-                subtitle: 'Manage user persona definitions',
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -264,7 +203,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   color: tokens.colors.textSecondary,
                 ),
                 title: 'Prompt Presets',
-                subtitle: 'Manage prompt templates & assembly presets',
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -282,6 +220,63 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           KeListGroup(
+            header: 'Data & Conversations',
+            children: [
+              KeListRow(
+                leading: Icon(
+                  Icons.archive_outlined,
+                  color: tokens.colors.textSecondary,
+                ),
+                title: 'Archived Chats',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ArchivedConversationsPage(
+                        core: widget.core,
+                        credentialStore: widget.credentialStore,
+                      ),
+                    ),
+                  );
+                },
+              ),
+              KeListRow(
+                leading: Icon(
+                  Icons.backup_outlined,
+                  color: tokens.colors.textSecondary,
+                ),
+                title: 'Backup Kevera',
+                onTap: () => unawaited(
+                  handleBackupDialog(
+                    context: context,
+                    core: widget.core,
+                    onMessage: (msg) => _showSnackbar(context, msg),
+                  ),
+                ),
+              ),
+              KeListRow(
+                leading: Icon(
+                  Icons.settings_backup_restore_outlined,
+                  color: tokens.colors.textSecondary,
+                ),
+                title: 'Restore Kevera',
+                onTap: () => unawaited(
+                  handleRestoreDialog(
+                    context: context,
+                    core: widget.core,
+                    onRestored: () async {
+                      await _displaySettings.load();
+                      if (!mounted) return;
+                      await _refreshSubtitles();
+                      if (mounted) widget.onRestored?.call();
+                    },
+                    onMessage: (msg) => _showSnackbar(context, msg),
+                    documentBridge: widget.documentBridge,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          KeListGroup(
             header: 'Diagnostics',
             children: [
               KeListRow(
@@ -290,7 +285,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   color: tokens.colors.textSecondary,
                 ),
                 title: 'Logs',
-                subtitle: 'Inspect requests, prompt context, and app errors',
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(

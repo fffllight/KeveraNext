@@ -71,50 +71,77 @@ class ChatComposer extends StatelessWidget {
             if (isEditing)
               Container(
                 padding: EdgeInsets.symmetric(
-                  horizontal: tokens.spacing.lg,
+                  horizontal: tokens.spacing.md,
                   vertical: tokens.spacing.xs,
                 ),
-                color: colors.surfaceElevated,
-                child: Row(
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
-                    Icon(Icons.edit_outlined, size: 16, color: colors.accent),
-                    SizedBox(width: tokens.spacing.sm),
-                    Expanded(
-                      child: Text(
-                        'Editing message',
-                        style: tokens.typography.caption.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: colors.textPrimary,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.edit_outlined,
+                          size: 16,
+                          color: colors.accent,
                         ),
-                      ),
-                    ),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.symmetric(
-                          horizontal: tokens.spacing.sm,
-                        ),
-                      ),
-                      onPressed: isGenerating ? null : onCancelEdit,
-                      child: Text(
-                        'Cancel',
-                        style: TextStyle(color: colors.textSecondary),
-                      ),
-                    ),
-                    if (!isGenerating)
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: tokens.spacing.sm,
+                        const SizedBox(width: 6),
+                        Text(
+                          'Editing message',
+                          style: tokens.typography.caption.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: colors.textPrimary,
                           ),
                         ),
-                        onPressed: onSaveEditOnly,
-                        child: Text(
-                          'Save only',
-                          style: TextStyle(color: colors.accent),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed: isGenerating ? null : onCancelEdit,
+                          child: Text(
+                            'Cancel',
+                            style: TextStyle(color: colors.textSecondary),
+                          ),
                         ),
-                      ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed: isGenerating ? null : onSaveEditOnly,
+                          child: Text(
+                            'Save only',
+                            style: TextStyle(color: colors.accent),
+                          ),
+                        ),
+                        Tooltip(
+                          message: 'Save & Regenerate',
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              tapTargetSize: MaterialTapTargetSize.padded,
+                              backgroundColor: colors.accent,
+                              foregroundColor: colors.onAccent,
+                            ),
+                            onPressed: isGenerating
+                                ? null
+                                : onSaveEditAndRegenerate,
+                            child: const Text('Save & Regenerate'),
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -158,9 +185,9 @@ class ChatComposer extends StatelessWidget {
             ),
             Padding(
               padding: EdgeInsets.fromLTRB(
-                tokens.spacing.md,
+                tokens.spacing.sm,
                 tokens.spacing.xs,
-                tokens.spacing.md,
+                tokens.spacing.sm,
                 tokens.spacing.sm,
               ),
               child: Row(
@@ -168,6 +195,10 @@ class ChatComposer extends StatelessWidget {
                 children: [
                   PopupMenuButton<String>(
                     tooltip: 'More actions',
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
                     icon: Icon(
                       Icons.add,
                       color: (isGenerating || isLoading)
@@ -210,101 +241,64 @@ class ChatComposer extends StatelessWidget {
                         ),
                     ],
                   ),
-                  SizedBox(width: tokens.spacing.xs),
                   Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: colors.surfaceElevated,
-                        borderRadius: BorderRadius.circular(tokens.radii.sheet),
-                        border: Border.all(
-                          color: colors.separator.withValues(alpha: 0.3),
-                          width: 0.5,
-                        ),
-                      ),
+                    child: Padding(
                       padding: EdgeInsets.symmetric(
-                        horizontal: tokens.spacing.md,
+                        horizontal: tokens.spacing.xs,
                         vertical: 2,
                       ),
-                      child: ListenableBuilder(
-                        listenable: composer,
-                        builder: (context, _) {
-                          return TextField(
-                            controller: composer,
-                            focusNode: composerFocus,
-                            enabled: !isLoading,
-                            minLines: 1,
-                            maxLines: 5,
-                            textInputAction: TextInputAction.newline,
-                            style: tokens.typography.body.copyWith(
-                              color: colors.textPrimary,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: isEditing ? 'Edit message…' : 'Message',
-                              hintStyle: tokens.typography.body.copyWith(
-                                color: colors.textTertiary,
-                              ),
-                              border: InputBorder.none,
-                              isDense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                vertical: 8,
-                              ),
-                              suffixIcon: composer.text.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(Icons.cancel, size: 16),
-                                      color: colors.textTertiary,
-                                      visualDensity: VisualDensity.compact,
-                                      padding: EdgeInsets.zero,
-                                      tooltip: 'Clear input',
-                                      onPressed: () {
-                                        composer.clear();
-                                        HapticFeedback.selectionClick();
-                                      },
-                                    )
-                                  : null,
-                            ),
-                          );
-                        },
+                      child: TextField(
+                        controller: composer,
+                        focusNode: composerFocus,
+                        enabled: !isLoading,
+                        minLines: 1,
+                        maxLines: 5,
+                        textInputAction: TextInputAction.newline,
+                        style: tokens.typography.body.copyWith(
+                          color: colors.textPrimary,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: isEditing ? 'Edit message…' : 'Message',
+                          hintStyle: tokens.typography.body.copyWith(
+                            color: colors.textTertiary,
+                          ),
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                  SizedBox(width: tokens.spacing.sm),
-                  IconButton.filled(
-                    tooltip: isGenerating
-                        ? 'Stop'
-                        : isEditing
-                        ? 'Save & Regenerate'
-                        : 'Send',
-                    style: IconButton.styleFrom(
-                      backgroundColor: isGenerating
-                          ? colors.danger
-                          : colors.accent,
-                      foregroundColor: isGenerating
-                          ? colors.onDanger
-                          : colors.onAccent,
+                  if (!isEditing || isGenerating) ...[
+                    IconButton.filled(
+                      tooltip: isGenerating ? 'Stop' : 'Send',
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        backgroundColor: isGenerating
+                            ? colors.danger
+                            : colors.accent,
+                        foregroundColor: isGenerating
+                            ? colors.onDanger
+                            : colors.onAccent,
+                      ),
+                      onPressed: isGenerating
+                          ? () {
+                              HapticFeedback.lightImpact();
+                              onCancelGeneration();
+                            }
+                          : () {
+                              HapticFeedback.lightImpact();
+                              onSendMessage();
+                            },
+                      icon: Icon(
+                        isGenerating ? Icons.stop : Icons.arrow_upward,
+                        size: 20,
+                      ),
                     ),
-                    onPressed: isGenerating
-                        ? () {
-                            HapticFeedback.lightImpact();
-                            onCancelGeneration();
-                          }
-                        : isEditing
-                        ? () {
-                            HapticFeedback.lightImpact();
-                            onSaveEditAndRegenerate();
-                          }
-                        : () {
-                            HapticFeedback.lightImpact();
-                            onSendMessage();
-                          },
-                    icon: Icon(
-                      isGenerating
-                          ? Icons.stop
-                          : isEditing
-                          ? Icons.check
-                          : Icons.arrow_upward,
-                      size: 20,
-                    ),
-                  ),
+                  ],
                 ],
               ),
             ),

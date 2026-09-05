@@ -26,6 +26,7 @@ pub struct ConversationSummary {
     pub last_activity_at_ms: i64,
     pub character_id: Option<String>,
     pub character_name: Option<String>,
+    pub character_card_image_asset_id: Option<String>,
     pub persona_id: Option<String>,
     pub persona_name: Option<String>,
     pub prompt_preset_id: String,

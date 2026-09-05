@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/conversations/format_time.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
@@ -12,6 +13,7 @@ class ConversationRow extends StatelessWidget {
     required this.onRename,
     required this.onArchiveToggle,
     required this.onDelete,
+    this.core,
     super.key,
   });
 
@@ -22,23 +24,19 @@ class ConversationRow extends StatelessWidget {
   final VoidCallback onRename;
   final VoidCallback onArchiveToggle;
   final VoidCallback onDelete;
+  final KeveraCore? core;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
     final colors = tokens.colors;
-    final isDark = colors.isDark;
 
-    final initial =
-        summary.characterName != null && summary.characterName!.isNotEmpty
-        ? summary.characterName!.characters.first.toUpperCase()
-        : (summary.title.isNotEmpty
-              ? summary.title.characters.first.toUpperCase()
-              : '#');
-
-    final rowBg = summary.isPinned
-        ? colors.accent.withValues(alpha: isDark ? 0.08 : 0.05)
-        : Colors.transparent;
+    final hasCharacter =
+        summary.characterName != null &&
+        summary.characterName!.trim().isNotEmpty;
+    final avatarName = hasCharacter
+        ? summary.characterName!
+        : (summary.title.isNotEmpty ? summary.title : '#');
 
     void showBottomSheetMenu() {
       showModalBottomSheet<void>(
@@ -103,7 +101,7 @@ class ConversationRow extends StatelessWidget {
     }
 
     return Material(
-      color: rowBg,
+      color: Colors.transparent,
       child: ListTile(
         contentPadding: EdgeInsets.symmetric(
           horizontal: tokens.spacing.lg,
@@ -111,30 +109,12 @@ class ConversationRow extends StatelessWidget {
         ),
         onTap: onTap,
         onLongPress: showBottomSheetMenu,
-        leading: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: summary.isPinned
-                ? colors.accent.withValues(alpha: 0.18)
-                : colors.surfaceElevated,
-            borderRadius: BorderRadius.circular(tokens.radii.control),
-            border: Border.all(
-              color: summary.isPinned
-                  ? colors.accent.withValues(alpha: 0.3)
-                  : colors.separator.withValues(alpha: 0.3),
-              width: 0.5,
-            ),
-          ),
-          child: Center(
-            child: Text(
-              initial,
-              style: tokens.typography.headline.copyWith(
-                color: summary.isPinned ? colors.accent : colors.textPrimary,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
+        leading: CharacterAvatar(
+          core: core,
+          assetId: summary.characterCardImageAssetId,
+          name: avatarName,
+          size: 44,
+          isAssistant: true,
         ),
         title: Row(
           children: [
@@ -142,19 +122,44 @@ class ConversationRow extends StatelessWidget {
               Icon(Icons.push_pin, size: 15, color: colors.accent),
               const SizedBox(width: 4),
             ],
-            Expanded(
-              child: Text(
-                summary.title,
-                style: tokens.typography.bodyMedium.copyWith(
-                  fontWeight: summary.isPinned
-                      ? FontWeight.bold
-                      : FontWeight.w600,
-                  color: colors.textPrimary,
+            if (hasCharacter) ...[
+              Flexible(
+                flex: 2,
+                child: Text(
+                  summary.characterName!,
+                  style: tokens.typography.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
-            ),
+              const SizedBox(width: 6),
+              Flexible(
+                flex: 3,
+                child: Text(
+                  summary.title,
+                  style: tokens.typography.subheadline.copyWith(
+                    color: colors.textTertiary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ] else ...[
+              Expanded(
+                child: Text(
+                  summary.title,
+                  style: tokens.typography.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
             const SizedBox(width: 8),
             Text(
               formatActivityTime(summary.lastActivityAtMs),
@@ -166,44 +171,13 @@ class ConversationRow extends StatelessWidget {
         ),
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 3),
-          child: Row(
-            children: [
-              if (summary.characterName != null) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 1.5,
-                  ),
-                  margin: const EdgeInsets.only(right: 6),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceElevated,
-                    borderRadius: BorderRadius.circular(tokens.radii.xs),
-                    border: Border.all(
-                      color: colors.separator.withValues(alpha: 0.2),
-                      width: 0.5,
-                    ),
-                  ),
-                  child: Text(
-                    summary.characterName!,
-                    style: tokens.typography.caption.copyWith(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                ),
-              ],
-              Expanded(
-                child: Text(
-                  summary.lastMessagePreview ?? 'No messages yet',
-                  style: tokens.typography.subheadline.copyWith(
-                    color: colors.textTertiary,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
+          child: Text(
+            summary.lastMessagePreview ?? 'No messages yet',
+            style: tokens.typography.subheadline.copyWith(
+              color: colors.textTertiary,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ),

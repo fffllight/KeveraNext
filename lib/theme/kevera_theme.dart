@@ -76,6 +76,13 @@ class KeveraTheme {
         backgroundColor: tokens.colors.accent,
         foregroundColor: tokens.colors.onAccent,
       ),
+      popupMenuTheme: PopupMenuThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.radii.card),
+        ),
+        color: tokens.colors.surfaceElevated,
+        elevation: 4,
+      ),
       extensions: [tokens],
     );
   }
@@ -131,6 +138,13 @@ class KeveraTheme {
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: tokens.colors.accent,
         foregroundColor: tokens.colors.onAccent,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.radii.card),
+        ),
+        color: tokens.colors.surfaceElevated,
+        elevation: 4,
       ),
       extensions: [tokens],
     );

@@ -16,6 +16,9 @@ class KeMarkdown extends StatelessWidget {
     required this.data,
     this.selectable = true,
     this.fontFamily,
+    this.fontSize,
+    this.lineHeight,
+    this.pPadding,
     this.onTapLink,
   });
 
@@ -27,6 +30,9 @@ class KeMarkdown extends StatelessWidget {
   /// ambient app font (Anthropic Sans). Assistant messages pass
   /// [kKeFontSerif] for Claude-style serif prose.
   final String? fontFamily;
+  final double? fontSize;
+  final double? lineHeight;
+  final EdgeInsets? pPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -36,13 +42,15 @@ class KeMarkdown extends StatelessWidget {
 
     final baseStyle = typography.body.copyWith(
       color: colors.textPrimary,
+      fontSize: fontSize,
+      height: lineHeight,
       fontFamily: fontFamily,
       fontFamilyFallback: fontFamily == null ? null : kKeFontFallback,
     );
 
     final styleSheet = MarkdownStyleSheet(
       p: baseStyle,
-      pPadding: EdgeInsets.only(bottom: tokens.spacing.sm),
+      pPadding: pPadding ?? EdgeInsets.only(bottom: tokens.spacing.sm),
       h1: typography.title.copyWith(
         color: colors.textPrimary,
         fontWeight: FontWeight.bold,

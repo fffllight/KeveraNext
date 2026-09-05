@@ -203,6 +203,7 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
         final summary = _summaries[index];
         return ConversationRow(
           summary: summary,
+          core: widget.core,
           isArchivedPage: true,
           onTap: () => _openChat(summary.id),
           onPinToggle: () => _togglePin(summary),

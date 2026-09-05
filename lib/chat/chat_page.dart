@@ -11,6 +11,7 @@ import 'package:kevera_next/chat/conversation_export_dialog.dart';
 import 'package:kevera_next/chat/frame_event_coalescer.dart';
 import 'package:kevera_next/chat/generation_presentation.dart';
 import 'package:kevera_next/chat/swipe_variant_info.dart';
+import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/chat/widgets/chat_suggestion_chips.dart';
 import 'package:kevera_next/chat/widgets/model_quick_switch_sheet.dart';
 import 'package:kevera_next/chat/widgets/prompt_context_quick_switch_sheet.dart';
@@ -229,6 +230,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _characterAssetId = characterAssetId;
         _messages = messages;
         _swipeInfo = swipeInfo;
+        _liveInputTokens = null;
+        _liveOutputTokens = null;
+        _liveTotalTokens = null;
         _loading = false;
       });
       if (widget.initialMessageId != null) {
@@ -1289,90 +1293,129 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final modelLabel = _activeProfile != null
         ? '${_activeProfile!.model}${_activeProfile!.reasoningEffort != null ? ' · ${_activeProfile!.reasoningEffort}' : ''}'
         : 'Select a provider';
-    final characterLabel = _characterName ?? 'Default Assistant';
+    final hasCharacter =
+        _characterName != null && _characterName!.trim().isNotEmpty;
+    final convTitle = conversation?.title ?? 'Kevera Next';
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Text(
-          conversation?.title ?? 'Kevera Next',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: tokens.typography.headline.copyWith(color: colors.textPrimary),
-        ),
-        const SizedBox(height: 1),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            InkWell(
-              borderRadius: BorderRadius.circular(tokens.radii.sm),
-              onTap: (!_generating && !_loading) ? _openModelQuickSwitch : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      modelLabel,
+        InkWell(
+          borderRadius: BorderRadius.circular(tokens.radii.sm),
+          onTap: (!_generating && !_loading && conversation != null)
+              ? _openPromptContextQuickSwitch
+              : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (hasCharacter) ...[
+                  CharacterAvatar(
+                    core: widget.core,
+                    assetId: _characterAssetId,
+                    name: _characterName!,
+                    size: 18,
+                    isAssistant: true,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    flex: 2,
+                    child: Text(
+                      _characterName!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: tokens.typography.caption.copyWith(
-                        color: colors.accent,
-                        fontWeight: FontWeight.w500,
+                      style: tokens.typography.headline.copyWith(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
                       ),
                     ),
-                    Icon(Icons.arrow_drop_down, size: 14, color: colors.accent),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: Text(
-                '·',
-                style: tokens.typography.caption.copyWith(
-                  color: colors.textTertiary,
-                ),
-              ),
-            ),
-            Flexible(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(tokens.radii.sm),
-                onTap: (!_generating && !_loading && conversation != null)
-                    ? _openPromptContextQuickSwitch
-                    : null,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 1,
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          characterLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: tokens.typography.caption.copyWith(
-                            color: colors.textSecondary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    flex: 3,
+                    child: Text(
+                      convTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.typography.subheadline.copyWith(
+                        color: colors.textTertiary,
                       ),
-                      Icon(
-                        Icons.arrow_drop_down,
-                        size: 14,
-                        color: colors.textSecondary,
+                    ),
+                  ),
+                  Icon(
+                    Icons.arrow_drop_down,
+                    size: 14,
+                    color: colors.textTertiary,
+                  ),
+                ] else ...[
+                  Flexible(
+                    flex: 3,
+                    child: Text(
+                      convTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.typography.headline.copyWith(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
                       ),
-                    ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    flex: 2,
+                    child: Text(
+                      'Default Assistant',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.typography.subheadline.copyWith(
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.arrow_drop_down,
+                    size: 14,
+                    color: colors.textSecondary,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 1),
+        InkWell(
+          borderRadius: BorderRadius.circular(tokens.radii.sm),
+          onTap: (!_generating && !_loading) ? _openModelQuickSwitch : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: Text(
+                    modelLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tokens.typography.caption.copyWith(
+                      color: colors.textSecondary,
+                      fontWeight: FontWeight.w400,
+                    ),
                   ),
                 ),
-              ),
+                Icon(
+                  Icons.arrow_drop_down,
+                  size: 14,
+                  color: colors.textSecondary,
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ],
     );
@@ -1452,122 +1495,122 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
         ],
       ),
-      body: Stack(
+      body: Column(
         children: [
-          Column(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: () {
-                    if (_composerFocus.hasFocus) {
-                      _composerFocus.unfocus();
-                    }
-                    if (_selectedMessageId != null) {
-                      setState(() {
-                        _selectedMessageId = null;
-                      });
-                    }
-                  },
-                  child: ChatTimeline(
-                    scrollController: _scrollController,
-                    anchorMessageId: widget.initialMessageId,
-                    anchorKey: _messageAnchorKey,
-                    messages: _messages,
-                    selectedMessageId: _selectedMessageId,
-                    onSelectMessage: (id) {
-                      setState(() {
-                        _selectedMessageId = _selectedMessageId == id
-                            ? null
-                            : id;
-                      });
+          Expanded(
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: () {
+                      if (_composerFocus.hasFocus) {
+                        _composerFocus.unfocus();
+                      }
+                      if (_selectedMessageId != null) {
+                        setState(() {
+                          _selectedMessageId = null;
+                        });
+                      }
                     },
-                    loading: _loading,
-                    generating: _generating,
-                    liveAssistantId: _assistantMessageId,
-                    liveReasoning: _liveReasoning,
-                    liveText: _liveText,
-                    liveToolName: _liveToolName,
-                    liveToolState: _liveToolState,
-                    liveError: _liveError,
-                    highlightedMessageId: _highlightedMessageId,
-                    core: widget.core,
-                    characterName: _characterName,
-                    characterAssetId: _characterAssetId,
-                    tokenUsageText: _tokenUsageText(),
-                    sceneStateRefreshEpoch: _sceneStateRefreshEpoch,
-                    onQuote: _quoteMessage,
-                    onEdit: _startEditing,
-                    onRegenerate: _regenerateAssistant,
-                    onRetry: _retryGeneration,
-                    onDelete: _deleteMessageAndSubsequent,
-                    onContinue: _continueGeneration,
-                    variantInfoByMessage: _swipeInfo,
-                    onSelectVariant: _selectVariant,
-                  ),
-                ),
-              ),
-              if (!_generating)
-                if (_modelTasks.suggestions case final suggestions?)
-                  if (_messages.isNotEmpty &&
-                      _messages.last.id == suggestions.anchorMessageId)
-                    ChatSuggestionChips(
-                      key: ValueKey(suggestions.anchorMessageId),
-                      suggestions: suggestions.suggestions,
-                      composer: _composer,
-                      status: suggestions.status,
-                    ),
-              if (!_generating && _modelTasks.busy)
-                const LinearProgressIndicator(minHeight: 2),
-              if (!_generating && _modelTasks.error != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Text(
-                    _modelTasks.error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                    child: ChatTimeline(
+                      scrollController: _scrollController,
+                      anchorMessageId: widget.initialMessageId,
+                      anchorKey: _messageAnchorKey,
+                      messages: _messages,
+                      selectedMessageId: _selectedMessageId,
+                      onSelectMessage: (id) {
+                        setState(() {
+                          _selectedMessageId = _selectedMessageId == id
+                              ? null
+                              : id;
+                        });
+                      },
+                      loading: _loading,
+                      generating: _generating,
+                      liveAssistantId: _assistantMessageId,
+                      liveReasoning: _liveReasoning,
+                      liveText: _liveText,
+                      liveToolName: _liveToolName,
+                      liveToolState: _liveToolState,
+                      liveError: _liveError,
+                      highlightedMessageId: _highlightedMessageId,
+                      core: widget.core,
+                      characterName: _characterName,
+                      characterAssetId: _characterAssetId,
+                      tokenUsageText: _tokenUsageText(),
+                      sceneStateRefreshEpoch: _sceneStateRefreshEpoch,
+                      onQuote: _quoteMessage,
+                      onEdit: _startEditing,
+                      onRegenerate: _regenerateAssistant,
+                      onRetry: _retryGeneration,
+                      onDelete: _deleteMessageAndSubsequent,
+                      onContinue: _continueGeneration,
+                      variantInfoByMessage: _swipeInfo,
+                      onSelectVariant: _selectVariant,
                     ),
                   ),
                 ),
-              ChatComposer(
-                composer: _composer,
-                composerFocus: _composerFocus,
-                isEditing: _editingMessageId != null,
-                isGenerating: _generating,
-                isLoading: _loading,
-                retainedAssets: _retainedAssets,
-                pendingImagePaths: _pendingImagePaths,
-                onPickImages: _pickImages,
-                onCancelEdit: _cancelEditing,
-                onSaveEditOnly: () => _submitEdit(regenerate: false),
-                onSaveEditAndRegenerate: () => _submitEdit(regenerate: true),
-                onSendMessage: _sendMessage,
-                onCancelGeneration: _cancelGeneration,
-                onImpersonate: _impersonate,
-                onRemoveRetainedAsset: (i) {
-                  setState(() {
-                    _retainedAssets.removeAt(i);
-                  });
-                },
-                onRemovePendingImage: (i) {
-                  setState(() {
-                    _pendingImagePaths.removeAt(i);
-                  });
-                },
-              ),
-            ],
+                if (!_isNearBottom)
+                  Positioned(
+                    right: 16,
+                    bottom: 12,
+                    child: FloatingActionButton.small(
+                      heroTag: 'chat_scroll_to_bottom',
+                      onPressed: _scrollToBottomManual,
+                      tooltip: 'Scroll to bottom',
+                      child: const Icon(Icons.arrow_downward, size: 18),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          if (!_isNearBottom)
-            Positioned(
-              right: 16,
-              bottom: 80,
-              child: FloatingActionButton.small(
-                heroTag: 'chat_scroll_to_bottom',
-                onPressed: _scrollToBottomManual,
-                tooltip: 'Scroll to bottom',
-                child: const Icon(Icons.arrow_downward, size: 18),
+          if (!_generating)
+            if (_modelTasks.suggestions case final suggestions?)
+              if (_messages.isNotEmpty &&
+                  _messages.last.id == suggestions.anchorMessageId)
+                ChatSuggestionChips(
+                  key: ValueKey(suggestions.anchorMessageId),
+                  suggestions: suggestions.suggestions,
+                  composer: _composer,
+                  status: suggestions.status,
+                ),
+          if (!_generating && _modelTasks.busy)
+            const LinearProgressIndicator(minHeight: 2),
+          if (!_generating && _modelTasks.error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                _modelTasks.error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
+          ChatComposer(
+            composer: _composer,
+            composerFocus: _composerFocus,
+            isEditing: _editingMessageId != null,
+            isGenerating: _generating,
+            isLoading: _loading,
+            retainedAssets: _retainedAssets,
+            pendingImagePaths: _pendingImagePaths,
+            onPickImages: _pickImages,
+            onCancelEdit: _cancelEditing,
+            onSaveEditOnly: () => _submitEdit(regenerate: false),
+            onSaveEditAndRegenerate: () => _submitEdit(regenerate: true),
+            onSendMessage: _sendMessage,
+            onCancelGeneration: _cancelGeneration,
+            onImpersonate: _impersonate,
+            onRemoveRetainedAsset: (i) {
+              setState(() {
+                _retainedAssets.removeAt(i);
+              });
+            },
+            onRemovePendingImage: (i) {
+              setState(() {
+                _pendingImagePaths.removeAt(i);
+              });
+            },
+          ),
         ],
       ),
     );

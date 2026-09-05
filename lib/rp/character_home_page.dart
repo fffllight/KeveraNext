@@ -8,6 +8,7 @@ import 'package:kevera_next/moments/moment_feed_page.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_detail_page.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
+import 'package:kevera_next/rp/rp_entity_editor_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -121,81 +122,23 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
   }
 
   Future<void> _editCharacter() async {
-    final nameCtrl = TextEditingController(text: _character.name);
-    final defCtrl = TextEditingController(text: _character.definition);
-
-    final result = await showDialog<(String, String)>(
+    await RpEntityEditorPage.show(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Edit Character'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Character Name',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: defCtrl,
-                minLines: 3,
-                maxLines: 8,
-                decoration: const InputDecoration(
-                  labelText: 'Character Definition',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final name = nameCtrl.text.trim();
-              if (name.isEmpty) return;
-              Navigator.pop(context, (name, defCtrl.text));
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-
-    nameCtrl.dispose();
-    defCtrl.dispose();
-
-    if (result == null || !mounted) return;
-
-    try {
-      await widget.core.updateCharacter(
-        id: _character.id,
-        name: result.$1,
-        definition: result.$2,
-      );
-      widget.onCharacterChanged?.call();
-      await _loadData();
-    } on Object catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              error is CoreError
-                  ? error.userMessage
-                  : 'Could not update character.',
-            ),
-          ),
+      title: 'Edit Character',
+      initialName: _character.name,
+      initialContent: _character.definition,
+      nameLabel: 'Character Name',
+      contentLabel: 'Character Definition',
+      onSave: (name, content) async {
+        await widget.core.updateCharacter(
+          id: _character.id,
+          name: name,
+          definition: content,
         );
-      }
-    }
+        widget.onCharacterChanged?.call();
+        await _loadData();
+      },
+    );
   }
 
   @override
@@ -317,55 +260,57 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
 
                 SizedBox(height: tokens.spacing.sm),
 
-                // Media Quick Links
-                Row(
+                // Media quick links
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: tokens.spacing.sm,
                   children: [
-                    Expanded(
-                      child: KeButton(
-                        icon: Icons.photo_library_outlined,
-                        label: 'Gallery',
-                        role: KeButtonRole.secondary,
-                        onPressed: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => AlbumDetailPage(
-                                repository: CoreAlbumRepository(widget.core),
-                                bucket: AlbumBucketView(
-                                  characterId: _character.id,
-                                  characterName: _character.name,
-                                  coverAssetId: '',
-                                  photoCount: 0,
-                                  latestPhotoAtMs: 0,
-                                ),
-                                documentBridge:
-                                    widget.documentBridge ??
-                                    DocumentPlatformBridge.instance,
-                              ),
-                            ),
-                          );
-                        },
+                    TextButton.icon(
+                      icon: const Icon(Icons.photo_library_outlined, size: 18),
+                      label: const Text('Gallery'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.textSecondary,
+                        minimumSize: const Size(48, 48),
                       ),
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => AlbumDetailPage(
+                              repository: CoreAlbumRepository(widget.core),
+                              bucket: AlbumBucketView(
+                                characterId: _character.id,
+                                characterName: _character.name,
+                                coverAssetId: '',
+                                photoCount: 0,
+                                latestPhotoAtMs: 0,
+                              ),
+                              documentBridge:
+                                  widget.documentBridge ??
+                                  DocumentPlatformBridge.instance,
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                    SizedBox(width: tokens.spacing.sm),
-                    Expanded(
-                      child: KeButton(
-                        icon: Icons.bubble_chart_outlined,
-                        label: 'Moments',
-                        role: KeButtonRole.secondary,
-                        onPressed: () {
-                          final credStore =
-                              widget.credentialStore ??
-                              ProviderCredentialStore();
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => MomentFeedPage(
-                                core: widget.core,
-                                credentialStore: credStore,
-                              ),
-                            ),
-                          );
-                        },
+                    TextButton.icon(
+                      icon: const Icon(Icons.bubble_chart_outlined, size: 18),
+                      label: const Text('Moments'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.textSecondary,
+                        minimumSize: const Size(48, 48),
                       ),
+                      onPressed: () {
+                        final credStore =
+                            widget.credentialStore ?? ProviderCredentialStore();
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => MomentFeedPage(
+                              core: widget.core,
+                              credentialStore: credStore,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),

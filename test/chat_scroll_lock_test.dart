@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/chat/chat_composer.dart';
 import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
+import 'package:kevera_next/chat/widgets/chat_image_viewer.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
@@ -104,7 +105,9 @@ void main() {
       expect(quotedText, equals('Hello from Kevera Next!'));
     });
 
-    testWidgets('ChatComposer clear button clears text', (tester) async {
+    testWidgets('ChatComposer does not render clear button and handles text', (
+      tester,
+    ) async {
       final controller = TextEditingController(text: 'Initial message');
       final focusNode = FocusNode();
 
@@ -134,13 +137,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(Icons.cancel), findsOneWidget);
-
-      await tester.tap(find.byIcon(Icons.cancel));
-      await tester.pumpAndSettle();
-
-      expect(controller.text, isEmpty);
       expect(find.byIcon(Icons.cancel), findsNothing);
+      expect(controller.text, equals('Initial message'));
     });
 
     testWidgets('CharacterAvatar displays monogram for character', (
@@ -298,5 +296,117 @@ void main() {
         expect(find.widgetWithText(FilledButton, 'Continue'), findsNothing);
       },
     );
+
+    testWidgets(
+      'MessageBubble auxiliary area preserves height when selected (no height jump)',
+      (tester) async {
+        final message = MessageView(
+          id: 'msg-1',
+          conversationId: 'conv-1',
+          role: MessageRoleView.assistant,
+          status: MessageStatusView.complete,
+          parts: const [
+            MessagePartView(
+              kind: MessagePartKindView.text,
+              text: 'A fixed response text.',
+            ),
+          ],
+          createdAtMs: 0,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: Scaffold(body: MessageBubbleForTesting(message: message)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final bubbleFinder = find.byType(MessageBubble);
+        final initialHeight = tester.getSize(bubbleFinder).height;
+
+        // Tap to select
+        await tester.tapAt(
+          tester.getTopLeft(bubbleFinder) + const Offset(8, 8),
+        );
+        await tester.pumpAndSettle();
+
+        final selectedHeight = tester.getSize(bubbleFinder).height;
+        expect(selectedHeight, equals(initialHeight));
+        final actions = find.byTooltip('Message actions');
+        expect(actions, findsOneWidget);
+        final size = tester.getSize(actions);
+        expect(size.width, greaterThanOrEqualTo(48));
+        expect(size.height, greaterThanOrEqualTo(48));
+      },
+    );
+
+    testWidgets('ChatImageViewer renders InteractiveViewer and close button', (
+      tester,
+    ) async {
+      final testFile =
+          File('${Directory.systemTemp.path}/test_bubble_image.png')
+            ..writeAsBytesSync(
+              base64Decode(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+              ),
+            );
+      addTearDown(() {
+        if (testFile.existsSync()) testFile.deleteSync();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: Scaffold(body: ChatImageViewer(imagePath: testFile.path)),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(find.byIcon(Icons.close), findsOneWidget);
+    });
+
+    testWidgets('MessageBubble renders image part with file image', (
+      tester,
+    ) async {
+      final testFile =
+          File('${Directory.systemTemp.path}/test_bubble_image.png')
+            ..writeAsBytesSync(
+              base64Decode(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+              ),
+            );
+      addTearDown(() {
+        if (testFile.existsSync()) testFile.deleteSync();
+      });
+
+      final message = MessageView(
+        id: 'msg-img',
+        conversationId: 'conv-1',
+        role: MessageRoleView.user,
+        status: MessageStatusView.complete,
+        parts: [
+          MessagePartView(
+            kind: MessagePartKindView.image,
+            reference: testFile.path,
+          ),
+        ],
+        createdAtMs: 0,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: Scaffold(body: MessageBubbleForTesting(message: message)),
+        ),
+      );
+      await tester.pump();
+
+      final imageFinder = find.byType(Image);
+      expect(imageFinder, findsOneWidget);
+      final imageWidget = tester.widget<Image>(imageFinder);
+      expect((imageWidget.image as FileImage).file.path, equals(testFile.path));
+    });
   });
 }

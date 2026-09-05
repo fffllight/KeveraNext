@@ -150,7 +150,7 @@ class ChatTimeline extends StatelessWidget {
     if (anchorIndex < 0 || anchorKey == null) {
       return ListView.builder(
         controller: scrollController,
-        padding: EdgeInsets.fromLTRB(12, topPadding, 12, 16),
+        padding: EdgeInsets.fromLTRB(16, topPadding, 16, 16),
         itemCount: messages.length,
         itemBuilder: buildMessage,
       );
@@ -162,7 +162,7 @@ class ChatTimeline extends StatelessWidget {
       center: anchorKey,
       slivers: [
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(12, topPadding, 12, 0),
+          padding: EdgeInsets.fromLTRB(16, topPadding, 16, 0),
           sliver: SliverList.builder(
             itemCount: anchorIndex,
             itemBuilder: (context, index) =>
@@ -171,7 +171,7 @@ class ChatTimeline extends StatelessWidget {
         ),
         SliverPadding(
           key: anchorKey,
-          padding: EdgeInsets.fromLTRB(12, topPadding, 12, 16),
+          padding: EdgeInsets.fromLTRB(16, topPadding, 16, 16),
           sliver: SliverList.builder(
             itemCount: messages.length - anchorIndex,
             itemBuilder: (context, index) =>

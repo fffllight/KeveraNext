@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/conversations/conversation_row.dart';
 import 'package:kevera_next/rp/album/album_detail_page.dart';
 import 'package:kevera_next/rp/character_home_page.dart';
@@ -116,7 +117,9 @@ void main() {
       expect(find.text('Moments'), findsOneWidget);
       expect(find.text('Edit Character'), findsOneWidget);
       expect(find.text('Recent Chats'), findsNothing);
-      expect(find.byType(KeButton), findsNWidgets(4));
+      expect(find.byType(KeButton), findsNWidgets(2));
+      expect(find.widgetWithText(TextButton, 'Gallery'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Moments'), findsOneWidget);
     });
 
     testWidgets(
@@ -332,6 +335,72 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(pinned, isTrue);
+      },
+    );
+
+    testWidgets(
+      'ConversationRow renders CharacterAvatar, dual title, and untinted pinned background',
+      (tester) async {
+        final summary = ConversationSummaryView(
+          id: 'conv-pinned',
+          title: 'Campfire Talk',
+          isPinned: true,
+          isArchived: false,
+          createdAtMs: 100,
+          lastActivityAtMs: 200,
+          characterId: 'char-1',
+          characterName: 'Aria',
+          characterCardImageAssetId: 'asset-card-1',
+          personaId: null,
+          personaName: null,
+          promptPresetId: 'preset-1',
+          promptPresetName: 'Default',
+          lastMessagePreview: 'A long story preview text.',
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: Scaffold(
+              body: ConversationRow(
+                summary: summary,
+                isArchivedPage: false,
+                onTap: () {},
+                onPinToggle: () {},
+                onRename: () {},
+                onArchiveToggle: () {},
+                onDelete: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Check CharacterAvatar
+        expect(find.byType(CharacterAvatar), findsOneWidget);
+        final avatar = tester.widget<CharacterAvatar>(
+          find.byType(CharacterAvatar),
+        );
+        expect(avatar.assetId, 'asset-card-1');
+        expect(avatar.name, 'Aria');
+
+        // Check dual segment title
+        expect(find.text('Aria'), findsOneWidget);
+        expect(find.text('Campfire Talk'), findsOneWidget);
+
+        // Check pinned icon
+        expect(find.byIcon(Icons.push_pin), findsOneWidget);
+
+        // Check material color is transparent (no background tint)
+        final material = tester.widget<Material>(
+          find
+              .descendant(
+                of: find.byType(ConversationRow),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(material.color, Colors.transparent);
       },
     );
   });

@@ -273,6 +273,7 @@ class _ConversationListPageState extends State<ConversationListPage> {
         final summary = _summaries[index];
         return ConversationRow(
           summary: summary,
+          core: widget.core,
           isArchivedPage: false,
           onTap: () => _openChat(summary.id),
           onPinToggle: () => _togglePin(summary),

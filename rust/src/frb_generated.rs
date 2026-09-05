@@ -7702,6 +7702,7 @@ impl SseDecode for crate::api::core::ConversationSummaryView {
         let mut var_lastActivityAtMs = <i64>::sse_decode(deserializer);
         let mut var_characterId = <Option<String>>::sse_decode(deserializer);
         let mut var_characterName = <Option<String>>::sse_decode(deserializer);
+        let mut var_characterCardImageAssetId = <Option<String>>::sse_decode(deserializer);
         let mut var_personaId = <Option<String>>::sse_decode(deserializer);
         let mut var_personaName = <Option<String>>::sse_decode(deserializer);
         let mut var_promptPresetId = <String>::sse_decode(deserializer);
@@ -7716,6 +7717,7 @@ impl SseDecode for crate::api::core::ConversationSummaryView {
             last_activity_at_ms: var_lastActivityAtMs,
             character_id: var_characterId,
             character_name: var_characterName,
+            character_card_image_asset_id: var_characterCardImageAssetId,
             persona_id: var_personaId,
             persona_name: var_personaName,
             prompt_preset_id: var_promptPresetId,
@@ -10799,6 +10801,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::ConversationSummaryView
             self.last_activity_at_ms.into_into_dart().into_dart(),
             self.character_id.into_into_dart().into_dart(),
             self.character_name.into_into_dart().into_dart(),
+            self.character_card_image_asset_id
+                .into_into_dart()
+                .into_dart(),
             self.persona_id.into_into_dart().into_dart(),
             self.persona_name.into_into_dart().into_dart(),
             self.prompt_preset_id.into_into_dart().into_dart(),
@@ -12811,6 +12816,7 @@ impl SseEncode for crate::api::core::ConversationSummaryView {
         <i64>::sse_encode(self.last_activity_at_ms, serializer);
         <Option<String>>::sse_encode(self.character_id, serializer);
         <Option<String>>::sse_encode(self.character_name, serializer);
+        <Option<String>>::sse_encode(self.character_card_image_asset_id, serializer);
         <Option<String>>::sse_encode(self.persona_id, serializer);
         <Option<String>>::sse_encode(self.persona_name, serializer);
         <String>::sse_encode(self.prompt_preset_id, serializer);

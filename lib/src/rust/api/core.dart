@@ -791,6 +791,7 @@ class ConversationSummaryView {
   final PlatformInt64 lastActivityAtMs;
   final String? characterId;
   final String? characterName;
+  final String? characterCardImageAssetId;
   final String? personaId;
   final String? personaName;
   final String promptPresetId;
@@ -806,6 +807,7 @@ class ConversationSummaryView {
     required this.lastActivityAtMs,
     this.characterId,
     this.characterName,
+    this.characterCardImageAssetId,
     this.personaId,
     this.personaName,
     required this.promptPresetId,
@@ -823,6 +825,7 @@ class ConversationSummaryView {
       lastActivityAtMs.hashCode ^
       characterId.hashCode ^
       characterName.hashCode ^
+      characterCardImageAssetId.hashCode ^
       personaId.hashCode ^
       personaName.hashCode ^
       promptPresetId.hashCode ^
@@ -842,6 +845,7 @@ class ConversationSummaryView {
           lastActivityAtMs == other.lastActivityAtMs &&
           characterId == other.characterId &&
           characterName == other.characterName &&
+          characterCardImageAssetId == other.characterCardImageAssetId &&
           personaId == other.personaId &&
           personaName == other.personaName &&
           promptPresetId == other.promptPresetId &&

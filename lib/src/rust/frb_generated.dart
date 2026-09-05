@@ -6762,8 +6762,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ConversationSummaryView dco_decode_conversation_summary_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 13)
-      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    if (arr.length != 14)
+      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
     return ConversationSummaryView(
       id: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
@@ -6773,11 +6773,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       lastActivityAtMs: dco_decode_i_64(arr[5]),
       characterId: dco_decode_opt_String(arr[6]),
       characterName: dco_decode_opt_String(arr[7]),
-      personaId: dco_decode_opt_String(arr[8]),
-      personaName: dco_decode_opt_String(arr[9]),
-      promptPresetId: dco_decode_String(arr[10]),
-      promptPresetName: dco_decode_String(arr[11]),
-      lastMessagePreview: dco_decode_opt_String(arr[12]),
+      characterCardImageAssetId: dco_decode_opt_String(arr[8]),
+      personaId: dco_decode_opt_String(arr[9]),
+      personaName: dco_decode_opt_String(arr[10]),
+      promptPresetId: dco_decode_String(arr[11]),
+      promptPresetName: dco_decode_String(arr[12]),
+      lastMessagePreview: dco_decode_opt_String(arr[13]),
     );
   }
 
@@ -8628,6 +8629,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_lastActivityAtMs = sse_decode_i_64(deserializer);
     var var_characterId = sse_decode_opt_String(deserializer);
     var var_characterName = sse_decode_opt_String(deserializer);
+    var var_characterCardImageAssetId = sse_decode_opt_String(deserializer);
     var var_personaId = sse_decode_opt_String(deserializer);
     var var_personaName = sse_decode_opt_String(deserializer);
     var var_promptPresetId = sse_decode_String(deserializer);
@@ -8642,6 +8644,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       lastActivityAtMs: var_lastActivityAtMs,
       characterId: var_characterId,
       characterName: var_characterName,
+      characterCardImageAssetId: var_characterCardImageAssetId,
       personaId: var_personaId,
       personaName: var_personaName,
       promptPresetId: var_promptPresetId,
@@ -11066,6 +11069,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_64(self.lastActivityAtMs, serializer);
     sse_encode_opt_String(self.characterId, serializer);
     sse_encode_opt_String(self.characterName, serializer);
+    sse_encode_opt_String(self.characterCardImageAssetId, serializer);
     sse_encode_opt_String(self.personaId, serializer);
     sse_encode_opt_String(self.personaName, serializer);
     sse_encode_String(self.promptPresetId, serializer);
