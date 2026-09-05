@@ -155,11 +155,12 @@ unassigned.
     optional Character context subtitle, and a single consolidated overflow menu (`Icons.more_vert`)
     providing access to `Conversation profile`, `Prompt preview`, `Export`, `Provider settings`,
     and `MCP tools`.
-58. Message Bubble context action consolidation: Persistent action icon buttons removed from
-    normal bubbles; replaced with long-press and a subtle compact overflow button (`Icons.more_horiz`)
-    opening a standard `showModalBottomSheet` for `Edit message`, `Delete from here`, `Regenerate`,
-    and `Delete response` (tail assistant turn); terminal non-complete messages (`failed`,
-    `interrupted`, `cancelled`) retain an immediate direct `[ Retry ]` button.
+58. Message actions: Tapping text or the bubble reveals direct copy, edit/regenerate, and quote
+    buttons below the bubble, with no reserved space while collapsed. Long-press on the bubble
+    surface and the overflow button retain the full menu, including `Delete from here` and
+    `Delete response` (tail assistant turn). Failed/interrupted/cancelled messages retain direct retry.
+    Chat attachments and Moments single images expand to available width (up to 480dp height),
+    preserving the full source and tap-to-view; Moments uses two columns for 2–4 images.
 59. Prompt Engine V2: Heuristic Token Estimator (CJK 1:1, non-CJK 4:1 ceil division, 1024 flat image tokens)
     and deterministic budget truncation (`PromptBudgetSpec`, `BudgetedHistory`, `select_history_within_budget`,
     and structured `CoreErrorKind::PromptBudgetExceeded`).

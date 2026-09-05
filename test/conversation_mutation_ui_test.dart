@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +14,132 @@ import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 
 void main() {
+  testWidgets(
+    'Tapping message text reveals direct actions below a compact bubble',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final role in [MessageRoleView.user, MessageRoleView.assistant]) {
+        var actionCalls = 0;
+        final message = MessageView(
+          id: role.name,
+          conversationId: 'conv-1',
+          role: role,
+          status: MessageStatusView.complete,
+          parts: const [
+            MessagePartView(
+              kind: MessagePartKindView.text,
+              text: 'Tap this text',
+            ),
+          ],
+          createdAtMs: 0,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: MessageBubbleForTesting(
+                message: message,
+                onEdit: () => actionCalls++,
+                onRegenerate: () => actionCalls++,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final bubble = find.byType(AnimatedContainer);
+        final collapsedSize = tester.getSize(bubble);
+        if (role == MessageRoleView.user) {
+          expect(collapsedSize.height, lessThan(70));
+          expect(collapsedSize.width, lessThan(390));
+        }
+        final action = find.byTooltip(
+          role == MessageRoleView.user ? 'Edit message' : 'Regenerate',
+        );
+        expect(action, findsNothing);
+        await tester.tap(find.text('Tap this text'));
+        await tester.pumpAndSettle();
+        expect(action, findsOneWidget);
+        expect(tester.getSize(bubble), collapsedSize);
+        expect(
+          tester.getTopLeft(action).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(bubble).dy),
+        );
+        expect(tester.getSize(action).shortestSide, greaterThanOrEqualTo(48));
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(actionCalls, 1);
+        expect(find.byType(BottomSheet), findsNothing);
+        await tester.tap(find.text('Tap this text'));
+        await tester.pumpAndSettle();
+        expect(action, findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'Chat attachments expand to bubble width and still open the viewer',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final directory = Directory.systemTemp.createTempSync('chat-image-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final file = File('${directory.path}/small.png');
+      await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder).drawRect(
+          const Rect.fromLTWH(0, 0, 80, 40),
+          Paint()..color = Colors.blue,
+        );
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(80, 40);
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        file.writeAsBytesSync(png!.buffer.asUint8List());
+        image.dispose();
+        picture.dispose();
+      });
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.runAsync(
+        () => precacheImage(
+          FileImage(file),
+          tester.element(find.byType(MaterialApp)),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MessageBubbleForTesting(
+              message: MessageView(
+                id: 'image',
+                conversationId: 'conv-1',
+                role: MessageRoleView.user,
+                status: MessageStatusView.complete,
+                parts: [
+                  MessagePartView(
+                    kind: MessagePartKindView.image,
+                    reference: file.path,
+                  ),
+                ],
+                createdAtMs: 0,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final image = find.byType(Image);
+      final size = tester.getSize(image);
+      expect(size.width, greaterThan(320));
+      expect(size.aspectRatio, closeTo(2, 0.01));
+      await tester.tap(image);
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('User message shows edit and delete actions in context menu', (
     tester,
   ) async {

@@ -519,119 +519,155 @@ class MessageBubble extends StatelessWidget {
 
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: (!isLive && _hasActions) ? onTap : null,
-        onLongPress: !isLive && _hasActions
-            ? () => _showActionMenu(context)
-            : null,
-        onSecondaryTap: !isLive && _hasActions
-            ? () => _showActionMenu(context)
-            : null,
-        child: AnimatedContainer(
-          duration: tokens.motion.durationFast,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: tokens.spacing.md),
+        child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
-          margin: EdgeInsets.only(bottom: tokens.spacing.md),
-          padding: isUser
-              ? EdgeInsets.symmetric(
-                  horizontal: tokens.spacing.lg,
-                  vertical: tokens.spacing.md,
-                )
-              : EdgeInsets.symmetric(
-                  horizontal: isHighlighted ? tokens.spacing.sm : 0,
-                  vertical: tokens.spacing.xs,
-                ),
-          decoration: BoxDecoration(
-            color: bubbleColor,
-            borderRadius: borderRadius,
-            border: isHighlighted
-                ? Border.all(color: colors.accent, width: 2)
-                : (isUser
-                      ? Border.all(
-                          color: colors.separator.withValues(alpha: 0.25),
-                          width: 0.5,
-                        )
-                      : null),
-            boxShadow: isUser
-                ? [
-                    BoxShadow(
-                      color: isDark
-                          ? const Color(0x1F000000)
-                          : const Color(0x08000000),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
-          ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: isUser
+                ? CrossAxisAlignment.end
+                : CrossAxisAlignment.start,
             children: [
-              if (!isUser) ...[
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CharacterAvatar(
-                      core: core,
-                      assetId: characterAssetId,
-                      name: characterName ?? 'Assistant',
-                      isAssistant: true,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      characterName ?? 'Assistant',
-                      style: tokens.typography.caption.copyWith(
-                        color: colors.textSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: tokens.spacing.xs),
-              ],
-              ...parts,
-              if (!isUser &&
-                  !isLive &&
-                  core != null &&
-                  message.status == MessageStatusView.complete) ...[
-                _SceneStateChangeBadge(
-                  core: core!,
-                  message: message,
-                  actionsEnabled: actionsEnabled,
-                  refreshEpoch: sceneStateRefreshEpoch,
-                ),
-              ],
-              if (!isLive && _hasActions)
-                SizedBox(
-                  height: 48,
-                  child: isSelected
-                      ? Align(
-                          alignment: Alignment.centerRight,
-                          child: IconButton(
-                            visualDensity: VisualDensity.standard,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 48,
-                              minHeight: 48,
-                            ),
-                            iconSize: 16,
-                            icon: Icon(
-                              Icons.more_horiz,
-                              color: colors.textTertiary,
-                            ),
-                            tooltip: 'Message actions',
-                            onPressed: actionsEnabled
-                                ? () => _showActionMenu(context)
-                                : null,
-                          ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: (!isLive && _hasActions) ? onTap : null,
+                onLongPress: !isLive && _hasActions
+                    ? () => _showActionMenu(context)
+                    : null,
+                onSecondaryTap: !isLive && _hasActions
+                    ? () => _showActionMenu(context)
+                    : null,
+                child: AnimatedContainer(
+                  duration: tokens.motion.durationFast,
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  padding: isUser
+                      ? EdgeInsets.symmetric(
+                          horizontal: tokens.spacing.lg,
+                          vertical: tokens.spacing.md,
                         )
-                      : const SizedBox.shrink(),
+                      : EdgeInsets.symmetric(
+                          horizontal: isHighlighted ? tokens.spacing.sm : 0,
+                          vertical: tokens.spacing.xs,
+                        ),
+                  decoration: BoxDecoration(
+                    color: bubbleColor,
+                    borderRadius: borderRadius,
+                    border: isHighlighted
+                        ? Border.all(color: colors.accent, width: 2)
+                        : (isUser
+                              ? Border.all(
+                                  color: colors.separator.withValues(
+                                    alpha: 0.25,
+                                  ),
+                                  width: 0.5,
+                                )
+                              : null),
+                    boxShadow: isUser
+                        ? [
+                            BoxShadow(
+                              color: isDark
+                                  ? const Color(0x1F000000)
+                                  : const Color(0x08000000),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (!isUser) ...[
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CharacterAvatar(
+                              core: core,
+                              assetId: characterAssetId,
+                              name: characterName ?? 'Assistant',
+                              isAssistant: true,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              characterName ?? 'Assistant',
+                              style: tokens.typography.caption.copyWith(
+                                color: colors.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: tokens.spacing.xs),
+                      ],
+                      ...parts,
+                      if (!isUser &&
+                          !isLive &&
+                          core != null &&
+                          message.status == MessageStatusView.complete) ...[
+                        _SceneStateChangeBadge(
+                          core: core!,
+                          message: message,
+                          actionsEnabled: actionsEnabled,
+                          refreshEpoch: sceneStateRefreshEpoch,
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
+              ),
+              if (!isLive && _hasActions && isSelected)
+                _buildActionBar(context),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildActionBar(BuildContext context) {
+    final isUser = message.role == MessageRoleView.user;
+    final text = _extractText();
+    Widget action(String label, IconData icon, VoidCallback onPressed) {
+      return IconButton(
+        tooltip: label,
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        visualDensity: VisualDensity.standard,
+        icon: Icon(icon, size: 20),
+        onPressed: onPressed,
+      );
+    }
+
+    return Wrap(
+      alignment: isUser ? WrapAlignment.end : WrapAlignment.start,
+      children: [
+        if (text.isNotEmpty)
+          action('Copy text', Icons.copy_outlined, () {
+            Clipboard.setData(ClipboardData(text: text));
+            HapticFeedback.selectionClick();
+          }),
+        if (isUser && onEdit != null)
+          action('Edit message', Icons.edit_outlined, onEdit!),
+        if (!isUser &&
+            message.status == MessageStatusView.complete &&
+            onRegenerate != null)
+          action('Regenerate', Icons.refresh, onRegenerate!),
+        if (!isUser &&
+            (message.status == MessageStatusView.failed ||
+                message.status == MessageStatusView.interrupted ||
+                message.status == MessageStatusView.cancelled) &&
+            onRetry != null)
+          action('Retry', Icons.replay, onRetry!),
+        if (text.isNotEmpty && onQuote != null)
+          action('Quote reply', Icons.reply_outlined, () => onQuote!(text)),
+        action(
+          'Message actions',
+          Icons.more_horiz,
+          () => _showActionMenu(context),
+        ),
+      ],
     );
   }
 
@@ -705,12 +741,14 @@ class MessageBubble extends StatelessWidget {
         fontFamily: proseFont,
         fontSize: 16,
         lineHeight: 1.6,
-        pPadding: const EdgeInsets.only(bottom: 10),
+        pPadding: isUser ? EdgeInsets.zero : const EdgeInsets.only(bottom: 10),
+        onTapText: message.id != liveAssistantId && _hasActions ? onTap : null,
       );
     }
     final tokens = context.keTokens;
     return SelectableText(
       text,
+      onTap: message.id != liveAssistantId && _hasActions ? onTap : null,
       style: tokens.typography.body.copyWith(
         color: tokens.colors.textPrimary,
         fontSize: 16,
@@ -733,10 +771,11 @@ class MessageBubble extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(tokens.radii.control),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 320, maxHeight: 320),
+              constraints: const BoxConstraints(maxHeight: 480),
               child: Image.file(
                 File(ref),
-                fit: BoxFit.cover,
+                width: double.infinity,
+                fit: BoxFit.contain,
                 errorBuilder: (_, _, _) => const _ImageUnavailablePart(),
               ),
             ),

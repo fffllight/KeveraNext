@@ -750,8 +750,8 @@ Key invariants:
   - `ChatTimeline` manages scroll anchoring and passes immutable message models and callbacks down to `MessageBubble`.
   - `ChatComposer` encapsulates text input, pending multimodal images, and editing mode banners.
 - **Message Bubble Interaction Model**:
-  - Normal message bubbles do not render intrusive rows of action icon buttons.
-  - Long press or tapping the subtle compact overflow button (`Icons.more_horiz`) opens a standard `showModalBottomSheet`.
+  - Tapping message text or the bubble toggles a 48dp-target action row below the bubble, with direct copy, edit/regenerate, and quote actions. Collapsed messages reserve no action-row space; text selection remains available.
+  - Long press on the bubble surface or tapping the overflow button (`Icons.more_horiz`) opens a standard `showModalBottomSheet`.
   - User messages offer `Edit message` and `Delete from here`.
   - Completed assistant messages offer `Regenerate`, and either `Delete response` (tail assistant turn) or `Delete from here`.
   - Failed, interrupted, or cancelled assistant messages display a direct, prominent `[ Retry ]` button.

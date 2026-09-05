@@ -96,7 +96,9 @@ void main() {
       expect(copiedClipboardText, equals('Hello from Kevera Next!'));
 
       // Reopen menu directly via long-press to tap Quote reply
-      await tester.longPress(find.byType(MessageBubble));
+      await tester.longPressAt(
+        tester.getTopLeft(bubbleFinder) + const Offset(8, 8),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Quote reply'));
@@ -297,49 +299,56 @@ void main() {
       },
     );
 
-    testWidgets(
-      'MessageBubble auxiliary area preserves height when selected (no height jump)',
-      (tester) async {
-        final message = MessageView(
-          id: 'msg-1',
-          conversationId: 'conv-1',
-          role: MessageRoleView.assistant,
-          status: MessageStatusView.complete,
-          parts: const [
-            MessagePartView(
-              kind: MessagePartKindView.text,
-              text: 'A fixed response text.',
-            ),
-          ],
-          createdAtMs: 0,
-        );
-
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: KeveraTheme.light(),
-            home: Scaffold(body: MessageBubbleForTesting(message: message)),
+    testWidgets('MessageBubble action row only occupies space while selected', (
+      tester,
+    ) async {
+      final message = MessageView(
+        id: 'msg-1',
+        conversationId: 'conv-1',
+        role: MessageRoleView.assistant,
+        status: MessageStatusView.complete,
+        parts: const [
+          MessagePartView(
+            kind: MessagePartKindView.text,
+            text: 'A fixed response text.',
           ),
-        );
-        await tester.pumpAndSettle();
+        ],
+        createdAtMs: 0,
+      );
 
-        final bubbleFinder = find.byType(MessageBubble);
-        final initialHeight = tester.getSize(bubbleFinder).height;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: MessageBubbleForTesting(message: message),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        // Tap to select
-        await tester.tapAt(
-          tester.getTopLeft(bubbleFinder) + const Offset(8, 8),
-        );
-        await tester.pumpAndSettle();
+      final bubbleFinder = find.byType(MessageBubble);
+      final initialHeight = tester.getSize(bubbleFinder).height;
 
-        final selectedHeight = tester.getSize(bubbleFinder).height;
-        expect(selectedHeight, equals(initialHeight));
-        final actions = find.byTooltip('Message actions');
-        expect(actions, findsOneWidget);
-        final size = tester.getSize(actions);
-        expect(size.width, greaterThanOrEqualTo(48));
-        expect(size.height, greaterThanOrEqualTo(48));
-      },
-    );
+      // Tap to select
+      await tester.tap(find.text('A fixed response text.'));
+      await tester.pumpAndSettle();
+
+      final selectedHeight = tester.getSize(bubbleFinder).height;
+      expect(selectedHeight, closeTo(initialHeight + 48, 0.01));
+      final actions = find.byTooltip('Message actions');
+      expect(actions, findsOneWidget);
+      final size = tester.getSize(actions);
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+      // Separate taps must not invoke SelectableText's double-tap selection.
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('A fixed response text.'));
+      await tester.pumpAndSettle();
+      expect(actions, findsNothing);
+      expect(tester.getSize(bubbleFinder).height, initialHeight);
+    });
 
     testWidgets('ChatImageViewer renders InteractiveViewer and close button', (
       tester,

@@ -20,10 +20,12 @@ class KeMarkdown extends StatelessWidget {
     this.lineHeight,
     this.pPadding,
     this.onTapLink,
+    this.onTapText,
   });
 
   final String data;
   final bool selectable;
+  final VoidCallback? onTapText;
   final MarkdownTapLinkCallback? onTapLink;
 
   /// Prose family override for this markdown body; null inherits the
@@ -125,6 +127,7 @@ class KeMarkdown extends StatelessWidget {
     return MarkdownBody(
       data: data,
       selectable: selectable,
+      onTapText: onTapText,
       styleSheet: styleSheet,
       builders: {'pre': _KeCodeBlockBuilder(tokens: tokens)},
       onTapLink: onTapLink ?? (text, href, title) {},
