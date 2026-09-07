@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,10 +10,19 @@ import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 class FakeShellCore implements KeveraCore {
+  List<ConversationSummaryView> summaries = const [];
+  Completer<List<ConversationSummaryView>>? pendingInitialLoad;
+  int summaryLoads = 0;
   @override
   Future<List<ConversationSummaryView>> listConversationSummaries({
     required bool archived,
-  }) async => const [];
+  }) async {
+    summaryLoads++;
+    if (summaryLoads == 1 && pendingInitialLoad != null) {
+      return pendingInitialLoad!.future;
+    }
+    return summaries;
+  }
 
   @override
   Future<List<CharacterView>> listCharacters() async => const [];
@@ -33,6 +44,57 @@ void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
   });
+
+  testWidgets(
+    'returning to Chats refreshes new entries and rejects an older load',
+    (tester) async {
+      final initial = Completer<List<ConversationSummaryView>>();
+      final core = FakeShellCore()..pendingInitialLoad = initial;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: KeveraShellPage(
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('ke-tab-item-1')));
+      await tester.pump(const Duration(milliseconds: 350));
+      // A conversation created through another tab is now present in Core.
+      core.summaries = const [
+        ConversationSummaryView(
+          id: 'new',
+          title: 'New character conversation',
+          promptPresetId: 'p',
+          promptPresetName: 'Default',
+          isPinned: false,
+          isArchived: false,
+          createdAtMs: 1,
+          lastActivityAtMs: 1,
+        ),
+      ];
+      final dynamic widgetsAppState = tester.state(find.byType(WidgetsApp));
+      await widgetsAppState.didPopRoute();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      expect(find.text('New character conversation'), findsOneWidget);
+      expect(core.summaryLoads, 2);
+      initial.complete(const []);
+      await tester.pumpAndSettle();
+      expect(find.text('New character conversation'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ke-tab-item-1')));
+      await tester.pumpAndSettle();
+      core.summaries = const [];
+      await tester.tap(find.byKey(const ValueKey('ke-tab-item-0')));
+      await tester.pumpAndSettle();
+      expect(find.text('New character conversation'), findsNothing);
+      expect(find.text('No conversations yet.'), findsOneWidget);
+      expect(core.summaryLoads, 3);
+    },
+  );
 
   testWidgets(
     'KeveraShellPage back navigation returns to Chats tab before popping app',

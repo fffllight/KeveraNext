@@ -105,6 +105,7 @@ class _KeveraShellPageState extends State<KeveraShellPage> {
             children: [
               ConversationListPage(
                 key: ValueKey('chats-$_dataRevision'),
+                isActive: _currentIndex == 0,
                 core: widget.core,
                 credentialStore: widget.credentialStore,
               ),

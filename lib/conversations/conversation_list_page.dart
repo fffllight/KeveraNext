@@ -17,12 +17,14 @@ class ConversationListPage extends StatefulWidget {
     required this.core,
     required this.credentialStore,
     this.documentBridge,
+    this.isActive = true,
     super.key,
   });
 
   final KeveraCore core;
   final ProviderCredentialStore credentialStore;
   final DocumentPlatformBridge? documentBridge;
+  final bool isActive;
 
   @override
   State<ConversationListPage> createState() => _ConversationListPageState();
@@ -32,6 +34,7 @@ class _ConversationListPageState extends State<ConversationListPage> {
   List<ConversationSummaryView> _summaries = const [];
   bool _loading = true;
   String? _error;
+  int _loadRevision = 0;
 
   @override
   void initState() {
@@ -39,19 +42,28 @@ class _ConversationListPageState extends State<ConversationListPage> {
     unawaited(_loadSummaries());
   }
 
+  @override
+  void didUpdateWidget(covariant ConversationListPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && !oldWidget.isActive) {
+      unawaited(_loadSummaries());
+    }
+  }
+
   Future<void> _loadSummaries() async {
+    final revision = ++_loadRevision;
     try {
       final summaries = await widget.core.listConversationSummaries(
         archived: false,
       );
-      if (!mounted) return;
+      if (!mounted || revision != _loadRevision) return;
       setState(() {
         _summaries = summaries;
         _loading = false;
         _error = null;
       });
     } on Object catch (e) {
-      if (!mounted) return;
+      if (!mounted || revision != _loadRevision) return;
       setState(() {
         _loading = false;
         _error = 'Could not load conversations: $e';
