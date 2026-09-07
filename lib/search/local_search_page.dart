@@ -138,49 +138,33 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
         title: context.l10n.search,
-        titleWidget: Container(
-          height: 40,
-          decoration: BoxDecoration(
-            color: tokens.colors.surfaceElevated,
-            borderRadius: BorderRadius.circular(tokens.radii.full),
-            border: Border.all(color: tokens.colors.separator, width: 0.5),
+        titleWidget: KeTextField(
+          controller: _controller,
+          focusNode: _focusNode,
+          autofocus: true,
+          style: tokens.typography.body.copyWith(
+            color: tokens.colors.textPrimary,
           ),
-          child: TextField(
-            controller: _controller,
-            focusNode: _focusNode,
-            autofocus: true,
-            style: tokens.typography.body.copyWith(
-              color: tokens.colors.textPrimary,
-            ),
-            decoration: InputDecoration(
-              hintText: context.l10n.search,
-              hintStyle: tokens.typography.body.copyWith(
-                color: tokens.colors.textTertiary,
-              ),
-              border: InputBorder.none,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(vertical: 9),
-              prefixIcon: Icon(
-                Icons.search,
-                size: 18,
-                color: tokens.colors.textSecondary,
-              ),
-              prefixIconConstraints: const BoxConstraints(minWidth: 40),
-              suffixIcon: _controller.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.cancel, size: 18),
-                      color: tokens.colors.textTertiary,
-                      tooltip: context.l10n.clearSearch,
-                      onPressed: () {
-                        _controller.clear();
-                        _performSearch('');
-                      },
-                    )
-                  : null,
-            ),
-            onChanged: _onQueryChanged,
-            onSubmitted: _performSearch,
+          onChanged: _onQueryChanged,
+          onSubmitted: _performSearch,
+          hintText: context.l10n.search,
+          prefixIcon: Icon(
+            Icons.search,
+            size: 18,
+            color: tokens.colors.textSecondary,
           ),
+          suffixIcon: _controller.text.isNotEmpty
+              ? KeIconButton(
+                  color: tokens.colors.textTertiary,
+                  tooltip: context.l10n.clearSearch,
+                  onPressed: () {
+                    _controller.clear();
+                    _performSearch('');
+                  },
+                  icon: Icons.cancel,
+                  size: 18,
+                )
+              : null,
         ),
       ),
       body: Stack(
@@ -193,7 +177,7 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
               right: tokens.spacing.lg,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(tokens.radii.full),
-                child: const LinearProgressIndicator(minHeight: 2),
+                child: const KeActivityIndicator(),
               ),
             ),
         ],

@@ -482,6 +482,7 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
         }
 
         return Align(
+          heightFactor: 1,
           alignment: Alignment.bottomCenter,
           child: Padding(
             padding: EdgeInsets.only(bottom: bottomPadding),

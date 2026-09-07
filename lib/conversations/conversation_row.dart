@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/conversations/conversation_preview.dart';
@@ -41,68 +42,65 @@ class ConversationRow extends StatelessWidget {
         : (summary.title.isNotEmpty ? summary.title : '#');
 
     void showBottomSheetMenu() {
-      showModalBottomSheet<void>(
+      showKeSheet<void>(
         context: context,
-        showDragHandle: true,
-        backgroundColor: colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(
-            top: Radius.circular(tokens.radii.sheet),
-          ),
-        ),
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ListTile(
+                KeListRow(
                   leading: Icon(
                     summary.isPinned ? Icons.push_pin_outlined : Icons.push_pin,
                     color: colors.accent,
-                  ),
-                  title: Text(
-                    summary.isPinned ? context.l10n.unpin : context.l10n.pin,
                   ),
                   onTap: () {
                     Navigator.pop(ctx);
                     onPinToggle();
                   },
+                  titleWidget: Text(
+                    summary.isPinned ? context.l10n.unpin : context.l10n.pin,
+                  ),
+                  showChevron: false,
                 ),
-                ListTile(
+                KeListRow(
                   leading: const Icon(Icons.edit_outlined),
-                  title: Text(context.l10n.rename),
                   onTap: () {
                     Navigator.pop(ctx);
                     onRename();
                   },
+                  titleWidget: Text(context.l10n.rename),
+                  showChevron: false,
                 ),
-                ListTile(
+                KeListRow(
                   leading: Icon(
                     isArchivedPage
                         ? Icons.unarchive_outlined
                         : Icons.archive_outlined,
                   ),
-                  title: Text(
-                    isArchivedPage
-                        ? context.l10n.unarchive
-                        : context.l10n.archive,
-                  ),
                   onTap: () {
                     Navigator.pop(ctx);
                     onArchiveToggle();
                   },
-                ),
-                ListTile(
-                  leading: Icon(Icons.delete_outline, color: colors.danger),
-                  title: Text(
-                    context.l10n.delete,
-                    style: TextStyle(color: colors.danger),
+                  titleWidget: Text(
+                    isArchivedPage
+                        ? context.l10n.unarchive
+                        : context.l10n.archive,
                   ),
+                  showChevron: false,
+                ),
+                KeListRow(
+                  leading: Icon(Icons.delete_outline, color: colors.danger),
                   onTap: () {
                     Navigator.pop(ctx);
                     onDelete();
                   },
+                  titleWidget: Text(
+                    context.l10n.delete,
+                    style: TextStyle(color: colors.danger),
+                  ),
+                  showChevron: false,
                 ),
               ],
             ),
@@ -111,88 +109,83 @@ class ConversationRow extends StatelessWidget {
       );
     }
 
-    return Material(
-      color: Colors.transparent,
-      child: ListTile(
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: tokens.spacing.lg,
-          vertical: 2,
-        ),
-        onTap: onTap,
-        onLongPress: showBottomSheetMenu,
-        leading: CharacterAvatar(
-          core: core,
-          assetId: summary.characterCardImageAssetId,
-          name: avatarName,
-          size: 44,
-          isAssistant: true,
-        ),
-        title: Row(
-          children: [
-            if (summary.isPinned) ...[
-              Icon(Icons.push_pin, size: 15, color: colors.accent),
-              const SizedBox(width: 4),
-            ],
-            if (hasCharacter) ...[
-              Flexible(
-                flex: 2,
-                child: Text(
-                  summary.characterName!,
-                  style: tokens.typography.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colors.textPrimary,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+    return KeListRow(
+      onTap: onTap,
+      onLongPress: showBottomSheetMenu,
+      leading: CharacterAvatar(
+        core: core,
+        assetId: summary.characterCardImageAssetId,
+        name: avatarName,
+        size: 44,
+        isAssistant: true,
+      ),
+      titleWidget: Row(
+        children: [
+          if (summary.isPinned) ...[
+            Icon(Icons.push_pin, size: 15, color: colors.accent),
+            const SizedBox(width: 4),
+          ],
+          if (hasCharacter) ...[
+            Flexible(
+              flex: 2,
+              child: Text(
+                summary.characterName!,
+                style: tokens.typography.bodyMedium.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(width: 6),
-              Flexible(
-                flex: 3,
-                child: Text(
-                  summary.title,
-                  style: tokens.typography.subheadline.copyWith(
-                    color: colors.textTertiary,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              flex: 3,
+              child: Text(
+                summary.title,
+                style: tokens.typography.subheadline.copyWith(
+                  color: colors.textTertiary,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            ] else ...[
-              Expanded(
-                child: Text(
-                  summary.title,
-                  style: tokens.typography.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colors.textPrimary,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+            ),
+          ] else ...[
+            Expanded(
+              child: Text(
+                summary.title,
+                style: tokens.typography.bodyMedium.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
                 ),
-              ),
-            ],
-            const SizedBox(width: 8),
-            Text(
-              formatActivityTime(summary.lastActivityAtMs, context.l10n),
-              style: tokens.typography.caption.copyWith(
-                color: colors.textTertiary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],
-        ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 3),
-          child: Text(
-            localizedConversationPreview(context.l10n, summary) ??
-                context.l10n.noMessagesYet,
-            style: tokens.typography.subheadline.copyWith(
+          const SizedBox(width: 8),
+          Text(
+            formatActivityTime(summary.lastActivityAtMs, context.l10n),
+            style: tokens.typography.caption.copyWith(
               color: colors.textTertiary,
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
+        ],
+      ),
+      subtitleWidget: Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Text(
+          localizedConversationPreview(context.l10n, summary) ??
+              context.l10n.noMessagesYet,
+          style: tokens.typography.subheadline.copyWith(
+            color: colors.textTertiary,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
       ),
+      padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg, vertical: 2),
+      showChevron: false,
     );
   }
 }

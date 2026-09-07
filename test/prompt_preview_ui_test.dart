@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
 
 void main() {
   testWidgets(
@@ -102,6 +103,47 @@ void main() {
         find.text('Context summary · 6 · message-6 · sha256'),
         findsOneWidget,
       );
+      for (final theme in [KeveraTheme.light(), KeveraTheme.dark()]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: PromptPreviewEntriesView(entries: [entries[2]]),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final warning = theme.extension<KeTokens>()!.colors.warning;
+        final banner = tester.widget<Container>(
+          find.byKey(const ValueKey('history_truncation_banner')),
+        );
+        final decoration = banner.decoration! as BoxDecoration;
+        expect(decoration.color, warning.withValues(alpha: 0.14));
+        final background = Color.alphaBlend(
+          decoration.color!,
+          theme.scaffoldBackgroundColor,
+        );
+        final luminances = [
+          warning.computeLuminance(),
+          background.computeLuminance(),
+        ]..sort();
+        expect(
+          (luminances.last + 0.05) / (luminances.first + 0.05),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect((decoration.border! as Border).top.color, warning);
+        expect(
+          tester.widget<Icon>(find.byIcon(Icons.content_cut)).color,
+          warning,
+        );
+        expect(
+          tester
+              .widget<SelectableText>(find.byType(SelectableText))
+              .style!
+              .color,
+          warning,
+        );
+      }
     },
   );
 }

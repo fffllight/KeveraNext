@@ -16,13 +16,125 @@ export 'tokens/ke_typography.dart';
 class KeveraTheme {
   const KeveraTheme._();
 
-  /// Default text theme with the bundled Anthropic Sans family and the
-  /// Noto Sans CJK SC fallback applied to every style, so widget text
-  /// that does not go through [KeTypographyTokens] still carries both.
-  static TextTheme _appliedTextTheme(ThemeData base) => base.textTheme.apply(
-    fontFamily: kKeFontSans,
-    fontFamilyFallback: kKeFontFallback,
-  );
+  static TextTheme _appliedTextTheme(ThemeData base) {
+    const type = KeTypographyTokens();
+    return TextTheme(
+      displayLarge: type.largeTitle,
+      displayMedium: type.largeTitle,
+      displaySmall: type.largeTitle,
+      headlineLarge: type.largeTitle,
+      headlineMedium: type.title,
+      headlineSmall: type.title,
+      titleLarge: type.headline,
+      titleMedium: type.bodyMedium,
+      titleSmall: type.subheadline,
+      bodyLarge: type.body,
+      bodyMedium: type.body,
+      bodySmall: type.subheadline,
+      labelLarge: type.bodyMedium,
+      labelMedium: type.subheadline,
+      labelSmall: type.caption,
+    ).apply(
+      fontFamily: kKeFontSans,
+      fontFamilyFallback: kKeFontFallback,
+      bodyColor: base.colorScheme.onSurface,
+      displayColor: base.colorScheme.onSurface,
+    );
+  }
+
+  static ThemeData _components(ThemeData base, KeTokens tokens) {
+    final colors = tokens.colors;
+    final radius = BorderRadius.circular(tokens.radii.control);
+    final border = OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide.none,
+    );
+    return base.copyWith(
+      inputDecorationTheme: InputDecorationThemeData(
+        filled: true,
+        fillColor: colors.surfaceElevated,
+        isDense: true,
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: tokens.spacing.md,
+          vertical: tokens.spacing.md,
+        ),
+        constraints: BoxConstraints(minHeight: tokens.sizes.tapTarget),
+        border: border,
+        enabledBorder: border,
+        disabledBorder: border,
+        focusedBorder: border.copyWith(
+          borderSide: BorderSide(color: colors.accent, width: 1.5),
+        ),
+        errorBorder: border.copyWith(
+          borderSide: BorderSide(color: colors.danger),
+        ),
+        focusedErrorBorder: border.copyWith(
+          borderSide: BorderSide(color: colors.danger, width: 1.5),
+        ),
+        hintStyle: tokens.typography.body.copyWith(color: colors.textTertiary),
+        helperStyle: tokens.typography.subheadline.copyWith(
+          color: colors.textSecondary,
+        ),
+        errorStyle: tokens.typography.subheadline.copyWith(
+          color: colors.danger,
+        ),
+        prefixIconColor: colors.textSecondary,
+        suffixIconColor: colors.textSecondary,
+      ),
+      menuButtonTheme: MenuButtonThemeData(
+        style: ButtonStyle(
+          splashFactory: NoSplash.splashFactory,
+          overlayColor: WidgetStatePropertyAll(
+            colors.accent.withValues(alpha: 0.08),
+          ),
+          minimumSize: WidgetStatePropertyAll(Size(0, tokens.sizes.rowHeight)),
+          textStyle: WidgetStatePropertyAll(base.textTheme.bodyMedium),
+          foregroundColor: WidgetStatePropertyAll(colors.textPrimary),
+          iconColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? colors.textTertiary
+                : colors.textPrimary,
+          ),
+          iconSize: const WidgetStatePropertyAll(20),
+          padding: WidgetStatePropertyAll(
+            EdgeInsets.symmetric(
+              horizontal: tokens.spacing.lg,
+              vertical: tokens.spacing.sm,
+            ),
+          ),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: radius),
+          ),
+          backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(0),
+          shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          side: const WidgetStatePropertyAll(BorderSide.none),
+          visualDensity: VisualDensity.standard,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: colors.separator,
+        thickness: 0.5,
+        space: 0.5,
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: colors.surfaceTransient,
+          borderRadius: radius,
+          border: Border.all(color: colors.separator, width: 0.5),
+        ),
+        textStyle: tokens.typography.subheadline.copyWith(
+          color: colors.textPrimary,
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: tokens.spacing.md,
+          vertical: tokens.spacing.sm,
+        ),
+      ),
+    );
+  }
 
   static ThemeData light() {
     final tokens = KeTokens.light();
@@ -64,26 +176,18 @@ class KeveraTheme {
       ),
     );
 
-    return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.light,
-      colorScheme: colorScheme,
-      scaffoldBackgroundColor: tokens.colors.page,
-      fontFamily: kKeFontSans,
-      fontFamilyFallback: kKeFontFallback,
-      textTheme: baseTextTheme,
-      floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: tokens.colors.accent,
-        foregroundColor: tokens.colors.onAccent,
+    return _components(
+      ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.light,
+        colorScheme: colorScheme,
+        scaffoldBackgroundColor: tokens.colors.page,
+        fontFamily: kKeFontSans,
+        fontFamilyFallback: kKeFontFallback,
+        textTheme: baseTextTheme,
+        extensions: [tokens],
       ),
-      popupMenuTheme: PopupMenuThemeData(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.radii.card),
-        ),
-        color: tokens.colors.surfaceElevated,
-        elevation: 4,
-      ),
-      extensions: [tokens],
+      tokens,
     );
   }
 
@@ -127,26 +231,18 @@ class KeveraTheme {
       ),
     );
 
-    return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      colorScheme: colorScheme,
-      scaffoldBackgroundColor: tokens.colors.page,
-      fontFamily: kKeFontSans,
-      fontFamilyFallback: kKeFontFallback,
-      textTheme: baseTextTheme,
-      floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: tokens.colors.accent,
-        foregroundColor: tokens.colors.onAccent,
+    return _components(
+      ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        colorScheme: colorScheme,
+        scaffoldBackgroundColor: tokens.colors.page,
+        fontFamily: kKeFontSans,
+        fontFamilyFallback: kKeFontFallback,
+        textTheme: baseTextTheme,
+        extensions: [tokens],
       ),
-      popupMenuTheme: PopupMenuThemeData(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.radii.card),
-        ),
-        color: tokens.colors.surfaceElevated,
-        elevation: 4,
-      ),
-      extensions: [tokens],
+      tokens,
     );
   }
 }

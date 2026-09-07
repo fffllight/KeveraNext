@@ -1,3 +1,5 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -10,36 +12,26 @@ import 'package:kevera_next/src/rust/error.dart';
 Future<ExportFormatView?> showExportFormatDialog(BuildContext context) {
   return showDialog<ExportFormatView>(
     context: context,
-    builder: (context) => SimpleDialog(
+    builder: (context) => KeDialog(
       title: Text(context.l10n.exportConversation),
-      children: [
-        SimpleDialogOption(
-          onPressed: () => Navigator.of(context).pop(ExportFormatView.markdown),
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                const Icon(Icons.description_outlined),
-                const SizedBox(width: 12),
-                Text(context.l10n.exportMarkdown),
-              ],
-            ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          KeListRow(
+            onTap: () => Navigator.of(context).pop(ExportFormatView.markdown),
+            leading: const Icon(Icons.description_outlined),
+            title: context.l10n.exportMarkdown,
+            showChevron: false,
           ),
-        ),
-        SimpleDialogOption(
-          onPressed: () => Navigator.of(context).pop(ExportFormatView.json),
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                const Icon(Icons.data_object_outlined),
-                const SizedBox(width: 12),
-                Text(context.l10n.exportJson),
-              ],
-            ),
+          KeListRow(
+            onTap: () => Navigator.of(context).pop(ExportFormatView.json),
+            leading: const Icon(Icons.data_object_outlined),
+            title: context.l10n.exportJson,
+            showChevron: false,
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }

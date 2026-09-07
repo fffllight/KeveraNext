@@ -188,7 +188,7 @@ unassigned.
     `contextMenu`, `shortInteractionControls`, `overlayClear`) resolving role-specific specs from tokens,
     degrading to plain `BackdropFilter` blur when the fragment program cannot be loaded.
 68. UI kit primitives (`lib/ui_kit/`): tactile `KeButton` / `KeIconButton`, `KeCard`, `KeListGroup` / `KeListRow`,
-    `KeSwitch`, `KeSegmentedControl`, `KeContextMenu`, and `KeAppBar`, all token-driven with 44dp minimum
+    `KeSwitch`, `KeSegmentedControl`, `KeMenuButton`, and `KeAppBar`, all token-driven with 44dp minimum
     tap targets and covered by `test/ui_kit_test.dart`.
 69. Chat surface refinement: `MessageBubble` with a collapsible reasoning drawer (`reasoning_drawer.dart`),
     `ToolRunCard` for durable tool run presentation, and a capsule-style `ChatComposer`.
@@ -372,6 +372,62 @@ Phase 16 (Liquid Glass UI refresh) additionally requires:
 - `KeTabBar` floats above `extendBody` content, respects safe-area insets, and keeps 44dp minimum tap targets;
 - migrated pages keep their existing `flutter_rust_bridge` read/write paths — the migration restyles widgets only and introduces no new state source;
 - `flutter analyze` and `flutter test` remain green across the migration.
+
+### Unified application controls (2026-09-08)
+
+All application-owned editors, selectors, action menus and confirmation dialogs
+use the existing Paper & Wine / Liquid Glass design. `KeTokens` also supplies the
+Material text theme (body 15, secondary 13, navigation 17), list minimum height 52
+and minimum control hit area 44. Typography tokens retain the bundled font family
+and CJK fallback even when a control establishes its own default text style.
+
+`KeTextField` places a fixed label above a filled Flutter editor. `KeSelect` is
+controlled by the caller: up to six options use an anchored checked menu; larger
+sets use a searchable sheet. A selected item with a null value remains distinct
+from dismissing the sheet. `KeMenuButton`, `KeDialog` and `showKeSheet` share the
+existing glass roles; modal bodies keep keyboard avoidance and scroll constraints.
+Multi-selection continues
+to apply only on confirmation. System font scaling remains enabled. The remaining
+Material cards, list tiles, chips, checkboxes, sliders, expansion tiles and progress
+indicators have also been replaced by shared Ke components. Cupertino owns the
+switch/checkbox/slider/activity primitives and Flutter Expansible owns disclosure animation.
+Pull-to-refresh retains Flutter's no-spinner gesture lifecycle and displays the shared
+activity indicator; determinate meters use `KeProgressBar`.
+The unused old context-menu implementation and unconsumed Material themes were
+removed. All action and icon buttons now use `KeButton` / `KeIconButton`, including
+menu triggers and the chat scroll action. Their shared spring interaction supports
+keyboard activation, a visible focus ring and disabled semantics; the old Material
+button and floating-action themes are deleted. Model and RP context quick-switch
+rows use checkmarks and selected semantics rather than hand-drawn Android radio
+circles. List rows, cards and inline actions share `KePressable`, including long
+presses; the old Ink widgets and their redundant Material paint layers are removed.
+Segmented controls grow with text scale and provide at least 44 pixels per target,
+keyboard activation and selected semantics. Disabled switches and selectable pills
+have explicit feedback. Provider avatars use an owned surface.
+`showKeNotice` supplies glass notice content while ScaffoldMessenger retains its queue, dismissal and safe-inset lifecycle.
+Text editing and selectable content use `KeSelectionToolbar` with Cupertino handles,
+Flutter-owned clipboard actions and the shared glass surface. Tooltips use the same
+tokens. MaterialApp, Scaffold, Theme, text editing and route/menu mechanics remain
+framework foundations, not alternate application presentations.
+
+Editors and selectable content explicitly share the Cupertino magnifier, including
+on Android, so Flutter cannot reintroduce the Material loupe through its defaults.
+Status indicators, favorites, Prompt badges and provider avatars use semantic color
+tokens. The warning token adapts task/log warnings and history truncation banners
+to both light and dark themes.
+
+Markdown prose uses a shared selection region with Cupertino handles and glass
+clipboard actions; links explicitly use the theme's accent instead of the dependency's
+default Material blue. Task markers use token-styled circles and the existing check glyph. Sortable lists keep
+their owned card appearance while dragging, without a default Material elevation
+wrapper. Application scrolling disables the Android Material overscroll stretch.
+Menu item geometry and icon styling are explicitly supplied by the shared tokens.
+
+This changes Flutter presentation only, including secondary settings, RP/Prompt,
+Scene State, Moments, search/logging and residual overlays on the reference pages.
+Rust/FRB, persistence and Android system-owned pickers/permissions are unchanged.
+Target HyperOS visual and scrolling acceptance still requires a connected device;
+widget screenshots exercise the glass fallback and do not prove Impeller behavior.
 
 Phase 17 (generation interactions) additionally requires:
 - regenerating a complete assistant reply archives the old text as an inactive swipe variant (durable, restorable) instead of deleting it;

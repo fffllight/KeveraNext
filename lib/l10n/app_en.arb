@@ -965,5 +965,6 @@
   "contextSummaryPending": "Context summarization will be attempted before generation. This preview shows the fallback budget view.",
   "backupInProgress": "Preparing and saving backup…",
   "restoreInProgress": "Restoring backup…",
-  "restoreApiKeysFailed": "Data restored, but API keys could not be fully saved. Restore this backup again or re-enter the keys."
+  "restoreApiKeysFailed": "Data restored, but API keys could not be fully saved. Restore this backup again or re-enter the keys.",
+  "noMatchingOptions": "No matching options"
 }

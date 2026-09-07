@@ -1,3 +1,5 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -52,6 +54,7 @@ class KeMarkdown extends StatelessWidget {
     );
 
     final styleSheet = MarkdownStyleSheet(
+      a: TextStyle(color: colors.accent),
       p: baseStyle,
       pPadding: pPadding ?? EdgeInsets.only(bottom: tokens.spacing.sm),
       h1: typography.title.copyWith(
@@ -125,13 +128,38 @@ class KeMarkdown extends StatelessWidget {
       listIndent: 20.0,
     );
 
-    return MarkdownBody(
+    final body = MarkdownBody(
       data: data,
-      selectable: selectable,
-      onTapText: onTapText,
+      selectable: false,
+      checkboxBuilder: (checked) => Semantics(
+        checked: checked,
+        child: Container(
+          width: 20,
+          height: 20,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: checked ? colors.accent : null,
+            border: checked
+                ? null
+                : Border.all(color: colors.textTertiary, width: 1.5),
+          ),
+          child: checked
+              ? Icon(Icons.check, size: 14, color: colors.onAccent)
+              : null,
+        ),
+      ),
       styleSheet: styleSheet,
       builders: {'pre': _KeCodeBlockBuilder(tokens: tokens)},
       onTapLink: onTapLink ?? (text, href, title) {},
+    );
+    final content = GestureDetector(onTap: onTapText, child: body);
+    if (!selectable) return content;
+    // Select across Markdown blocks without the dependency's Android handles.
+    return SelectionArea(
+      selectionControls: cupertinoTextSelectionHandleControls,
+      contextMenuBuilder: KeSelectionToolbar.region,
+      magnifierConfiguration: KeSelectionToolbar.magnifierConfiguration,
+      child: content,
     );
   }
 }
@@ -266,33 +294,40 @@ class _KeCodeBlockState extends State<KeCodeBlock> {
                   ),
                 ),
                 const Spacer(),
-                InkWell(
-                  onTap: _copy,
+                KePressable(
                   borderRadius: BorderRadius.circular(tokens.radii.xs),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
+                  onPressed: _copy,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: context.keTokens.sizes.tapTarget,
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _copied ? Icons.check : Icons.copy_outlined,
-                          size: 13,
-                          color: _copied ? colors.accent : colors.textSecondary,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          _copied ? context.l10n.copied : context.l10n.copy,
-                          style: tokens.typography.caption.copyWith(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _copied ? Icons.check : Icons.copy_outlined,
+                            size: 13,
                             color: _copied
                                 ? colors.accent
                                 : colors.textSecondary,
-                            fontSize: 11,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 4),
+                          Text(
+                            _copied ? context.l10n.copied : context.l10n.copy,
+                            style: tokens.typography.caption.copyWith(
+                              color: _copied
+                                  ? colors.accent
+                                  : colors.textSecondary,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -303,46 +338,65 @@ class _KeCodeBlockState extends State<KeCodeBlock> {
           if (display.codeBlockWrap)
             Padding(
               padding: EdgeInsets.all(tokens.spacing.md),
-              child: SelectableText(shown, style: codeStyle),
+              child: SelectableText(
+                selectionControls: cupertinoTextSelectionHandleControls,
+                contextMenuBuilder: KeSelectionToolbar.editable,
+                magnifierConfiguration:
+                    KeSelectionToolbar.magnifierConfiguration,
+                shown,
+                style: codeStyle,
+              ),
             )
           else
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.all(tokens.spacing.md),
-              child: SelectableText(shown, style: codeStyle),
+              child: SelectableText(
+                selectionControls: cupertinoTextSelectionHandleControls,
+                contextMenuBuilder: KeSelectionToolbar.editable,
+                magnifierConfiguration:
+                    KeSelectionToolbar.magnifierConfiguration,
+                shown,
+                style: codeStyle,
+              ),
             ),
           if (shouldCollapse)
-            InkWell(
-              onTap: () => setState(() => _expanded = !_expanded),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  tokens.spacing.md,
-                  0,
-                  tokens.spacing.md,
-                  tokens.spacing.sm,
+            KePressable(
+              onPressed: () => setState(() => _expanded = !_expanded),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: context.keTokens.sizes.tapTarget,
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _expanded
-                          ? Icons.keyboard_arrow_up
-                          : Icons.keyboard_arrow_down,
-                      size: 14,
-                      color: colors.textSecondary,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _expanded
-                          ? context.l10n.collapse
-                          : context.l10n.expandMoreLines(
-                              lines.length - threshold,
-                            ),
-                      style: tokens.typography.caption.copyWith(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    tokens.spacing.md,
+                    0,
+                    tokens.spacing.md,
+                    tokens.spacing.sm,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _expanded
+                            ? Icons.keyboard_arrow_up
+                            : Icons.keyboard_arrow_down,
+                        size: 14,
                         color: colors.textSecondary,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      Text(
+                        _expanded
+                            ? context.l10n.collapse
+                            : context.l10n.expandMoreLines(
+                                lines.length - threshold,
+                              ),
+                        style: tokens.typography.caption.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

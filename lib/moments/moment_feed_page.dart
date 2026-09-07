@@ -101,14 +101,11 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       if (mounted && epoch == _feedEpoch) {
         setState(() => _loading = false);
         if (!silent) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                e is CoreError
-                    ? coreErrorMessage(context.l10n, e)
-                    : context.l10n.loadMomentsFailed,
-              ),
-            ),
+          showKeNotice(
+            context,
+            e is CoreError
+                ? coreErrorMessage(context.l10n, e)
+                : context.l10n.loadMomentsFailed,
           );
         }
       }
@@ -175,14 +172,11 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       await _loadFeed(silent: true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              e is CoreError
-                  ? coreErrorMessage(context.l10n, e)
-                  : context.l10n.publishCommentFailed,
-            ),
-          ),
+        showKeNotice(
+          context,
+          e is CoreError
+              ? coreErrorMessage(context.l10n, e)
+              : context.l10n.publishCommentFailed,
         );
       }
     } finally {
@@ -244,7 +238,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+        builder: (ctx, setDialogState) => KeDialog(
           title: Text(context.l10n.inviteCharacterInteraction),
           content: SingleChildScrollView(
             child: Wrap(
@@ -252,7 +246,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
               runSpacing: 4,
               children: _characters.map((c) {
                 final isSelected = selectedIds.contains(c.id);
-                return FilterChip(
+                return KeChip(
                   label: Text(c.name),
                   selected: isSelected,
                   onSelected: (val) {
@@ -269,9 +263,10 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
             ),
           ),
           actions: [
-            TextButton(
+            KeButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(context.l10n.cancel),
+              role: KeButtonRole.plain,
+              label: context.l10n.cancel,
             ),
             KeButton(
               label: context.l10n.inviteCount(selectedIds.length),
@@ -288,14 +283,11 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                         _checkActiveJobs();
                       } catch (e) {
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                e is CoreError
-                                    ? coreErrorMessage(context.l10n, e)
-                                    : context.l10n.inviteInteractionFailed,
-                              ),
-                            ),
+                          showKeNotice(
+                            context,
+                            e is CoreError
+                                ? coreErrorMessage(context.l10n, e)
+                                : context.l10n.inviteInteractionFailed,
                           );
                         }
                       }
@@ -348,7 +340,6 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                       '$_activeJobsCount',
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 10,
                         fontWeight: FontWeight.bold,
                       ),
                       textAlign: TextAlign.center,
@@ -391,7 +382,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       body: Stack(
         children: [
           _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const Center(child: KeActivityIndicator())
               : _posts.isEmpty
               ? Padding(
                   padding: EdgeInsets.only(
@@ -419,7 +410,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                     ),
                   ),
                 )
-              : RefreshIndicator(
+              : KeRefresh(
                   onRefresh: () async {
                     final s = await _repository.core.getMomentSettings();
                     if (!mounted) return;
@@ -432,6 +423,9 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                     }
                     await _loadFeed(silent: true);
                   },
+                  topInset:
+                      MediaQuery.viewPaddingOf(context).top +
+                      tokens.sizes.navHeight,
                   child: ListView.separated(
                     padding: EdgeInsets.fromLTRB(
                       16,
@@ -500,20 +494,13 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                     Row(
                       children: [
                         Expanded(
-                          child: TextField(
+                          child: KeTextField(
                             controller: _commentController,
                             focusNode: _commentFocusNode,
-                            decoration: InputDecoration(
-                              hintText: _replyToAuthorName != null
-                                  ? context.l10n.replyContentHint
-                                  : context.l10n.commentMomentHint,
-                              border: const OutlineInputBorder(),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                            ),
                             onSubmitted: (_) => _sendComment(),
+                            hintText: _replyToAuthorName != null
+                                ? context.l10n.replyContentHint
+                                : context.l10n.commentMomentHint,
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -601,11 +588,10 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                     post.model!,
                     style: tokens.typography.caption.copyWith(
                       color: tokens.colors.textSecondary,
-                      fontSize: 10,
                     ),
                   ),
                 ),
-              PopupMenuButton<String>(
+              KeMenuButton<String>(
                 icon: const Icon(Icons.more_horiz),
                 onSelected: (val) async {
                   if (val == 'invite') {
@@ -618,14 +604,11 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                       _checkActiveJobs();
                     } catch (e) {
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              e is CoreError
-                                  ? coreErrorMessage(context.l10n, e)
-                                  : context.l10n.startBanterFailed,
-                            ),
-                          ),
+                        showKeNotice(
+                          context,
+                          e is CoreError
+                              ? coreErrorMessage(context.l10n, e)
+                              : context.l10n.startBanterFailed,
                         );
                       }
                     }
@@ -637,36 +620,31 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                       );
                       _checkActiveJobs();
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(context.l10n.outreachStarted)),
-                        );
+                        showKeNotice(context, context.l10n.outreachStarted);
                       }
                     } catch (e) {
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              e is CoreError
-                                  ? coreErrorMessage(context.l10n, e)
-                                  : context.l10n.startOutreachFailed,
-                            ),
-                          ),
+                        showKeNotice(
+                          context,
+                          e is CoreError
+                              ? coreErrorMessage(context.l10n, e)
+                              : context.l10n.startOutreachFailed,
                         );
                       }
                     }
                   }
                 },
                 itemBuilder: (ctx) => [
-                  PopupMenuItem(
+                  KeMenuItem(
                     value: 'invite',
                     child: Text(context.l10n.inviteCharacterInteraction),
                   ),
-                  PopupMenuItem(
+                  KeMenuItem(
                     value: 'banter',
                     child: Text(context.l10n.characterBanter),
                   ),
                   if (isCharacter && characterId != null)
-                    PopupMenuItem(
+                    KeMenuItem(
                       value: 'outreach',
                       child: Text(context.l10n.startOutreach),
                     ),
@@ -678,6 +656,10 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
 
           // Post Body
           SelectableText(
+            selectionControls: cupertinoTextSelectionHandleControls,
+            contextMenuBuilder: KeSelectionToolbar.editable,
+            magnifierConfiguration: KeSelectionToolbar.magnifierConfiguration,
+
             post.body,
             style: tokens.typography.body.copyWith(height: 1.45),
           ),
@@ -693,69 +675,81 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              InkWell(
+              KePressable(
                 borderRadius: BorderRadius.circular(4),
-                onTap: () async {
+                onPressed: () async {
                   await _repository.core.toggleUserMomentLike(
                     momentId: post.id,
                   );
                   _loadFeed(silent: true);
                 },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: context.keTokens.sizes.tapTarget,
                   ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        post.userLiked ? Icons.favorite : Icons.favorite_border,
-                        size: 18,
-                        color: post.userLiked
-                            ? Colors.redAccent
-                            : tokens.colors.textSecondary,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        post.likes.isEmpty
-                            ? context.l10n.like
-                            : '${post.likes.length}',
-                        style: tokens.typography.subheadline.copyWith(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          post.userLiked
+                              ? Icons.favorite
+                              : Icons.favorite_border,
+                          size: 18,
                           color: post.userLiked
-                              ? Colors.redAccent
+                              ? tokens.colors.accent
                               : tokens.colors.textSecondary,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        Text(
+                          post.likes.isEmpty
+                              ? context.l10n.like
+                              : '${post.likes.length}',
+                          style: tokens.typography.subheadline.copyWith(
+                            color: post.userLiked
+                                ? tokens.colors.accent
+                                : tokens.colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
-              InkWell(
+              KePressable(
                 borderRadius: BorderRadius.circular(4),
-                onTap: () => _startComment(momentId: post.id),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
+                onPressed: () => _startComment(momentId: post.id),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: context.keTokens.sizes.tapTarget,
                   ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.chat_bubble_outline,
-                        size: 18,
-                        color: tokens.colors.textSecondary,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        post.comments.isEmpty
-                            ? context.l10n.comment
-                            : '${post.comments.length}',
-                        style: tokens.typography.subheadline.copyWith(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.chat_bubble_outline,
+                          size: 18,
                           color: tokens.colors.textSecondary,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        Text(
+                          post.comments.isEmpty
+                              ? context.l10n.comment
+                              : '${post.comments.length}',
+                          style: tokens.typography.subheadline.copyWith(
+                            color: tokens.colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -774,7 +768,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.favorite, size: 14, color: Colors.redAccent),
+                  Icon(Icons.favorite, size: 14, color: tokens.colors.accent),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -809,28 +803,18 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                     user: (_) => false,
                   );
 
-                  return InkWell(
-                    onTap: () {
-                      _startComment(
-                        momentId: post.id,
-                        replyToId: comment.id,
-                        replyToName: cAuthorName,
-                      );
-                    },
+                  return KePressable(
                     onLongPress: isCharComment
                         ? () {
-                            showModalBottomSheet(
+                            showKeSheet(
                               context: context,
                               builder: (ctx) => SafeArea(
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    ListTile(
+                                    KeListRow(
                                       leading: const Icon(
                                         Icons.refresh_outlined,
-                                      ),
-                                      title: Text(
-                                        context.l10n.regenerateComment,
                                       ),
                                       onTap: () async {
                                         Navigator.of(ctx).pop();
@@ -842,25 +826,24 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                                           _checkActiveJobs();
                                         } catch (e) {
                                           if (mounted) {
-                                            ScaffoldMessenger.of(
+                                            showKeNotice(
                                               context,
-                                            ).showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  e is CoreError
-                                                      ? coreErrorMessage(
-                                                          context.l10n,
-                                                          e,
-                                                        )
-                                                      : context
-                                                            .l10n
-                                                            .regenerateCommentFailed,
-                                                ),
-                                              ),
+                                              e is CoreError
+                                                  ? coreErrorMessage(
+                                                      context.l10n,
+                                                      e,
+                                                    )
+                                                  : context
+                                                        .l10n
+                                                        .regenerateCommentFailed,
                                             );
                                           }
                                         }
                                       },
+                                      titleWidget: Text(
+                                        context.l10n.regenerateComment,
+                                      ),
+                                      showChevron: false,
                                     ),
                                   ],
                                 ),
@@ -868,40 +851,54 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                             );
                           }
                         : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: RichText(
-                        text: TextSpan(
-                          style: tokens.typography.subheadline.copyWith(
-                            color: tokens.colors.textPrimary,
-                            height: 1.35,
-                          ),
-                          children: [
-                            TextSpan(
-                              text: cAuthorName,
-                              style: TextStyle(
-                                color: tokens.colors.accent,
-                                fontWeight: FontWeight.bold,
-                              ),
+                    onPressed: () {
+                      _startComment(
+                        momentId: post.id,
+                        replyToId: comment.id,
+                        replyToName: cAuthorName,
+                      );
+                    },
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: context.keTokens.sizes.tapTarget,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: RichText(
+                          text: TextSpan(
+                            style: tokens.typography.subheadline.copyWith(
+                              color: tokens.colors.textPrimary,
+                              height: 1.35,
                             ),
-                            if (comment.replyToAuthorName != null) ...[
+                            children: [
                               TextSpan(
-                                text: context.l10n.replyConnector,
-                                style: TextStyle(
-                                  color: tokens.colors.textSecondary,
-                                ),
-                              ),
-                              TextSpan(
-                                text: _displayName(comment.replyToAuthorName!),
+                                text: cAuthorName,
                                 style: TextStyle(
                                   color: tokens.colors.accent,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
+                              if (comment.replyToAuthorName != null) ...[
+                                TextSpan(
+                                  text: context.l10n.replyConnector,
+                                  style: TextStyle(
+                                    color: tokens.colors.textSecondary,
+                                  ),
+                                ),
+                                TextSpan(
+                                  text: _displayName(
+                                    comment.replyToAuthorName!,
+                                  ),
+                                  style: TextStyle(
+                                    color: tokens.colors.accent,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                              const TextSpan(text: ': '),
+                              TextSpan(text: comment.body),
                             ],
-                            const TextSpan(text: ': '),
-                            TextSpan(text: comment.body),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -918,29 +915,34 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
   Widget _buildImageGrid(List<MomentImageView> images) {
     Widget preview(int index) {
       final image = images[index];
-      return InkWell(
-        onTap: () => _openImages(images, index),
-        child: FutureBuilder<AssetView?>(
-          future: _loadAsset(image.assetId),
-          builder: (context, snapshot) {
-            final asset = snapshot.data;
-            if (asset == null) {
-              return ColoredBox(
-                color: context.keTokens.colors.surfaceElevated,
-                child: const SizedBox(
-                  height: 160,
-                  child: Center(child: Icon(Icons.image_outlined)),
-                ),
+      return KePressable(
+        onPressed: () => _openImages(images, index),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: context.keTokens.sizes.tapTarget,
+          ),
+          child: FutureBuilder<AssetView?>(
+            future: _loadAsset(image.assetId),
+            builder: (context, snapshot) {
+              final asset = snapshot.data;
+              if (asset == null) {
+                return ColoredBox(
+                  color: context.keTokens.colors.surfaceElevated,
+                  child: const SizedBox(
+                    height: 160,
+                    child: Center(child: Icon(Icons.image_outlined)),
+                  ),
+                );
+              }
+              return Image.file(
+                File(asset.displayPath),
+                width: double.infinity,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) =>
+                    const Center(child: Icon(Icons.broken_image_outlined)),
               );
-            }
-            return Image.file(
-              File(asset.displayPath),
-              width: double.infinity,
-              fit: BoxFit.contain,
-              errorBuilder: (_, _, _) =>
-                  const Center(child: Icon(Icons.broken_image_outlined)),
-            );
-          },
+            },
+          ),
         ),
       );
     }
@@ -1007,56 +1009,52 @@ class _MomentImageViewerState extends State<_MomentImageViewer> {
         mimeType: asset.mimeType,
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              saved
-                  ? context.l10n.savedToGallery
-                  : context.l10n.saveToGalleryFailed,
-            ),
-          ),
+        showKeNotice(
+          context,
+          saved
+              ? context.l10n.savedToGallery
+              : context.l10n.saveToGalleryFailed,
         );
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.saveToGalleryFailed)),
-        );
+        showKeNotice(context, context.l10n.saveToGalleryFailed);
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
+    return Theme(
+      data: KeveraTheme.dark(),
+      child: Scaffold(
         backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: Text('${_index + 1}/${widget.assets.length}'),
-        actions: [
-          IconButton(
-            tooltip: context.l10n.saveToGallery,
-            onPressed: _saveCurrent,
-            icon: const Icon(Icons.download_outlined),
-          ),
-        ],
-      ),
-      body: PageView.builder(
-        controller: _controller,
-        itemCount: widget.assets.length,
-        onPageChanged: (index) => setState(() => _index = index),
-        itemBuilder: (context, index) => InteractiveViewer(
-          minScale: 0.8,
-          maxScale: 5,
-          child: Center(
-            child: Image.file(
-              File(widget.assets[index].displayPath),
-              fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const Icon(
-                Icons.broken_image_outlined,
-                color: Colors.white70,
-                size: 48,
+        appBar: KeAppBar(
+          title: '${_index + 1}/${widget.assets.length}',
+          actions: [
+            KeIconButton(
+              tooltip: context.l10n.saveToGallery,
+              onPressed: _saveCurrent,
+              icon: Icons.download_outlined,
+            ),
+          ],
+        ),
+        body: PageView.builder(
+          controller: _controller,
+          itemCount: widget.assets.length,
+          onPageChanged: (index) => setState(() => _index = index),
+          itemBuilder: (context, index) => InteractiveViewer(
+            minScale: 0.8,
+            maxScale: 5,
+            child: Center(
+              child: Image.file(
+                File(widget.assets[index].displayPath),
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const Icon(
+                  Icons.broken_image_outlined,
+                  color: Colors.white70,
+                  size: 48,
+                ),
               ),
             ),
           ),

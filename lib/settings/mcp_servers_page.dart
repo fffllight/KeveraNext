@@ -52,20 +52,15 @@ class _McpServersPageState extends State<McpServersPage> {
       final res = await widget.core.connectMcpServer(id: server.id);
       await _refresh();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.l10n.connectedToServer(server.displayName, res.toolCount),
-            ),
-          ),
+        showKeNotice(
+          context,
+          context.l10n.connectedToServer(server.displayName, res.toolCount),
         );
       }
     } catch (e) {
       await _refresh();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(coreErrorMessage(context.l10n, e))),
-        );
+        showKeNotice(context, coreErrorMessage(context.l10n, e));
       }
     } finally {
       if (mounted) {
@@ -81,19 +76,14 @@ class _McpServersPageState extends State<McpServersPage> {
       await widget.core.disconnectMcpServer(id: server.id);
       await _refresh();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.l10n.disconnectedFromServer(server.displayName),
-            ),
-          ),
+        showKeNotice(
+          context,
+          context.l10n.disconnectedFromServer(server.displayName),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(coreErrorMessage(context.l10n, e))),
-        );
+        showKeNotice(context, coreErrorMessage(context.l10n, e));
       }
     }
   }
@@ -112,9 +102,7 @@ class _McpServersPageState extends State<McpServersPage> {
       await _refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(coreErrorMessage(context.l10n, e))),
-        );
+        showKeNotice(context, coreErrorMessage(context.l10n, e));
       }
     }
   }
@@ -122,20 +110,19 @@ class _McpServersPageState extends State<McpServersPage> {
   Future<void> _delete(McpServerView server) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => KeDialog(
         title: Text(context.l10n.deleteMcpServer),
         content: Text(context.l10n.deleteMcpServerQuestion(server.displayName)),
         actions: [
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(context.l10n.cancel),
+            role: KeButtonRole.plain,
+            label: context.l10n.cancel,
           ),
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(
-              context.l10n.delete,
-              style: const TextStyle(color: Colors.red),
-            ),
+            role: KeButtonRole.destructive,
+            label: context.l10n.delete,
           ),
         ],
       ),
@@ -147,17 +134,14 @@ class _McpServersPageState extends State<McpServersPage> {
       await widget.core.deleteMcpServer(id: server.id);
       await _refresh();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.mcpServerDeleted(server.displayName)),
-          ),
+        showKeNotice(
+          context,
+          context.l10n.mcpServerDeleted(server.displayName),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(coreErrorMessage(context.l10n, e))),
-        );
+        showKeNotice(context, coreErrorMessage(context.l10n, e));
       }
     }
   }
@@ -183,10 +167,10 @@ class _McpServersPageState extends State<McpServersPage> {
 
     switch (server.state) {
       case McpConnectionStateView.connected:
-        dotColor = Colors.green;
+        dotColor = tokens.colors.success;
         label = context.l10n.toolCount(server.toolCount);
       case McpConnectionStateView.connecting:
-        dotColor = Colors.amber;
+        dotColor = tokens.colors.warning;
         label = context.l10n.connecting;
       case McpConnectionStateView.error:
         dotColor = tokens.colors.danger;
@@ -238,7 +222,7 @@ class _McpServersPageState extends State<McpServersPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KeActivityIndicator())
           : ListView(
               padding: EdgeInsets.fromLTRB(
                 0,
@@ -341,9 +325,7 @@ class _McpServersPageState extends State<McpServersPage> {
                                       child: SizedBox(
                                         width: 18,
                                         height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
+                                        child: KeActivityIndicator(),
                                       ),
                                     ),
                                   )
@@ -361,7 +343,7 @@ class _McpServersPageState extends State<McpServersPage> {
                                     '${s.displayName}: ${context.l10n.enabled}',
                                 onChanged: (val) => _toggleEnabled(s),
                               ),
-                              PopupMenuButton<String>(
+                              KeMenuButton<String>(
                                 onSelected: (val) {
                                   if (val == 'edit') {
                                     _openEdit(s);
@@ -370,11 +352,11 @@ class _McpServersPageState extends State<McpServersPage> {
                                   }
                                 },
                                 itemBuilder: (ctx) => [
-                                  PopupMenuItem(
+                                  KeMenuItem(
                                     value: 'edit',
                                     child: Text(context.l10n.edit),
                                   ),
-                                  PopupMenuItem(
+                                  KeMenuItem(
                                     value: 'delete',
                                     child: Text(
                                       context.l10n.delete,

@@ -96,12 +96,12 @@ class _SceneStateSettingsDialogState extends State<SceneStateSettingsDialog> {
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
 
-    return AlertDialog(
+    return KeDialog(
       title: Text(context.l10n.sceneStateSettings),
       content: _loading
           ? const SizedBox(
               height: 120,
-              child: Center(child: CircularProgressIndicator()),
+              child: Center(child: KeActivityIndicator()),
             )
           : SingleChildScrollView(
               child: Column(
@@ -166,13 +166,15 @@ class _SceneStateSettingsDialogState extends State<SceneStateSettingsDialog> {
               ),
             ),
       actions: [
-        TextButton(
+        KeButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.l10n.cancel),
+          role: KeButtonRole.plain,
+          label: context.l10n.cancel,
         ),
-        FilledButton(
+        KeButton(
           onPressed: _loading || _saving ? null : _save,
-          child: Text(context.l10n.save),
+          role: KeButtonRole.primary,
+          label: context.l10n.save,
         ),
       ],
     );

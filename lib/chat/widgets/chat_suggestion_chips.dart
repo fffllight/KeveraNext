@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 
 class ChatSuggestionChips extends StatefulWidget {
@@ -88,7 +89,7 @@ class _ChatSuggestionChipsState extends State<ChatSuggestionChips> {
               spacing: 8,
               children: [
                 for (final text in widget.suggestions)
-                  InputChip(
+                  KeChip(
                     key: ValueKey(text),
                     label: Text(text),
                     selected: _selected.contains(text),

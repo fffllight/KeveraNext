@@ -1,3 +1,5 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -105,15 +107,8 @@ class MessageBubble extends StatelessWidget {
     final tokens = context.keTokens;
     final colors = tokens.colors;
 
-    showModalBottomSheet<void>(
+    showKeSheet<void>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(tokens.radii.sheet),
-        ),
-      ),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: EdgeInsets.fromLTRB(
@@ -175,19 +170,11 @@ class MessageBubble extends StatelessWidget {
   void _showActionMenu(BuildContext context) {
     if (!actionsEnabled) return;
     HapticFeedback.selectionClick();
-    final tokens = context.keTokens;
     final isUser = message.role == MessageRoleView.user;
     final extracted = _extractText();
 
-    showModalBottomSheet<void>(
+    showKeSheet<void>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: tokens.colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(tokens.radii.sheet),
-        ),
-      ),
       builder: (bottomSheetContext) {
         final bsTokens = bottomSheetContext.keTokens;
         final theme = Theme.of(bottomSheetContext);
@@ -201,100 +188,107 @@ class MessageBubble extends StatelessWidget {
                 if (!isUser &&
                     tokenUsageText != null &&
                     tokenUsageText!.isNotEmpty)
-                  ListTile(
+                  KeListRow(
                     leading: const Icon(Icons.info_outline),
-                    title: Text(context.l10n.messageDetails),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       _showMessageInfo(context);
                     },
+                    titleWidget: Text(context.l10n.messageDetails),
+                    showChevron: false,
                   ),
                 if (extracted.isNotEmpty)
-                  ListTile(
+                  KeListRow(
                     leading: const Icon(Icons.copy_outlined),
-                    title: Text(context.l10n.copyText),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       Clipboard.setData(ClipboardData(text: extracted));
                       HapticFeedback.lightImpact();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(context.l10n.copiedToClipboard),
-                          duration: const Duration(seconds: 2),
-                        ),
+                      showKeNotice(
+                        context,
+                        context.l10n.copiedToClipboard,
+                        duration: const Duration(seconds: 2),
                       );
                     },
+                    titleWidget: Text(context.l10n.copyText),
+                    showChevron: false,
                   ),
                 if (extracted.isNotEmpty && onQuote != null)
-                  ListTile(
+                  KeListRow(
                     leading: const Icon(Icons.reply_outlined),
-                    title: Text(context.l10n.quoteReply),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       onQuote?.call(extracted);
                     },
+                    titleWidget: Text(context.l10n.quoteReply),
+                    showChevron: false,
                   ),
                 if (isUser && onEdit != null)
-                  ListTile(
+                  KeListRow(
                     leading: const Icon(Icons.edit_outlined),
-                    title: Text(context.l10n.editMessage),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       onEdit?.call();
                     },
+                    titleWidget: Text(context.l10n.editMessage),
+                    showChevron: false,
                   ),
                 if (!isUser &&
                     message.status == MessageStatusView.complete &&
                     onRegenerate != null)
-                  ListTile(
+                  KeListRow(
                     leading: const Icon(Icons.refresh),
-                    title: Text(context.l10n.regenerate),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       onRegenerate?.call();
                     },
+                    titleWidget: Text(context.l10n.regenerate),
+                    showChevron: false,
                   ),
                 if (!isUser &&
                     isLastAssistantMessage &&
                     message.status == MessageStatusView.complete &&
                     onContinue != null)
-                  ListTile(
+                  KeListRow(
                     leading: const Icon(Icons.more_time_outlined),
-                    title: Text(context.l10n.continueGeneration),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       onContinue?.call();
                     },
+                    titleWidget: Text(context.l10n.continueGeneration),
+                    showChevron: false,
                   ),
                 if (!isUser &&
                     (message.status == MessageStatusView.failed ||
                         message.status == MessageStatusView.interrupted ||
                         message.status == MessageStatusView.cancelled) &&
                     onRetry != null)
-                  ListTile(
+                  KeListRow(
                     leading: const Icon(Icons.replay),
-                    title: Text(context.l10n.retry),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       onRetry?.call();
                     },
+                    titleWidget: Text(context.l10n.retry),
+                    showChevron: false,
                   ),
                 if (onDelete != null)
-                  ListTile(
+                  KeListRow(
                     leading: Icon(
                       Icons.delete_outline,
                       color: bsTokens.colors.danger,
-                    ),
-                    title: Text(
-                      !isUser && isLastAssistantMessage
-                          ? context.l10n.deleteResponse
-                          : context.l10n.deleteFromHere,
-                      style: TextStyle(color: theme.colorScheme.error),
                     ),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       onDelete?.call();
                     },
+                    titleWidget: Text(
+                      !isUser && isLastAssistantMessage
+                          ? context.l10n.deleteResponse
+                          : context.l10n.deleteFromHere,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                    showChevron: false,
                   ),
               ],
             ),
@@ -337,24 +331,17 @@ class MessageBubble extends StatelessWidget {
           child: SizedBox(
             width: 18,
             height: 18,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation<Color>(colors.accent),
-            ),
+            child: KeActivityIndicator(color: colors.accent),
           ),
         ),
       if (isRetryable && onRetry != null)
         Padding(
           padding: const EdgeInsets.only(top: 8),
-          child: FilledButton.tonalIcon(
-            style: FilledButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              textStyle: const TextStyle(fontSize: 12),
-            ),
+          child: KeButton(
             onPressed: actionsEnabled ? onRetry : null,
-            icon: const Icon(Icons.replay, size: 14),
-            label: Text(context.l10n.retry),
+            role: KeButtonRole.secondary,
+            icon: Icons.replay,
+            label: context.l10n.retry,
           ),
         ),
       if (!isUser &&
@@ -372,13 +359,13 @@ class MessageBubble extends StatelessWidget {
               if (variantInfo != null &&
                   variantInfo!.count > 1 &&
                   onSelectVariant != null) ...[
-                IconButton(
+                KeIconButton(
                   tooltip: context.l10n.previousVariant,
-                  visualDensity: VisualDensity.compact,
                   onPressed: (actionsEnabled && variantInfo!.previous != null)
                       ? () => onSelectVariant!(variantInfo!.previous!)
                       : null,
-                  icon: const Icon(Icons.chevron_left, size: 18),
+                  icon: Icons.chevron_left,
+                  size: 18,
                 ),
                 Text(
                   '${variantInfo!.index + 1}/${variantInfo!.count}',
@@ -386,13 +373,13 @@ class MessageBubble extends StatelessWidget {
                     color: colors.textSecondary,
                   ),
                 ),
-                IconButton(
+                KeIconButton(
                   tooltip: context.l10n.nextVariant,
-                  visualDensity: VisualDensity.compact,
                   onPressed: (actionsEnabled && variantInfo!.next != null)
                       ? () => onSelectVariant!(variantInfo!.next!)
                       : null,
-                  icon: const Icon(Icons.chevron_right, size: 18),
+                  icon: Icons.chevron_right,
+                  size: 18,
                 ),
               ],
               if (variantInfo != null &&
@@ -404,21 +391,11 @@ class MessageBubble extends StatelessWidget {
               if (isLastAssistantMessage &&
                   message.status == MessageStatusView.complete &&
                   onContinue != null)
-                FilledButton.tonalIcon(
-                  style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+                KeButton(
                   onPressed: actionsEnabled ? onContinue : null,
-                  icon: const Icon(Icons.more_time_outlined, size: 14),
-                  label: Text(context.l10n.continueGeneration),
+                  role: KeButtonRole.secondary,
+                  icon: Icons.more_time_outlined,
+                  label: context.l10n.continueGeneration,
                 ),
             ],
           ),
@@ -552,12 +529,12 @@ class MessageBubble extends StatelessWidget {
     final isUser = message.role == MessageRoleView.user;
     final text = _extractText();
     Widget action(String label, IconData icon, VoidCallback onPressed) {
-      return IconButton(
+      return KeIconButton(
         tooltip: label,
-        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        visualDensity: VisualDensity.standard,
-        icon: Icon(icon, size: 20),
         onPressed: onPressed,
+        extent: 48,
+        icon: icon,
+        size: 20,
       );
     }
 
@@ -674,6 +651,10 @@ class MessageBubble extends StatelessWidget {
     }
     final tokens = context.keTokens;
     return SelectableText(
+      selectionControls: cupertinoTextSelectionHandleControls,
+      contextMenuBuilder: KeSelectionToolbar.editable,
+      magnifierConfiguration: KeSelectionToolbar.magnifierConfiguration,
+
       text,
       onTap: message.id != liveAssistantId && _hasActions ? onTap : null,
       style: tokens.typography.body.copyWith(

@@ -243,14 +243,11 @@ class _SceneStatePageState extends State<SceneStatePage> {
         }
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              error is CoreError
-                  ? coreErrorMessage(context.l10n, error)
-                  : context.l10n.updateSceneLockFailed,
-            ),
-          ),
+        showKeNotice(
+          context,
+          error is CoreError
+              ? coreErrorMessage(context.l10n, error)
+              : context.l10n.updateSceneLockFailed,
         );
       }
       return;
@@ -380,22 +377,17 @@ class _SceneStatePageState extends State<SceneStatePage> {
         _saving = false;
         _populateEditControllers(snapshot.state);
       });
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.sceneStateUpdated)));
+      showKeNotice(context, context.l10n.sceneStateUpdated);
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {
         _saving = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is CoreError
-                ? coreErrorMessage(context.l10n, error)
-                : context.l10n.updateSceneStateFailed,
-          ),
-        ),
+      showKeNotice(
+        context,
+        error is CoreError
+            ? coreErrorMessage(context.l10n, error)
+            : context.l10n.updateSceneStateFailed,
       );
     }
   }
@@ -408,85 +400,72 @@ class _SceneStatePageState extends State<SceneStatePage> {
     showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => KeDialog(
           title: Text(context.l10n.addVariable),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(
+              KeTextField(
                 controller: keyController,
-                decoration: InputDecoration(
-                  labelText: context.l10n.keyLabel,
-                  hintText: context.l10n.variableKeyHint,
-                ),
+                label: context.l10n.keyLabel,
+                hintText: context.l10n.variableKeyHint,
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: type,
-                decoration: InputDecoration(labelText: context.l10n.typeLabel),
+              KeSelect<String>(
                 items: [
-                  DropdownMenuItem(
-                    value: 'string',
-                    child: Text(context.l10n.typeString),
-                  ),
-                  DropdownMenuItem(
-                    value: 'number',
-                    child: Text(context.l10n.typeNumber),
-                  ),
-                  DropdownMenuItem(
+                  KeSelectItem(value: 'string', label: context.l10n.typeString),
+                  KeSelectItem(value: 'number', label: context.l10n.typeNumber),
+                  KeSelectItem(
                     value: 'integer',
-                    child: Text(context.l10n.typeInteger),
+                    label: context.l10n.typeInteger,
                   ),
-                  DropdownMenuItem(
-                    value: 'bool',
-                    child: Text(context.l10n.typeBoolean),
-                  ),
+                  KeSelectItem(value: 'bool', label: context.l10n.typeBoolean),
                 ],
                 onChanged: (val) {
                   if (val != null) {
                     setDialogState(() => type = val);
                   }
                 },
+                label: context.l10n.typeLabel,
+                value: type,
+                isExpanded: true,
               ),
               const SizedBox(height: 12),
               if (type == 'bool')
-                DropdownButtonFormField<bool>(
-                  initialValue: true,
-                  decoration: InputDecoration(
-                    labelText: context.l10n.initialValue,
-                  ),
+                KeSelect<bool>(
                   items: [
-                    DropdownMenuItem(
-                      value: true,
-                      child: Text(context.l10n.booleanTrue),
-                    ),
-                    DropdownMenuItem(
+                    KeSelectItem(value: true, label: context.l10n.booleanTrue),
+                    KeSelectItem(
                       value: false,
-                      child: Text(context.l10n.booleanFalse),
+                      label: context.l10n.booleanFalse,
                     ),
                   ],
                   onChanged: (val) {
-                    valController.text = (val ?? true).toString();
+                    setDialogState(
+                      () => valController.text = (val ?? true).toString(),
+                    );
                   },
+                  label: context.l10n.initialValue,
+                  value: valController.text != 'false',
+                  isExpanded: true,
                 )
               else
-                TextField(
+                KeTextField(
                   controller: valController,
                   keyboardType: (type == 'integer' || type == 'number')
                       ? TextInputType.number
                       : TextInputType.text,
-                  decoration: InputDecoration(
-                    labelText: context.l10n.valueLabel,
-                  ),
+                  label: context.l10n.valueLabel,
                 ),
             ],
           ),
           actions: [
-            TextButton(
+            KeButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: Text(context.l10n.cancel),
+              role: KeButtonRole.plain,
+              label: context.l10n.cancel,
             ),
-            FilledButton(
+            KeButton(
               onPressed: () {
                 final k = keyController.text.trim();
                 if (k.isNotEmpty) {
@@ -511,7 +490,8 @@ class _SceneStatePageState extends State<SceneStatePage> {
                   Navigator.of(context).pop();
                 }
               },
-              child: Text(context.l10n.add),
+              role: KeButtonRole.primary,
+              label: context.l10n.add,
             ),
           ],
         ),
@@ -526,18 +506,17 @@ class _SceneStatePageState extends State<SceneStatePage> {
       appBar: KeAppBar(
         title: context.l10n.sceneState,
         actions: [
-          IconButton(
+          KeIconButton(
             tooltip: context.l10n.settings,
-            icon: const Icon(Icons.settings_outlined),
             onPressed: () =>
                 SceneStateSettingsDialog.show(context, widget.core),
+            icon: Icons.settings_outlined,
           ),
           if (!_loading && _errorMessage == null)
-            IconButton(
+            KeIconButton(
               tooltip: _isEditing
                   ? context.l10n.saveChanges
                   : context.l10n.editScene,
-              icon: Icon(_isEditing ? Icons.check : Icons.edit_outlined),
               onPressed: _saving
                   ? null
                   : () {
@@ -547,6 +526,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
                         setState(() => _isEditing = true);
                       }
                     },
+              icon: _isEditing ? Icons.check : Icons.edit_outlined,
             ),
         ],
       ),
@@ -558,7 +538,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
     final tokens = context.keTokens;
 
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: KeActivityIndicator());
     }
 
     if (_errorMessage != null) {
@@ -574,9 +554,10 @@ class _SceneStatePageState extends State<SceneStatePage> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
-              FilledButton.tonal(
+              KeButton(
                 onPressed: _loadData,
-                child: Text(context.l10n.retry),
+                role: KeButtonRole.secondary,
+                label: context.l10n.retry,
               ),
             ],
           ),
@@ -658,7 +639,6 @@ class _SceneStatePageState extends State<SceneStatePage> {
                 context.l10n.editing,
                 style: tokens.typography.caption.copyWith(
                   color: colors.accent,
-                  fontSize: 10,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -762,21 +742,20 @@ class _SceneStatePageState extends State<SceneStatePage> {
                       context.l10n.present,
                       style: tokens.typography.caption,
                     ),
-                    Switch(
+                    KeSwitch(
                       value: _charPresent,
                       onChanged: (v) => setState(() => _charPresent = v),
                     ),
-                    IconButton(
+                    KeIconButton(
                       key: ValueKey('scene_state_lock_$presentPath'),
-                      iconSize: 16,
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        presentLocked ? Icons.lock : Icons.lock_open_outlined,
-                        color: presentLocked
-                            ? colors.accent
-                            : colors.textTertiary,
-                      ),
                       onPressed: () => _toggleLock(presentPath),
+                      size: 16,
+                      icon: presentLocked
+                          ? Icons.lock
+                          : Icons.lock_open_outlined,
+                      color: presentLocked
+                          ? colors.accent
+                          : colors.textTertiary,
                     ),
                   ],
                 )
@@ -792,7 +771,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
                   ),
                   child: Text(
                     context.l10n.absent,
-                    style: tokens.typography.caption.copyWith(fontSize: 10),
+                    style: tokens.typography.caption,
                   ),
                 ),
             ],
@@ -949,15 +928,12 @@ class _SceneStatePageState extends State<SceneStatePage> {
                 ),
               ),
             ),
-            IconButton(
+            KeIconButton(
               key: ValueKey('scene_state_lock_$path'),
-              iconSize: 16,
-              visualDensity: VisualDensity.compact,
-              icon: Icon(
-                isLocked ? Icons.lock : Icons.lock_open_outlined,
-                color: isLocked ? colors.accent : colors.textTertiary,
-              ),
               onPressed: () => _toggleLock(path),
+              size: 16,
+              icon: isLocked ? Icons.lock : Icons.lock_open_outlined,
+              color: isLocked ? colors.accent : colors.textTertiary,
             ),
           ],
         ),
@@ -966,12 +942,11 @@ class _SceneStatePageState extends State<SceneStatePage> {
           runSpacing: 4,
           children: [
             for (int i = 0; i < _charHeldItems.length; i++)
-              Chip(
+              KeChip(
                 label: Text(_charHeldItems[i]),
                 onDeleted: _isEditing
                     ? () => setState(() => _charHeldItems.removeAt(i))
                     : null,
-                visualDensity: VisualDensity.compact,
               ),
             if (_charHeldItems.isEmpty && !_isEditing)
               Text(
@@ -987,16 +962,8 @@ class _SceneStatePageState extends State<SceneStatePage> {
           Row(
             children: [
               Expanded(
-                child: TextField(
+                child: KeTextField(
                   controller: _heldItemInputController,
-                  decoration: InputDecoration(
-                    hintText: context.l10n.addHeldItemHint,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                  ),
                   onSubmitted: (val) {
                     if (val.trim().isNotEmpty) {
                       setState(() {
@@ -1005,11 +972,11 @@ class _SceneStatePageState extends State<SceneStatePage> {
                       });
                     }
                   },
+                  hintText: context.l10n.addHeldItemHint,
                 ),
               ),
               const SizedBox(width: 8),
-              IconButton.filledTonal(
-                icon: const Icon(Icons.add, size: 18),
+              KeIconButton(
                 onPressed: () {
                   final text = _heldItemInputController.text.trim();
                   if (text.isNotEmpty) {
@@ -1019,6 +986,9 @@ class _SceneStatePageState extends State<SceneStatePage> {
                     });
                   }
                 },
+                icon: Icons.add,
+                size: 18,
+                backgroundColor: context.keTokens.colors.surfaceElevated,
               ),
             ],
           ),
@@ -1066,20 +1036,17 @@ class _SceneStatePageState extends State<SceneStatePage> {
                 ),
               ),
               const SizedBox(width: 4),
-              IconButton(
+              KeIconButton(
                 key: ValueKey('scene_state_lock_$path'),
-                iconSize: 16,
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  isLocked ? Icons.lock : Icons.lock_open_outlined,
-                  color: isLocked ? colors.accent : colors.textTertiary,
-                ),
                 onPressed: () => _toggleLock(path),
+                size: 16,
+                icon: isLocked ? Icons.lock : Icons.lock_open_outlined,
+                color: isLocked ? colors.accent : colors.textTertiary,
               ),
             ],
           ),
           if (_isEditing)
-            Slider(
+            KeSlider(
               value: value,
               min: min,
               max: max,
@@ -1087,14 +1054,11 @@ class _SceneStatePageState extends State<SceneStatePage> {
               onChanged: onChanged,
             )
           else
-            ClipRRect(
-              borderRadius: BorderRadius.circular(tokens.radii.full),
-              child: LinearProgressIndicator(
-                value: normalized.clamp(0.0, 1.0),
-                minHeight: 6,
-                backgroundColor: colors.surfaceElevated,
-                valueColor: AlwaysStoppedAnimation<Color>(colors.accent),
-              ),
+            KeProgressBar(
+              value: normalized.clamp(0.0, 1.0),
+              height: 6,
+              trackColor: colors.surfaceElevated,
+              color: colors.accent,
             ),
         ],
       ),
@@ -1122,10 +1086,12 @@ class _SceneStatePageState extends State<SceneStatePage> {
                 ),
               ),
               if (_isEditing)
-                IconButton.filledTonal(
-                  icon: const Icon(Icons.add, size: 18),
+                KeIconButton(
                   tooltip: context.l10n.addVariable,
                   onPressed: _addCustomVariableDialog,
+                  icon: Icons.add,
+                  size: 18,
+                  backgroundColor: context.keTokens.colors.surfaceElevated,
                 ),
             ],
           ),
@@ -1168,7 +1134,6 @@ class _SceneStatePageState extends State<SceneStatePage> {
                             _variableTypeLabel(context, variable.typeName),
                             style: tokens.typography.caption.copyWith(
                               color: colors.textTertiary,
-                              fontSize: 10,
                             ),
                           ),
                         ],
@@ -1183,24 +1148,21 @@ class _SceneStatePageState extends State<SceneStatePage> {
                               style: tokens.typography.bodyMedium,
                             ),
                     ),
-                    IconButton(
+                    KeIconButton(
                       key: ValueKey('scene_state_lock_$path'),
-                      iconSize: 16,
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        isLocked ? Icons.lock : Icons.lock_open_outlined,
-                        color: isLocked ? colors.accent : colors.textTertiary,
-                      ),
                       onPressed: () => _toggleLock(path),
+                      size: 16,
+                      icon: isLocked ? Icons.lock : Icons.lock_open_outlined,
+                      color: isLocked ? colors.accent : colors.textTertiary,
                     ),
                     if (_isEditing)
-                      IconButton(
-                        iconSize: 16,
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(Icons.delete_outline, color: colors.danger),
+                      KeIconButton(
                         onPressed: () {
                           setState(() => _editableVariables.removeAt(index));
                         },
+                        size: 16,
+                        icon: Icons.delete_outline,
+                        color: colors.danger,
                       ),
                   ],
                 );
@@ -1213,12 +1175,12 @@ class _SceneStatePageState extends State<SceneStatePage> {
 
   Widget _buildVariableEditor(_EditableVariable v) {
     if (v.typeName == 'bool') {
-      return Switch(
+      return KeSwitch(
         value: v.boolValue,
         onChanged: (val) => setState(() => v.boolValue = val),
       );
     }
-    return TextField(
+    return KeTextField(
       controller:
           TextEditingController(
               text: v.typeName == 'string'
@@ -1239,10 +1201,6 @@ class _SceneStatePageState extends State<SceneStatePage> {
       keyboardType: (v.typeName == 'number' || v.typeName == 'integer')
           ? TextInputType.number
           : TextInputType.text,
-      decoration: const InputDecoration(
-        isDense: true,
-        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      ),
       onChanged: (val) {
         if (v.typeName == 'string') {
           v.stringValue = val;
@@ -1301,17 +1259,10 @@ class _SceneStatePageState extends State<SceneStatePage> {
           ),
           Expanded(
             child: _isEditing
-                ? TextField(
+                ? KeTextField(
                     controller: controller,
                     maxLines: maxLines,
-                    decoration: InputDecoration(
-                      hintText: hint,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                    ),
+                    hintText: hint,
                   )
                 : Text(
                     (viewValue != null && viewValue.isNotEmpty)
@@ -1324,15 +1275,12 @@ class _SceneStatePageState extends State<SceneStatePage> {
                     ),
                   ),
           ),
-          IconButton(
+          KeIconButton(
             key: ValueKey('scene_state_lock_$path'),
-            iconSize: 16,
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              isLocked ? Icons.lock : Icons.lock_open_outlined,
-              color: isLocked ? colors.accent : colors.textTertiary,
-            ),
             onPressed: () => _toggleLock(path),
+            size: 16,
+            icon: isLocked ? Icons.lock : Icons.lock_open_outlined,
+            color: isLocked ? colors.accent : colors.textTertiary,
           ),
         ],
       ),

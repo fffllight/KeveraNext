@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:kevera_next/logging/application_log_capture.dart';
 
 import 'dart:async';
@@ -413,17 +414,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => KeDialog(
         title: Text(context.l10n.externalToolsWarning),
         content: Text(context.l10n.externalToolsChangeWarning),
         actions: [
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.l10n.cancel),
+            role: KeButtonRole.plain,
+            label: context.l10n.cancel,
           ),
-          FilledButton(
+          KeButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.l10n.proceed),
+            role: KeButtonRole.primary,
+            label: context.l10n.proceed,
           ),
         ],
       ),
@@ -935,7 +938,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => KeDialog(
         title: Text(context.l10n.deleteFromHereQuestion),
         content: Text(
           hasTools
@@ -943,13 +946,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               : context.l10n.deleteFromHereMessage,
         ),
         actions: [
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.l10n.cancel),
+            role: KeButtonRole.plain,
+            label: context.l10n.cancel,
           ),
-          FilledButton(
+          KeButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.l10n.delete),
+            role: KeButtonRole.primary,
+            label: context.l10n.delete,
           ),
         ],
       ),
@@ -1016,22 +1021,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       HapticFeedback.selectionClick();
       await _loadProviderProfiles();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.activatedProvider(profile.displayName)),
-          ),
+        showKeNotice(
+          context,
+          context.l10n.activatedProvider(profile.displayName),
         );
       }
     } on Object catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              e is CoreError
-                  ? coreErrorMessage(context.l10n, e)
-                  : context.l10n.activateProviderFailed,
-            ),
-          ),
+        showKeNotice(
+          context,
+          e is CoreError
+              ? coreErrorMessage(context.l10n, e)
+              : context.l10n.activateProviderFailed,
         );
       }
     }
@@ -1114,8 +1115,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       conversationId: conversation.id,
       onMessage: (message) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(message)));
+          showKeNotice(context, message);
         }
       },
     );
@@ -1346,8 +1346,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showKeNotice(context, message);
   }
 
   String? _tokenUsageText() {
@@ -1414,9 +1413,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        InkWell(
+        KePressable(
           borderRadius: BorderRadius.circular(tokens.radii.sm),
-          onTap: (!_generating && !_loading && conversation != null)
+          onPressed: (!_generating && !_loading && conversation != null)
               ? _openPromptContextQuickSwitch
               : null,
           child: Padding(
@@ -1501,9 +1500,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
         ),
         const SizedBox(height: 1),
-        InkWell(
+        KePressable(
           borderRadius: BorderRadius.circular(tokens.radii.sm),
-          onTap: (!_generating && !_loading) ? _openModelQuickSwitch : null,
+          onPressed: (!_generating && !_loading) ? _openModelQuickSwitch : null,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
             child: Row(
@@ -1537,7 +1536,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final displayedTasks = _modelTasks;
-    final tokens = context.keTokens;
     final topInset = MediaQuery.viewPaddingOf(context).top;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom > 0
         ? 0.0
@@ -1633,11 +1631,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       child: SizedBox(
                         width: 48,
                         height: 48,
-                        child: IconButton(
+                        child: KeIconButton(
                           tooltip: MaterialLocalizations.of(context)
                               .backButtonTooltip,
                           onPressed: () => Navigator.maybePop(context),
-                          icon: const Icon(Icons.chevron_left),
+                          icon: Icons.chevron_left,
                         ),
                       ),
                     ),
@@ -1665,18 +1663,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       child: SizedBox(
                         width: 48,
                         height: 48,
-                        child: PopupMenuButton<String>(
+                        child: KeMenuButton<String>(
                           tooltip: context.l10n.conversationOptions,
                           icon: const Icon(Icons.more_horiz),
                           enabled:
                               !_generating &&
                               !_loading &&
                               _conversation != null,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              tokens.radii.card,
-                            ),
-                          ),
                           onSelected: (value) {
                             switch (value) {
                               case 'scene_state':
@@ -1690,7 +1683,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             }
                           },
                           itemBuilder: (context) => [
-                            PopupMenuItem(
+                            KeMenuItem(
                               value: 'scene_state',
                               child: Row(
                                 children: [
@@ -1705,7 +1698,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 ],
                               ),
                             ),
-                            PopupMenuItem(
+                            KeMenuItem(
                               value: 'prompt_preview',
                               child: Row(
                                 children: [
@@ -1717,7 +1710,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 ],
                               ),
                             ),
-                            PopupMenuItem(
+                            KeMenuItem(
                               value: 'settings',
                               child: Row(
                                 children: [
@@ -1731,7 +1724,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 ],
                               ),
                             ),
-                            PopupMenuItem(
+                            KeMenuItem(
                               value: 'export',
                               child: Row(
                                 children: [
@@ -1758,11 +1751,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             Positioned(
               right: 16,
               bottom: _bottomOverlayHeight + 12,
-              child: FloatingActionButton.small(
-                heroTag: 'chat_scroll_to_bottom',
+              child: KeIconButton(
                 onPressed: _scrollToBottomManual,
                 tooltip: context.l10n.scrollToBottom,
-                child: const Icon(Icons.arrow_downward, size: 18),
+                icon: Icons.arrow_downward,
+                color: context.keTokens.colors.onAccent,
+                backgroundColor: context.keTokens.colors.accent,
               ),
             ),
           Positioned(
@@ -1788,12 +1782,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             status: suggestions.status,
                           ),
                     if (_availableDraftId != null)
-                      TextButton(
+                      KeButton(
                         onPressed: _insertDraft,
-                        child: Text(context.l10n.insertDraft),
+                        role: KeButtonRole.plain,
+                        label: context.l10n.insertDraft,
                       ),
                     if (!_generating && displayedTasks?.busy == true)
-                      const LinearProgressIndicator(minHeight: 2),
+                      const KeActivityIndicator(),
                     if (!_generating && displayedTasks?.error != null)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),

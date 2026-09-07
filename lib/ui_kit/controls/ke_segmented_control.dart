@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
+import '../buttons/ke_pressable.dart';
 
 import '../../theme/tokens/ke_tokens.dart';
 
@@ -32,7 +33,6 @@ class KeSegmentedControl<T> extends StatelessWidget {
     final selectedIndex = segments.indexWhere((s) => s.value == selected);
 
     return Container(
-      height: 38,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: colors.surfaceElevated,
@@ -74,44 +74,59 @@ class KeSegmentedControl<T> extends StatelessWidget {
                 children: [
                   for (final segment in segments)
                     Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          if (segment.value != selected) {
-                            HapticFeedback.selectionClick();
-                            onChanged(segment.value);
-                          }
-                        },
-                        child: Center(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (segment.icon != null) ...[
-                                Icon(
-                                  segment.icon,
-                                  size: 16,
-                                  color: segment.value == selected
-                                      ? colors.textPrimary
-                                      : colors.textSecondary,
-                                ),
-                                SizedBox(width: tokens.spacing.xs),
-                              ],
-                              Flexible(
-                                child: Text(
-                                  segment.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: tokens.typography.subheadline.copyWith(
-                                    color: segment.value == selected
-                                        ? colors.textPrimary
-                                        : colors.textSecondary,
-                                    fontWeight: segment.value == selected
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                  ),
+                      child: Semantics(
+                        selected: segment.value == selected,
+                        inMutuallyExclusiveGroup: true,
+                        child: KePressable(
+                          onPressed: () {
+                            if (segment.value != selected) {
+                              onChanged(segment.value);
+                            }
+                          },
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: tokens.sizes.tapTarget,
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                vertical: tokens.spacing.sm,
+                              ),
+                              child: Center(
+                                heightFactor: 1,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (segment.icon != null) ...[
+                                      Icon(
+                                        segment.icon,
+                                        size: 16,
+                                        color: segment.value == selected
+                                            ? colors.textPrimary
+                                            : colors.textSecondary,
+                                      ),
+                                      SizedBox(width: tokens.spacing.xs),
+                                    ],
+                                    Flexible(
+                                      child: Text(
+                                        segment.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: tokens.typography.subheadline
+                                            .copyWith(
+                                              color: segment.value == selected
+                                                  ? colors.textPrimary
+                                                  : colors.textSecondary,
+                                              fontWeight:
+                                                  segment.value == selected
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w400,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ),

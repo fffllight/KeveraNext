@@ -1,3 +1,6 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -23,31 +26,34 @@ class ChatImageViewer extends StatelessWidget {
     final file = File(imagePath);
     final exists = file.existsSync();
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black.withValues(alpha: 0.6),
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.close, color: Colors.white),
-          tooltip: context.l10n.closeViewer,
-          onPressed: () => Navigator.of(context).pop(),
+    return Theme(
+      data: KeveraTheme.dark(),
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        appBar: KeAppBar(
+          leading: KeIconButton(
+            tooltip: context.l10n.closeViewer,
+            onPressed: () => Navigator.of(context).pop(),
+            icon: Icons.close,
+            color: Colors.white,
+          ),
+          title: '',
         ),
-      ),
-      body: exists
-          ? InteractiveViewer(
-              minScale: 0.8,
-              maxScale: 5.0,
-              child: Center(
-                child: Image.file(
-                  file,
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) =>
-                      _buildUnavailable(context),
+        body: exists
+            ? InteractiveViewer(
+                minScale: 0.8,
+                maxScale: 5.0,
+                child: Center(
+                  child: Image.file(
+                    file,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) =>
+                        _buildUnavailable(context),
+                  ),
                 ),
-              ),
-            )
-          : _buildUnavailable(context),
+              )
+            : _buildUnavailable(context),
+      ),
     );
   }
 

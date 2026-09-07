@@ -423,7 +423,7 @@ void main() {
       ]);
       await tester.pumpAndSettle();
       expect(find.text('stale job'), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(KeActivityIndicator), findsNothing);
     });
 
     testWidgets('MomentJobsPage renders job list and step status', (
@@ -495,7 +495,7 @@ void main() {
 
       expect(find.text('Moment Settings'), findsOneWidget);
       expect(find.text('My Moment display name'), findsOneWidget);
-      await tester.ensureVisible(find.byType(DropdownButton<String>).last);
+      await tester.ensureVisible(find.byType(KeSelect<String>).last);
       await tester.pumpAndSettle();
       expect(find.text('Character banter level:'), findsOneWidget);
       expect(find.text('Automatic replies'), findsOneWidget);
@@ -675,9 +675,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final argumentsField = find.byWidgetPredicate(
-          (widget) =>
-              widget is TextField &&
-              widget.decoration?.labelText == '工具参数 JSON',
+          (widget) => widget is KeTextField && widget.label == '工具参数 JSON',
         );
         await tester.ensureVisible(argumentsField);
         await tester.enterText(argumentsField, '{');
@@ -817,9 +815,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final serverDropdown = find.byWidgetPredicate(
-        (widget) =>
-            widget is DropdownButtonFormField<String> &&
-            widget.decoration.labelText == 'MCP 服务器',
+        (widget) => widget is KeSelect<String> && widget.label == 'MCP 服务器',
       );
       await tester.tap(serverDropdown);
       await tester.pumpAndSettle();

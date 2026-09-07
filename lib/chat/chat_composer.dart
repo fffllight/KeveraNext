@@ -1,7 +1,8 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/theme/glass/ke_glass_surface.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
@@ -116,41 +117,33 @@ class ChatComposer extends StatelessWidget {
                           runSpacing: 6,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                minimumSize: const Size(48, 48),
-                                tapTargetSize: MaterialTapTargetSize.padded,
-                              ),
+                            KeButton(
                               onPressed: isGenerating ? null : onCancelEdit,
-                              child: Text(
-                                context.l10n.cancel,
-                                style: TextStyle(color: colors.textSecondary),
-                              ),
+                              role: KeButtonRole.plain,
+                              label: context.l10n.cancel,
+                              foregroundColor: colors.textSecondary,
+                              minWidth: 48,
+                              minHeight: 48,
                             ),
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                minimumSize: const Size(48, 48),
-                                tapTargetSize: MaterialTapTargetSize.padded,
-                              ),
+                            KeButton(
                               onPressed: isGenerating ? null : onSaveEditOnly,
-                              child: Text(
-                                context.l10n.saveOnly,
-                                style: TextStyle(color: colors.accent),
-                              ),
+                              role: KeButtonRole.plain,
+                              label: context.l10n.saveOnly,
+                              foregroundColor: colors.accent,
+                              minWidth: 48,
+                              minHeight: 48,
                             ),
                             Tooltip(
                               message: context.l10n.saveAndRegenerate,
-                              child: FilledButton(
-                                style: FilledButton.styleFrom(
-                                  minimumSize: const Size(48, 48),
-                                  tapTargetSize: MaterialTapTargetSize.padded,
-                                  backgroundColor: colors.accent,
-                                  foregroundColor: colors.onAccent,
-                                ),
+                              child: KeButton(
                                 onPressed: isGenerating
                                     ? null
                                     : onSaveEditAndRegenerate,
-                                child: Text(context.l10n.saveAndRegenerate),
+                                role: KeButtonRole.primary,
+                                label: context.l10n.saveAndRegenerate,
+                                minWidth: 48,
+                                minHeight: 48,
+                                foregroundColor: colors.onAccent,
                               ),
                             ),
                           ],
@@ -217,6 +210,12 @@ class ChatComposer extends StatelessWidget {
                             vertical: 2,
                           ),
                           child: TextField(
+                            selectionControls:
+                                cupertinoTextSelectionHandleControls,
+                            contextMenuBuilder: KeSelectionToolbar.editable,
+                            magnifierConfiguration:
+                                KeSelectionToolbar.magnifierConfiguration,
+
                             controller: composer,
                             focusNode: composerFocus,
                             enabled: !isLoading,
@@ -234,6 +233,10 @@ class ChatComposer extends StatelessWidget {
                                 color: colors.textTertiary,
                               ),
                               border: InputBorder.none,
+                              filled: false,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              disabledBorder: InputBorder.none,
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(
                                 vertical: 10,
@@ -243,33 +246,26 @@ class ChatComposer extends StatelessWidget {
                         ),
                       ),
                       if (!isEditing || isGenerating) ...[
-                        IconButton.filled(
+                        KeIconButton(
                           tooltip: isGenerating
                               ? context.l10n.stop
                               : context.l10n.send,
-                          style: IconButton.styleFrom(
-                            minimumSize: const Size(48, 48),
-                            tapTargetSize: MaterialTapTargetSize.padded,
-                            backgroundColor: isGenerating
-                                ? colors.danger
-                                : colors.accent,
-                            foregroundColor: isGenerating
-                                ? colors.onDanger
-                                : colors.onAccent,
-                          ),
                           onPressed: isGenerating
                               ? () {
-                                  HapticFeedback.lightImpact();
                                   onCancelGeneration();
                                 }
                               : () {
-                                  HapticFeedback.lightImpact();
                                   onSendMessage();
                                 },
-                          icon: Icon(
-                            isGenerating ? Icons.stop : Icons.arrow_upward,
-                            size: 20,
-                          ),
+                          icon: isGenerating ? Icons.stop : Icons.arrow_upward,
+                          size: 20,
+                          backgroundColor: isGenerating
+                              ? colors.danger
+                              : colors.accent,
+                          color: isGenerating
+                              ? colors.onDanger
+                              : colors.onAccent,
+                          extent: 48,
                         ),
                       ],
                     ],
@@ -394,59 +390,53 @@ class _ComposerMenuState extends State<_ComposerMenu> {
               ),
               child: KeGlassSurface(
                 role: KeGlassRole.popover,
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(8),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        TextButton(
-                          onPressed: () => _run(widget.onPickImages),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      KeButton.content(
+                        onPressed: () => _run(widget.onPickImages),
+                        role: KeButtonRole.plain,
+                        child: Row(
+                          children: [
+                            Icon(Icons.add_photo_alternate_outlined, size: 20),
+                            SizedBox(width: 12),
+                            Expanded(child: Text(context.l10n.attachImages)),
+                          ],
+                        ),
+                      ),
+                      if (widget.onImpersonate case final action?)
+                        KeButton.content(
+                          onPressed: () => _run(action),
+                          role: KeButtonRole.plain,
                           child: Row(
                             children: [
-                              Icon(
-                                Icons.add_photo_alternate_outlined,
-                                size: 20,
-                              ),
+                              Icon(Icons.auto_fix_high_outlined, size: 20),
                               SizedBox(width: 12),
-                              Expanded(child: Text(context.l10n.attachImages)),
+                              Expanded(
+                                child: Text(context.l10n.draftNextMessage),
+                              ),
                             ],
                           ),
                         ),
-                        if (widget.onImpersonate case final action?)
-                          TextButton(
-                            onPressed: () => _run(action),
-                            child: Row(
-                              children: [
-                                Icon(Icons.auto_fix_high_outlined, size: 20),
-                                SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(context.l10n.draftNextMessage),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
         ),
-        builder: (context, controller, child) => IconButton(
+        builder: (context, controller, child) => KeIconButton(
           tooltip: context.l10n.moreActions,
           onPressed: !widget.enabled
               ? null
               : () {
                   controller.isOpen ? controller.close() : controller.open();
                 },
-          icon: Icon(
-            Icons.add,
-            color: widget.enabled ? colors.accent : colors.textTertiary,
-          ),
+          icon: Icons.add,
+          color: widget.enabled ? colors.accent : colors.textTertiary,
         ),
       ),
     );

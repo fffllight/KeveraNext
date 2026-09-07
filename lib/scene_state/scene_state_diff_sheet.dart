@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
@@ -30,10 +31,8 @@ class SceneStateDiffSheet extends StatefulWidget {
     String? characterId,
     List<SceneStateChangeView>? initialChanges,
   }) {
-    return showModalBottomSheet<void>(
+    return showKeSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (context) => SceneStateDiffSheet(
         core: core,
         conversationId: conversationId,
@@ -164,17 +163,6 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: tokens.sizes.sheetHandleWidth,
-                height: tokens.sizes.sheetHandleHeight,
-                margin: const EdgeInsets.only(top: 8, bottom: 4),
-                decoration: BoxDecoration(
-                  color: colors.separator,
-                  borderRadius: BorderRadius.circular(tokens.radii.full),
-                ),
-              ),
-            ),
             Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: tokens.spacing.lg,
@@ -209,9 +197,9 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
                       ],
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
+                  KeIconButton(
                     onPressed: () => Navigator.of(context).pop(),
+                    icon: Icons.close,
                   ),
                 ],
               ),
@@ -221,7 +209,7 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
             const Divider(height: 1),
             Padding(
               padding: EdgeInsets.all(tokens.spacing.md),
-              child: FilledButton.tonalIcon(
+              child: KeButton(
                 onPressed: () {
                   Navigator.of(context).pop();
                   Navigator.of(context).push(
@@ -234,8 +222,9 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
                     ),
                   );
                 },
-                icon: const Icon(Icons.explore_outlined, size: 18),
-                label: Text(context.l10n.viewCurrentSceneState),
+                role: KeButtonRole.secondary,
+                icon: Icons.explore_outlined,
+                label: context.l10n.viewCurrentSceneState,
               ),
             ),
           ],
@@ -252,7 +241,7 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(32),
-          child: CircularProgressIndicator(),
+          child: KeActivityIndicator(),
         ),
       );
     }
@@ -270,9 +259,10 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
-              FilledButton.tonal(
+              KeButton(
                 onPressed: _loadChanges,
-                child: Text(context.l10n.retry),
+                role: KeButtonRole.secondary,
+                label: context.l10n.retry,
               ),
             ],
           ),

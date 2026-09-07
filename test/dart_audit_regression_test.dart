@@ -101,6 +101,7 @@ void searchAndAlbumRegressions() {
     await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Go to Message'));
+    await tester.pump();
     expect(navigated, 'm-1', reason: 'Current photo must remain second photo');
   });
 }
@@ -353,7 +354,7 @@ void loadingAndRestoreRegressions() {
     await tester.runAsync(() async {
       // Start the menu action outside the fake async zone for real file I/O.
       tester
-          .widget<PopupMenuButton<String>>(
+          .widget<KeMenuButton<String>>(
             find.byKey(const ValueKey('rp_library_overflow_menu')),
           )
           .onSelected!('import_card');
@@ -398,7 +399,7 @@ void loadingAndRestoreRegressions() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Restore Kevera'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Restore'));
+    await tester.tap(find.widgetWithText(KeButton, 'Restore'));
     await tester.pumpAndSettle();
     expect(core.characterLoads, 2);
     tester.widget<KeTabBar>(find.byType(KeTabBar)).onSelected(0);

@@ -5365,6 +5365,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Data restored, but API keys could not be fully saved. Restore this backup again or re-enter the keys.'**
   String get restoreApiKeysFailed;
+
+  /// No description provided for @noMatchingOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching options'**
+  String get noMatchingOptions;
 }
 
 class _AppLocalizationsDelegate

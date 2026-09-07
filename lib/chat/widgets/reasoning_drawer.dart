@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 
@@ -55,58 +56,60 @@ class _ReasoningDrawerState extends State<ReasoningDrawer>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          InkWell(
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: tokens.spacing.md,
-                vertical: tokens.spacing.sm,
+          KePressable(
+            onPressed: () => setState(() => _expanded = !_expanded),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: context.keTokens.sizes.tapTarget,
               ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.psychology_outlined,
-                    size: 16,
-                    color: widget.isLive ? colors.accent : colors.textSecondary,
-                  ),
-                  SizedBox(width: tokens.spacing.sm),
-                  Expanded(
-                    child: Text(
-                      widget.isLive
-                          ? context.l10n.thinkingEllipsis
-                          : context.l10n.thoughtProcess,
-                      style: tokens.typography.caption.copyWith(
-                        color: widget.isLive
-                            ? colors.accent
-                            : colors.textSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: tokens.spacing.md,
+                  vertical: tokens.spacing.sm,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.psychology_outlined,
+                      size: 16,
+                      color: widget.isLive
+                          ? colors.accent
+                          : colors.textSecondary,
                     ),
-                  ),
-                  if (widget.isLive) ...[
-                    SizedBox(
-                      width: 10,
-                      height: 10,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 1.5,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          colors.accent,
+                    SizedBox(width: tokens.spacing.sm),
+                    Expanded(
+                      child: Text(
+                        widget.isLive
+                            ? context.l10n.thinkingEllipsis
+                            : context.l10n.thoughtProcess,
+                        style: tokens.typography.caption.copyWith(
+                          color: widget.isLive
+                              ? colors.accent
+                              : colors.textSecondary,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                    SizedBox(width: tokens.spacing.sm),
-                  ],
-                  AnimatedRotation(
-                    turns: _expanded ? 0.5 : 0.0,
-                    duration: tokens.motion.durationFast,
-                    curve: Curves.easeOutCubic,
-                    child: Icon(
-                      Icons.keyboard_arrow_down,
-                      size: 18,
-                      color: colors.textTertiary,
+                    if (widget.isLive) ...[
+                      SizedBox(
+                        width: 10,
+                        height: 10,
+                        child: KeActivityIndicator(color: colors.accent),
+                      ),
+                      SizedBox(width: tokens.spacing.sm),
+                    ],
+                    AnimatedRotation(
+                      turns: _expanded ? 0.5 : 0.0,
+                      duration: tokens.motion.durationFast,
+                      curve: Curves.easeOutCubic,
+                      child: Icon(
+                        Icons.keyboard_arrow_down,
+                        size: 18,
+                        color: colors.textTertiary,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -129,6 +132,12 @@ class _ReasoningDrawerState extends State<ReasoningDrawer>
                   child: display.markdownReasoning
                       ? KeMarkdown(data: widget.text, selectable: true)
                       : SelectableText(
+                          selectionControls:
+                              cupertinoTextSelectionHandleControls,
+                          contextMenuBuilder: KeSelectionToolbar.editable,
+                          magnifierConfiguration:
+                              KeSelectionToolbar.magnifierConfiguration,
+
                           widget.text,
                           style: tokens.typography.subheadline.copyWith(
                             color: colors.textSecondary,

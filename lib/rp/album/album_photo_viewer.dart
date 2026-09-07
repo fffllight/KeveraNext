@@ -1,3 +1,5 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -222,8 +224,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
 
   void _showSnackBar(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showKeNotice(context, message);
   }
 
   String _photoTime(AlbumPhotoView photo) {
@@ -247,62 +248,47 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
 
   void _showInfo(BuildContext context) {
     final photo = _photos[_currentIndex];
-    showModalBottomSheet<void>(
+    showKeSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => KeGlassSurface(
-        role: KeGlassRole.sheet,
-        child: SafeArea(
-          top: false,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * .75,
-            ),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: SelectionArea(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 20),
-                        decoration: BoxDecoration(
-                          color: Colors.black26,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
+      builder: (context) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .75,
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: SelectionArea(
+              selectionControls: cupertinoTextSelectionHandleControls,
+              contextMenuBuilder: KeSelectionToolbar.region,
+              magnifierConfiguration: KeSelectionToolbar.magnifierConfiguration,
+
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _photoTitle(photo),
+                    style: context.keTokens.typography.headline,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(_photoTime(photo)),
+                  const SizedBox(height: 8),
+                  Text(
+                    context.l10n.photoMetadata(
+                      photo.width.toString(),
+                      photo.height.toString(),
+                      photo.byteSize.toString(),
                     ),
-                    Text(
-                      _photoTitle(photo),
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(_photoTime(photo)),
-                    const SizedBox(height: 8),
-                    Text(
-                      context.l10n.photoMetadata(
-                        photo.width.toString(),
-                        photo.height.toString(),
-                        photo.byteSize.toString(),
-                      ),
-                    ),
-                    const Divider(height: 32),
-                    Text(
-                      context.l10n.promptLabel,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(photo.prompt ?? context.l10n.noPromptRecorded),
-                  ],
-                ),
+                  ),
+                  const Divider(height: 32),
+                  Text(
+                    context.l10n.promptLabel,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(photo.prompt ?? context.l10n.noPromptRecorded),
+                ],
               ),
             ),
           ),
@@ -383,11 +369,11 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                           child: Row(
                             children: [
                               _glass(
-                                IconButton(
-                                  icon: const Icon(Icons.arrow_back_ios_new),
+                                KeIconButton(
                                   tooltip: context.l10n.back,
                                   onPressed: () =>
                                       Navigator.of(context).maybePop(),
+                                  icon: Icons.arrow_back_ios_new,
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -428,7 +414,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                               ),
                               const SizedBox(width: 12),
                               _glass(
-                                PopupMenuButton<String>(
+                                KeMenuButton<String>(
                                   icon: const Icon(Icons.more_horiz),
                                   tooltip: context.l10n.more,
                                   onSelected: (value) {
@@ -442,11 +428,11 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                                   },
                                   itemBuilder: (_) => [
                                     if (widget.onNavigateToMessage != null)
-                                      PopupMenuItem(
+                                      KeMenuItem(
                                         value: 'message',
                                         child: Text(context.l10n.goToMessage),
                                       ),
-                                    PopupMenuItem(
+                                    KeMenuItem(
                                       value: 'hide',
                                       child: Text(context.l10n.hidePhoto),
                                     ),
@@ -569,34 +555,32 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      IconButton(
-                                        icon: const Icon(Icons.save_alt),
+                                      KeIconButton(
                                         tooltip: context.l10n.saveToGallery,
                                         onPressed: _saveToGallery,
+                                        icon: Icons.save_alt,
                                       ),
                                       const SizedBox(width: 16),
-                                      IconButton(
+                                      KeIconButton(
                                         key: const ValueKey(
                                           'photo_viewer_favorite_button',
-                                        ),
-                                        icon: Icon(
-                                          photo.isFavorite
-                                              ? Icons.favorite
-                                              : Icons.favorite_border,
-                                          color: photo.isFavorite
-                                              ? Colors.redAccent
-                                              : null,
                                         ),
                                         tooltip: photo.isFavorite
                                             ? context.l10n.removeFromFavorites
                                             : context.l10n.favorite,
                                         onPressed: _toggleFavoriteCurrent,
+                                        icon: photo.isFavorite
+                                            ? Icons.favorite
+                                            : Icons.favorite_border,
+                                        color: photo.isFavorite
+                                            ? context.keTokens.colors.accent
+                                            : null,
                                       ),
                                       const SizedBox(width: 16),
-                                      IconButton(
-                                        icon: const Icon(Icons.info_outline),
+                                      KeIconButton(
                                         tooltip: context.l10n.photoInformation,
                                         onPressed: () => _showInfo(context),
+                                        icon: Icons.info_outline,
                                       ),
                                     ],
                                   ),
@@ -666,7 +650,7 @@ class _AlbumImagePageState extends State<_AlbumImagePage> {
           future: widget.path,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: KeActivityIndicator());
             }
             if (snapshot.data == null) {
               return const Center(

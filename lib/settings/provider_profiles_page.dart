@@ -98,9 +98,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
       await _refresh();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(providerErrorMessage(context.l10n, error))),
-        );
+        showKeNotice(context, providerErrorMessage(context.l10n, error));
       }
     } finally {
       if (mounted) setState(() => _reordering = false);
@@ -129,15 +127,15 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
       appBar: KeAppBar(
         title: context.l10n.providers,
         actions: [
-          IconButton(
+          KeIconButton(
             tooltip: context.l10n.addProvider,
             onPressed: _reordering ? null : () => _edit(),
-            icon: const Icon(Icons.add),
+            icon: Icons.add,
           ),
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KeActivityIndicator())
           : _error != null
           ? KeEmptyState(
               icon: Icons.error_outline,
@@ -158,12 +156,10 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
               children: [
                 Padding(
                   padding: const EdgeInsets.all(16),
-                  child: TextField(
-                    decoration: InputDecoration(
-                      hintText: context.l10n.searchProviderOrModel,
-                      prefixIcon: const Icon(Icons.search),
-                    ),
+                  child: KeTextField(
                     onChanged: (value) => setState(() => _query = value),
+                    hintText: context.l10n.searchProviderOrModel,
+                    prefixIcon: const Icon(Icons.search),
                   ),
                 ),
                 Padding(
@@ -181,16 +177,17 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                     ),
                   ),
                 ),
-                if (_reordering) const LinearProgressIndicator(),
+                if (_reordering) const KeActivityIndicator(),
                 Expanded(
                   child: visible.isEmpty
                       ? KeEmptyState(
                           icon: Icons.search_off,
                           title: context.l10n.noMatchingProviders,
                         )
-                      : RefreshIndicator(
+                      : KeRefresh(
                           onRefresh: _refresh,
                           child: ReorderableListView.builder(
+                            proxyDecorator: (child, index, animation) => child,
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                             buildDefaultDragHandles: false,
@@ -223,12 +220,12 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                                   trailing: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      IconButton(
+                                      KeIconButton(
                                         tooltip: context.l10n.editProvider,
                                         onPressed: _reordering
                                             ? null
                                             : () => _edit(provider),
-                                        icon: const Icon(Icons.tune),
+                                        icon: Icons.tune,
                                       ),
                                       if (_query.isEmpty && !_reordering)
                                         ReorderableDragStartListener(
@@ -299,9 +296,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
 
   void _report(Object error) {
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(providerErrorMessage(context.l10n, error))),
-      );
+      showKeNotice(context, providerErrorMessage(context.l10n, error));
     }
   }
 
@@ -398,17 +393,19 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
     final ids = _selected.toList();
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => KeDialog(
         title: Text(context.l10n.deleteModelsQuestion(ids.length)),
         content: Text(context.l10n.deleteModelsDescription),
         actions: [
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.cancel),
+            role: KeButtonRole.plain,
+            label: context.l10n.cancel,
           ),
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.delete),
+            role: KeButtonRole.plain,
+            label: context.l10n.delete,
           ),
         ],
       ),
@@ -549,9 +546,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
         ),
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.modelsAdded(added.length))),
-        );
+        showKeNotice(context, context.l10n.modelsAdded(added.length));
       }
     } catch (e) {
       _report(e);
@@ -587,25 +582,26 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
             : _provider.config.displayName,
         actions: [
           if (_selectionMode)
-            TextButton(
+            KeButton(
               onPressed: _busy
                   ? null
                   : () => setState(() {
                       _selectionMode = false;
                       _selected.clear();
                     }),
-              child: Text(context.l10n.done),
+              role: KeButtonRole.plain,
+              label: context.l10n.done,
             )
           else ...[
-            IconButton(
+            KeIconButton(
               tooltip: context.l10n.providerSettings,
               onPressed: _busy ? null : _editProvider,
-              icon: const Icon(Icons.tune),
+              icon: Icons.tune,
             ),
-            IconButton(
+            KeIconButton(
               tooltip: context.l10n.addModel,
               onPressed: _busy ? null : () => _edit(),
-              icon: const Icon(Icons.add),
+              icon: Icons.add,
             ),
           ],
         ],
@@ -640,10 +636,10 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                         ],
                       ),
                     ),
-                    IconButton(
+                    KeIconButton(
                       tooltip: context.l10n.fetchModels,
                       onPressed: _busy ? null : _discover,
-                      icon: const Icon(Icons.cloud_download_outlined),
+                      icon: Icons.cloud_download_outlined,
                     ),
                   ],
                 ),
@@ -651,12 +647,10 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
             ),
           Padding(
             padding: const EdgeInsets.all(16),
-            child: TextField(
-              decoration: InputDecoration(
-                hintText: context.l10n.searchModelNameOrId,
-                prefixIcon: const Icon(Icons.search),
-              ),
+            child: KeTextField(
               onChanged: (value) => setState(() => _query = value),
+              hintText: context.l10n.searchModelNameOrId,
+              prefixIcon: const Icon(Icons.search),
             ),
           ),
           Padding(
@@ -666,22 +660,23 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 if (!_selectionMode) ...[
-                  FilterChip(
+                  KeChip(
                     label: Text(context.l10n.favoritesOnly),
                     selected: _favoritesOnly,
                     onSelected: _busy
                         ? null
                         : (value) => setState(() => _favoritesOnly = value),
                   ),
-                  TextButton.icon(
+                  KeButton(
                     onPressed: _busy || _models.isEmpty
                         ? null
                         : () => setState(() => _selectionMode = true),
-                    icon: const Icon(Icons.checklist),
-                    label: Text(context.l10n.bulkManage),
+                    role: KeButtonRole.plain,
+                    icon: Icons.checklist,
+                    label: context.l10n.bulkManage,
                   ),
                 ] else ...[
-                  TextButton(
+                  KeButton(
                     onPressed: _busy || visible.isEmpty
                         ? null
                         : () => setState(() {
@@ -691,35 +686,37 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                               _selected.addAll(visible.map((m) => m.id));
                             }
                           }),
-                    child: Text(
-                      allSelected
-                          ? context.l10n.clearAllSelection
-                          : context.l10n.selectAllResults,
-                    ),
+                    role: KeButtonRole.plain,
+                    label: allSelected
+                        ? context.l10n.clearAllSelection
+                        : context.l10n.selectAllResults,
                   ),
-                  TextButton.icon(
+                  KeButton(
                     onPressed: _busy || _selected.isEmpty ? null : _test,
-                    icon: const Icon(Icons.network_check),
-                    label: Text(context.l10n.test),
+                    role: KeButtonRole.plain,
+                    icon: Icons.network_check,
+                    label: context.l10n.test,
                   ),
-                  TextButton.icon(
+                  KeButton(
                     onPressed: _busy || _selected.isEmpty ? null : _delete,
-                    icon: const Icon(Icons.delete_outline),
-                    label: Text(context.l10n.delete),
+                    role: KeButtonRole.plain,
+                    icon: Icons.delete_outline,
+                    label: context.l10n.delete,
                   ),
                 ],
                 if (_testing)
-                  TextButton(
+                  KeButton(
                     onPressed: _cancelTest,
-                    child: Text(context.l10n.cancelTest),
+                    role: KeButtonRole.plain,
+                    label: context.l10n.cancelTest,
                   ),
               ],
             ),
           ),
-          if (_busy && !_choosingDiscovered) const LinearProgressIndicator(),
+          if (_busy && !_choosingDiscovered) const KeActivityIndicator(),
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator())
+                ? const Center(child: KeActivityIndicator())
                 : _error != null
                 ? KeEmptyState(
                     icon: Icons.error_outline,
@@ -748,6 +745,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                         : null,
                   )
                 : ReorderableListView.builder(
+                    proxyDecorator: (child, index, animation) => child,
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     buildDefaultDragHandles: false,
                     itemCount: visible.length,
@@ -776,163 +774,153 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                         key: ValueKey(model.id),
                         margin: const EdgeInsets.only(bottom: 8),
                         padding: EdgeInsets.zero,
-                        child: Material(
-                          type: MaterialType.transparency,
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            leading: _selectionMode
-                                ? Checkbox(
-                                    value: _selected.contains(model.id),
-                                    onChanged: _busy
-                                        ? null
-                                        : (value) => setState(() {
-                                            if (value == true) {
-                                              _selected.add(model.id);
-                                            } else {
-                                              _selected.remove(model.id);
-                                            }
-                                          }),
-                                  )
-                                : IconButton(
-                                    tooltip: model.config.favorite
-                                        ? context.l10n.unfavoriteModel
-                                        : context.l10n.favoriteModel,
-                                    icon: Icon(
-                                      model.config.favorite
-                                          ? Icons.star
-                                          : Icons.star_border,
-                                    ),
-                                    onPressed: _busy
-                                        ? null
-                                        : () => _mutate(
-                                            () => widget.core.setModelFavorite(
-                                              id: model.id,
-                                              favorite: !model.config.favorite,
-                                            ),
-                                          ),
-                                  ),
-                            title: Text(
-                              model.config.displayName,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  model.config.model,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                Text(
-                                  providerProtocolLabel(
-                                    context.l10n,
-                                    model.config.protocol,
-                                  ),
-                                  style: Theme.of(context).textTheme.labelSmall,
-                                ),
-                                if (model.isActive)
-                                  Text(
-                                    context.l10n.currentDefaultModel,
-                                    style: TextStyle(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .primary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                if (capabilities.isNotEmpty)
-                                  Text(
-                                    capabilities.join(' · '),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelSmall,
-                                  ),
-                                if (_results[model.id] case final result?)
-                                  Text(result),
-                              ],
-                            ),
-                            onLongPress: _busy
-                                ? null
-                                : () => setState(() {
-                                    _selectionMode = true;
-                                    _selected.add(model.id);
-                                  }),
-                            onTap: _busy
-                                ? null
-                                : () {
-                                    if (_selectionMode) {
-                                      setState(() {
-                                        if (!_selected.add(model.id)) {
-                                          _selected.remove(model.id);
-                                        }
-                                      });
-                                    } else {
-                                      _edit(model);
-                                    }
-                                  },
-                            trailing: _selectionMode
-                                ? null
-                                : Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      PopupMenuButton<String>(
-                                        enabled: !_busy,
-                                        tooltip: context.l10n.modelActions,
-                                        onSelected: (value) {
-                                          switch (value) {
-                                            case 'activate':
-                                              _activate(model);
-                                            case 'clear':
-                                              _mutate(
-                                                widget.core.clearActiveProvider,
-                                              );
-                                            case 'copy':
-                                              _edit(model, true);
-                                            case 'edit':
-                                              _edit(model);
+                        child: KeListRow(
+                          leading: _selectionMode
+                              ? KeCheckbox(
+                                  value: _selected.contains(model.id),
+                                  onChanged: _busy
+                                      ? null
+                                      : (value) => setState(() {
+                                          if (value == true) {
+                                            _selected.add(model.id);
+                                          } else {
+                                            _selected.remove(model.id);
                                           }
-                                        },
-                                        itemBuilder: (_) => [
-                                          PopupMenuItem(
-                                            value: model.isActive
-                                                ? 'clear'
-                                                : 'activate',
-                                            child: Text(
-                                              model.isActive
-                                                  ? context
-                                                        .l10n
-                                                        .clearDefaultModel
-                                                  : context
-                                                        .l10n
-                                                        .setDefaultModel,
-                                            ),
-                                          ),
-                                          PopupMenuItem(
-                                            value: 'edit',
-                                            child: Text(context.l10n.editModel),
-                                          ),
-                                          PopupMenuItem(
-                                            value: 'copy',
-                                            child: Text(context.l10n.copyModel),
-                                          ),
-                                        ],
-                                      ),
-                                      if (canReorder)
-                                        ReorderableDragStartListener(
-                                          index: index,
-                                          child: const SizedBox(
-                                            width: 44,
-                                            height: 48,
-                                            child: Icon(Icons.drag_handle),
+                                        }),
+                                )
+                              : KeIconButton(
+                                  tooltip: model.config.favorite
+                                      ? context.l10n.unfavoriteModel
+                                      : context.l10n.favoriteModel,
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _mutate(
+                                          () => widget.core.setModelFavorite(
+                                            id: model.id,
+                                            favorite: !model.config.favorite,
                                           ),
                                         ),
-                                    ],
-                                  ),
+                                  icon: model.config.favorite
+                                      ? Icons.star
+                                      : Icons.star_border,
+                                ),
+                          onLongPress: _busy
+                              ? null
+                              : () => setState(() {
+                                  _selectionMode = true;
+                                  _selected.add(model.id);
+                                }),
+                          onTap: _busy
+                              ? null
+                              : () {
+                                  if (_selectionMode) {
+                                    setState(() {
+                                      if (!_selected.add(model.id)) {
+                                        _selected.remove(model.id);
+                                      }
+                                    });
+                                  } else {
+                                    _edit(model);
+                                  }
+                                },
+                          trailing: _selectionMode
+                              ? null
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    KeMenuButton<String>(
+                                      enabled: !_busy,
+                                      tooltip: context.l10n.modelActions,
+                                      onSelected: (value) {
+                                        switch (value) {
+                                          case 'activate':
+                                            _activate(model);
+                                          case 'clear':
+                                            _mutate(
+                                              widget.core.clearActiveProvider,
+                                            );
+                                          case 'copy':
+                                            _edit(model, true);
+                                          case 'edit':
+                                            _edit(model);
+                                        }
+                                      },
+                                      itemBuilder: (_) => [
+                                        KeMenuItem(
+                                          value: model.isActive
+                                              ? 'clear'
+                                              : 'activate',
+                                          child: Text(
+                                            model.isActive
+                                                ? context.l10n.clearDefaultModel
+                                                : context.l10n.setDefaultModel,
+                                          ),
+                                        ),
+                                        KeMenuItem(
+                                          value: 'edit',
+                                          child: Text(context.l10n.editModel),
+                                        ),
+                                        KeMenuItem(
+                                          value: 'copy',
+                                          child: Text(context.l10n.copyModel),
+                                        ),
+                                      ],
+                                    ),
+                                    if (canReorder)
+                                      ReorderableDragStartListener(
+                                        index: index,
+                                        child: const SizedBox(
+                                          width: 44,
+                                          height: 48,
+                                          child: Icon(Icons.drag_handle),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                          titleWidget: Text(
+                            model.config.displayName,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                           ),
+                          subtitleWidget: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                model.config.model,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                providerProtocolLabel(
+                                  context.l10n,
+                                  model.config.protocol,
+                                ),
+                                style: Theme.of(context).textTheme.labelSmall,
+                              ),
+                              if (model.isActive)
+                                Text(
+                                  context.l10n.currentDefaultModel,
+                                  style: TextStyle(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              if (capabilities.isNotEmpty)
+                                Text(
+                                  capabilities.join(' · '),
+                                  style: Theme.of(context).textTheme.labelSmall,
+                                ),
+                              if (_results[model.id] case final result?)
+                                Text(result),
+                            ],
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          showChevron: false,
                         ),
                       );
                     },
@@ -968,26 +956,24 @@ class _DiscoverDialogState extends State<_DiscoverDialog> {
     final allSelected =
         available.isNotEmpty &&
         available.every((m) => _selected.contains(m.id));
-    return AlertDialog(
+    return KeDialog(
       title: Text(context.l10n.addModel),
       content: SizedBox(
         width: 440,
         height: MediaQuery.sizeOf(context).height * .5,
         child: Column(
           children: [
-            TextField(
-              decoration: InputDecoration(
-                hintText: context.l10n.searchProviderOrModel,
-                prefixIcon: const Icon(Icons.search),
-              ),
+            KeTextField(
               onChanged: (value) => setState(() => _query = value),
+              hintText: context.l10n.searchProviderOrModel,
+              prefixIcon: const Icon(Icons.search),
             ),
             Row(
               children: [
                 Expanded(
                   child: Text(context.l10n.selectedCount(_selected.length)),
                 ),
-                TextButton(
+                KeButton(
                   onPressed: available.isEmpty
                       ? null
                       : () => setState(() {
@@ -997,11 +983,10 @@ class _DiscoverDialogState extends State<_DiscoverDialog> {
                             _selected.addAll(available.map((m) => m.id));
                           }
                         }),
-                  child: Text(
-                    allSelected
-                        ? context.l10n.clearAllSelection
-                        : context.l10n.selectAllResults,
-                  ),
+                  role: KeButtonRole.plain,
+                  label: allSelected
+                      ? context.l10n.clearAllSelection
+                      : context.l10n.selectAllResults,
                 ),
               ],
             ),
@@ -1013,8 +998,7 @@ class _DiscoverDialogState extends State<_DiscoverDialog> {
                       itemBuilder: (context, index) {
                         final model = visible[index];
                         final exists = widget.existing.contains(model.id);
-                        return CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
+                        return KeCheckboxRow(
                           title: Text(model.displayName),
                           subtitle: Text(
                             '${model.id}${exists ? ' · ${context.l10n.alreadyAdded}' : ''}',
@@ -1037,18 +1021,20 @@ class _DiscoverDialogState extends State<_DiscoverDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        KeButton(
           onPressed: () => Navigator.pop(context),
-          child: Text(context.l10n.cancel),
+          role: KeButtonRole.plain,
+          label: context.l10n.cancel,
         ),
-        TextButton(
+        KeButton(
           onPressed: _selected.isEmpty
               ? null
               : () => Navigator.pop(
                   context,
                   widget.models.where((m) => _selected.contains(m.id)).toList(),
                 ),
-          child: Text(context.l10n.addSelected),
+          role: KeButtonRole.plain,
+          label: context.l10n.addSelected,
         ),
       ],
     );

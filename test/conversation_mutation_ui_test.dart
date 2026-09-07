@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:kevera_next/chat/chat_timeline.dart';
 
 import 'dart:async';
@@ -77,6 +79,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(actionCalls, 1);
         expect(find.byType(BottomSheet), findsNothing);
+        // These are single taps, independent of the button's animation duration.
+        await tester.pump(kDoubleTapTimeout);
         await tester.tap(find.text('Tap this text'));
         await tester.pumpAndSettle();
         expect(action, findsNothing);
@@ -296,10 +300,10 @@ void main() {
         );
 
         expect(find.byIcon(Icons.replay), findsOneWidget);
-        expect(find.widgetWithText(FilledButton, 'Retry'), findsOneWidget);
+        expect(find.widgetWithText(KeButton, 'Retry'), findsOneWidget);
         expect(find.byIcon(Icons.refresh), findsNothing);
 
-        await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
+        await tester.tap(find.widgetWithText(KeButton, 'Retry'));
         await tester.pump();
         expect(retryCalled, isTrue);
       }

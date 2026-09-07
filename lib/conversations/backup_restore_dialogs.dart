@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:kevera_next/logging/application_log_capture.dart';
 
 import 'dart:async';
@@ -16,14 +17,14 @@ DialogRoute<void> _showBackupProgress(BuildContext context, String label) {
     barrierDismissible: false,
     builder: (context) => PopScope(
       canPop: false,
-      child: AlertDialog(
+      child: KeDialog(
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(label),
             const SizedBox(height: 20),
-            LinearProgressIndicator(semanticsLabel: label),
+            Semantics(label: label, child: const KeActivityIndicator()),
           ],
         ),
       ),
@@ -40,17 +41,19 @@ Future<void> handleBackupDialog({
 }) async {
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => KeDialog(
       title: Text(context.l10n.backupKevera),
       content: Text(context.l10n.backupDescription),
       actions: [
-        TextButton(
+        KeButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(context.l10n.cancel),
+          role: KeButtonRole.plain,
+          label: context.l10n.cancel,
         ),
-        FilledButton(
+        KeButton(
           onPressed: () => Navigator.of(context).pop(true),
-          child: Text(context.l10n.backup),
+          role: KeButtonRole.primary,
+          label: context.l10n.backup,
         ),
       ],
     ),
@@ -100,21 +103,19 @@ Future<void> handleRestoreDialog({
   final l10n = context.l10n;
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => KeDialog(
       title: Text(context.l10n.restoreBackup),
       content: Text(context.l10n.restoreDescription),
       actions: [
-        TextButton(
+        KeButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(context.l10n.cancel),
+          role: KeButtonRole.plain,
+          label: context.l10n.cancel,
         ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: Theme.of(context).colorScheme.error,
-            foregroundColor: Theme.of(context).colorScheme.onError,
-          ),
+        KeButton(
           onPressed: () => Navigator.of(context).pop(true),
-          child: Text(context.l10n.restore),
+          role: KeButtonRole.destructive,
+          label: context.l10n.restore,
         ),
       ],
     ),

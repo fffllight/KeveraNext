@@ -78,16 +78,13 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          error is CoreError
-              ? coreErrorMessage(context.l10n, error)
-              : error is _CharacterCardTooLargeException
-              ? context.l10n.characterCardTooLarge
-              : fallback,
-        ),
-      ),
+    showKeNotice(
+      context,
+      error is CoreError
+          ? coreErrorMessage(context.l10n, error)
+          : error is _CharacterCardTooLargeException
+          ? context.l10n.characterCardTooLarge
+          : fallback,
     );
   }
 
@@ -191,14 +188,11 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         _loadAll();
         if (mounted) {
           final lostCardImage = isPng && character.cardImageAssetId == null;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                lostCardImage
-                    ? l10n.characterImportedWithoutImage(character.name)
-                    : l10n.characterImported(character.name),
-              ),
-            ),
+          showKeNotice(
+            context,
+            lostCardImage
+                ? l10n.characterImportedWithoutImage(character.name)
+                : l10n.characterImported(character.name),
           );
         }
       } finally {
@@ -213,36 +207,26 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
     final l10n = context.l10n;
     final format = await showDialog<String>(
       context: context,
-      builder: (context) => SimpleDialog(
+      builder: (context) => KeDialog(
         title: Text(context.l10n.exportCharacterCard),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(context).pop('json'),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  const Icon(Icons.data_object_outlined),
-                  const SizedBox(width: 12),
-                  Text(context.l10n.jsonFileFormat),
-                ],
-              ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            KeListRow(
+              onTap: () => Navigator.of(context).pop('json'),
+              leading: const Icon(Icons.data_object_outlined),
+              title: context.l10n.jsonFileFormat,
+              showChevron: false,
             ),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(context).pop('png'),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  const Icon(Icons.image_outlined),
-                  const SizedBox(width: 12),
-                  Text(context.l10n.pngCharacterCardFormat),
-                ],
-              ),
+            KeListRow(
+              onTap: () => Navigator.of(context).pop('png'),
+              leading: const Icon(Icons.image_outlined),
+              title: context.l10n.pngCharacterCardFormat,
+              showChevron: false,
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
 
@@ -269,9 +253,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
       );
 
       if (saved && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.characterCardExported(character.name))),
-        );
+        showKeNotice(context, l10n.characterCardExported(character.name));
       }
     } on Object catch (error) {
       _showError(error, l10n.exportCharacterCardFailed);
@@ -419,22 +401,16 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
     final ctrl = TextEditingController();
     final result = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => KeDialog(
         title: Text(title),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: label,
-            border: const OutlineInputBorder(),
-          ),
-        ),
+        content: KeTextField(controller: ctrl, autofocus: true, label: label),
         actions: [
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.pop(context),
-            child: Text(context.l10n.cancel),
+            role: KeButtonRole.plain,
+            label: context.l10n.cancel,
           ),
-          FilledButton(
+          KeButton(
             onPressed: () {
               final text = ctrl.text.trim();
               if (text.isEmpty) {
@@ -442,7 +418,8 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
               }
               Navigator.pop(context, text);
             },
-            child: Text(context.l10n.create),
+            role: KeButtonRole.primary,
+            label: context.l10n.create,
           ),
         ],
       ),
@@ -454,17 +431,19 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
   Future<bool?> _confirmDelete(String title, String message) {
     return showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => KeDialog(
         title: Text(title),
         content: Text(message),
         actions: [
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.cancel),
+            role: KeButtonRole.plain,
+            label: context.l10n.cancel,
           ),
-          FilledButton(
+          KeButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.delete),
+            role: KeButtonRole.primary,
+            label: context.l10n.delete,
           ),
         ],
       ),
@@ -503,7 +482,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
             },
           ),
           if (isCharactersTab)
-            PopupMenuButton<String>(
+            KeMenuButton<String>(
               key: const ValueKey('rp_library_overflow_menu'),
               icon: const Icon(Icons.more_vert),
               onSelected: (value) {
@@ -512,7 +491,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                 }
               },
               itemBuilder: (context) => [
-                PopupMenuItem(
+                KeMenuItem(
                   value: 'import_card',
                   child: Text(context.l10n.importCharacterCard),
                 ),
@@ -522,7 +501,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KeActivityIndicator())
           : switch (widget.initialTab) {
               0 => _buildCharactersList(tokens),
               1 => _buildPersonasList(tokens),
@@ -559,82 +538,76 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
       separatorBuilder: (context, index) => SizedBox(height: tokens.spacing.sm),
       itemBuilder: (context, index) {
         final character = _characters[index];
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => CharacterHomePage(
-                    character: character,
-                    core: widget.core,
-                    credentialStore: widget.credentialStore,
-                    documentBridge: widget.documentBridge,
-                    onCharacterChanged: _loadAll,
+        return KePressable(
+          onPressed: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => CharacterHomePage(
+                  character: character,
+                  core: widget.core,
+                  credentialStore: widget.credentialStore,
+                  documentBridge: widget.documentBridge,
+                  onCharacterChanged: _loadAll,
+                ),
+              ),
+            );
+          },
+          child: Padding(
+            padding: EdgeInsets.all(tokens.spacing.sm),
+            child: Row(
+              children: [
+                CharacterAvatar(
+                  core: widget.core,
+                  assetId: character.cardImageAssetId,
+                  name: character.name,
+                  size: 44,
+                ),
+                SizedBox(width: tokens.spacing.md),
+                Expanded(
+                  child: Text(
+                    character.name,
+                    style: tokens.typography.headline.copyWith(
+                      color: tokens.colors.textPrimary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              );
-            },
-            child: Padding(
-              padding: EdgeInsets.all(tokens.spacing.sm),
-              child: Row(
-                children: [
-                  CharacterAvatar(
-                    core: widget.core,
-                    assetId: character.cardImageAssetId,
-                    name: character.name,
-                    size: 44,
+                KeMenuButton<String>(
+                  key: ValueKey('character_popup_${character.id}'),
+                  icon: Icon(
+                    Icons.more_vert,
+                    color: tokens.colors.textTertiary,
                   ),
-                  SizedBox(width: tokens.spacing.md),
-                  Expanded(
-                    child: Text(
-                      character.name,
-                      style: tokens.typography.headline.copyWith(
-                        color: tokens.colors.textPrimary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  onSelected: (value) {
+                    switch (value) {
+                      case 'edit':
+                        _editCharacter(character);
+                      case 'duplicate':
+                        _duplicateCharacter(character);
+                      case 'export':
+                        _exportCharacterCard(character);
+                      case 'delete':
+                        _deleteCharacter(character);
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    KeMenuItem(value: 'edit', child: Text(context.l10n.edit)),
+                    KeMenuItem(
+                      value: 'duplicate',
+                      child: Text(context.l10n.duplicate),
                     ),
-                  ),
-                  PopupMenuButton<String>(
-                    key: ValueKey('character_popup_${character.id}'),
-                    icon: Icon(
-                      Icons.more_vert,
-                      color: tokens.colors.textTertiary,
+                    KeMenuItem(
+                      value: 'export',
+                      child: Text(context.l10n.exportCard),
                     ),
-                    onSelected: (value) {
-                      switch (value) {
-                        case 'edit':
-                          _editCharacter(character);
-                        case 'duplicate':
-                          _duplicateCharacter(character);
-                        case 'export':
-                          _exportCharacterCard(character);
-                        case 'delete':
-                          _deleteCharacter(character);
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      PopupMenuItem(
-                        value: 'edit',
-                        child: Text(context.l10n.edit),
-                      ),
-                      PopupMenuItem(
-                        value: 'duplicate',
-                        child: Text(context.l10n.duplicate),
-                      ),
-                      PopupMenuItem(
-                        value: 'export',
-                        child: Text(context.l10n.exportCard),
-                      ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Text(context.l10n.delete),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                    KeMenuItem(
+                      value: 'delete',
+                      child: Text(context.l10n.delete),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         );
@@ -690,7 +663,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                     : persona.content,
                 subtitleMaxLines: 2,
                 onTap: () => _editPersona(persona),
-                trailing: PopupMenuButton<String>(
+                trailing: KeMenuButton<String>(
                   icon: Icon(
                     Icons.more_vert,
                     color: tokens.colors.textTertiary,
@@ -706,15 +679,12 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                     }
                   },
                   itemBuilder: (context) => [
-                    PopupMenuItem(
-                      value: 'edit',
-                      child: Text(context.l10n.edit),
-                    ),
-                    PopupMenuItem(
+                    KeMenuItem(value: 'edit', child: Text(context.l10n.edit)),
+                    KeMenuItem(
                       value: 'duplicate',
                       child: Text(context.l10n.duplicate),
                     ),
-                    PopupMenuItem(
+                    KeMenuItem(
                       value: 'delete',
                       child: Text(context.l10n.delete),
                     ),
@@ -801,7 +771,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                   );
                   _loadAll();
                 },
-                trailing: PopupMenuButton<String>(
+                trailing: KeMenuButton<String>(
                   icon: Icon(
                     Icons.more_vert,
                     color: tokens.colors.textTertiary,
@@ -825,16 +795,13 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                     }
                   },
                   itemBuilder: (context) => [
-                    PopupMenuItem(
-                      value: 'edit',
-                      child: Text(context.l10n.edit),
-                    ),
-                    PopupMenuItem(
+                    KeMenuItem(value: 'edit', child: Text(context.l10n.edit)),
+                    KeMenuItem(
                       value: 'duplicate',
                       child: Text(context.l10n.duplicate),
                     ),
                     if (!preset.isDefault)
-                      PopupMenuItem(
+                      KeMenuItem(
                         value: 'delete',
                         child: Text(context.l10n.delete),
                       ),

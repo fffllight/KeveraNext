@@ -76,8 +76,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _showSnackbar(BuildContext context, String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showKeNotice(context, message);
   }
 
   @override

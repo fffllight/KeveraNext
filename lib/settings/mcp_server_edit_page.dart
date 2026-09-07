@@ -44,15 +44,11 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
     final serverUrl = _serverUrlController.text.trim();
 
     if (displayName.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.serverNameRequired)));
+      showKeNotice(context, context.l10n.serverNameRequired);
       return;
     }
     if (serverUrl.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.serverUrlRequired)));
+      showKeNotice(context, context.l10n.serverUrlRequired);
       return;
     }
 
@@ -81,9 +77,7 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
         setState(() {
           _saving = false;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(coreErrorMessage(context.l10n, e))),
-        );
+        showKeNotice(context, coreErrorMessage(context.l10n, e));
       }
     }
   }
@@ -118,19 +112,17 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
         children: [
           KeListGroup(
             header: context.l10n.serverSettings,
+            margin: const EdgeInsets.symmetric(vertical: 8),
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 8,
                 ),
-                child: TextField(
+                child: KeTextField(
                   controller: _displayNameController,
-                  decoration: InputDecoration(
-                    labelText: context.l10n.serverName,
-                    hintText: context.l10n.serverNameHint,
-                    border: InputBorder.none,
-                  ),
+                  label: context.l10n.serverName,
+                  hintText: context.l10n.serverNameHint,
                 ),
               ),
               Padding(
@@ -138,13 +130,10 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
                   horizontal: 16,
                   vertical: 8,
                 ),
-                child: TextField(
+                child: KeTextField(
                   controller: _serverUrlController,
-                  decoration: InputDecoration(
-                    labelText: context.l10n.serverEndpoint,
-                    hintText: context.l10n.serverEndpointHint,
-                    border: InputBorder.none,
-                  ),
+                  label: context.l10n.serverEndpoint,
+                  hintText: context.l10n.serverEndpointHint,
                 ),
               ),
             ],
@@ -152,8 +141,9 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
           const SizedBox(height: 16),
           KeListGroup(
             header: context.l10n.options,
+            margin: const EdgeInsets.symmetric(vertical: 8),
             children: [
-              SwitchListTile(
+              KeSwitchRow(
                 title: Text(context.l10n.enabled),
                 subtitle: Text(context.l10n.mcpEnabledSubtitle),
                 value: _enabled,
@@ -163,7 +153,7 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
                   });
                 },
               ),
-              SwitchListTile(
+              KeSwitchRow(
                 title: Text(context.l10n.allowInsecureHttp),
                 subtitle: Text(context.l10n.allowInsecureHttpSubtitle),
                 value: _allowInsecureHttp,

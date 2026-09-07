@@ -1,3 +1,5 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,8 +10,6 @@ import 'package:kevera_next/rp/album/album_repository.dart';
 import 'package:kevera_next/rp/album/lru_cache.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
-import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
-import 'package:kevera_next/ui_kit/feedback/ke_empty_state.dart';
 
 class AlbumDetailPage extends StatefulWidget {
   const AlbumDetailPage({
@@ -106,21 +106,18 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
 
   void _showPhotoActionMenu(AlbumPhotoView photo) {
     final l10n = context.l10n;
-    showModalBottomSheet<void>(
+    showKeSheet<void>(
       context: context,
       builder: (bottomSheetContext) {
         return SafeArea(
           child: Wrap(
             children: [
-              ListTile(
+              KeListRow(
                 leading: Icon(
                   photo.isFavorite ? Icons.favorite : Icons.favorite_border,
-                  color: photo.isFavorite ? Colors.redAccent : null,
-                ),
-                title: Text(
-                  photo.isFavorite
-                      ? l10n.removeFromFavorites
-                      : l10n.favoritePhoto,
+                  color: photo.isFavorite
+                      ? context.keTokens.colors.accent
+                      : null,
                 ),
                 onTap: () async {
                   Navigator.of(bottomSheetContext).pop();
@@ -130,29 +127,29 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                       !photo.isFavorite,
                     );
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            photo.isFavorite
-                                ? l10n.removedFromFavorites
-                                : l10n.addedToFavorites,
-                          ),
-                        ),
+                      showKeNotice(
+                        context,
+                        photo.isFavorite
+                            ? l10n.removedFromFavorites
+                            : l10n.addedToFavorites,
                       );
                       _loadPhotos();
                     }
                   } catch (_) {
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(l10n.photoActionFailed)),
-                      );
+                      showKeNotice(context, l10n.photoActionFailed);
                     }
                   }
                 },
+                titleWidget: Text(
+                  photo.isFavorite
+                      ? l10n.removeFromFavorites
+                      : l10n.favoritePhoto,
+                ),
+                showChevron: false,
               ),
-              ListTile(
+              KeListRow(
                 leading: const Icon(Icons.download_outlined),
-                title: Text(l10n.saveToGallery),
                 onTap: () async {
                   Navigator.of(bottomSheetContext).pop();
                   try {
@@ -161,9 +158,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                     );
                     if (asset == null) {
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(l10n.imageAssetNotFound)),
-                        );
+                        showKeNotice(context, l10n.imageAssetNotFound);
                       }
                       return;
                     }
@@ -183,45 +178,39 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                       mimeType: asset.mimeType,
                     );
                     if (saved && mounted) {
-                      ScaffoldMessenger.of(
-                        context,
-                      ).showSnackBar(SnackBar(content: Text(l10n.imageSaved)));
+                      showKeNotice(context, l10n.imageSaved);
                     }
                   } catch (_) {
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(l10n.saveImageFailed)),
-                      );
+                      showKeNotice(context, l10n.saveImageFailed);
                     }
                   }
                 },
+                titleWidget: Text(l10n.saveToGallery),
+                showChevron: false,
               ),
-              ListTile(
+              KeListRow(
                 leading: const Icon(Icons.visibility_off_outlined),
-                title: Text(l10n.hidePhoto),
                 onTap: () async {
                   Navigator.of(bottomSheetContext).pop();
                   try {
                     await widget.repository.setHidden(photo.assetId, true);
                     if (mounted) {
-                      ScaffoldMessenger.of(
-                        context,
-                      ).showSnackBar(SnackBar(content: Text(l10n.photoHidden)));
+                      showKeNotice(context, l10n.photoHidden);
                       _loadPhotos();
                     }
                   } catch (_) {
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(l10n.hidePhotoFailed)),
-                      );
+                      showKeNotice(context, l10n.hidePhotoFailed);
                     }
                   }
                 },
+                titleWidget: Text(l10n.hidePhoto),
+                showChevron: false,
               ),
               if (widget.onNavigateToMessage != null)
-                ListTile(
+                KeListRow(
                   leading: const Icon(Icons.chat_bubble_outline),
-                  title: Text(l10n.goToMessage),
                   onTap: () {
                     Navigator.of(bottomSheetContext).pop();
                     Navigator.of(context).pop();
@@ -230,6 +219,8 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                       photo.messageId,
                     );
                   },
+                  titleWidget: Text(l10n.goToMessage),
+                  showChevron: false,
                 ),
             ],
           ),
@@ -251,14 +242,15 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
             : widget.bucket.characterName,
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KeActivityIndicator())
           : _loadFailed
           ? KeEmptyState(
               icon: Icons.error_outline,
               title: context.l10n.loadGalleryFailed,
-              action: TextButton(
+              action: KeButton(
                 onPressed: _loadPhotos,
-                child: Text(context.l10n.retry),
+                role: KeButtonRole.plain,
+                label: context.l10n.retry,
               ),
             )
           : _photos.isEmpty
@@ -316,9 +308,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                                     child: SizedBox(
                                       width: 20,
                                       height: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
+                                      child: KeActivityIndicator(),
                                     ),
                                   );
                           },
@@ -330,12 +320,12 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                             child: Container(
                               padding: const EdgeInsets.all(3),
                               decoration: BoxDecoration(
-                                color: Colors.black.withAlpha(150),
+                                color: context.keTokens.colors.surfaceTransient,
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.favorite,
-                                color: Colors.redAccent,
+                                color: context.keTokens.colors.accent,
                                 size: 12,
                               ),
                             ),

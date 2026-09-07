@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -15,47 +16,33 @@ Future<String?> showRenameConversationDialog(
 
   return showDialog<String>(
     context: context,
-    builder: (context) => AlertDialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.radii.card),
-      ),
+    builder: (context) => KeDialog(
       title: Text(
         context.l10n.renameConversation,
         style: tokens.typography.headline,
       ),
-      content: TextField(
+      content: KeTextField(
         controller: controller,
         autofocus: true,
-        decoration: InputDecoration(
-          labelText: context.l10n.titleLabel,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(tokens.radii.control),
-          ),
-        ),
+        label: context.l10n.titleLabel,
       ),
       actions: [
-        TextButton(
+        KeButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(
-            context.l10n.cancel,
-            style: TextStyle(color: tokens.colors.textSecondary),
-          ),
+          role: KeButtonRole.plain,
+          label: context.l10n.cancel,
+          foregroundColor: tokens.colors.textSecondary,
         ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: tokens.colors.accent,
-            foregroundColor: tokens.colors.onAccent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(tokens.radii.control),
-            ),
-          ),
+        KeButton(
           onPressed: () {
             final trimmed = controller.text.trim();
             if (trimmed.isNotEmpty) {
               Navigator.of(context).pop(trimmed);
             }
           },
-          child: Text(context.l10n.save),
+          role: KeButtonRole.primary,
+          label: context.l10n.save,
+          foregroundColor: tokens.colors.onAccent,
         ),
       ],
     ),
@@ -71,10 +58,7 @@ Future<bool?> showDeleteConversationDialog(
 
   return showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.radii.card),
-      ),
+    builder: (context) => KeDialog(
       title: Text(
         context.l10n.deleteConversationQuestion,
         style: tokens.typography.headline,
@@ -88,19 +72,16 @@ Future<bool?> showDeleteConversationDialog(
         ),
       ),
       actions: [
-        TextButton(
+        KeButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(
-            context.l10n.cancel,
-            style: TextStyle(color: tokens.colors.textSecondary),
-          ),
+          role: KeButtonRole.plain,
+          label: context.l10n.cancel,
+          foregroundColor: tokens.colors.textSecondary,
         ),
-        TextButton(
+        KeButton(
           onPressed: () => Navigator.of(context).pop(true),
-          child: Text(
-            context.l10n.delete,
-            style: TextStyle(color: tokens.colors.danger),
-          ),
+          role: KeButtonRole.destructive,
+          label: context.l10n.delete,
         ),
       ],
     ),

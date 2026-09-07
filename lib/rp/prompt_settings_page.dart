@@ -69,7 +69,7 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(body: Center(child: KeActivityIndicator()));
     }
     if (_errorMessage != null || _presetId == null) {
       return Scaffold(
@@ -217,9 +217,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
       _replacePreset(preset);
       setState(() => _saving = false);
       if (notify) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.promptPresetSaved)));
+        showKeNotice(context, context.l10n.promptPresetSaved);
       }
       return true;
     } on Object catch (error) {
@@ -354,17 +352,19 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
     final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => KeDialog(
         title: Text(context.l10n.deleteCustomPromptQuestion),
         content: Text(context.l10n.removeNamedItem(module.name)),
         actions: [
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.cancel),
+            role: KeButtonRole.plain,
+            label: context.l10n.cancel,
           ),
-          FilledButton(
+          KeButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.delete),
+            role: KeButtonRole.primary,
+            label: context.l10n.delete,
           ),
         ],
       ),
@@ -439,12 +439,9 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          error is CoreError ? coreErrorMessage(context.l10n, error) : fallback,
-        ),
-      ),
+    showKeNotice(
+      context,
+      error is CoreError ? coreErrorMessage(context.l10n, error) : fallback,
     );
   }
 
@@ -460,27 +457,27 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
             : context.l10n.editPreset(_name.text),
         actions: [
           if (widget.conversationId != null)
-            IconButton(
+            KeIconButton(
               tooltip: context.l10n.promptPreview,
               onPressed: _loading || _saving ? null : _openPreview,
-              icon: const Icon(Icons.preview_outlined),
+              icon: Icons.preview_outlined,
             ),
-          IconButton(
+          KeIconButton(
             tooltip: context.l10n.save,
             onPressed: _loading || _saving ? null : _saveFields,
-            icon: const Icon(Icons.save_outlined),
+            icon: Icons.save_outlined,
           ),
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KeActivityIndicator())
           : ListView(
               padding: EdgeInsets.fromLTRB(
-                tokens.spacing.md,
+                tokens.spacing.lg,
                 MediaQuery.viewPaddingOf(context).top +
                     tokens.sizes.navHeight +
                     8,
-                tokens.spacing.md,
+                tokens.spacing.lg,
                 MediaQuery.viewPaddingOf(context).bottom + 24,
               ),
               children: [
@@ -494,10 +491,10 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
                 ),
                 _PromptSection(
                   title: context.l10n.promptLayoutOrdering,
-                  action: IconButton(
+                  action: KeIconButton(
                     tooltip: context.l10n.addCustomPrompt,
                     onPressed: _addCustomPrompt,
-                    icon: const Icon(Icons.add),
+                    icon: Icons.add,
                   ),
                   child: _layout.isEmpty
                       ? Align(
@@ -505,6 +502,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
                           child: Text(context.l10n.noLayoutEntries),
                         )
                       : ReorderableListView.builder(
+                          proxyDecorator: (child, index, animation) => child,
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
                           buildDefaultDragHandles: false,
@@ -518,10 +516,11 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
                 ),
                 if (widget.conversationId != null) ...[
                   const SizedBox(height: 8),
-                  FilledButton.icon(
+                  KeButton(
                     onPressed: _saving ? null : _openPreview,
-                    icon: const Icon(Icons.preview_outlined),
-                    label: Text(context.l10n.savePreviewCanonicalPrompt),
+                    role: KeButtonRole.primary,
+                    icon: Icons.preview_outlined,
+                    label: context.l10n.savePreviewCanonicalPrompt,
                   ),
                 ],
               ],
@@ -592,11 +591,11 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         isEditable = false;
     }
 
-    return Card(
+    return KeCard(
       key: ValueKey('anchor_${entry.entryId}'),
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: EdgeInsets.zero,
+      child: KeListRow(
         leading: _isMandatoryAnchor(entry.entryId)
             ? Tooltip(
                 message: context.l10n.requiredAnchor,
@@ -606,46 +605,18 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
                   color: Theme.of(context).hintColor,
                 ),
               )
-            : Switch(
+            : KeSwitch(
                 value: entry.enabled,
                 onChanged: (val) => _toggleLayoutEntry(entry, val),
               ),
-        title: Row(
-          children: [
-            Flexible(
-              child: Text(
-                title,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                context.l10n.anchor,
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
-            ),
-          ],
-        ),
-        subtitle: Text(
-          preview,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (isEditable)
-              IconButton(
+              KeIconButton(
                 tooltip: context.l10n.edit,
-                icon: const Icon(Icons.edit_outlined),
                 onPressed: onEdit,
+                icon: Icons.edit_outlined,
               ),
             ReorderableDragStartListener(
               index: index,
@@ -657,6 +628,36 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
           ],
         ),
         onTap: onEdit,
+        titleWidget: Row(
+          children: [
+            Flexible(
+              child: Text(
+                title,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: context.keTokens.colors.surfaceElevated,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                context.l10n.anchor,
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ),
+          ],
+        ),
+        subtitleWidget: Text(
+          preview,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        showChevron: false,
       ),
     );
   }
@@ -666,15 +667,17 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         .where((m) => m.id == entry.entryId)
         .firstOrNull;
     if (module == null) {
-      return Card(
+      return KeCard(
         key: ValueKey('module_${entry.entryId}'),
         margin: const EdgeInsets.only(bottom: 8),
-        child: ListTile(
-          title: Text(context.l10n.missingModule(entry.entryId)),
+        padding: EdgeInsets.zero,
+        child: KeListRow(
           trailing: ReorderableDragStartListener(
             index: index,
             child: const Icon(Icons.drag_handle),
           ),
+          titleWidget: Text(context.l10n.missingModule(entry.entryId)),
+          showChevron: false,
         ),
       );
     }
@@ -689,21 +692,44 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         ? context.l10n.placementInChatDepth(module.injectionDepth)
         : context.l10n.placementRelative;
 
-    return Card(
+    return KeCard(
       key: ValueKey('module_${entry.entryId}'),
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        leading: Switch(
+      padding: EdgeInsets.zero,
+      child: KeListRow(
+        leading: KeSwitch(
           value: entry.enabled,
           onChanged: (val) => _toggleLayoutEntry(entry, val),
         ),
-        title: Text(
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            KeIconButton(
+              tooltip: context.l10n.edit,
+              onPressed: () => _editCustomPrompt(module),
+              icon: Icons.edit_outlined,
+            ),
+            KeIconButton(
+              tooltip: context.l10n.delete,
+              onPressed: () => _deleteCustomPrompt(module),
+              icon: Icons.delete_outline,
+            ),
+            ReorderableDragStartListener(
+              index: index,
+              child: const Padding(
+                padding: EdgeInsets.all(8),
+                child: Icon(Icons.drag_handle),
+              ),
+            ),
+          ],
+        ),
+        onTap: () => _editCustomPrompt(module),
+        titleWidget: Text(
           module.name,
           style: const TextStyle(fontWeight: FontWeight.w600),
           overflow: TextOverflow.ellipsis,
         ),
-        subtitle: Column(
+        subtitleWidget: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 4),
@@ -717,14 +743,15 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primaryContainer,
+                    color: context.keTokens.colors.accent.withValues(
+                      alpha: 0.14,
+                    ),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     roleLabel,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    style: context.keTokens.typography.caption.copyWith(
+                      color: context.keTokens.colors.textPrimary,
                     ),
                   ),
                 ),
@@ -734,14 +761,15 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.secondaryContainer,
+                    color: context.keTokens.colors.secondaryAccent.withValues(
+                      alpha: 0.14,
+                    ),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     placementLabel,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Theme.of(context).colorScheme.onSecondaryContainer,
+                    style: context.keTokens.typography.caption.copyWith(
+                      color: context.keTokens.colors.textPrimary,
                     ),
                   ),
                 ),
@@ -752,16 +780,15 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.tertiaryContainer,
+                      color: context.keTokens.colors.tertiaryAccent.withValues(
+                        alpha: 0.14,
+                      ),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
                       context.l10n.triggerCount(module.triggers.length),
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onTertiaryContainer,
+                      style: context.keTokens.typography.caption.copyWith(
+                        color: context.keTokens.colors.textPrimary,
                       ),
                     ),
                   ),
@@ -778,29 +805,8 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
             ),
           ],
         ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: context.l10n.edit,
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: () => _editCustomPrompt(module),
-            ),
-            IconButton(
-              tooltip: context.l10n.delete,
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () => _deleteCustomPrompt(module),
-            ),
-            ReorderableDragStartListener(
-              index: index,
-              child: const Padding(
-                padding: EdgeInsets.all(8),
-                child: Icon(Icons.drag_handle),
-              ),
-            ),
-          ],
-        ),
-        onTap: () => _editCustomPrompt(module),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        showChevron: false,
       ),
     );
   }
@@ -852,15 +858,11 @@ class _PromptTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
+    return KeTextField(
       controller: controller,
       minLines: maxLines == 1 ? 1 : 3,
       maxLines: maxLines,
-      decoration: InputDecoration(
-        labelText: label,
-        alignLabelWithHint: maxLines != 1,
-        border: const OutlineInputBorder(),
-      ),
+      label: label,
     );
   }
 }
@@ -902,26 +904,27 @@ class _TextContentDialogState extends State<_TextContentDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return KeDialog(
       title: Text(widget.title),
       content: SizedBox(
         width: 480,
-        child: TextField(
+        child: KeTextField(
           controller: _controller,
           minLines: 5,
           maxLines: 15,
           autofocus: true,
-          decoration: const InputDecoration(border: OutlineInputBorder()),
         ),
       ),
       actions: [
-        TextButton(
+        KeButton(
           onPressed: () => Navigator.pop(context),
-          child: Text(context.l10n.cancel),
+          role: KeButtonRole.plain,
+          label: context.l10n.cancel,
         ),
-        FilledButton(
+        KeButton(
           onPressed: () => Navigator.pop(context, _controller.text),
-          child: Text(context.l10n.save),
+          role: KeButtonRole.primary,
+          label: context.l10n.save,
         ),
       ],
     );
@@ -975,14 +978,14 @@ class _ExampleDialogueEditorDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return KeDialog(
       title: Row(
         children: [
           Expanded(child: Text(context.l10n.exampleDialogue)),
-          IconButton(
+          KeIconButton(
             tooltip: context.l10n.addTurn,
-            icon: const Icon(Icons.add),
             onPressed: _addTurn,
+            icon: Icons.add,
           ),
         ],
       ),
@@ -1000,16 +1003,16 @@ class _ExampleDialogueEditorDialogState
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        DropdownButton<ExampleDialogueRoleView>(
+                        KeSelect<ExampleDialogueRoleView>(
                           value: draft.role,
                           items: [
-                            DropdownMenuItem(
+                            KeSelectItem(
                               value: ExampleDialogueRoleView.user,
-                              child: Text(context.l10n.roleUser),
+                              label: context.l10n.roleUser,
                             ),
-                            DropdownMenuItem(
+                            KeSelectItem(
                               value: ExampleDialogueRoleView.assistant,
-                              child: Text(context.l10n.roleAssistant),
+                              label: context.l10n.roleAssistant,
                             ),
                           ],
                           onChanged: (role) {
@@ -1020,20 +1023,17 @@ class _ExampleDialogueEditorDialogState
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: TextField(
+                          child: KeTextField(
                             controller: draft.content,
                             minLines: 2,
                             maxLines: 4,
-                            decoration: InputDecoration(
-                              labelText: context.l10n.contentLabel,
-                              border: const OutlineInputBorder(),
-                            ),
+                            label: context.l10n.contentLabel,
                           ),
                         ),
-                        IconButton(
+                        KeIconButton(
                           tooltip: context.l10n.deleteTurn,
-                          icon: const Icon(Icons.delete_outline),
                           onPressed: () => _removeTurn(index),
+                          icon: Icons.delete_outline,
                         ),
                       ],
                     ),
@@ -1042,11 +1042,12 @@ class _ExampleDialogueEditorDialogState
               ),
       ),
       actions: [
-        TextButton(
+        KeButton(
           onPressed: () => Navigator.pop(context),
-          child: Text(context.l10n.cancel),
+          role: KeButtonRole.plain,
+          label: context.l10n.cancel,
         ),
-        FilledButton(
+        KeButton(
           onPressed: () {
             final result = [
               for (final d in _drafts)
@@ -1054,7 +1055,8 @@ class _ExampleDialogueEditorDialogState
             ];
             Navigator.pop(context, result);
           },
-          child: Text(context.l10n.save),
+          role: KeButtonRole.primary,
+          label: context.l10n.save,
         ),
       ],
     );
@@ -1133,7 +1135,7 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return KeDialog(
       title: Text(
         widget.module == null
             ? context.l10n.addCustomPrompt
@@ -1146,38 +1148,30 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
+              KeTextField(
                 controller: _name,
                 autofocus: true,
                 onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  labelText: context.l10n.nameLabel,
-                  border: const OutlineInputBorder(),
-                ),
+                label: context.l10n.nameLabel,
               ),
               const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
-                    child: DropdownButtonFormField<PromptModuleRoleView>(
-                      initialValue: _role,
+                    child: KeSelect<PromptModuleRoleView>(
                       isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: context.l10n.roleLabel,
-                        border: const OutlineInputBorder(),
-                      ),
                       items: [
-                        DropdownMenuItem(
+                        KeSelectItem(
                           value: PromptModuleRoleView.system,
-                          child: Text(context.l10n.roleSystem),
+                          label: context.l10n.roleSystem,
                         ),
-                        DropdownMenuItem(
+                        KeSelectItem(
                           value: PromptModuleRoleView.user,
-                          child: Text(context.l10n.roleUser),
+                          label: context.l10n.roleUser,
                         ),
-                        DropdownMenuItem(
+                        KeSelectItem(
                           value: PromptModuleRoleView.assistant,
-                          child: Text(context.l10n.roleAssistant),
+                          label: context.l10n.roleAssistant,
                         ),
                       ],
                       onChanged: (val) {
@@ -1185,25 +1179,22 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                           setState(() => _role = val);
                         }
                       },
+                      label: context.l10n.roleLabel,
+                      value: _role,
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: DropdownButtonFormField<PromptModulePlacementView>(
-                      initialValue: _placement,
+                    child: KeSelect<PromptModulePlacementView>(
                       isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: context.l10n.placementLabel,
-                        border: const OutlineInputBorder(),
-                      ),
                       items: [
-                        DropdownMenuItem(
+                        KeSelectItem(
                           value: PromptModulePlacementView.relative,
-                          child: Text(context.l10n.placementRelative),
+                          label: context.l10n.placementRelative,
                         ),
-                        DropdownMenuItem(
+                        KeSelectItem(
                           value: PromptModulePlacementView.inChat,
-                          child: Text(context.l10n.placementInChat),
+                          label: context.l10n.placementInChat,
                         ),
                       ],
                       onChanged: (val) {
@@ -1211,53 +1202,46 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                           setState(() => _placement = val);
                         }
                       },
+                      label: context.l10n.placementLabel,
+                      value: _placement,
                     ),
                   ),
                 ],
               ),
               if (_placement == PromptModulePlacementView.inChat) ...[
                 const SizedBox(height: 12),
-                TextField(
+                KeTextField(
                   controller: _depthController,
                   keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: context.l10n.injectionDepth,
-                    hintText: context.l10n.injectionDepthHint,
-                    border: const OutlineInputBorder(),
-                  ),
+                  label: context.l10n.injectionDepth,
+                  hintText: context.l10n.injectionDepthHint,
                 ),
               ],
               const SizedBox(height: 12),
-              TextField(
+              KeTextField(
                 controller: _triggersController,
-                decoration: InputDecoration(
-                  labelText: context.l10n.triggerWordsOptional,
-                  hintText: context.l10n.triggerWordsHint,
-                  helperText: context.l10n.triggerWordsHelp,
-                  border: const OutlineInputBorder(),
-                ),
+                label: context.l10n.triggerWordsOptional,
+                hintText: context.l10n.triggerWordsHint,
+                helperText: context.l10n.triggerWordsHelp,
               ),
               const SizedBox(height: 12),
-              TextField(
+              KeTextField(
                 controller: _content,
                 minLines: 4,
                 maxLines: 10,
-                decoration: InputDecoration(
-                  labelText: context.l10n.promptContent,
-                  alignLabelWithHint: true,
-                  border: const OutlineInputBorder(),
-                ),
+                label: context.l10n.promptContent,
               ),
             ],
           ),
         ),
       ),
       actions: [
-        TextButton(
+        KeButton(
           onPressed: () => Navigator.pop(context),
-          child: Text(context.l10n.cancel),
+          role: KeButtonRole.plain,
+          label: context.l10n.cancel,
         ),
-        FilledButton(
+        KeButton(
           onPressed: _name.text.trim().isEmpty
               ? null
               : () {
@@ -1279,7 +1263,8 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                     ),
                   );
                 },
-          child: Text(context.l10n.save),
+          role: KeButtonRole.primary,
+          label: context.l10n.save,
         ),
       ],
     );

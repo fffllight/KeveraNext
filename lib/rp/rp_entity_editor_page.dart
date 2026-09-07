@@ -1,9 +1,9 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
-import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
 
 /// Full-screen long-text editor for Characters and Personas.
 class RpEntityEditorPage extends StatefulWidget {
@@ -90,17 +90,19 @@ class _RpEntityEditorPageState extends State<RpEntityEditorPage> {
   Future<bool> _confirmDiscard() async {
     final result = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => KeDialog(
         title: Text(context.l10n.discardChangesQuestion),
         content: Text(context.l10n.discardChangesMessage),
         actions: [
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(context.l10n.keepEditing),
+            role: KeButtonRole.plain,
+            label: context.l10n.keepEditing,
           ),
-          FilledButton(
+          KeButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(context.l10n.discard),
+            role: KeButtonRole.primary,
+            label: context.l10n.discard,
           ),
         ],
       ),
@@ -160,18 +162,11 @@ class _RpEntityEditorPageState extends State<RpEntityEditorPage> {
           actions: [
             Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: FilledButton(
+              child: KeButton(
                 onPressed: _saving ? null : _handleSave,
-                child: _saving
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Text(context.l10n.save),
+                role: KeButtonRole.primary,
+                label: context.l10n.save,
+                isLoading: _saving,
               ),
             ),
           ],
@@ -206,28 +201,21 @@ class _RpEntityEditorPageState extends State<RpEntityEditorPage> {
                 child: ListView(
                   padding: EdgeInsets.all(tokens.spacing.lg),
                   children: [
-                    TextField(
+                    KeTextField(
                       controller: _nameController,
                       enabled: !_saving,
                       maxLines: 1,
                       textInputAction: TextInputAction.next,
-                      decoration: InputDecoration(
-                        labelText: widget.nameLabel,
-                        border: const OutlineInputBorder(),
-                      ),
+                      label: widget.nameLabel,
                     ),
                     SizedBox(height: tokens.spacing.lg),
-                    TextField(
+                    KeTextField(
                       controller: _contentController,
                       enabled: !_saving,
                       minLines: 10,
                       maxLines: null,
                       keyboardType: TextInputType.multiline,
-                      decoration: InputDecoration(
-                        labelText: widget.contentLabel,
-                        alignLabelWithHint: true,
-                        border: const OutlineInputBorder(),
-                      ),
+                      label: widget.contentLabel,
                     ),
                   ],
                 ),

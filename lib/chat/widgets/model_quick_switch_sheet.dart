@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -25,17 +26,8 @@ class ModelQuickSwitchSheet extends StatefulWidget {
     required ValueChanged<ProviderProfileView> onSelectProfile,
     required VoidCallback onManageProfiles,
   }) {
-    final tokens = context.keTokens;
-    return showModalBottomSheet<void>(
+    return showKeSheet<void>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: tokens.colors.surface,
-      isScrollControlled: true,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(tokens.radii.sheet),
-        ),
-      ),
       builder: (_) => ModelQuickSwitchSheet(
         profiles: profiles,
         activeProfile: activeProfile,
@@ -56,7 +48,7 @@ class _ModelQuickSwitchSheetState extends State<ModelQuickSwitchSheet> {
     final tokens = context.keTokens;
     final colors = tokens.colors;
 
-    return Material(
+    return ColoredBox(
       color: colors.surface,
       child: SafeArea(
         child: ConstrainedBox(
@@ -94,7 +86,7 @@ class _ModelQuickSwitchSheetState extends State<ModelQuickSwitchSheet> {
                   padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
                   child: Text(
                     context.l10n.currentModelDescription,
-                    style: tokens.typography.caption.copyWith(
+                    style: tokens.typography.subheadline.copyWith(
                       color: colors.textTertiary,
                     ),
                   ),
@@ -103,14 +95,12 @@ class _ModelQuickSwitchSheetState extends State<ModelQuickSwitchSheet> {
                 const Divider(height: 1),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: TextField(
-                    decoration: InputDecoration(
-                      labelText: context.l10n.searchModels,
-                      prefixIcon: const Icon(Icons.search),
-                    ),
+                  child: KeTextField(
                     onChanged: (value) => setState(() {
                       _query = value;
                     }),
+                    label: context.l10n.searchModels,
+                    prefixIcon: const Icon(Icons.search),
                   ),
                 ),
                 Flexible(
@@ -123,16 +113,12 @@ class _ModelQuickSwitchSheetState extends State<ModelQuickSwitchSheet> {
                                 .toLowerCase()
                                 .contains(_query.toLowerCase()),
                       )) ...[
-                        ListTile(
-                          leading: Icon(
-                            widget.activeProfile?.id == profile.id
-                                ? Icons.radio_button_checked
-                                : Icons.radio_button_unchecked,
-                            color: widget.activeProfile?.id == profile.id
-                                ? colors.accent
-                                : colors.textSecondary,
-                          ),
-                          title: Text(
+                        KeListRow(
+                          onTap: () {
+                            Navigator.pop(context);
+                            widget.onSelectProfile(profile);
+                          },
+                          titleWidget: Text(
                             profile.displayName,
                             style: tokens.typography.bodyMedium.copyWith(
                               color: colors.textPrimary,
@@ -141,16 +127,21 @@ class _ModelQuickSwitchSheetState extends State<ModelQuickSwitchSheet> {
                                   : FontWeight.normal,
                             ),
                           ),
-                          subtitle: Text(
+                          subtitleWidget: Text(
                             '${profile.favorite == true ? '★ ' : ''}${profile.providerName == null ? '' : '${profile.providerName} · '}${profile.model}${profile.reasoningEffort != null ? ' · ${profile.reasoningEffort}' : ''}',
-                            style: tokens.typography.caption.copyWith(
+                            style: tokens.typography.subheadline.copyWith(
                               color: colors.textSecondary,
                             ),
                           ),
-                          onTap: () {
-                            Navigator.pop(context);
-                            widget.onSelectProfile(profile);
-                          },
+                          showChevron: false,
+                          selected: widget.activeProfile?.id == profile.id,
+                          trailing: widget.activeProfile?.id == profile.id
+                              ? Icon(
+                                  Icons.check,
+                                  size: 20,
+                                  color: colors.accent,
+                                )
+                              : null,
                         ),
                       ],
                     ],
@@ -162,13 +153,14 @@ class _ModelQuickSwitchSheetState extends State<ModelQuickSwitchSheet> {
                     horizontal: tokens.spacing.md,
                     vertical: tokens.spacing.xs,
                   ),
-                  child: TextButton.icon(
-                    icon: const Icon(Icons.settings_outlined, size: 18),
-                    label: Text(context.l10n.manageProviders),
+                  child: KeButton(
                     onPressed: () {
                       Navigator.pop(context);
                       widget.onManageProfiles();
                     },
+                    role: KeButtonRole.plain,
+                    icon: Icons.settings_outlined,
+                    label: context.l10n.manageProviders,
                   ),
                 ),
               ],

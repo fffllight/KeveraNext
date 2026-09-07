@@ -1,3 +1,5 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
 import 'dart:async';
 
 import 'package:kevera_next/logging/application_log_capture.dart';
@@ -83,6 +85,9 @@ class _KeveraAppState extends State<KeveraApp> {
       listenable: widget.displaySettings,
       builder: (context, _) {
         return MaterialApp(
+          scrollBehavior: const MaterialScrollBehavior().copyWith(
+            overscroll: false,
+          ),
           onGenerateTitle: (context) => context.l10n.appTitle,
           debugShowCheckedModeBanner: false,
           locale: widget.displaySettings.locale,
@@ -128,9 +133,7 @@ class KeveraBootstrapFailure extends StatelessWidget {
       );
     } on Object {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.exportDiagnosticsFailure)),
-        );
+        showKeNotice(context, context.l10n.exportDiagnosticsFailure);
       }
     } finally {
       if (prepared != null) {
@@ -150,6 +153,11 @@ class KeveraBootstrapFailure extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      scrollBehavior: const MaterialScrollBehavior().copyWith(
+        overscroll: false,
+      ),
+      theme: KeveraTheme.light(),
+      darkTheme: KeveraTheme.dark(),
       onGenerateTitle: (context) => context.l10n.appTitle,
       localizationsDelegates: const [
         AppLocalizations.delegate,
@@ -172,10 +180,11 @@ class KeveraBootstrapFailure extends StatelessWidget {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 16),
-                    TextButton.icon(
+                    KeButton(
                       onPressed: () => _export(context),
-                      icon: const Icon(Icons.ios_share),
-                      label: Text(context.l10n.exportDiagnostics),
+                      role: KeButtonRole.plain,
+                      icon: Icons.ios_share,
+                      label: context.l10n.exportDiagnostics,
                     ),
                   ],
                 ),

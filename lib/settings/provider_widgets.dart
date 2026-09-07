@@ -1,3 +1,4 @@
+import 'package:kevera_next/theme/tokens/ke_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
@@ -21,14 +22,22 @@ class ProviderAvatar extends StatelessWidget {
   const ProviderAvatar({super.key, required this.kind});
   final String kind;
   @override
-  Widget build(BuildContext context) => CircleAvatar(
-    backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-    foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
-    child: Icon(switch (kind) {
-      'gemini' => Icons.auto_awesome_outlined,
-      'claude' => Icons.psychology_outlined,
-      _ => Icons.hub_outlined,
-    }),
+  Widget build(BuildContext context) => Container(
+    width: context.keTokens.sizes.tapTarget,
+    height: context.keTokens.sizes.tapTarget,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: context.keTokens.colors.secondaryAccent.withValues(alpha: 0.14),
+    ),
+    child: IconTheme(
+      data: IconThemeData(color: context.keTokens.colors.secondaryAccent),
+      child: Icon(switch (kind) {
+        'gemini' => Icons.auto_awesome_outlined,
+        'claude' => Icons.psychology_outlined,
+        _ => Icons.hub_outlined,
+      }),
+    ),
   );
 }
 
@@ -51,18 +60,18 @@ class ProviderSection extends StatelessWidget {
       return KeCard(
         margin: const EdgeInsets.symmetric(vertical: 8),
         padding: EdgeInsets.zero,
-        child: Material(
-          type: MaterialType.transparency,
-          child: ExpansionTile(
-            title: Text(title),
-            subtitle: description == null ? null : Text(description!),
-            initiallyExpanded: initiallyExpanded,
-            maintainState: true,
-            shape: const Border(),
-            collapsedShape: const Border(),
-            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            children: children,
-          ),
+        child: KeDisclosure(
+          title: Text(title, style: Theme.of(context).textTheme.titleMedium),
+          subtitle: description == null
+              ? null
+              : Text(
+                  description!,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+          initiallyExpanded: initiallyExpanded,
+          maintainState: true,
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: children,
         ),
       );
     }
@@ -73,10 +82,7 @@ class ProviderSection extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.all(16),
-          child: Material(
-            type: MaterialType.transparency,
-            child: Column(children: children),
-          ),
+          child: Column(children: children),
         ),
       ],
     );

@@ -58,9 +58,7 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
   Future<void> _submit() async {
     final body = _bodyController.text.trim();
     if (_selectedCharacterId == null && body.isEmpty && _images.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.momentContentRequired)),
-      );
+      showKeNotice(context, context.l10n.momentContentRequired);
       return;
     }
 
@@ -84,9 +82,7 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.publishMomentFailed)),
-        );
+        showKeNotice(context, context.l10n.publishMomentFailed);
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -109,7 +105,7 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
 
-    return AlertDialog(
+    return KeDialog(
       title: Text(
         _selectedCharacterId == null
             ? context.l10n.publishMyMoment
@@ -123,55 +119,45 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (widget.characters.isNotEmpty) ...[
-                InputDecorator(
-                  decoration: InputDecoration(
-                    labelText: context.l10n.publisher,
-                    border: const OutlineInputBorder(),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String?>(
-                      value: _selectedCharacterId,
-                      isDense: true,
-                      items: [
-                        DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text(context.l10n.myselfUser),
-                        ),
-                        ...widget.characters.map(
-                          (c) => DropdownMenuItem<String?>(
-                            value: c.id,
-                            child: Text(context.l10n.namedCharacter(c.name)),
-                          ),
-                        ),
-                      ],
-                      onChanged: (val) {
-                        setState(() {
-                          _selectedCharacterId = val;
-                          _selectedAudienceIds.clear();
-                          if (val != null) _images.clear();
-                          if (val != null) {
-                            _selectedAudienceIds.addAll(
-                              widget.characters
-                                  .where((c) => c.id != val)
-                                  .map((c) => c.id),
-                            );
-                          }
-                        });
-                      },
+                KeSelect<String?>(
+                  label: context.l10n.publisher,
+
+                  value: _selectedCharacterId,
+                  items: [
+                    KeSelectItem<String?>(
+                      value: null,
+                      label: context.l10n.myselfUser,
                     ),
-                  ),
+                    ...widget.characters.map(
+                      (c) => KeSelectItem<String?>(
+                        value: c.id,
+                        label: context.l10n.namedCharacter(c.name),
+                      ),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    setState(() {
+                      _selectedCharacterId = val;
+                      _selectedAudienceIds.clear();
+                      if (val != null) _images.clear();
+                      if (val != null) {
+                        _selectedAudienceIds.addAll(
+                          widget.characters
+                              .where((c) => c.id != val)
+                              .map((c) => c.id),
+                        );
+                      }
+                    });
+                  },
                 ),
                 const SizedBox(height: 12),
               ],
               if (_selectedCharacterId == null) ...[
-                TextField(
+                KeTextField(
                   controller: _bodyController,
                   maxLines: 5,
                   autofocus: true,
-                  decoration: InputDecoration(
-                    hintText: context.l10n.momentThoughtHint,
-                    border: const OutlineInputBorder(),
-                  ),
+                  hintText: context.l10n.momentThoughtHint,
                 ),
                 if (_images.isNotEmpty) ...[
                   const SizedBox(height: 12),
@@ -195,13 +181,14 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
                             Positioned(
                               right: -8,
                               top: -8,
-                              child: IconButton.filledTonal(
-                                visualDensity: VisualDensity.compact,
-                                iconSize: 16,
+                              child: KeIconButton(
                                 tooltip: context.l10n.removeImage,
                                 onPressed: () =>
                                     setState(() => _images.removeAt(index)),
-                                icon: const Icon(Icons.close),
+                                size: 16,
+                                icon: Icons.close,
+                                backgroundColor:
+                                    context.keTokens.colors.surfaceElevated,
                               ),
                             ),
                           ],
@@ -212,10 +199,11 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
                 const SizedBox(height: 8),
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
+                  child: KeButton(
                     onPressed: _images.length >= 9 ? null : _pickImages,
-                    icon: const Icon(Icons.add_photo_alternate_outlined),
-                    label: Text(context.l10n.selectImagesCount(_images.length)),
+                    role: KeButtonRole.plain,
+                    icon: Icons.add_photo_alternate_outlined,
+                    label: context.l10n.selectImagesCount(_images.length),
                   ),
                 ),
               ] else ...[
@@ -233,7 +221,7 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
                       .where((c) => c.id != _selectedCharacterId)
                       .map((c) {
                         final selected = _selectedAudienceIds.contains(c.id);
-                        return FilterChip(
+                        return KeChip(
                           label: Text(c.name),
                           selected: selected,
                           onSelected: (val) {
@@ -262,11 +250,12 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        KeButton(
           onPressed: _submitting
               ? null
               : () => Navigator.of(context).pop(false),
-          child: Text(context.l10n.cancel),
+          role: KeButtonRole.plain,
+          label: context.l10n.cancel,
         ),
         KeButton(
           label: _submitting ? context.l10n.sending : context.l10n.publish,

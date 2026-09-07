@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
@@ -6,7 +7,6 @@ import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
-import 'package:kevera_next/ui_kit/controls/ke_segmented_control.dart';
 
 /// Lightweight runtime bottom sheet for switching conversation Character, Persona, or PromptPreset in 1 tap.
 class PromptContextQuickSwitchSheet extends StatefulWidget {
@@ -33,17 +33,8 @@ class PromptContextQuickSwitchSheet extends StatefulWidget {
     VoidCallback? onOpenFullProfileDialog,
     int initialTabIndex = 0,
   }) {
-    final tokens = context.keTokens;
-    return showModalBottomSheet<void>(
+    return showKeSheet<void>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: tokens.colors.surface,
-      isScrollControlled: true,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(tokens.radii.sheet),
-        ),
-      ),
       builder: (_) => PromptContextQuickSwitchSheet(
         conversation: conversation,
         core: core,
@@ -147,14 +138,11 @@ class _PromptContextQuickSwitchSheetState
       Navigator.pop(context);
     } on Object catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e is CoreError
-                ? coreErrorMessage(context.l10n, e)
-                : context.l10n.updateContextFailed,
-          ),
-        ),
+      showKeNotice(
+        context,
+        e is CoreError
+            ? coreErrorMessage(context.l10n, e)
+            : context.l10n.updateContextFailed,
       );
     }
   }
@@ -164,7 +152,7 @@ class _PromptContextQuickSwitchSheetState
     final tokens = context.keTokens;
     final colors = tokens.colors;
 
-    return Material(
+    return ColoredBox(
       color: colors.surface,
       child: SafeArea(
         child: ConstrainedBox(
@@ -200,7 +188,7 @@ class _PromptContextQuickSwitchSheetState
                 padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
                 child: Text(
                   context.l10n.chatPromptContextHint,
-                  style: tokens.typography.caption.copyWith(
+                  style: tokens.typography.subheadline.copyWith(
                     color: colors.textTertiary,
                   ),
                 ),
@@ -234,7 +222,7 @@ class _PromptContextQuickSwitchSheetState
               const Divider(height: 1),
               Expanded(
                 child: _loading
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const Center(child: KeActivityIndicator())
                     : switch (_selectedTab) {
                         0 => _buildCharacterList(tokens, colors),
                         1 => _buildPersonaList(tokens, colors),
@@ -248,13 +236,14 @@ class _PromptContextQuickSwitchSheetState
                     horizontal: tokens.spacing.md,
                     vertical: tokens.spacing.xs,
                   ),
-                  child: TextButton.icon(
-                    icon: const Icon(Icons.settings_outlined, size: 18),
-                    label: Text(context.l10n.advancedProfileSettings),
+                  child: KeButton(
                     onPressed: () {
                       Navigator.pop(context);
                       widget.onOpenFullProfileDialog!();
                     },
+                    role: KeButtonRole.plain,
+                    icon: Icons.settings_outlined,
+                    label: context.l10n.advancedProfileSettings,
                   ),
                 ),
               ],
@@ -268,46 +257,30 @@ class _PromptContextQuickSwitchSheetState
   Widget _buildCharacterList(KeTokens tokens, dynamic colors) {
     return ListView(
       children: [
-        ListTile(
-          leading: Icon(
-            widget.conversation.characterId == null
-                ? Icons.radio_button_checked
-                : Icons.radio_button_unchecked,
-            color: widget.conversation.characterId == null
-                ? colors.accent
-                : colors.textSecondary,
-          ),
-          title: Text(
+        KeListRow(
+          onTap: () => _selectCharacter(null),
+          titleWidget: Text(
             context.l10n.noneDefaultAssistant,
             style: tokens.typography.bodyMedium.copyWith(
               color: colors.textPrimary,
             ),
           ),
-          subtitle: Text(
+          subtitleWidget: Text(
             context.l10n.standardHelpfulAssistant,
-            style: tokens.typography.caption.copyWith(
+            style: tokens.typography.subheadline.copyWith(
               color: colors.textSecondary,
             ),
           ),
-          onTap: () => _selectCharacter(null),
+          showChevron: false,
+          selected: widget.conversation.characterId == null,
+          trailing: widget.conversation.characterId == null
+              ? Icon(Icons.check, size: 20, color: colors.accent)
+              : null,
         ),
         for (final char in _characters)
-          ListTile(
-            leading: Icon(
-              widget.conversation.characterId == char.id
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked,
-              color: widget.conversation.characterId == char.id
-                  ? colors.accent
-                  : colors.textSecondary,
-            ),
-            trailing: CharacterAvatar(
-              core: widget.core,
-              assetId: char.cardImageAssetId,
-              name: char.name,
-              size: 36,
-            ),
-            title: Text(
+          KeListRow(
+            onTap: () => _selectCharacter(char.id),
+            titleWidget: Text(
               char.name,
               style: tokens.typography.bodyMedium.copyWith(
                 color: colors.textPrimary,
@@ -316,17 +289,27 @@ class _PromptContextQuickSwitchSheetState
                     : FontWeight.normal,
               ),
             ),
-            subtitle: Text(
+            subtitleWidget: Text(
               char.definition.isEmpty
                   ? context.l10n.noDefinition
                   : char.definition,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: tokens.typography.caption.copyWith(
+              style: tokens.typography.subheadline.copyWith(
                 color: colors.textSecondary,
               ),
             ),
-            onTap: () => _selectCharacter(char.id),
+            showChevron: false,
+            leading: CharacterAvatar(
+              core: widget.core,
+              assetId: char.cardImageAssetId,
+              name: char.name,
+              size: 36,
+            ),
+            selected: widget.conversation.characterId == char.id,
+            trailing: widget.conversation.characterId == char.id
+                ? Icon(Icons.check, size: 20, color: colors.accent)
+                : null,
           ),
       ],
     );
@@ -335,40 +318,30 @@ class _PromptContextQuickSwitchSheetState
   Widget _buildPersonaList(KeTokens tokens, dynamic colors) {
     return ListView(
       children: [
-        ListTile(
-          leading: Icon(
-            widget.conversation.personaId == null
-                ? Icons.radio_button_checked
-                : Icons.radio_button_unchecked,
-            color: widget.conversation.personaId == null
-                ? colors.accent
-                : colors.textSecondary,
-          ),
-          title: Text(
+        KeListRow(
+          onTap: () => _selectPersona(null),
+          titleWidget: Text(
             context.l10n.noneDefaultUser,
             style: tokens.typography.bodyMedium.copyWith(
               color: colors.textPrimary,
             ),
           ),
-          subtitle: Text(
+          subtitleWidget: Text(
             context.l10n.standardUserPersona,
-            style: tokens.typography.caption.copyWith(
+            style: tokens.typography.subheadline.copyWith(
               color: colors.textSecondary,
             ),
           ),
-          onTap: () => _selectPersona(null),
+          showChevron: false,
+          selected: widget.conversation.personaId == null,
+          trailing: widget.conversation.personaId == null
+              ? Icon(Icons.check, size: 20, color: colors.accent)
+              : null,
         ),
         for (final persona in _personas)
-          ListTile(
-            leading: Icon(
-              widget.conversation.personaId == persona.id
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked,
-              color: widget.conversation.personaId == persona.id
-                  ? colors.accent
-                  : colors.textSecondary,
-            ),
-            title: Text(
+          KeListRow(
+            onTap: () => _selectPersona(persona.id),
+            titleWidget: Text(
               persona.name,
               style: tokens.typography.bodyMedium.copyWith(
                 color: colors.textPrimary,
@@ -377,17 +350,21 @@ class _PromptContextQuickSwitchSheetState
                     : FontWeight.normal,
               ),
             ),
-            subtitle: Text(
+            subtitleWidget: Text(
               persona.content.isEmpty
                   ? context.l10n.noPersonaContent
                   : persona.content,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: tokens.typography.caption.copyWith(
+              style: tokens.typography.subheadline.copyWith(
                 color: colors.textSecondary,
               ),
             ),
-            onTap: () => _selectPersona(persona.id),
+            showChevron: false,
+            selected: widget.conversation.personaId == persona.id,
+            trailing: widget.conversation.personaId == persona.id
+                ? Icon(Icons.check, size: 20, color: colors.accent)
+                : null,
           ),
       ],
     );
@@ -397,16 +374,9 @@ class _PromptContextQuickSwitchSheetState
     return ListView(
       children: [
         for (final preset in _presets)
-          ListTile(
-            leading: Icon(
-              widget.conversation.promptPresetId == preset.id
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked,
-              color: widget.conversation.promptPresetId == preset.id
-                  ? colors.accent
-                  : colors.textSecondary,
-            ),
-            title: Text(
+          KeListRow(
+            onTap: () => _selectPreset(preset.id),
+            titleWidget: Text(
               preset.name,
               style: tokens.typography.bodyMedium.copyWith(
                 color: colors.textPrimary,
@@ -415,15 +385,19 @@ class _PromptContextQuickSwitchSheetState
                     : FontWeight.normal,
               ),
             ),
-            subtitle: Text(
+            subtitleWidget: Text(
               preset.isDefault
                   ? context.l10n.defaultPreset
                   : context.l10n.customPreset,
-              style: tokens.typography.caption.copyWith(
+              style: tokens.typography.subheadline.copyWith(
                 color: colors.textSecondary,
               ),
             ),
-            onTap: () => _selectPreset(preset.id),
+            showChevron: false,
+            selected: widget.conversation.promptPresetId == preset.id,
+            trailing: widget.conversation.promptPresetId == preset.id
+                ? Icon(Icons.check, size: 20, color: colors.accent)
+                : null,
           ),
       ],
     );

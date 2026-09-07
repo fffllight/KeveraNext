@@ -1,3 +1,5 @@
+import '../buttons/ke_pressable.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../theme/tokens/ke_tokens.dart';
@@ -48,10 +50,10 @@ class KeCard extends StatelessWidget {
     );
 
     if (onTap != null) {
-      content = Material(
-        color: Colors.transparent,
+      content = KePressable(
         borderRadius: radius,
-        child: InkWell(borderRadius: radius, onTap: onTap, child: content),
+        onPressed: onTap,
+        child: content,
       );
     }
 

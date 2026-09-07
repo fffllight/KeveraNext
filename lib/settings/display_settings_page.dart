@@ -221,7 +221,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                     enabled: controller.settings.autoCollapseCodeBlock,
                     trailing: SizedBox(
                       width: 56,
-                      child: TextField(
+                      child: KeTextField(
                         controller: _linesController,
                         focusNode: _linesFocusNode,
                         enabled: controller.settings.autoCollapseCodeBlock,
@@ -231,11 +231,6 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                           color: controller.settings.autoCollapseCodeBlock
                               ? tokens.colors.textPrimary
                               : tokens.colors.textTertiary,
-                        ),
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          border: InputBorder.none,
-                          contentPadding: EdgeInsets.zero,
                         ),
                         onSubmitted: (_) => _commitLines(),
                         onEditingComplete: _commitLines,

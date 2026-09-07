@@ -71,10 +71,8 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
 
   Future<void> _select(ModelTask task) async {
     final current = _settings[task]!;
-    final id = await showModalBottomSheet<String>(
+    final id = await showKeSheet<String>(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
       builder: (context) => _TaskModelPicker(
         profiles: _profiles,
         selected: current.modelId,
@@ -147,7 +145,7 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: KeAppBar(title: context.l10n.modelSettings),
     body: _settings.isEmpty && _busy
-        ? const Center(child: CircularProgressIndicator())
+        ? const Center(child: KeActivityIndicator())
         : ListView(
             children: [
               if (_error != null)
@@ -247,41 +245,46 @@ class _TaskModelPickerState extends State<_TaskModelPicker> {
         children: [
           Padding(
             padding: const EdgeInsets.all(16),
-            child: TextField(
-              decoration: InputDecoration(
-                labelText: context.l10n.searchProviderOrModel,
-                prefixIcon: const Icon(Icons.search),
-              ),
+            child: KeTextField(
               onChanged: (v) => setState(() => query = v.toLowerCase()),
+              label: context.l10n.searchProviderOrModel,
+              prefixIcon: const Icon(Icons.search),
             ),
           ),
           Expanded(
             child: ListView(
               children: [
                 if (widget.emptyLabel != null)
-                  ListTile(
-                    title: Text(widget.emptyLabel!),
+                  KeListRow(
                     selected: widget.selected == null,
                     onTap: () => Navigator.pop(context, ''),
+                    titleWidget: Text(widget.emptyLabel!),
+                    showChevron: false,
                   ),
                 for (final p in widget.profiles.where(
                   (p) => '${p.providerName} ${p.displayName} ${p.model}'
                       .toLowerCase()
                       .contains(query),
                 ))
-                  ListTile(
-                    title: Text(
-                      '${p.favorite == true ? '★ ' : ''}${p.displayName}',
-                    ),
-                    subtitle: Text('${p.providerName ?? ''} · ${p.model}'),
+                  KeListRow(
                     selected: p.id == widget.selected,
                     trailing: p.id == widget.selected
                         ? const Icon(Icons.check)
                         : null,
                     onTap: () => Navigator.pop(context, p.id),
+                    titleWidget: Text(
+                      '${p.favorite == true ? '★ ' : ''}${p.displayName}',
+                    ),
+                    subtitleWidget: Text(
+                      '${p.providerName ?? ''} · ${p.model}',
+                    ),
+                    showChevron: false,
                   ),
                 if (widget.profiles.isEmpty)
-                  ListTile(title: Text(context.l10n.addModelFirst)),
+                  KeListRow(
+                    titleWidget: Text(context.l10n.addModelFirst),
+                    showChevron: false,
+                  ),
               ],
             ),
           ),
@@ -315,33 +318,32 @@ class _TaskPromptEditorState extends State<_TaskPromptEditor> {
     appBar: KeAppBar(
       title: context.l10n.promptEditorTitle(widget.title),
       actions: [
-        TextButton(
+        KeButton(
           onPressed: () => setState(() => _controller.text = widget.preset),
-          child: Text(context.l10n.restorePreset),
+          role: KeButtonRole.plain,
+          label: context.l10n.restorePreset,
         ),
-        TextButton(
+        KeButton(
           onPressed: () {
             if (_controller.text.trim().isNotEmpty) {
               Navigator.pop(context, _controller.text);
             }
           },
-          child: Text(context.l10n.save),
+          role: KeButtonRole.plain,
+          label: context.l10n.save,
         ),
       ],
     ),
     body: Padding(
       padding: const EdgeInsets.all(16),
-      child: TextField(
+      child: KeTextField(
         controller: _controller,
         expands: true,
         maxLines: null,
         minLines: null,
         maxLength: 16000,
         textAlignVertical: TextAlignVertical.top,
-        decoration: InputDecoration(
-          hintText: context.l10n.taskPromptHint,
-          border: const OutlineInputBorder(),
-        ),
+        hintText: context.l10n.taskPromptHint,
       ),
     ),
   );

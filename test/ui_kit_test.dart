@@ -1,6 +1,7 @@
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
@@ -99,6 +100,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: KeveraTheme.light(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(2)),
+          child: child!,
+        ),
         home: Scaffold(
           body: StatefulBuilder(
             builder: (context, setState) {
@@ -117,10 +123,19 @@ void main() {
       ),
     );
 
+    expect(
+      tester.getSize(find.byType(KeSegmentedControl<String>)).height,
+      greaterThanOrEqualTo(44),
+    );
     expect(selected, 'one');
     await tester.tap(find.text('Two'));
     await tester.pumpAndSettle();
     expect(selected, 'two');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(selected, 'one');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('KeAppBar renders title and actions', (tester) async {

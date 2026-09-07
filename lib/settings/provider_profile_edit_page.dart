@@ -33,7 +33,7 @@ Widget _field(
   TextInputType? keyboardType,
 }) => Padding(
   padding: const EdgeInsets.symmetric(vertical: 8),
-  child: TextField(
+  child: KeTextField(
     controller: controller,
     obscureText: secret,
     keyboardType: keyboardType,
@@ -41,12 +41,9 @@ Widget _field(
     maxLines: multiline ? 8 : 1,
     autocorrect: false,
     enableSuggestions: false,
-    decoration: InputDecoration(
-      labelText: label,
-      hintText: hint,
-      suffixIcon: suffix,
-      border: const OutlineInputBorder(),
-    ),
+    label: label,
+    hintText: hint,
+    suffixIcon: suffix,
   ),
 );
 
@@ -223,11 +220,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
         await widget.credentialStore.refreshMomentsCredentials(widget.core);
       } catch (error) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(context.l10n.providerCredentialsRefreshFailed),
-            ),
-          );
+          showKeNotice(context, context.l10n.providerCredentialsRefreshFailed);
         }
       }
       if (mounted) Navigator.pop(context, saved);
@@ -250,14 +243,11 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
         }
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              rollbackError == null
-                  ? providerErrorMessage(context.l10n, e)
-                  : context.l10n.credentialRollbackFailed,
-            ),
-          ),
+        showKeNotice(
+          context,
+          rollbackError == null
+              ? providerErrorMessage(context.l10n, e)
+              : context.l10n.credentialRollbackFailed,
         );
       }
     } finally {
@@ -274,17 +264,19 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
     if (supplier == null || _saving) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => KeDialog(
         title: Text(context.l10n.deleteProviderQuestion),
         content: Text(context.l10n.deleteProviderDescription),
         actions: [
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.cancel),
+            role: KeButtonRole.plain,
+            label: context.l10n.cancel,
           ),
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.delete),
+            role: KeButtonRole.plain,
+            label: context.l10n.delete,
           ),
         ],
       ),
@@ -298,9 +290,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(providerErrorMessage(context.l10n, e))),
-        );
+        showKeNotice(context, providerErrorMessage(context.l10n, e));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -316,14 +306,15 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
             ? context.l10n.addProvider
             : context.l10n.providerSettings,
         actions: [
-          TextButton(
+          KeButton(
             onPressed: _saving || _loading || _error != null ? null : _save,
-            child: Text(_saving ? context.l10n.saving : context.l10n.save),
+            role: KeButtonRole.plain,
+            label: _saving ? context.l10n.saving : context.l10n.save,
           ),
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KeActivityIndicator())
           : _error != null
           ? KeEmptyState(
               icon: Icons.lock_outline,
@@ -349,7 +340,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                               (context.l10n.googleGemini, 'gemini'),
                               (context.l10n.claude, 'claude'),
                             ])
-                              ActionChip(
+                              KeChip(
                                 label: Text(preset.$1),
                                 onPressed: () => setState(() {
                                   _kind = preset.$2;
@@ -365,28 +356,26 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                     description: context.l10n.connectionDescription,
                     children: [
                       _field(_name, context.l10n.providerName),
-                      DropdownButtonFormField<String>(
+                      KeSelect<String>(
                         isExpanded: true,
                         key: ValueKey(_kind),
-                        initialValue: _kind,
-                        decoration: InputDecoration(
-                          labelText: context.l10n.protocolType,
-                        ),
                         items: [
-                          DropdownMenuItem(
+                          KeSelectItem(
                             value: 'openai_compatible',
-                            child: Text(context.l10n.openAiCompatible),
+                            label: context.l10n.openAiCompatible,
                           ),
-                          DropdownMenuItem(
+                          KeSelectItem(
                             value: 'gemini',
-                            child: Text(context.l10n.googleGemini),
+                            label: context.l10n.googleGemini,
                           ),
-                          DropdownMenuItem(
+                          KeSelectItem(
                             value: 'claude',
-                            child: Text(context.l10n.claude),
+                            label: context.l10n.claude,
                           ),
                         ],
                         onChanged: (value) => setState(() => _kind = value!),
+                        label: context.l10n.protocolType,
+                        value: _kind,
                       ),
                       _field(
                         _url,
@@ -398,16 +387,14 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                         _key,
                         context.l10n.apiKey,
                         secret: !_showKey,
-                        suffix: IconButton(
+                        suffix: KeIconButton(
                           tooltip: _showKey
                               ? context.l10n.hideSecret
                               : context.l10n.showSecret,
                           onPressed: () => setState(() => _showKey = !_showKey),
-                          icon: Icon(
-                            _showKey
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined,
-                          ),
+                          icon: _showKey
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
                         ),
                       ),
                     ],
@@ -421,8 +408,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                         _headers.text.trim() != '{}',
                     description: context.l10n.advancedProviderDescription,
                     children: [
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
+                      KeSwitchRow(
                         title: Text(context.l10n.allowHttpConnection),
                         subtitle: Text(
                           context.l10n.allowHttpConnectionSubtitle,
@@ -446,13 +432,11 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                   if (widget.supplier != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 16),
-                      child: TextButton.icon(
-                        style: TextButton.styleFrom(
-                          foregroundColor: Theme.of(context).colorScheme.error,
-                        ),
+                      child: KeButton(
                         onPressed: _delete,
-                        icon: const Icon(Icons.delete_outline),
-                        label: Text(context.l10n.deleteProvider),
+                        role: KeButtonRole.destructive,
+                        icon: Icons.delete_outline,
+                        label: context.l10n.deleteProvider,
                       ),
                     ),
                 ],
@@ -702,11 +686,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
         await widget.credentials.refreshMomentsCredentials(widget.core);
       } catch (error) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(context.l10n.providerCredentialsRefreshFailed),
-            ),
-          );
+          showKeNotice(context, context.l10n.providerCredentialsRefreshFailed);
         }
       }
       if (mounted) Navigator.pop(context);
@@ -726,14 +706,11 @@ class _ModelEditPageState extends State<ModelEditPage> {
         }
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              rollbackError == null
-                  ? providerErrorMessage(context.l10n, e)
-                  : context.l10n.credentialRollbackFailed,
-            ),
-          ),
+        showKeNotice(
+          context,
+          rollbackError == null
+              ? providerErrorMessage(context.l10n, e)
+              : context.l10n.credentialRollbackFailed,
         );
       }
     } finally {
@@ -746,25 +723,22 @@ class _ModelEditPageState extends State<ModelEditPage> {
   }
 
   Widget _capability(String title, bool? value, ValueChanged<bool?> update) =>
-      DropdownButtonFormField<String>(
+      KeSelect<String>(
         isExpanded: true,
-        initialValue: value == null
-            ? 'auto'
-            : value
-            ? 'yes'
-            : 'no',
-        decoration: InputDecoration(labelText: title),
         items: [
-          DropdownMenuItem(
-            value: 'auto',
-            child: Text(context.l10n.unspecified),
-          ),
-          DropdownMenuItem(value: 'yes', child: Text(context.l10n.enabled)),
-          DropdownMenuItem(value: 'no', child: Text(context.l10n.disabled)),
+          KeSelectItem(value: 'auto', label: context.l10n.unspecified),
+          KeSelectItem(value: 'yes', label: context.l10n.enabled),
+          KeSelectItem(value: 'no', label: context.l10n.disabled),
         ],
         onChanged: (value) => setState(() {
           update(value == 'auto' ? null : value == 'yes');
         }),
+        label: title,
+        value: value == null
+            ? 'auto'
+            : value
+            ? 'yes'
+            : 'no',
       );
   @override
   Widget build(BuildContext context) => PopScope(
@@ -778,18 +752,20 @@ class _ModelEditPageState extends State<ModelEditPage> {
             : context.l10n.modelSettingsTitle,
         actions: [
           if (_testId != null)
-            TextButton(
+            KeButton(
               onPressed: _cancelTest,
-              child: Text(context.l10n.cancelTest),
+              role: KeButtonRole.plain,
+              label: context.l10n.cancelTest,
             ),
-          TextButton(
+          KeButton(
             onPressed: _busy || _loading || _error != null ? null : _save,
-            child: Text(context.l10n.save),
+            role: KeButtonRole.plain,
+            label: context.l10n.save,
           ),
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KeActivityIndicator())
           : _error != null
           ? KeEmptyState(
               icon: Icons.error_outline,
@@ -811,28 +787,24 @@ class _ModelEditPageState extends State<ModelEditPage> {
                         hint: context.l10n.modelIdHint,
                       ),
                       _field(_name, context.l10n.displayName),
-                      DropdownButtonFormField<String>(
+                      KeSelect<String>(
                         isExpanded: true,
-                        initialValue: _protocol,
-                        decoration: InputDecoration(
-                          labelText: context.l10n.apiProtocol,
-                        ),
                         items: [
                           for (final protocol in _protocols)
-                            DropdownMenuItem(
+                            KeSelectItem(
                               value: protocol,
-                              child: Text(
-                                providerProtocolLabel(context.l10n, protocol),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              label: providerProtocolLabel(
+                                context.l10n,
+                                protocol,
                               ),
                             ),
                         ],
                         onChanged: (value) =>
                             setState(() => _protocol = value!),
+                        label: context.l10n.apiProtocol,
+                        value: _protocol,
                       ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
+                      KeSwitchRow(
                         title: Text(context.l10n.favoriteModel),
                         value: _favorite,
                         onChanged: (value) => setState(() => _favorite = value),
@@ -852,7 +824,14 @@ class _ModelEditPageState extends State<ModelEditPage> {
                       if (_result != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
-                          child: SelectableText(_result!),
+                          child: SelectableText(
+                            selectionControls:
+                                cupertinoTextSelectionHandleControls,
+                            contextMenuBuilder: KeSelectionToolbar.editable,
+                            magnifierConfiguration:
+                                KeSelectionToolbar.magnifierConfiguration,
+                            _result!,
+                          ),
                         ),
                     ],
                   ),
@@ -881,12 +860,8 @@ class _ModelEditPageState extends State<ModelEditPage> {
                         _reasoning,
                         (v) => _reasoning = v,
                       ),
-                      DropdownButtonFormField<String>(
+                      KeSelect<String>(
                         isExpanded: true,
-                        initialValue: _effort ?? 'default',
-                        decoration: InputDecoration(
-                          labelText: context.l10n.reasoningEffort,
-                        ),
                         items: [
                           for (final effort in [
                             'default',
@@ -899,18 +874,18 @@ class _ModelEditPageState extends State<ModelEditPage> {
                             'xhigh',
                             'max',
                           ])
-                            DropdownMenuItem(
+                            KeSelectItem(
                               value: effort,
-                              child: Text(
-                                effort == 'default'
-                                    ? context.l10n.useModelDefault
-                                    : effort,
-                              ),
+                              label: effort == 'default'
+                                  ? context.l10n.useModelDefault
+                                  : effort,
                             ),
                         ],
                         onChanged: (value) => setState(
                           () => _effort = value == 'default' ? null : value,
                         ),
+                        label: context.l10n.reasoningEffort,
+                        value: _effort ?? 'default',
                       ),
                       Padding(
                         padding: const EdgeInsets.only(top: 12),

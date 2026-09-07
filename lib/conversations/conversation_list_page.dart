@@ -1,3 +1,5 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -206,8 +208,7 @@ class _ConversationListPageState extends State<ConversationListPage> {
 
   void _showSnackbar(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showKeNotice(context, message);
   }
 
   @override
@@ -303,7 +304,7 @@ class _ConversationListPageState extends State<ConversationListPage> {
 
   Widget _buildStatus(BuildContext context) {
     final theme = Theme.of(context);
-    if (_loading) return const CircularProgressIndicator();
+    if (_loading) return const KeActivityIndicator();
     if (_error != null) return Text(_error!, textAlign: TextAlign.center);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -321,10 +322,11 @@ class _ConversationListPageState extends State<ConversationListPage> {
           ),
         ),
         const SizedBox(height: 8),
-        FilledButton.tonalIcon(
+        KeButton(
           onPressed: _createNewChat,
-          icon: const Icon(Icons.add),
-          label: Text(context.l10n.newChat),
+          role: KeButtonRole.secondary,
+          icon: Icons.add,
+          label: context.l10n.newChat,
         ),
       ],
     );
@@ -434,11 +436,12 @@ class _ChatsHeader extends SliverPersistentHeaderDelegate {
     return KeGlassSurface(
       role: KeGlassRole.shortInteractionControls,
       borderRadius: BorderRadius.circular(24),
-      child: IconButton(
+      child: KeIconButton(
         tooltip: label,
         onPressed: onPressed,
-        icon: Icon(icon, size: 20),
-        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        extent: 48,
+        icon: icon,
+        size: 20,
       ),
     );
   }

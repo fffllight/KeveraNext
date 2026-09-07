@@ -17,6 +17,7 @@ class KeColorTokens {
     required this.danger,
     required this.onDanger,
     required this.success,
+    required this.warning,
     required this.secondaryAccent,
     required this.tertiaryAccent,
     required this.userBubble,
@@ -40,6 +41,7 @@ class KeColorTokens {
   final Color danger;
   final Color onDanger;
   final Color success;
+  final Color warning;
   final Color secondaryAccent;
   final Color tertiaryAccent;
   final Color userBubble;
@@ -64,6 +66,7 @@ class KeColorTokens {
       danger: Color(0xFFA24D4D),
       onDanger: Color(0xFFFFFFFF),
       success: Color(0xFF5A7A63),
+      warning: Color(0xFF795A26),
       secondaryAccent: Color(0xFF5A7A63),
       tertiaryAccent: Color(0xFF5F6E86),
       userBubble: Color(0xFFE9E3DE),
@@ -90,6 +93,7 @@ class KeColorTokens {
       danger: Color(0xFFF0B0B0),
       onDanger: Color(0xFF561D1D),
       success: Color(0xFFA9CBAF),
+      warning: Color(0xFFD5B574),
       secondaryAccent: Color(0xFFA9CBAF),
       tertiaryAccent: Color(0xFFB7C6E0),
       userBubble: Color(0xFF31282B),
@@ -115,6 +119,7 @@ class KeColorTokens {
     Color? danger,
     Color? onDanger,
     Color? success,
+    Color? warning,
     Color? secondaryAccent,
     Color? tertiaryAccent,
     Color? userBubble,
@@ -138,6 +143,7 @@ class KeColorTokens {
       danger: danger ?? this.danger,
       onDanger: onDanger ?? this.onDanger,
       success: success ?? this.success,
+      warning: warning ?? this.warning,
       secondaryAccent: secondaryAccent ?? this.secondaryAccent,
       tertiaryAccent: tertiaryAccent ?? this.tertiaryAccent,
       userBubble: userBubble ?? this.userBubble,
@@ -168,6 +174,7 @@ class KeColorTokens {
       danger: Color.lerp(danger, other.danger, t)!,
       onDanger: Color.lerp(onDanger, other.onDanger, t)!,
       success: Color.lerp(success, other.success, t)!,
+      warning: Color.lerp(warning, other.warning, t)!,
       secondaryAccent: Color.lerp(secondaryAccent, other.secondaryAccent, t)!,
       tertiaryAccent: Color.lerp(tertiaryAccent, other.tertiaryAccent, t)!,
       userBubble: Color.lerp(userBubble, other.userBubble, t)!,

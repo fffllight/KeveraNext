@@ -1,3 +1,5 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -71,11 +73,17 @@ void main() {
 
       // Enter name and content
       await tester.enterText(
-        find.widgetWithText(TextField, 'Character Name'),
+        find.descendant(
+          of: find.widgetWithText(KeTextField, 'Character Name'),
+          matching: find.byType(TextField),
+        ),
         'Luna',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Character Definition'),
+        find.descendant(
+          of: find.widgetWithText(KeTextField, 'Character Definition'),
+          matching: find.byType(TextField),
+        ),
         'Moon priestess.',
       );
 
@@ -111,7 +119,10 @@ void main() {
 
         // Edit text
         await tester.enterText(
-          find.widgetWithText(TextField, 'Character Name'),
+          find.descendant(
+            of: find.widgetWithText(KeTextField, 'Character Name'),
+            matching: find.byType(TextField),
+          ),
           'Aria the Great',
         );
 
@@ -120,7 +131,7 @@ void main() {
         await tester.pump();
 
         // Saving indicator active
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.byType(KeActivityIndicator), findsOneWidget);
 
         // Complete with error
         completer.completeError('Database write failed');
@@ -192,7 +203,10 @@ void main() {
 
         // Modify name
         await tester.enterText(
-          find.widgetWithText(TextField, 'Character Name'),
+          find.descendant(
+            of: find.widgetWithText(KeTextField, 'Character Name'),
+            matching: find.byType(TextField),
+          ),
           'Aria Modified',
         );
         await tester.pumpAndSettle();

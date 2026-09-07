@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/rp/conversation_profile_dialog.dart';
@@ -143,8 +144,8 @@ void main() {
         );
 
         expect(find.text('Save profile before previewing.'), findsOneWidget);
-        final previewButton = tester.widget<OutlinedButton>(
-          find.widgetWithText(OutlinedButton, 'Preview'),
+        final previewButton = tester.widget<KeButton>(
+          find.widgetWithText(KeButton, 'Preview'),
         );
         expect(previewButton.onPressed, isNull);
         await tester.tap(find.text('Preview'));

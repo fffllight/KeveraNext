@@ -1,122 +1,81 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/material.dart' show Tooltip;
+import 'package:flutter/widgets.dart';
 
 import '../../theme/tokens/ke_tokens.dart';
+import 'ke_pressable.dart';
 
-/// Tactile icon button with >= 44x44 touch target and spring scale feedback.
-class KeIconButton extends StatefulWidget {
+/// Tactile icon action with a >=44px touch target and keyboard support.
+class KeIconButton extends StatelessWidget {
   const KeIconButton({
     super.key,
-    required this.icon,
+    required IconData this.icon,
     required this.onPressed,
     this.tooltip,
-    this.size = 20.0,
+    this.size = 20,
     this.color,
     this.backgroundColor,
     this.isCircle = true,
-  });
+    this.extent = 44,
+  }) : child = null;
 
-  final IconData icon;
+  const KeIconButton.content({
+    super.key,
+    required Widget this.child,
+    required this.onPressed,
+    this.tooltip,
+    this.size = 20,
+    this.color,
+    this.backgroundColor,
+    this.isCircle = true,
+    this.extent = 44,
+  }) : icon = null;
+
+  final IconData? icon;
+  final Widget? child;
   final VoidCallback? onPressed;
   final String? tooltip;
-  final double size;
-  final Color? color;
-  final Color? backgroundColor;
+  final double size, extent;
+  final Color? color, backgroundColor;
   final bool isCircle;
-
-  @override
-  State<KeIconButton> createState() => _KeIconButtonState();
-}
-
-class _KeIconButtonState extends State<KeIconButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _scaleController;
-  late final Animation<double> _scaleAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _scaleController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 100),
-      reverseDuration: const Duration(milliseconds: 180),
-    );
-    _scaleAnimation = Tween<double>(begin: 1.0, end: 0.94).animate(
-      CurvedAnimation(
-        parent: _scaleController,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeOutBack,
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    _scaleController.dispose();
-    super.dispose();
-  }
-
-  void _handleTapDown(TapDownDetails _) {
-    if (widget.onPressed == null) return;
-    HapticFeedback.lightImpact();
-    _scaleController.forward();
-  }
-
-  void _handleTapUp(TapUpDetails _) {
-    _scaleController.reverse();
-  }
-
-  void _handleTapCancel() {
-    _scaleController.reverse();
-  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
-    final enabled = widget.onPressed != null;
-    final fg =
-        widget.color ??
-        (enabled ? tokens.colors.textPrimary : tokens.colors.textTertiary);
-
-    Widget content = ScaleTransition(
-      scale: _scaleAnimation,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: _handleTapDown,
-        onTapUp: _handleTapUp,
-        onTapCancel: _handleTapCancel,
-        onTap: widget.onPressed,
-        child: SizedBox(
-          width: tokens.sizes.tapTarget,
-          height: tokens.sizes.tapTarget,
+    final fg = color ?? tokens.colors.textPrimary;
+    Widget content = KePressable(
+      onPressed: onPressed,
+      pressedScale: 0.94,
+      child: Opacity(
+        opacity: onPressed == null ? 0.4 : 1,
+        child: SizedBox.square(
+          dimension: extent.clamp(tokens.sizes.tapTarget, double.infinity),
           child: Center(
             child: Container(
-              width: 36,
-              height: 36,
-              decoration: widget.backgroundColor != null
-                  ? BoxDecoration(
-                      color: widget.backgroundColor,
-                      shape: widget.isCircle
-                          ? BoxShape.circle
-                          : BoxShape.rectangle,
-                      borderRadius: widget.isCircle
+              width: extent - 8,
+              height: extent - 8,
+              decoration: backgroundColor == null
+                  ? null
+                  : BoxDecoration(
+                      color: backgroundColor,
+                      shape: isCircle ? BoxShape.circle : BoxShape.rectangle,
+                      borderRadius: isCircle
                           ? null
                           : BorderRadius.circular(tokens.radii.sm),
-                    )
-                  : null,
+                    ),
               child: Center(
-                child: Icon(widget.icon, size: widget.size, color: fg),
+                child: IconTheme(
+                  data: IconThemeData(size: size, color: fg),
+                  child: child ?? Icon(icon),
+                ),
               ),
             ),
           ),
         ),
       ),
     );
-
-    if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
-      content = Tooltip(message: widget.tooltip!, child: content);
+    if (tooltip != null && tooltip!.isNotEmpty) {
+      content = Tooltip(message: tooltip!, child: content);
     }
-
     return content;
   }
 }

@@ -24,11 +24,10 @@ class DiscoverPage extends StatelessWidget {
 
   void _showComingSoon(BuildContext context, String feature) {
     ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(context.l10n.comingSoon(feature)),
-        duration: const Duration(seconds: 2),
-      ),
+    showKeNotice(
+      context,
+      context.l10n.comingSoon(feature),
+      duration: const Duration(seconds: 2),
     );
   }
 

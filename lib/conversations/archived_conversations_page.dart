@@ -157,8 +157,7 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
 
   void _showSnackbar(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showKeNotice(context, message);
   }
 
   @override
@@ -178,7 +177,7 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
     final bottomPadding = MediaQuery.viewPaddingOf(context).bottom + 24;
 
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: KeActivityIndicator());
     }
     if (_error != null) {
       return Padding(

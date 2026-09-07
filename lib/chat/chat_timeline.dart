@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/chat/swipe_variant_info.dart';
@@ -80,7 +81,7 @@ class ChatTimeline extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: KeActivityIndicator());
     }
     if (messages.isEmpty && !generating && liveError == null) {
       return Center(

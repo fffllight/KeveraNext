@@ -2998,4 +2998,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get restoreApiKeysFailed =>
       'Data restored, but API keys could not be fully saved. Restore this backup again or re-enter the keys.';
+
+  @override
+  String get noMatchingOptions => 'No matching options';
 }

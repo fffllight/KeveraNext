@@ -97,14 +97,11 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
       await _openChat(newConv.id);
     } on Object catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e is CoreError
-                ? coreErrorMessage(context.l10n, e)
-                : context.l10n.createConversationFailed,
-          ),
-        ),
+      showKeNotice(
+        context,
+        e is CoreError
+            ? coreErrorMessage(context.l10n, e)
+            : context.l10n.createConversationFailed,
       );
     }
   }
@@ -155,7 +152,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(title: _character.name),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KeActivityIndicator())
           : ListView(
               padding: EdgeInsets.fromLTRB(
                 tokens.spacing.lg,
@@ -271,13 +268,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                   alignment: WrapAlignment.center,
                   spacing: tokens.spacing.sm,
                   children: [
-                    TextButton.icon(
-                      icon: const Icon(Icons.photo_library_outlined, size: 18),
-                      label: Text(context.l10n.galleryTitle),
-                      style: TextButton.styleFrom(
-                        foregroundColor: colors.textSecondary,
-                        minimumSize: const Size(48, 48),
-                      ),
+                    KeButton(
                       onPressed: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
@@ -297,14 +288,14 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                           ),
                         );
                       },
+                      role: KeButtonRole.plain,
+                      icon: Icons.photo_library_outlined,
+                      label: context.l10n.galleryTitle,
+                      minWidth: 48,
+                      minHeight: 48,
+                      foregroundColor: colors.textSecondary,
                     ),
-                    TextButton.icon(
-                      icon: const Icon(Icons.bubble_chart_outlined, size: 18),
-                      label: Text(context.l10n.moments),
-                      style: TextButton.styleFrom(
-                        foregroundColor: colors.textSecondary,
-                        minimumSize: const Size(48, 48),
-                      ),
+                    KeButton(
                       onPressed: () {
                         final credStore =
                             widget.credentialStore ?? ProviderCredentialStore();
@@ -317,6 +308,12 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                           ),
                         );
                       },
+                      role: KeButtonRole.plain,
+                      icon: Icons.bubble_chart_outlined,
+                      label: context.l10n.moments,
+                      minWidth: 48,
+                      minHeight: 48,
+                      foregroundColor: colors.textSecondary,
                     ),
                   ],
                 ),

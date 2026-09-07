@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
@@ -7,8 +8,6 @@ import 'package:kevera_next/rp/character_home_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
-import 'package:kevera_next/ui_kit/buttons/ke_button.dart';
-import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
 
 class _FakeHomeCore implements KeveraCore {
   _FakeHomeCore({
@@ -117,9 +116,9 @@ void main() {
       expect(find.text('Moments'), findsOneWidget);
       expect(find.text('Edit Character'), findsOneWidget);
       expect(find.text('Recent Chats'), findsNothing);
-      expect(find.byType(KeButton), findsNWidgets(2));
-      expect(find.widgetWithText(TextButton, 'Gallery'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, 'Moments'), findsOneWidget);
+      expect(find.byType(KeButton), findsNWidgets(4));
+      expect(find.widgetWithText(KeButton, 'Gallery'), findsOneWidget);
+      expect(find.widgetWithText(KeButton, 'Moments'), findsOneWidget);
     });
 
     testWidgets(
@@ -392,16 +391,16 @@ void main() {
         // Check pinned icon
         expect(find.byIcon(Icons.push_pin), findsOneWidget);
 
-        // Check material color is transparent (no background tint)
-        final material = tester.widget<Material>(
+        // The pinned row keeps a transparent surface.
+        final surface = tester.widget<DecoratedBox>(
           find
               .descendant(
                 of: find.byType(ConversationRow),
-                matching: find.byType(Material),
+                matching: find.byType(DecoratedBox),
               )
               .first,
         );
-        expect(material.color, Colors.transparent);
+        expect((surface.decoration as BoxDecoration).color, isNull);
       },
     );
   });

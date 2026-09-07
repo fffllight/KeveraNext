@@ -1,3 +1,5 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -243,22 +245,22 @@ void main() {
       );
 
       // Confirm backup
-      final backupButtons = find.widgetWithText(FilledButton, 'Back Up');
+      final backupButtons = find.widgetWithText(KeButton, 'Back Up');
       await tester.tap(backupButtons);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(KeActivityIndicator), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pump();
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(KeActivityIndicator), findsOneWidget);
       expect(saveCall, isNull);
       prepareDelay.complete();
       await tester.pump();
       expect(saveCall, isNotNull);
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(KeActivityIndicator), findsOneWidget);
       saveDelay.complete(true);
       await tester.pumpAndSettle();
-      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(KeActivityIndicator), findsNothing);
       expect(jsonDecode(core.backupApiKeys!), contains('profile.p1.api_key'));
 
       expect(core.prepareFullBackupCalled, isTrue);
@@ -341,7 +343,7 @@ void main() {
         );
 
         // Confirm restore
-        final restoreButton = find.widgetWithText(FilledButton, 'Restore');
+        final restoreButton = find.widgetWithText(KeButton, 'Restore');
         await tester.tap(restoreButton);
         await tester.pumpAndSettle();
 
@@ -411,7 +413,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Back Up Kevera'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Back Up'));
+    await tester.tap(find.widgetWithText(KeButton, 'Back Up'));
     await tester.pumpAndSettle();
 
     expect(

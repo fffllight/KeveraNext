@@ -25,11 +25,6 @@ void main() {
         expect(scheme.surface, colors.surface);
         expect(scheme.onSurface, colors.textPrimary);
         expect(theme.scaffoldBackgroundColor, colors.page);
-        expect(theme.floatingActionButtonTheme.backgroundColor, colors.accent);
-        expect(
-          theme.floatingActionButtonTheme.foregroundColor,
-          colors.onAccent,
-        );
       });
     }
 
@@ -51,17 +46,23 @@ void main() {
         ),
       );
 
-      final container = tester.widget<AnimatedContainer>(
-        find.descendant(
-          of: find.byType(KeButton),
-          matching: find.byType(AnimatedContainer),
-        ),
+      final decorations = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byType(KeButton),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>();
+      expect(
+        decorations.singleWhere((box) => box.color != null).color,
+        const Color(0xFF6D4B57),
       );
-      final decoration = container.decoration as BoxDecoration;
-      expect(decoration.color, const Color(0xFF6D4B57));
-
-      final text = tester.widget<Text>(find.text('Action'));
-      expect(text.style?.color, const Color(0xFFFFFFFF));
+      expect(
+        DefaultTextStyle.of(tester.element(find.text('Action'))).style.color,
+        const Color(0xFFFFFFFF),
+      );
     });
   });
 }

@@ -203,21 +203,19 @@ class _LogViewerPageState extends State<LogViewerPage> {
     final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => KeDialog(
         title: Text(l10n.clearCategoryLogs(_category.localizedLabel(l10n))),
         content: Text(l10n.clearLogsPermanentlyDescription),
         actions: [
-          TextButton(
+          KeButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel),
+            role: KeButtonRole.plain,
+            label: l10n.cancel,
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
+          KeButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(l10n.clear),
+            role: KeButtonRole.destructive,
+            label: l10n.clear,
           ),
         ],
       ),
@@ -232,8 +230,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showKeNotice(context, message);
   }
 
   @override
@@ -338,7 +335,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
 
   Widget _buildContent() {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: KeActivityIndicator());
     }
     if (_loadFailed) {
       return KeEmptyState(
@@ -373,11 +370,12 @@ class _LogViewerPageState extends State<LogViewerPage> {
       itemCount: _entries.length + (_nextCursor == null ? 0 : 1),
       itemBuilder: (context, index) {
         if (index == _entries.length) {
-          return TextButton(
+          return KeButton(
             onPressed: _loadingMore ? null : _loadMore,
-            child: Text(
-              _loadingMore ? context.l10n.loading : context.l10n.loadOlderLogs,
-            ),
+            role: KeButtonRole.plain,
+            label: _loadingMore
+                ? context.l10n.loading
+                : context.l10n.loadOlderLogs,
           );
         }
         final entry = _entries[index];
@@ -405,7 +403,7 @@ class _LogEntryCard extends StatelessWidget {
     final tokens = context.keTokens;
     final color = switch (entry.level) {
       'error' => tokens.colors.danger,
-      'warning' => const Color(0xFFD68A13),
+      'warning' => tokens.colors.warning,
       _ => tokens.colors.accent,
     };
     return KeCard(
@@ -498,8 +496,7 @@ class _LogDetailPage extends StatelessWidget {
     final l10n = context.l10n;
     await Clipboard.setData(ClipboardData(text: _copyText(l10n)));
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.logDetailsCopied)));
+      showKeNotice(context, l10n.logDetailsCopied);
     }
   }
 
@@ -528,6 +525,10 @@ class _LogDetailPage extends StatelessWidget {
           MediaQuery.viewPaddingOf(context).bottom + tokens.spacing.lg,
         ),
         child: SelectableText(
+          selectionControls: cupertinoTextSelectionHandleControls,
+          contextMenuBuilder: KeSelectionToolbar.editable,
+          magnifierConfiguration: KeSelectionToolbar.magnifierConfiguration,
+
           _copyText(context.l10n),
           style: tokens.typography.code.copyWith(
             color: tokens.colors.textPrimary,
@@ -580,9 +581,7 @@ class _LoggingSettingsPageState extends State<LoggingSettingsPage> {
     } on Object {
       if (!mounted) return;
       setState(() => _settings = previous);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.saveLogSettingsFailed)),
-      );
+      showKeNotice(context, context.l10n.saveLogSettingsFailed);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -632,7 +631,7 @@ class _LoggingSettingsPageState extends State<LoggingSettingsPage> {
                 ),
               )
             : _settings == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const Center(child: KeActivityIndicator())
             : ListView(
                 padding: EdgeInsets.only(
                   top: tokens.spacing.md,
@@ -728,19 +727,17 @@ class _LoggingSettingsPageState extends State<LoggingSettingsPage> {
     return KeListRow(
       title: title,
       subtitle: subtitle,
-      trailing: DropdownButtonHideUnderline(
-        child: DropdownButton<int>(
-          value: value,
-          items: [
-            for (final option in options)
-              DropdownMenuItem(value: option, child: Text(label(option))),
-          ],
-          onChanged: _saving
-              ? null
-              : (next) {
-                  if (next != null) onChanged(next);
-                },
-        ),
+      trailing: KeSelect<int>(
+        value: value,
+        items: [
+          for (final option in options)
+            KeSelectItem(value: option, label: label(option)),
+        ],
+        onChanged: _saving
+            ? null
+            : (next) {
+                if (next != null) onChanged(next);
+              },
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -259,7 +260,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('No conversations yet.'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'New chat'), findsOneWidget);
+      expect(find.widgetWithText(KeButton, 'New chat'), findsOneWidget);
     },
   );
 
@@ -520,7 +521,7 @@ void main() {
     );
 
     // Confirm delete
-    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await tester.tap(find.widgetWithText(KeButton, 'Delete'));
     await tester.pumpAndSettle();
 
     expect(core.lastDeletedId, 'c-delete');

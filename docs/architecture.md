@@ -967,7 +967,7 @@ Key invariants:
 - **Single Styling Authority**: `KeTokens` (registered as a `ThemeExtension`) is the only source of color, spacing, radius, typography, motion, and size values; migrated widgets must not carry hardcoded palettes.
 - **Liquid Glass Boundary**: `KeGlassSurface` is the only sanctioned glass material. Its 8 whitelisted roles (`navigation`, `tabBar`, `composer`, `sheet`, `popover`, `contextMenu`, `shortInteractionControls`, `overlayClear`) resolve blur/refraction/tint/highlight/saturation specs from tokens; ad-hoc glass parameters are forbidden.
 - **Graceful Degradation**: when the Impeller fragment program cannot be loaded, `KeveraLiquidGlassFilter` falls back to a plain `BackdropFilter` blur rather than a broken or blank surface.
-- **UI Kit Ownership**: `lib/ui_kit/` primitives (`KeButton`, `KeIconButton`, `KeCard`, `KeListGroup`/`KeListRow`, `KeSwitch`, `KeSegmentedControl`, `KeContextMenu`, `KeAppBar`) are the shared widget vocabulary; feature pages compose them instead of re-deriving Material styling.
+- **UI Kit Ownership**: `lib/ui_kit/` primitives (`KeButton`, `KeIconButton`, `KeCard`, `KeListGroup`/`KeListRow`, `KeSwitch`, `KeSegmentedControl`, `KeMenuButton`, `KeAppBar`) are the shared widget vocabulary; feature pages compose them instead of re-deriving Material styling.
 - **Restyle-Only Migration**: migrating remaining surfaces to tokens/ui_kit changes presentation only — no `flutter_rust_bridge` call path, state coordination, or domain logic may change during the migration.
 
 ## Display and Rendering Settings (Phases 23–24)

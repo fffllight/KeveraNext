@@ -98,13 +98,11 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
               report.materializedImages.toString(),
             )
           : context.l10n.noLegacyImagesToRestore;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      showKeNotice(context, msg);
       await _loadBuckets();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.scanImagesFailed)));
+        showKeNotice(context, context.l10n.scanImagesFailed);
       }
     } finally {
       if (mounted) {
@@ -158,7 +156,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                 child: SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: KeActivityIndicator(),
                 ),
               ),
             )
@@ -171,14 +169,15 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KeActivityIndicator())
           : _loadFailed
           ? KeEmptyState(
               icon: Icons.error_outline,
               title: context.l10n.loadGalleryFailed,
-              action: TextButton(
+              action: KeButton(
                 onPressed: _loadBuckets,
-                child: Text(context.l10n.retry),
+                role: KeButtonRole.plain,
+                label: context.l10n.retry,
               ),
             )
           : Column(
@@ -366,9 +365,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                                                           width: 24,
                                                           height: 24,
                                                           child:
-                                                              CircularProgressIndicator(
-                                                                strokeWidth: 2,
-                                                              ),
+                                                              KeActivityIndicator(),
                                                         ),
                                                       );
                                               },

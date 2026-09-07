@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
@@ -161,12 +162,12 @@ class _ConversationProfileDialogState extends State<ConversationProfileDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return KeDialog(
       title: Text(context.l10n.conversationProfile),
       content: _loading
           ? const SizedBox(
               height: 120,
-              child: Center(child: CircularProgressIndicator()),
+              child: Center(child: KeActivityIndicator()),
             )
           : SingleChildScrollView(
               child: Column(
@@ -206,13 +207,15 @@ class _ConversationProfileDialogState extends State<ConversationProfileDialog> {
               ),
             ),
       actions: [
-        TextButton(
+        KeButton(
           onPressed: () => Navigator.pop(context, false),
-          child: Text(context.l10n.cancel),
+          role: KeButtonRole.plain,
+          label: context.l10n.cancel,
         ),
-        FilledButton(
+        KeButton(
           onPressed: _loading || _saving ? null : _save,
-          child: Text(context.l10n.saveProfile),
+          role: KeButtonRole.primary,
+          label: context.l10n.saveProfile,
         ),
       ],
     );
@@ -256,81 +259,55 @@ class ConversationProfileForm extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Character selector
-        InputDecorator(
-          decoration: InputDecoration(
-            labelText: context.l10n.characterAiPersona,
-            border: const OutlineInputBorder(),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String?>(
-              isExpanded: true,
-              value: selectedCharacterId,
-              items: [
-                DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text(context.l10n.noneDefaultAssistant),
-                ),
-                for (final character in characters)
-                  DropdownMenuItem<String?>(
-                    value: character.id,
-                    child: Text(character.name),
-                  ),
-              ],
-              onChanged: onCharacterChanged,
+        KeSelect<String?>(
+          label: context.l10n.characterAiPersona,
+
+          isExpanded: true,
+          value: selectedCharacterId,
+          items: [
+            KeSelectItem<String?>(
+              value: null,
+              label: context.l10n.noneDefaultAssistant,
             ),
-          ),
+            for (final character in characters)
+              KeSelectItem<String?>(value: character.id, label: character.name),
+          ],
+          onChanged: onCharacterChanged,
         ),
         const SizedBox(height: 16),
         // Persona selector
-        InputDecorator(
-          decoration: InputDecoration(
-            labelText: context.l10n.personaUserPersona,
-            border: const OutlineInputBorder(),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String?>(
-              isExpanded: true,
-              value: selectedPersonaId,
-              items: [
-                DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text(context.l10n.noneDefaultUser),
-                ),
-                for (final persona in personas)
-                  DropdownMenuItem<String?>(
-                    value: persona.id,
-                    child: Text(persona.name),
-                  ),
-              ],
-              onChanged: onPersonaChanged,
+        KeSelect<String?>(
+          label: context.l10n.personaUserPersona,
+
+          isExpanded: true,
+          value: selectedPersonaId,
+          items: [
+            KeSelectItem<String?>(
+              value: null,
+              label: context.l10n.noneDefaultUser,
             ),
-          ),
+            for (final persona in personas)
+              KeSelectItem<String?>(value: persona.id, label: persona.name),
+          ],
+          onChanged: onPersonaChanged,
         ),
         const SizedBox(height: 16),
         // Prompt Preset selector
-        InputDecorator(
-          decoration: InputDecoration(
-            labelText: context.l10n.promptPreset,
-            border: const OutlineInputBorder(),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              isExpanded: true,
-              value: selectedPresetId,
-              items: [
-                for (final preset in presets)
-                  DropdownMenuItem<String>(
-                    value: preset.id,
-                    child: Text(
-                      preset.isDefault
-                          ? context.l10n.namedDefault(preset.name)
-                          : preset.name,
-                    ),
-                  ),
-              ],
-              onChanged: onPresetChanged,
-            ),
-          ),
+        KeSelect<String>(
+          label: context.l10n.promptPreset,
+
+          isExpanded: true,
+          value: selectedPresetId,
+          items: [
+            for (final preset in presets)
+              KeSelectItem<String>(
+                value: preset.id,
+                label: preset.isDefault
+                    ? context.l10n.namedDefault(preset.name)
+                    : preset.name,
+              ),
+          ],
+          onChanged: onPresetChanged,
         ),
         const SizedBox(height: 16),
         Row(
@@ -340,19 +317,21 @@ class ConversationProfileForm extends StatelessWidget {
                 message: hasUnsavedChanges
                     ? context.l10n.saveProfileBeforePreview
                     : '',
-                child: OutlinedButton.icon(
+                child: KeButton(
                   onPressed: hasUnsavedChanges ? null : onPreview,
-                  icon: const Icon(Icons.preview_outlined, size: 18),
-                  label: Text(context.l10n.preview),
+                  role: KeButtonRole.secondary,
+                  icon: Icons.preview_outlined,
+                  label: context.l10n.preview,
                 ),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: OutlinedButton.icon(
+              child: KeButton(
                 onPressed: onOpenRpLibrary,
-                icon: const Icon(Icons.auto_stories_outlined, size: 18),
-                label: Text(context.l10n.rpLibrary),
+                role: KeButtonRole.secondary,
+                icon: Icons.auto_stories_outlined,
+                label: context.l10n.rpLibrary,
               ),
             ),
           ],

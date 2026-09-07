@@ -28,7 +28,7 @@ class PromptPreviewPage extends StatelessWidget {
         ),
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: KeActivityIndicator());
           }
           if (snapshot.hasError) {
             return Center(child: Text(context.l10n.buildPromptPreviewFailed));
@@ -87,9 +87,9 @@ class PromptPreviewEntriesView extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  Chip(label: Text(_roleLabel(context.l10n, entry.role))),
-                  Chip(label: Text(_sourceLabel(context.l10n, entry))),
-                  Chip(
+                  KeChip(label: Text(_roleLabel(context.l10n, entry.role))),
+                  KeChip(label: Text(_sourceLabel(context.l10n, entry))),
+                  KeChip(
                     label: Text(
                       context.l10n.estimatedTokenCount(
                         entry.estimatedTokens.toString(),
@@ -100,6 +100,11 @@ class PromptPreviewEntriesView extends StatelessWidget {
               ),
               SizedBox(height: tokens.spacing.sm),
               SelectableText(
+                selectionControls: cupertinoTextSelectionHandleControls,
+                contextMenuBuilder: KeSelectionToolbar.editable,
+                magnifierConfiguration:
+                    KeSelectionToolbar.magnifierConfiguration,
+
                 entry.content,
                 style: tokens.typography.body.copyWith(
                   color: tokens.colors.textPrimary,
@@ -116,26 +121,34 @@ class PromptPreviewEntriesView extends StatelessWidget {
     BuildContext context,
     PromptInspectionEntryView entry,
   ) {
+    final tokens = context.keTokens;
     return Container(
       key: const ValueKey('history_truncation_banner'),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.spacing.lg,
+        vertical: tokens.spacing.md,
+      ),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF8E1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFE6A817)),
+        color: tokens.colors.warning.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(tokens.radii.sm),
+        border: Border.all(color: tokens.colors.warning),
       ),
       child: Row(
         children: [
-          const Icon(Icons.content_cut, size: 18, color: Color(0xFF8A6D3B)),
+          Icon(Icons.content_cut, size: 18, color: tokens.colors.warning),
           const SizedBox(width: 10),
           Expanded(
             child: SelectableText(
+              selectionControls: cupertinoTextSelectionHandleControls,
+              contextMenuBuilder: KeSelectionToolbar.editable,
+              magnifierConfiguration: KeSelectionToolbar.magnifierConfiguration,
+
               context.l10n.historyTruncationMessage(
                 entry.droppedMessageCount ?? 0,
                 (entry.droppedEstimatedTokens ?? BigInt.zero).toString(),
               ),
-              style: const TextStyle(
-                color: Color(0xFF5D4A1F),
+              style: tokens.typography.body.copyWith(
+                color: tokens.colors.warning,
                 fontWeight: FontWeight.w500,
               ),
             ),

@@ -2823,4 +2823,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get restoreApiKeysFailed => '数据已恢复，但 API 密钥未能全部保存。请重新恢复此备份，或手动填写密钥。';
+
+  @override
+  String get noMatchingOptions => '没有匹配的选项';
 }

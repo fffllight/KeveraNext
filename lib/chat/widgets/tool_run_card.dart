@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 
@@ -53,72 +54,72 @@ class _ToolRunCardState extends State<ToolRunCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          InkWell(
+          KePressable(
             borderRadius: BorderRadius.circular(tokens.radii.control),
-            onTap: widget.parameters != null || widget.result != null
+            onPressed: widget.parameters != null || widget.result != null
                 ? () => setState(() => _expanded = !_expanded)
                 : null,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: tokens.spacing.md,
-                vertical: tokens.spacing.sm,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: context.keTokens.sizes.tapTarget,
               ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Center(
-                      child: widget.isLive
-                          ? SizedBox(
-                              width: 12,
-                              height: 12,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 1.5,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  statusColor,
-                                ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: tokens.spacing.md,
+                  vertical: tokens.spacing.sm,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Center(
+                        child: widget.isLive
+                            ? SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: KeActivityIndicator(color: statusColor),
+                              )
+                            : Icon(
+                                widget.isError
+                                    ? Icons.error_outline
+                                    : Icons.terminal_outlined,
+                                size: 14,
+                                color: statusColor,
                               ),
-                            )
-                          : Icon(
-                              widget.isError
-                                  ? Icons.error_outline
-                                  : Icons.terminal_outlined,
-                              size: 14,
-                              color: statusColor,
-                            ),
-                    ),
-                  ),
-                  SizedBox(width: tokens.spacing.sm),
-                  Expanded(
-                    child: Text(
-                      widget.isLive
-                          ? context.l10n.usingNamedTool(widget.name)
-                          : widget.statusLabel != null
-                          ? '${widget.statusLabel}: ${widget.name}'
-                          : context.l10n.namedTool(widget.name),
-                      style: tokens.typography.caption.copyWith(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
-                  if (widget.parameters != null || widget.result != null)
-                    AnimatedRotation(
-                      turns: _expanded ? 0.5 : 0.0,
-                      duration: tokens.motion.durationFast,
-                      curve: Curves.easeOutCubic,
-                      child: Icon(
-                        Icons.keyboard_arrow_down,
-                        size: 16,
-                        color: colors.textTertiary,
+                    SizedBox(width: tokens.spacing.sm),
+                    Expanded(
+                      child: Text(
+                        widget.isLive
+                            ? context.l10n.usingNamedTool(widget.name)
+                            : widget.statusLabel != null
+                            ? '${widget.statusLabel}: ${widget.name}'
+                            : context.l10n.namedTool(widget.name),
+                        style: tokens.typography.caption.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                ],
+                    if (widget.parameters != null || widget.result != null)
+                      AnimatedRotation(
+                        turns: _expanded ? 0.5 : 0.0,
+                        duration: tokens.motion.durationFast,
+                        curve: Curves.easeOutCubic,
+                        child: Icon(
+                          Icons.keyboard_arrow_down,
+                          size: 16,
+                          color: colors.textTertiary,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -138,16 +139,19 @@ class _ToolRunCardState extends State<ToolRunCard> {
                       context.l10n.toolArguments,
                       style: tokens.typography.caption.copyWith(
                         color: colors.textSecondary,
-                        fontSize: 10,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     SizedBox(height: tokens.spacing.xs),
                     SelectableText(
+                      selectionControls: cupertinoTextSelectionHandleControls,
+                      contextMenuBuilder: KeSelectionToolbar.editable,
+                      magnifierConfiguration:
+                          KeSelectionToolbar.magnifierConfiguration,
+
                       widget.parameters!,
                       style: tokens.typography.code.copyWith(
                         color: colors.textPrimary,
-                        fontSize: 11,
                       ),
                     ),
                     SizedBox(height: tokens.spacing.sm),
@@ -157,16 +161,19 @@ class _ToolRunCardState extends State<ToolRunCard> {
                       context.l10n.toolOutput,
                       style: tokens.typography.caption.copyWith(
                         color: colors.textSecondary,
-                        fontSize: 10,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     SizedBox(height: tokens.spacing.xs),
                     SelectableText(
+                      selectionControls: cupertinoTextSelectionHandleControls,
+                      contextMenuBuilder: KeSelectionToolbar.editable,
+                      magnifierConfiguration:
+                          KeSelectionToolbar.magnifierConfiguration,
+
                       widget.result!,
                       style: tokens.typography.code.copyWith(
                         color: colors.textPrimary,
-                        fontSize: 11,
                       ),
                     ),
                   ],

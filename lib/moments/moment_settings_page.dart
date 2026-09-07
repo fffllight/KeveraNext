@@ -164,9 +164,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
       _settingsLoaded = true;
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.loadMomentSettingsFailed)),
-        );
+        showKeNotice(context, context.l10n.loadMomentSettingsFailed);
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -206,9 +204,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
         rethrow;
       }
       if (mounted && epoch == _imageToolsEpoch) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.loadMcpToolsFailed)),
-        );
+        showKeNotice(context, context.l10n.loadMcpToolsFailed);
       }
     } finally {
       if (notify && mounted && epoch == _imageToolsEpoch) {
@@ -347,9 +343,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
       }
       await secureStore.refreshMomentsCredentials(widget.repository.core);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.momentSettingsSaved)),
-        );
+        showKeNotice(context, context.l10n.momentSettingsSaved);
         Navigator.of(context).pop();
       }
     } catch (e) {
@@ -366,8 +360,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
           CoreError() => coreErrorMessage(context.l10n, e),
           _ => context.l10n.saveMomentSettingsFailed,
         };
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
+        showKeNotice(context, message);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -393,7 +386,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KeActivityIndicator())
           : !_settingsLoaded
           ? KeEmptyState(
               icon: Icons.error_outline,
@@ -415,18 +408,16 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
               children: [
                 KeListGroup(
                   header: context.l10n.generalSettings,
+                  margin: const EdgeInsets.symmetric(vertical: 8),
                   children: [
                     Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 8,
                       ),
-                      child: TextField(
+                      child: KeTextField(
                         controller: _nameController,
-                        decoration: InputDecoration(
-                          labelText: context.l10n.myMomentDisplayName,
-                          border: const OutlineInputBorder(),
-                        ),
+                        label: context.l10n.myMomentDisplayName,
                       ),
                     ),
                     KeListRow(
@@ -443,6 +434,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                 const SizedBox(height: 16),
                 KeListGroup(
                   header: context.l10n.momentImagesMcp,
+                  margin: const EdgeInsets.symmetric(vertical: 8),
                   children: [
                     KeListRow(
                       title: context.l10n.generateCharacterMomentImages,
@@ -463,36 +455,21 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            DropdownButtonFormField<String>(
-                              initialValue:
-                                  _mcpServers.any(
-                                    (server) =>
-                                        server.id == _selectedMcpServerId,
-                                  )
-                                  ? _selectedMcpServerId
-                                  : null,
-                              decoration: InputDecoration(
-                                labelText: context.l10n.mcpServer,
-                                border: const OutlineInputBorder(),
-                              ),
+                            KeSelect<String>(
                               items: _mcpServers
                                   .map(
-                                    (server) => DropdownMenuItem(
+                                    (server) => KeSelectItem(
                                       value: server.id,
-                                      child: Text(
-                                        !server.enabled
-                                            ? context.l10n.namedDisabled(
-                                                server.displayName,
-                                              )
-                                            : server.state ==
-                                                  McpConnectionStateView
-                                                      .connected
-                                            ? server.displayName
-                                            : context.l10n.namedDisconnected(
-                                                server.displayName,
-                                              ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
+                                      label: !server.enabled
+                                          ? context.l10n.namedDisabled(
+                                              server.displayName,
+                                            )
+                                          : server.state ==
+                                                McpConnectionStateView.connected
+                                          ? server.displayName
+                                          : context.l10n.namedDisconnected(
+                                              server.displayName,
+                                            ),
                                     ),
                                   )
                                   .toList(),
@@ -504,10 +481,19 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                                 });
                                 await _loadImageTools(serverId);
                               },
+                              label: context.l10n.mcpServer,
+                              value:
+                                  _mcpServers.any(
+                                    (server) =>
+                                        server.id == _selectedMcpServerId,
+                                  )
+                                  ? _selectedMcpServerId
+                                  : null,
+                              isExpanded: true,
                             ),
                             const SizedBox(height: 12),
                             if (_loadingImageTools)
-                              const Center(child: CircularProgressIndicator())
+                              const Center(child: KeActivityIndicator())
                             else if (_mcpTools.isEmpty) ...[
                               Text(
                                 _selectedMcpToolName == null
@@ -521,17 +507,14 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                               ),
                               if (_selectedMcpToolName != null) ...[
                                 const SizedBox(height: 12),
-                                TextField(
+                                KeTextField(
                                   controller: _imageArgumentsController,
                                   minLines: 4,
                                   maxLines: 10,
                                   autocorrect: false,
-                                  decoration: InputDecoration(
-                                    labelText: context.l10n.toolArgumentsJson,
-                                    helperText:
-                                        context.l10n.toolArgumentsTemplateHelp,
-                                    border: const OutlineInputBorder(),
-                                  ),
+                                  label: context.l10n.toolArgumentsJson,
+                                  helperText:
+                                      context.l10n.toolArgumentsTemplateHelp,
                                 ),
                               ],
                               const SizedBox(height: 8),
@@ -550,26 +533,12 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                                 },
                               ),
                             ] else ...[
-                              DropdownButtonFormField<String>(
-                                initialValue:
-                                    _mcpTools.any(
-                                      (tool) =>
-                                          tool.name == _selectedMcpToolName,
-                                    )
-                                    ? _selectedMcpToolName
-                                    : null,
-                                decoration: InputDecoration(
-                                  labelText: context.l10n.imageTool,
-                                  border: const OutlineInputBorder(),
-                                ),
+                              KeSelect<String>(
                                 items: _mcpTools
                                     .map(
-                                      (tool) => DropdownMenuItem(
+                                      (tool) => KeSelectItem(
                                         value: tool.name,
-                                        child: Text(
-                                          tool.name,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
+                                        label: tool.name,
                                       ),
                                     )
                                     .toList(),
@@ -589,19 +558,25 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                                             );
                                   });
                                 },
+                                label: context.l10n.imageTool,
+                                value:
+                                    _mcpTools.any(
+                                      (tool) =>
+                                          tool.name == _selectedMcpToolName,
+                                    )
+                                    ? _selectedMcpToolName
+                                    : null,
+                                isExpanded: true,
                               ),
                               const SizedBox(height: 12),
-                              TextField(
+                              KeTextField(
                                 controller: _imageArgumentsController,
                                 minLines: 4,
                                 maxLines: 10,
                                 autocorrect: false,
-                                decoration: InputDecoration(
-                                  labelText: context.l10n.toolArgumentsJson,
-                                  helperText:
-                                      context.l10n.toolArgumentsTemplateHelp,
-                                  border: const OutlineInputBorder(),
-                                ),
+                                label: context.l10n.toolArgumentsJson,
+                                helperText:
+                                    context.l10n.toolArgumentsTemplateHelp,
                               ),
                             ],
                           ],
@@ -612,6 +587,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                 const SizedBox(height: 16),
                 KeListGroup(
                   header: context.l10n.schedulingAndInteraction,
+                  margin: const EdgeInsets.symmetric(vertical: 8),
                   children: [
                     KeListRow(
                       title: context.l10n.automaticReplies,
@@ -645,36 +621,28 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                             style: tokens.typography.subheadline,
                           ),
                           const SizedBox(height: 8),
-                          InputDecorator(
-                            decoration: const InputDecoration(
-                              border: OutlineInputBorder(),
-                            ),
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<String>(
-                                value: _banterLevel,
-                                isDense: true,
-                                isExpanded: true,
-                                items: [
-                                  DropdownMenuItem(
-                                    value: 'off',
-                                    child: Text(context.l10n.banterOff),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: 'normal',
-                                    child: Text(context.l10n.banterNormal),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: 'lively',
-                                    child: Text(context.l10n.banterLively),
-                                  ),
-                                ],
-                                onChanged: (val) {
-                                  if (val != null) {
-                                    setState(() => _banterLevel = val);
-                                  }
-                                },
+                          KeSelect<String>(
+                            value: _banterLevel,
+                            isExpanded: true,
+                            items: [
+                              KeSelectItem(
+                                value: 'off',
+                                label: context.l10n.banterOff,
                               ),
-                            ),
+                              KeSelectItem(
+                                value: 'normal',
+                                label: context.l10n.banterNormal,
+                              ),
+                              KeSelectItem(
+                                value: 'lively',
+                                label: context.l10n.banterLively,
+                              ),
+                            ],
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() => _banterLevel = val);
+                              }
+                            },
                           ),
                         ],
                       ),
@@ -700,7 +668,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                               ),
                             ],
                           ),
-                          Slider(
+                          KeSlider(
                             value: _concurrency.toDouble(),
                             min: 1,
                             max: 6,
@@ -718,6 +686,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                 const SizedBox(height: 16),
                 KeListGroup(
                   header: context.l10n.independentModelPreset,
+                  margin: const EdgeInsets.symmetric(vertical: 8),
                   children: [
                     KeListRow(
                       title: context.l10n.useIndependentModel,
@@ -790,50 +759,34 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                                 style: tokens.typography.subheadline,
                               ),
                               const SizedBox(height: 8),
-                              InputDecorator(
-                                decoration: const InputDecoration(
-                                  border: OutlineInputBorder(),
-                                  contentPadding: EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
-                                  ),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<String>(
-                                    value:
-                                        _selectedProfileId != null &&
-                                            _profiles.any(
-                                              (p) => p.id == _selectedProfileId,
-                                            )
-                                        ? _selectedProfileId
-                                        : _profiles.first.id,
-                                    isExpanded: true,
-                                    isDense: true,
-                                    items: _profiles.map((p) {
-                                      final kindLabel =
-                                          p.kind ==
-                                              ProviderKindView.openAiCompatible
-                                          ? context.l10n.openAi
-                                          : p.kind == ProviderKindView.claude
-                                          ? context.l10n.claude
-                                          : context.l10n.googleGemini;
-                                      return DropdownMenuItem<String>(
-                                        value: p.id,
-                                        child: Text(
-                                          '${p.displayName} ($kindLabel · ${p.model})',
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      );
-                                    }).toList(),
-                                    onChanged: (val) {
-                                      if (val != null) {
-                                        setState(
-                                          () => _selectedProfileId = val,
-                                        );
-                                      }
-                                    },
-                                  ),
-                                ),
+                              KeSelect<String>(
+                                value:
+                                    _selectedProfileId != null &&
+                                        _profiles.any(
+                                          (p) => p.id == _selectedProfileId,
+                                        )
+                                    ? _selectedProfileId
+                                    : _profiles.first.id,
+                                isExpanded: true,
+                                items: _profiles.map((p) {
+                                  final kindLabel =
+                                      p.kind ==
+                                          ProviderKindView.openAiCompatible
+                                      ? context.l10n.openAi
+                                      : p.kind == ProviderKindView.claude
+                                      ? context.l10n.claude
+                                      : context.l10n.googleGemini;
+                                  return KeSelectItem<String>(
+                                    value: p.id,
+                                    label:
+                                        '${p.displayName} ($kindLabel · ${p.model})',
+                                  );
+                                }).toList(),
+                                onChanged: (val) {
+                                  if (val != null) {
+                                    setState(() => _selectedProfileId = val);
+                                  }
+                                },
                               ),
                             ],
                           ),
@@ -874,45 +827,34 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                 const SizedBox(height: 16),
                 KeListGroup(
                   header: context.l10n.promptTemplates,
+                  margin: const EdgeInsets.symmetric(vertical: 8),
                   children: [
                     Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
                         children: [
-                          TextField(
+                          KeTextField(
                             controller: _postPromptController,
                             maxLines: 4,
-                            decoration: InputDecoration(
-                              labelText: context.l10n.postPromptLabel,
-                              border: const OutlineInputBorder(),
-                            ),
+                            label: context.l10n.postPromptLabel,
                           ),
                           const SizedBox(height: 12),
-                          TextField(
+                          KeTextField(
                             controller: _commentPromptController,
                             maxLines: 4,
-                            decoration: InputDecoration(
-                              labelText: context.l10n.commentPromptLabel,
-                              border: const OutlineInputBorder(),
-                            ),
+                            label: context.l10n.commentPromptLabel,
                           ),
                           const SizedBox(height: 12),
-                          TextField(
+                          KeTextField(
                             controller: _replyPromptController,
                             maxLines: 4,
-                            decoration: InputDecoration(
-                              labelText: context.l10n.replyPromptLabel,
-                              border: const OutlineInputBorder(),
-                            ),
+                            label: context.l10n.replyPromptLabel,
                           ),
                           const SizedBox(height: 12),
-                          TextField(
+                          KeTextField(
                             controller: _outreachPromptController,
                             maxLines: 4,
-                            decoration: InputDecoration(
-                              labelText: context.l10n.outreachPromptLabel,
-                              border: const OutlineInputBorder(),
-                            ),
+                            label: context.l10n.outreachPromptLabel,
                           ),
                         ],
                       ),

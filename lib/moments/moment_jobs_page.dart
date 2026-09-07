@@ -61,9 +61,7 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
       if (mounted && epoch == _loadEpoch) {
         setState(() => _loading = false);
         if (!silent) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.loadMomentJobsFailed)),
-          );
+          showKeNotice(context, context.l10n.loadMomentJobsFailed);
         }
       }
     }
@@ -73,13 +71,13 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
     final tokens = context.keTokens;
     switch (state) {
       case 'done':
-        return Colors.green;
+        return tokens.colors.success;
       case 'running':
         return tokens.colors.accent;
       case 'queued':
-        return Colors.orange;
+        return tokens.colors.tertiaryAccent;
       case 'partial':
-        return Colors.amber;
+        return tokens.colors.warning;
       case 'failed':
         return tokens.colors.danger;
       case 'cancelled':
@@ -170,7 +168,7 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KeActivityIndicator())
           : _jobs.isEmpty
           ? Padding(
               padding: EdgeInsets.only(
@@ -184,8 +182,11 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                 message: context.l10n.noBackgroundJobsHint,
               ),
             )
-          : RefreshIndicator(
+          : KeRefresh(
               onRefresh: () => _loadJobs(),
+              topInset:
+                  MediaQuery.viewPaddingOf(context).top +
+                  tokens.sizes.navHeight,
               child: ListView.separated(
                 padding: EdgeInsets.fromLTRB(
                   16,
@@ -204,11 +205,9 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                   final isFailed = job.state == 'failed';
 
                   return KeCard(
-                    padding: const EdgeInsets.all(12),
-                    child: ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      shape: const Border(),
-                      collapsedShape: const Border(),
+                    padding: EdgeInsets.zero,
+                    child: KeDisclosure(
+                      childrenPadding: EdgeInsets.all(tokens.spacing.lg),
                       title: Wrap(
                         spacing: 8,
                         runSpacing: 4,
@@ -333,7 +332,7 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                                     child: Text(
                                       imageWarning,
                                       style: tokens.typography.caption.copyWith(
-                                        color: Colors.amber.shade800,
+                                        color: tokens.colors.warning,
                                       ),
                                     ),
                                   ),

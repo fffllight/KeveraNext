@@ -1,3 +1,6 @@
+import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -23,6 +26,8 @@ const supplier = SupplierView(
 
 Widget _zhApp({required Widget home, TransitionBuilder? builder}) =>
     MaterialApp(
+      theme: KeveraTheme.light(),
+      darkTheme: KeveraTheme.dark(),
       locale: const Locale('zh'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -217,7 +222,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'API 密钥'), 'changed');
+    await tester.enterText(
+      find.descendant(
+        of: find.widgetWithText(KeTextField, 'API 密钥'),
+        matching: find.byType(TextField),
+      ),
+      'changed',
+    );
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(core.saves, 1);
@@ -243,7 +254,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, '供应商名称'), 'Gateway');
+    await tester.enterText(
+      find.descendant(
+        of: find.widgetWithText(KeTextField, '供应商名称'),
+        matching: find.byType(TextField),
+      ),
+      'Gateway',
+    );
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(core.deleted, ['created']);
@@ -266,9 +283,18 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, '显示名称'), 'Draft');
     await tester.enterText(
-      find.widgetWithText(TextField, '模型 ID'),
+      find.descendant(
+        of: find.widgetWithText(KeTextField, '显示名称'),
+        matching: find.byType(TextField),
+      ),
+      'Draft',
+    );
+    await tester.enterText(
+      find.descendant(
+        of: find.widgetWithText(KeTextField, '模型 ID'),
+        matching: find.byType(TextField),
+      ),
       'draft-model',
     );
     await tester.ensureVisible(find.text('测试连接'));
@@ -295,7 +321,7 @@ void main() {
     await tester.tap(find.byTooltip('获取模型'));
     await tester.pumpAndSettle();
     expect(core.models, isEmpty);
-    await tester.tap(find.widgetWithText(CheckboxListTile, 'Second model'));
+    await tester.tap(find.widgetWithText(KeCheckboxRow, 'Second model'));
     await tester.pump();
     await tester.tap(find.text('添加所选'));
     await tester.pumpAndSettle();
@@ -324,7 +350,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('获取模型'));
       await tester.pumpAndSettle();
-      final dialog = find.byType(AlertDialog);
+      final dialog = find.byType(KeDialog);
       await tester.enterText(
         find.descendant(of: dialog, matching: find.byType(TextField)),
         'Second',
@@ -362,7 +388,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(Checkbox), findsNothing);
+    expect(find.byType(KeCheckbox), findsNothing);
     await tester.tap(find.text('批量管理'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('全选当前结果'));
@@ -427,16 +453,24 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ActionChip, 'Google Gemini'));
+    await tester.tap(find.widgetWithText(KeChip, 'Google Gemini'));
     await tester.pump();
     expect(
       tester
-          .widget<TextField>(find.widgetWithText(TextField, '供应商名称'))
+          .widget<TextField>(
+            find.descendant(
+              of: find.widgetWithText(KeTextField, '供应商名称'),
+              matching: find.byType(TextField),
+            ),
+          )
           .controller!
           .text,
       'Google Gemini',
     );
-    final keyField = find.widgetWithText(TextField, 'API 密钥');
+    final keyField = find.descendant(
+      of: find.widgetWithText(KeTextField, 'API 密钥'),
+      matching: find.byType(TextField),
+    );
     await tester.ensureVisible(keyField);
     expect(tester.widget<TextField>(keyField).obscureText, isTrue);
     await tester.tap(find.byTooltip('显示密钥'));
@@ -457,7 +491,10 @@ void main() {
     await tester.tap(find.byTooltip('添加供应商'));
     await tester.pumpAndSettle();
     await tester.enterText(
-      find.widgetWithText(TextField, '供应商名称'),
+      find.descendant(
+        of: find.widgetWithText(KeTextField, '供应商名称'),
+        matching: find.byType(TextField),
+      ),
       'My provider',
     );
     await tester.tap(find.text('保存'));

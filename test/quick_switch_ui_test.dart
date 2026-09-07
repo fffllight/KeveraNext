@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -295,6 +296,25 @@ void main() {
     expect(find.text('Claude Sonnet'), findsOneWidget);
     expect(find.text('GPT-5 Mini'), findsOneWidget);
     expect(find.text('Mock Provider'), findsNothing);
+    expect(
+      tester
+          .widget<KeListRow>(find.widgetWithText(KeListRow, 'Claude Sonnet'))
+          .selected,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<KeListRow>(find.widgetWithText(KeListRow, 'GPT-5 Mini'))
+          .selected,
+      isFalse,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ModelQuickSwitchSheet),
+        matching: find.byIcon(Icons.check),
+      ),
+      findsOneWidget,
+    );
 
     // Tap GPT-5 Mini
     await tester.tap(find.text('GPT-5 Mini'));
@@ -362,6 +382,19 @@ void main() {
     expect(find.byType(PromptContextQuickSwitchSheet), findsOneWidget);
     expect(find.text('Chat Prompt Context'), findsOneWidget);
     expect(find.text('Kaelen the Knight'), findsOneWidget);
+    expect(
+      tester
+          .widget<KeListRow>(find.widgetWithText(KeListRow, 'Aria the Bard'))
+          .selected,
+      isTrue,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(PromptContextQuickSwitchSheet),
+        matching: find.byIcon(Icons.check),
+      ),
+      findsOneWidget,
+    );
 
     // Tap Kaelen the Knight
     await tester.tap(find.text('Kaelen the Knight'));

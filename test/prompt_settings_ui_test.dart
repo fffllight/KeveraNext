@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/rp/prompt_settings_page.dart';
@@ -148,7 +149,7 @@ void main() {
       // 必需锚点（system / chat_history）显示锁图标而非开关；
       // 其余锚点（scenario）与模块保留开关
       expect(find.byIcon(Icons.lock_outline), findsNWidgets(2));
-      expect(find.byType(Switch), findsNWidgets(2));
+      expect(find.byType(KeSwitch), findsNWidgets(2));
 
       // 验证 Module 的徽标：Assistant, In-Chat, Triggers
       expect(find.text('assistant'), findsOneWidget);
@@ -159,11 +160,11 @@ void main() {
       await tester.tap(find.text('System Prompt'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(AlertDialog), findsOneWidget);
-      expect(find.widgetWithText(AlertDialog, 'System Prompt'), findsOneWidget);
+      expect(find.byType(KeDialog), findsOneWidget);
+      expect(find.widgetWithText(KeDialog, 'System Prompt'), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byType(AlertDialog),
+          of: find.byType(KeDialog),
           matching: find.byType(TextField),
         ),
         findsOneWidget,
@@ -172,7 +173,7 @@ void main() {
       // 点击 Cancel 关闭弹窗
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(KeDialog), findsNothing);
 
       // 点击 Add Custom Prompt 按钮，打开新增自定义提示词弹窗
       await tester.tap(find.byTooltip('Add custom prompt'));
@@ -231,11 +232,10 @@ void main() {
     await tester.pumpAndSettle();
 
     final nameField = find.byWidgetPredicate(
-      (widget) =>
-          widget is TextField && widget.decoration?.labelText == 'Preset name',
+      (widget) => widget is KeTextField && widget.label == 'Preset name',
     );
     await tester.enterText(nameField, 'Unsaved name');
-    await tester.tap(find.byType(Switch).first);
+    await tester.tap(find.byType(KeSwitch).first);
     await tester.pumpAndSettle();
 
     expect(find.text('Unsaved name'), findsOneWidget);

@@ -1,3 +1,4 @@
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:kevera_next/chat/message_bubble.dart';
 
 import 'dart:async';
@@ -259,7 +260,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // The inline Continue button should be visible directly on the bubble
-        final continueButton = find.widgetWithText(FilledButton, 'Continue');
+        final continueButton = find.widgetWithText(KeButton, 'Continue');
         expect(continueButton, findsOneWidget);
 
         await tester.tap(continueButton);
@@ -299,7 +300,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.widgetWithText(FilledButton, 'Continue'), findsNothing);
+        expect(find.widgetWithText(KeButton, 'Continue'), findsNothing);
       },
     );
 
