@@ -10,7 +10,7 @@ import 'package:kevera_next/chat/chat_model_tasks.dart';
 import 'package:kevera_next/chat/chat_timeline.dart';
 import 'package:kevera_next/chat/conversation_export_dialog.dart';
 import 'package:kevera_next/chat/frame_event_coalescer.dart';
-import 'package:kevera_next/chat/generation_presentation.dart';
+import 'package:kevera_next/chat/chat_generation_monitor.dart';
 import 'package:kevera_next/chat/swipe_variant_info.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/chat/widgets/chat_suggestion_chips.dart';
@@ -63,8 +63,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _composerFocus = FocusNode();
   final _scrollController = ScrollController();
 
-  late final FrameEventCoalescer<GenerationEvent> _eventCoalescer;
-  StreamSubscription<GenerationEvent>? _generationSubscription;
+  late final FrameEventCoalescer<GenerationWatchUpdate> _eventCoalescer;
+  StreamSubscription<GenerationWatchUpdate>? _generationSubscription;
+  String? _watchId;
+  BigInt _watchRevision = BigInt.from(-1);
+  ChatGenerationMonitor? _generationMonitor;
+  bool _stopRequested = false;
+  String? _availableDraftId;
+  String _draftProjection = '';
   List<MessageView> _messages = const [];
   ConversationView? _conversation;
   String? _characterName;
@@ -88,9 +94,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _loading = true;
   bool _generating = false;
   _PendingSubmission? _pendingSubmission;
-  final _presentationProjector = const GenerationPresentationProjector();
-  final Object _cancelHandlerOwner = Object();
-  GenerationPresentation? _currentPresentation;
   int _projectionEpoch = 0;
   int _reloadRevision = 0;
   int _sceneStateRefreshEpoch = 0;
@@ -122,18 +125,55 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _modelTasks.addListener(_tasksChanged);
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
-    _eventCoalescer = FrameEventCoalescer<GenerationEvent>(
-      onFlush: _applyGenerationEvents,
-    );
-    GenerationPlatformBridge.instance.setCancelHandler(
-      owner: _cancelHandlerOwner,
-      handler: (generationId) {
-        if (_generationId == generationId) {
-          unawaited(widget.core.cancelGeneration(generationId: generationId));
-        }
-      },
+    _eventCoalescer = FrameEventCoalescer<GenerationWatchUpdate>(
+      onFlush: _applyWatchUpdates,
     );
     unawaited(_loadInitialConversation());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final monitor = ChatGenerationScope.of(context);
+    if (monitor != _generationMonitor) {
+      _generationMonitor?.removeListener(_backgroundTasksChanged);
+      _generationMonitor = monitor;
+      monitor?.addListener(_backgroundTasksChanged);
+    }
+  }
+
+  void _backgroundTasksChanged() {
+    final conversation = _conversation;
+    if (!mounted ||
+        conversation == null ||
+        _generationMonitor?.tasksFor(conversation.id)?.busy != false) {
+      return;
+    }
+    unawaited(_refreshBackgroundResults(conversation.id));
+  }
+
+  Future<void> _refreshBackgroundResults(String conversationId) async {
+    final epoch = _projectionEpoch;
+    await _reloadMessages(
+      clearTerminalProjection: false,
+      projectionEpoch: epoch,
+    );
+    try {
+      final conversations = await widget.core.listConversations();
+      if (!mounted ||
+          epoch != _projectionEpoch ||
+          _conversation?.id != conversationId) {
+        return;
+      }
+      setState(() {
+        _conversation =
+            conversations.where((c) => c.id == conversationId).firstOrNull ??
+            _conversation;
+        _sceneStateRefreshEpoch++;
+      });
+    } on Object {
+      _showError('Could not refresh model task results.');
+    }
   }
 
   @override
@@ -171,25 +211,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _generationMonitor?.removeListener(_backgroundTasksChanged);
     _modelTasks.removeListener(_tasksChanged);
     _modelTasks.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
-    GenerationPlatformBridge.instance.setCancelHandler(
-      owner: _cancelHandlerOwner,
-    );
-    final generationId = _generationId;
-    if (generationId != null) {
-      unawaited(widget.core.cancelGeneration(generationId: generationId));
-      unawaited(
-        GenerationPlatformBridge.instance.clearPresentation(generationId),
-      );
-    } else if (_generating && _conversation != null) {
-      unawaited(
-        widget.core.cancelConversationGeneration(
-          conversationId: _conversation!.id,
-        ),
-      );
+    final watchId = _watchId;
+    if (watchId != null) {
+      unawaited(widget.core.unwatchGenerations(subscriptionId: watchId));
     }
     unawaited(_generationSubscription?.cancel());
     _eventCoalescer.dispose();
@@ -248,6 +277,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _liveTotalTokens = null;
         _loading = false;
       });
+      await _watchConversation();
+      if (!mounted) return;
       if (widget.initialMessageId != null) {
         final targetIndex = messages.indexWhere(
           (m) => m.id == widget.initialMessageId,
@@ -384,60 +415,189 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     return confirmed == true;
   }
 
-  void _subscribeToGeneration(
-    Stream<GenerationEvent> events,
-    int projectionEpoch,
-  ) {
-    _generationSubscription?.cancel();
-    var streamStarted = false;
-    _generationSubscription = events.listen(
-      (event) {
-        if (event.whenOrNull(started: (_, _) => true) ?? false) {
-          streamStarted = true;
-          _pendingSubmission = null;
-        }
-        _handlePresentationEvent(event);
-        _eventCoalescer.add(event);
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        if (!mounted || projectionEpoch != _projectionEpoch) {
-          return;
-        }
-        final pending = _pendingSubmission;
-        _pendingSubmission = null;
-        final errorMessage = error is CoreError
-            ? error.userMessage
-            : 'Could not continue generation.';
-        final needsStandaloneError =
-            !streamStarted && _assistantMessageId == null;
-        final generationId = _generationId;
-        if (generationId != null) {
-          unawaited(
-            GenerationPlatformBridge.instance.clearPresentation(generationId),
-          );
-        }
-        setState(() {
-          _generating = false;
-          _liveError = errorMessage;
-          if (pending != null) {
-            if (_composer.text.isEmpty) {
-              _composer.text = pending.draftText;
-              _pendingImagePaths
-                ..clear()
-                ..addAll(pending.draftImagePaths);
-            }
-            if (pending.editingMessageId != null) {
-              _editingMessageId = pending.editingMessageId;
-              _retainedAssets = List<RetainedAsset>.from(
-                pending.retainedAssets,
-              );
+  Future<void> _watchConversation() async {
+    final id = await widget.core.createGenerationSubscription();
+    if (!mounted) {
+      await widget.core.unwatchGenerations(subscriptionId: id);
+      return;
+    }
+    _watchId = id;
+    _generationSubscription = widget.core
+        .watchGenerations(subscriptionId: id)
+        .listen(
+          _eventCoalescer.add,
+          onError: (Object error) {
+            if (mounted) _showError('Could not observe generation.');
+          },
+        );
+  }
+
+  void _applyWatchUpdates(List<GenerationWatchUpdate> updates) {
+    if (!mounted) return;
+    for (final update in updates) {
+      update.when(
+        snapshot: (revision, generations) {
+          if (revision <= _watchRevision) return;
+          _watchRevision = revision;
+          final matching =
+              generations
+                  .where((g) => g.conversationId == _conversation?.id)
+                  .toList()
+                ..sort((a, b) => b.revision.compareTo(a.revision));
+          final pendingDraft = matching
+              .where(
+                (g) =>
+                    g.operation == 'impersonate' &&
+                    !g.isActive &&
+                    g.text.isNotEmpty,
+              )
+              .firstOrNull;
+          _availableDraftId = pendingDraft?.generationId;
+          if (pendingDraft != null) {
+            if (_composer.text.isEmpty || _composer.text == _draftProjection) {
+              unawaited(_insertDraft());
             }
           }
-        });
-        if (needsStandaloneError) {
-          _showError(errorMessage);
-        }
-      },
+          final snapshot = matching.firstOrNull;
+          if (snapshot == null) return;
+          ++_reloadRevision;
+          setState(() {
+            _generationId = snapshot.generationId;
+            _assistantMessageId = snapshot.assistantMessageId.isEmpty
+                ? null
+                : snapshot.assistantMessageId;
+            _generating = snapshot.isActive;
+            _impersonating =
+                snapshot.operation == 'impersonate' && snapshot.isActive;
+            _liveText = snapshot.text;
+            _liveReasoning = snapshot.reasoning;
+            _liveInputTokens = snapshot.inputTokens;
+            _liveOutputTokens = snapshot.outputTokens;
+            _liveTotalTokens = snapshot.totalTokens;
+            _liveToolName = snapshot.toolName;
+            _liveToolState = snapshot.toolState;
+            _liveError = snapshot.error?.userMessage;
+          });
+          if (snapshot.error != null) _showError(snapshot.error!.userMessage);
+          if (snapshot.operation == 'impersonate') {
+            if (snapshot.isActive) {
+              _projectDraft(snapshot.text);
+            }
+          } else {
+            unawaited(
+              _reloadMessages(
+                clearTerminalProjection: !snapshot.isActive,
+                projectionEpoch: _projectionEpoch,
+              ),
+            );
+          }
+        },
+        event: (revision, conversationId, event) {
+          if (revision <= _watchRevision) return;
+          _watchRevision = revision;
+          if (conversationId != _conversation?.id) return;
+          if (_impersonating) {
+            event.whenOrNull(
+              textDelta: (_, _, delta) {
+                _liveText += delta;
+                _projectDraft(_liveText);
+              },
+              completed: (id, _) => _finishDraft(id),
+              cancelled: (id, _) => _finishDraft(id),
+              failed: (id, _, error) {
+                _finishDraft(id);
+                _showError(error.userMessage);
+              },
+            );
+          } else {
+            _applyGenerationEvents([event]);
+          }
+        },
+      );
+    }
+  }
+
+  void _projectDraft(String text) {
+    if (_composer.text.isEmpty || _composer.text == _draftProjection) {
+      _composer.text = text;
+      _draftProjection = text;
+    }
+  }
+
+  void _finishDraft(String id) {
+    setState(() {
+      _generating = false;
+      _impersonating = false;
+      _availableDraftId = id;
+    });
+    if (_composer.text.isEmpty || _composer.text == _draftProjection) {
+      unawaited(_insertDraft());
+    }
+  }
+
+  Future<void> _insertDraft() async {
+    final id = _availableDraftId;
+    final conversation = _conversation;
+    if (id == null || conversation == null) return;
+    final before = _composer.text;
+    final draft = widget.core.takeImpersonateDraft(
+      conversationId: conversation.id,
+      generationId: id,
+    );
+    if (!mounted || draft == null) return;
+    setState(() {
+      _availableDraftId = null;
+      // Preserve edits made while the bridge call was in flight.
+      _composer.text =
+          _composer.text == before &&
+              (before.isEmpty || before == _draftProjection)
+          ? draft
+          : '${_composer.text}\n$draft';
+      _draftProjection = '';
+    });
+  }
+
+  void _subscribeToGeneration(Future<String> command, int projectionEpoch) {
+    _stopRequested = false;
+    unawaited(
+      command
+          .then((id) async {
+            if (_stopRequested) {
+              await widget.core.cancelGeneration(generationId: id);
+            }
+            if (!mounted || projectionEpoch != _projectionEpoch) return;
+            _pendingSubmission = null;
+          })
+          .catchError((Object error) {
+            if (!mounted || projectionEpoch != _projectionEpoch) return;
+            final pending = _pendingSubmission;
+            _pendingSubmission = null;
+            setState(() {
+              _generating = false;
+              _impersonating = false;
+              if (pending != null && _composer.text.isEmpty) {
+                _composer.text = pending.draftText;
+                _pendingImagePaths
+                  ..clear()
+                  ..addAll(pending.draftImagePaths);
+                _editingMessageId = pending.editingMessageId;
+                _retainedAssets = List<RetainedAsset>.from(
+                  pending.retainedAssets,
+                );
+              }
+            });
+            _showError(
+              error is CoreError
+                  ? error.userMessage
+                  : 'Could not start generation.',
+            );
+            unawaited(
+              _reloadMessages(
+                clearTerminalProjection: false,
+                projectionEpoch: projectionEpoch,
+              ),
+            );
+          }),
     );
   }
 
@@ -502,7 +662,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
 
     if (regenerate) {
-      final Stream<GenerationEvent> events;
+      final Future<String> events;
       try {
         events = widget.core.editUserMessageAndRegenerate(
           conversationId: conversation.id,
@@ -660,90 +820,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _impersonate() async {
-    if (_generating) {
-      return;
-    }
     final conversation = _conversation;
-    if (conversation == null) {
-      return;
-    }
-    if (_editingMessageId != null) {
-      _cancelEditing();
-    }
+    if (_generating || conversation == null) return;
+    if (_editingMessageId != null) _cancelEditing();
     HapticFeedback.lightImpact();
-    final draft = StringBuffer();
+    final epoch = ++_projectionEpoch;
+    unawaited(
+      GenerationPlatformBridge.instance.requestNotificationPermission(),
+    );
     setState(() {
+      _clearLiveProjection();
       _generating = true;
       _impersonating = true;
-      _clearLiveProjection();
     });
-    final Stream<GenerationEvent> events;
-    try {
-      events = widget.core.impersonateNextUserMessage(
-        conversationId: conversation.id,
-      );
-    } on Object catch (error) {
-      setState(() {
-        _generating = false;
-        _impersonating = false;
-      });
-      _showError(
-        error is CoreError ? error.userMessage : 'Could not draft a message.',
-      );
-      return;
-    }
-    _generationSubscription?.cancel();
-    _generationSubscription = events.listen(
-      (event) {
-        if (!mounted) {
-          return;
-        }
-        event.when(
-          started: (generationId, _) {
-            setState(() {
-              _generationId = generationId;
-            });
-          },
-          textDelta: (_, _, delta) {
-            draft.write(delta);
-            _composer.text = draft.toString();
-          },
-          reasoningDelta: (_, _, _) {},
-          usageUpdated: (_, _, _, _) {},
-          toolStateUpdated: (_, _, _, _) {},
-          completed: (_, _) => _finishImpersonate(),
-          cancelled: (_, _) => _finishImpersonate(),
-          failed: (_, _, error) {
-            _finishImpersonate();
-            _showError(error.userMessage);
-          },
-        );
-      },
-      onDone: () {
-        _finishImpersonate();
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        if (!mounted) {
-          return;
-        }
-        _finishImpersonate();
-        _showError(
-          error is CoreError ? error.userMessage : 'Draft generation failed.',
-        );
-      },
+    _subscribeToGeneration(
+      widget.core.impersonateNextUserMessage(conversationId: conversation.id),
+      epoch,
     );
-  }
-
-  void _finishImpersonate() {
-    if (!mounted || !_impersonating) {
-      return;
-    }
-    setState(() {
-      _generating = false;
-      _impersonating = false;
-      _generationId = null;
-      _assistantMessageId = null;
-    });
   }
 
   Future<void> _selectVariant(String messageId) async {
@@ -851,9 +944,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (generationId != null) {
         await widget.core.cancelGeneration(generationId: generationId);
       } else {
-        await widget.core.cancelConversationGeneration(
-          conversationId: conversation!.id,
-        );
+        _stopRequested = true;
       }
     } on Object {
       _showError('Could not stop generation.');
@@ -1045,42 +1136,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
-  void _handlePresentationEvent(GenerationEvent event) {
-    event.whenOrNull(
-      started: (generationId, _) => _generationId = generationId,
-    );
-    final activeId = _generationId ?? event.whenOrNull(started: (id, _) => id);
-    final nextPresentation = _presentationProjector.project(
-      current: _currentPresentation,
-      event: event,
-      conversationTitle: _conversation?.title ?? 'Kevera Next',
-      activeGenerationId: activeId,
-    );
-    if (nextPresentation != null &&
-        (nextPresentation != _currentPresentation ||
-            GenerationPlatformBridge
-                    .instance
-                    .lastSuccessfullySentPresentation !=
-                nextPresentation)) {
-      _currentPresentation = nextPresentation;
-      unawaited(
-        GenerationPlatformBridge.instance.updatePresentation(nextPresentation),
-      );
-    }
-  }
-
   void _applyGenerationEvents(List<GenerationEvent> events) {
     if (!mounted) {
       return;
     }
     var shouldReloadMessages = false;
     var terminalReceived = false;
-    String? completedAnchor;
     final projectionEpoch = _projectionEpoch;
     setState(() {
       for (final event in events) {
         event.when(
           started: (generationId, assistantMessageId) {
+            _generating = true;
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _pendingSubmission = null;
@@ -1108,7 +1175,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _liveToolState = status;
           },
           completed: (generationId, assistantMessageId) {
-            completedAnchor = assistantMessageId;
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _generating = false;
@@ -1128,6 +1194,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _generating = false;
             terminalReceived = true;
             _liveError = error.userMessage;
+            _showError(error.userMessage);
             shouldReloadMessages = true;
           },
         );
@@ -1136,33 +1203,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (shouldReloadMessages) {
       unawaited(
         _reloadMessages(
-              clearTerminalProjection: terminalReceived,
-              projectionEpoch: projectionEpoch,
-            )
-            .then((_) async {
-              final conversation = _conversation;
-              if (!mounted ||
-                  projectionEpoch != _projectionEpoch ||
-                  completedAnchor == null ||
-                  conversation == null) {
-                return;
-              }
-              await _modelTasks.run(conversation.id, completedAnchor!);
-              if (!mounted || projectionEpoch != _projectionEpoch) return;
-              final conversations = await widget.core.listConversations();
-              if (!mounted || projectionEpoch != _projectionEpoch) return;
-              setState(() {
-                _conversation =
-                    conversations
-                        .where((c) => c.id == conversation.id)
-                        .firstOrNull ??
-                    _conversation;
-                _sceneStateRefreshEpoch++;
-              });
-            })
-            .catchError((Object _) {
-              if (mounted) _showError('Could not refresh model task results.');
-            }),
+          clearTerminalProjection: terminalReceived,
+          projectionEpoch: projectionEpoch,
+        ).catchError((Object _) {
+          if (mounted) _showError('Could not refresh model task results.');
+        }),
       );
     }
     _scrollAfterLayout();
@@ -1218,8 +1263,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _liveText = '';
           _liveToolName = null;
           _liveToolState = null;
-          _liveError = null;
-          _currentPresentation = null;
         }
       });
       await _modelTasks.load(conversation.id);
@@ -1241,7 +1284,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _liveToolName = null;
     _liveToolState = null;
     _liveError = null;
-    _currentPresentation = null;
     _liveInputTokens = null;
     _liveOutputTokens = null;
     _liveTotalTokens = null;
@@ -1436,6 +1478,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final backgroundTasks = ChatGenerationScope.of(context)
+        ?.tasksFor(_conversation?.id);
+    final displayedTasks = backgroundTasks ?? _modelTasks;
     final tokens = context.keTokens;
     final topInset = MediaQuery.viewPaddingOf(context).top;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom > 0
@@ -1661,7 +1706,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (!_generating)
-                      if (_modelTasks.suggestions case final suggestions?)
+                      if (displayedTasks.suggestions case final suggestions?)
                         if (_messages.isNotEmpty &&
                             _messages.last.id == suggestions.anchorMessageId)
                           ChatSuggestionChips(
@@ -1670,13 +1715,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             composer: _composer,
                             status: suggestions.status,
                           ),
-                    if (!_generating && _modelTasks.busy)
+                    if (_availableDraftId != null)
+                      TextButton(
+                        onPressed: _insertDraft,
+                        child: const Text('插入代写草稿'),
+                      ),
+                    if (!_generating && displayedTasks.busy)
                       const LinearProgressIndicator(minHeight: 2),
-                    if (!_generating && _modelTasks.error != null)
+                    if (!_generating && displayedTasks.error != null)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: Text(
-                          _modelTasks.error!,
+                          displayedTasks.error!,
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.error,
                           ),

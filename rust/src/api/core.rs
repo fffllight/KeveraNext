@@ -8,7 +8,7 @@ use crate::{
     domain::{Conversation, ConversationSummary, Message, MessagePart, MessageRole, MessageStatus},
     error::CoreError,
     frb_generated::StreamSink,
-    generation::{CoreInner, EventSink, ProviderKind, ProviderSummary},
+    generation::{CoreInner, ProviderKind, ProviderSummary},
     moments::{
         domain::MomentPost,
         queue::MomentRunner,
@@ -555,17 +555,37 @@ pub enum GenerationEvent {
     },
 }
 
-struct FrbEventSink(StreamSink<GenerationEvent>);
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GenerationSnapshot {
+    pub revision: u64,
+    pub generation_id: String,
+    pub conversation_id: String,
+    pub assistant_message_id: String,
+    pub operation: String,
+    pub status: String,
+    pub phase: String,
+    pub text: String,
+    pub reasoning: String,
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub total_tokens: Option<u64>,
+    pub tool_run_id: Option<String>,
+    pub tool_name: Option<String>,
+    pub tool_state: Option<ToolStateView>,
+    pub error: Option<CoreError>,
+}
 
-#[flutter_rust_bridge::frb(ignore)]
-impl EventSink for FrbEventSink {
-    fn add(&self, event: GenerationEvent) {
-        let _ = self.0.add(event);
-    }
-
-    fn add_error(&self, error: CoreError) {
-        let _ = self.0.add_error(error);
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GenerationWatchUpdate {
+    Snapshot {
+        revision: u64,
+        generations: Vec<GenerationSnapshot>,
+    },
+    Event {
+        revision: u64,
+        conversation_id: String,
+        event: GenerationEvent,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -2067,15 +2087,13 @@ impl KeveraCore {
         conversation_id: String,
         text: String,
         image_paths: Vec<String>,
-        sink: StreamSink<GenerationEvent>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<String, CoreError> {
         self.inner.start_generation(
             conversation_id,
             text,
             image_paths,
-            Arc::new(FrbEventSink(sink)),
-        )?;
-        Ok(())
+            Arc::new(crate::generation::observation::DiscardSink),
+        )
     }
 
     pub fn edit_user_message(
@@ -2102,45 +2120,39 @@ impl KeveraCore {
         text: String,
         retained_asset_ids: Vec<String>,
         new_image_paths: Vec<String>,
-        sink: StreamSink<GenerationEvent>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<String, CoreError> {
         self.inner.edit_user_message_and_regenerate(
             conversation_id,
             user_message_id,
             text,
             retained_asset_ids,
             new_image_paths,
-            Arc::new(FrbEventSink(sink)),
-        )?;
-        Ok(())
+            Arc::new(crate::generation::observation::DiscardSink),
+        )
     }
 
     pub fn regenerate_assistant(
         &self,
         conversation_id: String,
         assistant_message_id: String,
-        sink: StreamSink<GenerationEvent>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<String, CoreError> {
         self.inner.regenerate_assistant(
             conversation_id,
             assistant_message_id,
-            Arc::new(FrbEventSink(sink)),
-        )?;
-        Ok(())
+            Arc::new(crate::generation::observation::DiscardSink),
+        )
     }
 
     pub fn retry_generation(
         &self,
         conversation_id: String,
         assistant_message_id: String,
-        sink: StreamSink<GenerationEvent>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<String, CoreError> {
         self.inner.retry_generation(
             conversation_id,
             assistant_message_id,
-            Arc::new(FrbEventSink(sink)),
-        )?;
-        Ok(())
+            Arc::new(crate::generation::observation::DiscardSink),
+        )
     }
 
     /// Phase 17 continue: extends the visible tail assistant message; the
@@ -2149,14 +2161,12 @@ impl KeveraCore {
         &self,
         conversation_id: String,
         assistant_message_id: String,
-        sink: StreamSink<GenerationEvent>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<String, CoreError> {
         self.inner.continue_generation(
             conversation_id,
             assistant_message_id,
-            Arc::new(FrbEventSink(sink)),
-        )?;
-        Ok(())
+            Arc::new(crate::generation::observation::DiscardSink),
+        )
     }
 
     /// Phase 17 impersonate: streams a draft of the user's next message
@@ -2165,11 +2175,11 @@ impl KeveraCore {
     pub fn impersonate_next_user_message(
         &self,
         conversation_id: String,
-        sink: StreamSink<GenerationEvent>,
-    ) -> Result<(), CoreError> {
-        self.inner
-            .impersonate_next_user_message(conversation_id, Arc::new(FrbEventSink(sink)))?;
-        Ok(())
+    ) -> Result<String, CoreError> {
+        self.inner.impersonate_next_user_message(
+            conversation_id,
+            Arc::new(crate::generation::observation::DiscardSink),
+        )
     }
 
     /// Phase 17 swipe browsing: switches the visible variant of a swipe group.
@@ -2224,6 +2234,39 @@ impl KeveraCore {
     ) -> Result<(), CoreError> {
         self.inner
             .truncate_conversation_after(&conversation_id, &message_id)
+    }
+
+    pub fn create_generation_subscription(&self) -> Result<String, CoreError> {
+        self.inner.observations.create_subscription()
+    }
+
+    pub fn watch_generations(
+        &self,
+        subscription_id: String,
+        sink: StreamSink<GenerationWatchUpdate>,
+    ) -> Result<(), CoreError> {
+        self.inner
+            .observations
+            .watch(subscription_id, sink, self.inner.async_handle())
+    }
+
+    pub fn unwatch_generations(&self, subscription_id: String) {
+        self.inner.observations.unwatch(&subscription_id);
+    }
+
+    pub fn take_completed_generations(&self) -> Vec<GenerationSnapshot> {
+        self.inner.observations.take_completed()
+    }
+
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn take_impersonate_draft(
+        &self,
+        conversation_id: String,
+        generation_id: String,
+    ) -> Option<String> {
+        self.inner
+            .observations
+            .take_draft(&conversation_id, &generation_id)
     }
 
     pub fn cancel_generation(&self, generation_id: String) -> Result<bool, CoreError> {

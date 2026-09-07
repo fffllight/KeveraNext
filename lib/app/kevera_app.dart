@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:kevera_next/chat/chat_generation_monitor.dart';
+
 import 'package:flutter/material.dart';
 import 'package:kevera_next/moments/moment_job_monitor.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
@@ -27,16 +29,23 @@ class KeveraApp extends StatefulWidget {
 
 class _KeveraAppState extends State<KeveraApp> {
   late final MomentJobMonitor _momentJobMonitor;
+  late final ChatGenerationMonitor _chatGenerationMonitor;
 
   @override
   void initState() {
     super.initState();
+    _chatGenerationMonitor = ChatGenerationMonitor(
+      core: widget.core,
+      credentials: widget.credentialStore,
+    );
+    unawaited(_chatGenerationMonitor.start());
     _momentJobMonitor = MomentJobMonitor(core: widget.core);
     unawaited(_momentJobMonitor.start());
   }
 
   @override
   void dispose() {
+    _chatGenerationMonitor.dispose();
     _momentJobMonitor.dispose();
     super.dispose();
   }
@@ -54,7 +63,10 @@ class _KeveraAppState extends State<KeveraApp> {
           themeMode: widget.displaySettings.themeMode,
           builder: (context, child) => DisplaySettingsScope(
             notifier: widget.displaySettings,
-            child: child ?? const SizedBox.shrink(),
+            child: ChatGenerationScope(
+              monitor: _chatGenerationMonitor,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
           home: KeveraShellPage(
             core: widget.core,

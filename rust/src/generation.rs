@@ -25,6 +25,7 @@ pub use self::provider_config::{ProviderKind, ProviderSummary};
 use self::session::{SessionContext, SessionExit, run_session};
 
 pub(crate) mod model_tasks;
+pub(crate) mod observation;
 mod provider_config;
 mod session;
 
@@ -36,7 +37,7 @@ pub trait EventSink: Send + Sync {
 struct SessionControl {
     conversation_id: String,
     cancellation: CancellationToken,
-    abort: AbortHandle,
+    abort: Option<AbortHandle>,
 }
 
 /// Synthetic continuation instruction; budgeted separately from user text and never used for triggers.
@@ -62,6 +63,7 @@ pub struct CoreInner {
     pub(crate) mcp_manager: McpManager,
     pub(crate) provider: Mutex<ActiveProvider>,
     generation_state: Mutex<GenerationState>,
+    pub(crate) observations: Arc<observation::GenerationObservations>,
     pub(crate) prompt_budget: Mutex<Option<crate::prompt::budget::PromptBudgetSpec>>,
     moments_preset_api_key: Mutex<Option<String>>,
     pub(crate) provider_tests:
@@ -215,6 +217,7 @@ impl CoreInner {
             scene_state_tool,
             mcp_manager,
             provider: Mutex::new(ActiveProvider::unconfigured(Arc::clone(&logs))),
+            observations: Arc::new(observation::GenerationObservations::default()),
             generation_state: Mutex::new(GenerationState {
                 sessions: HashMap::new(),
                 active_conversation_id: None,
@@ -516,6 +519,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "send",
             None,
         )
     }
@@ -648,6 +652,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "edit",
             None,
         )
     }
@@ -686,6 +691,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "regenerate",
             None,
         )
     }
@@ -724,6 +730,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "retry",
             None,
         )
     }
@@ -765,6 +772,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "continue",
             Some(CONTINUE_INSTRUCTION),
         )
     }
@@ -807,6 +815,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
+            "impersonate",
             Some(IMPERSONATE_INSTRUCTION),
         )
     }
@@ -852,11 +861,33 @@ impl CoreInner {
         provider_model: String,
         sink: Arc<dyn EventSink>,
         reservation: ConversationReservation,
+        operation: &str,
         control_instruction: Option<&str>,
     ) -> Result<String, CoreError> {
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
         let user_message_id = started.user_message_id.clone();
+        let cancellation = CancellationToken::new();
+        self.generation_state
+            .lock()
+            .map_err(|_| CoreError::internal("generation state lock poisoned"))?
+            .sessions
+            .insert(
+                generation_id.clone(),
+                SessionControl {
+                    conversation_id: conversation_id.clone(),
+                    cancellation: cancellation.clone(),
+                    abort: None,
+                },
+            );
+        let sink = Arc::new(observation::ObservedSink::new(
+            Arc::clone(&self.observations),
+            sink,
+            &generation_id,
+            &conversation_id,
+            &assistant_message_id,
+            operation,
+        ));
         let prepared = (|| {
             let continuations = self
                 .storage
@@ -893,6 +924,7 @@ impl CoreInner {
                 parent_snapshot_id,
                 allowed_character_ids,
                 tool_definitions,
+                self.get_prompt_budget()?,
             ))
         })();
         let (
@@ -903,6 +935,7 @@ impl CoreInner {
             parent_snapshot_id,
             allowed_character_ids,
             tool_definitions,
+            prompt_budget,
         ) = match prepared {
             Ok(prepared) => prepared,
             Err(error) => {
@@ -917,9 +950,13 @@ impl CoreInner {
                     &parts,
                     Some(&error),
                 ) {
+                    reservation.disarm();
                     if let Ok(mut state) = self.generation_state.lock() {
                         state.storage_degraded =
                             Some(terminal_persistence_degraded_error(&persistence_error));
+                        state.sessions.remove(&generation_id);
+                        state.active_conversation_id = None;
+                        sink.fail_start(persistence_error.clone());
                     }
                     return Err(persistence_error);
                 }
@@ -932,11 +969,15 @@ impl CoreInner {
                     assistant_message_id,
                     error,
                 });
+                reservation.disarm();
+                if let Ok(mut state) = self.generation_state.lock() {
+                    state.sessions.remove(&generation_id);
+                    state.active_conversation_id = None;
+                    sink.finish();
+                }
                 return Ok(generation_id);
             }
         };
-        let prompt_budget = self.get_prompt_budget()?;
-        let cancellation = CancellationToken::new();
         let task_cancellation = cancellation.clone();
         let request = CanonicalGenerationRequest {
             messages: prompt.messages,
@@ -984,7 +1025,7 @@ impl CoreInner {
                         prompt_budget,
                     },
                     task_cancellation,
-                    sink,
+                    Arc::clone(&sink) as Arc<dyn EventSink>,
                 )
                 .await;
                 if let Some(inner) = weak_inner.upgrade()
@@ -997,6 +1038,7 @@ impl CoreInner {
                     if let SessionExit::TerminalPersistenceFailed(error) = exit {
                         state.storage_degraded = Some(terminal_persistence_degraded_error(&error));
                     }
+                    sink.finish();
                 }
             }
             .instrument(tracing::info_span!(
@@ -1016,7 +1058,7 @@ impl CoreInner {
                 SessionControl {
                     conversation_id,
                     cancellation,
-                    abort: task.abort_handle(),
+                    abort: Some(task.abort_handle()),
                 },
             );
         reservation.disarm();
@@ -1542,6 +1584,7 @@ impl CoreInner {
             .map_err(|_| CoreError::internal("Moments header lock poisoned."))? = None;
         self.storage
             .apply_restore_exclusive(reservation.storage()?, &staging_dir, &manifest)?;
+        self.observations.clear();
         let mcp_rows = self
             .storage
             .list_mcp_servers_exclusive(reservation.storage()?)?;
@@ -1610,7 +1653,9 @@ impl Drop for CoreInner {
         if let Ok(state) = self.generation_state.get_mut() {
             for control in state.sessions.values() {
                 control.cancellation.cancel();
-                control.abort.abort();
+                if let Some(abort) = &control.abort {
+                    abort.abort();
+                }
             }
             state.sessions.clear();
             state.active_conversation_id = None;

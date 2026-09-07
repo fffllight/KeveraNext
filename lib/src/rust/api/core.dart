@@ -15,9 +15,7 @@ import 'providers.dart';
 part 'core.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `core_inner`, `message_to_view`, `moment_queue_context`, `suggest_image_arguments`, `text`, `validate_moment_provider_preset`, `validate_provider_profile_base_url`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FrbEventSink`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `try_from`, `try_from`
-// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `add_error`, `add`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `try_from`, `try_from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>>
 abstract class KeveraCore implements RustOpaqueInterface {
@@ -89,7 +87,7 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   /// Phase 17 continue: extends the visible tail assistant message; the
   /// continuation text is appended to the original on completion.
-  Stream<GenerationEvent> continueGeneration({
+  Future<String> continueGeneration({
     required String conversationId,
     required String assistantMessageId,
   });
@@ -107,6 +105,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     String? personaId,
     String? promptPresetId,
   });
+
+  Future<String> createGenerationSubscription();
 
   Future<McpServerView> createMcpServer({required McpServerInput input});
 
@@ -174,7 +174,7 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<String> newImagePaths,
   });
 
-  Stream<GenerationEvent> editUserMessageAndRegenerate({
+  Future<String> editUserMessageAndRegenerate({
     required String conversationId,
     required String userMessageId,
     required String text,
@@ -213,9 +213,7 @@ abstract class KeveraCore implements RustOpaqueInterface {
   /// Phase 17 impersonate: streams a draft of the user's next message
   /// (events carry no message id; the draft is a composer-side artifact and
   /// is never persisted).
-  Stream<GenerationEvent> impersonateNextUserMessage({
-    required String conversationId,
-  });
+  Future<String> impersonateNextUserMessage({required String conversationId});
 
   /// Imports a character card from raw JSON or PNG bytes. The container
   /// format is detected from the PNG magic bytes, so callers do not need to
@@ -297,7 +295,7 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<ProviderSummaryView> providerSummary();
 
-  Stream<GenerationEvent> regenerateAssistant({
+  Future<String> regenerateAssistant({
     required String conversationId,
     required String assistantMessageId,
   });
@@ -326,7 +324,7 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> reorderSuppliers({required List<String> ids});
 
-  Stream<GenerationEvent> retryGeneration({
+  Future<String> retryGeneration({
     required String conversationId,
     required String assistantMessageId,
   });
@@ -366,7 +364,7 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String messageId,
   });
 
-  Stream<GenerationEvent> sendMessage({
+  Future<String> sendMessage({
     required String conversationId,
     required String text,
     required List<String> imagePaths,
@@ -426,6 +424,13 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> startMomentRunner();
 
+  Future<List<GenerationSnapshot>> takeCompletedGenerations();
+
+  String? takeImpersonateDraft({
+    required String conversationId,
+    required String generationId,
+  });
+
   Future<ProviderTestResult> testModel({
     String? testId,
     required SupplierInput provider,
@@ -447,6 +452,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String conversationId,
     required String messageId,
   });
+
+  Future<void> unwatchGenerations({required String subscriptionId});
 
   Future<CharacterView> updateCharacter({
     required String id,
@@ -512,6 +519,10 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required SceneStateInput input,
     String? expectedSnapshotId,
     PlatformInt64? expectedRevision,
+  });
+
+  Stream<GenerationWatchUpdate> watchGenerations({
+    required String subscriptionId,
   });
 
   Stream<MomentWatchEvent> watchMoments();
@@ -1167,6 +1178,100 @@ sealed class GenerationEvent with _$GenerationEvent {
     required String assistantMessageId,
     required CoreError error,
   }) = GenerationEvent_Failed;
+}
+
+class GenerationSnapshot {
+  final BigInt revision;
+  final String generationId;
+  final String conversationId;
+  final String assistantMessageId;
+  final String operation;
+  final String status;
+  final String phase;
+  final String text;
+  final String reasoning;
+  final BigInt? inputTokens;
+  final BigInt? outputTokens;
+  final BigInt? totalTokens;
+  final String? toolRunId;
+  final String? toolName;
+  final ToolStateView? toolState;
+  final CoreError? error;
+
+  const GenerationSnapshot({
+    required this.revision,
+    required this.generationId,
+    required this.conversationId,
+    required this.assistantMessageId,
+    required this.operation,
+    required this.status,
+    required this.phase,
+    required this.text,
+    required this.reasoning,
+    this.inputTokens,
+    this.outputTokens,
+    this.totalTokens,
+    this.toolRunId,
+    this.toolName,
+    this.toolState,
+    this.error,
+  });
+
+  @override
+  int get hashCode =>
+      revision.hashCode ^
+      generationId.hashCode ^
+      conversationId.hashCode ^
+      assistantMessageId.hashCode ^
+      operation.hashCode ^
+      status.hashCode ^
+      phase.hashCode ^
+      text.hashCode ^
+      reasoning.hashCode ^
+      inputTokens.hashCode ^
+      outputTokens.hashCode ^
+      totalTokens.hashCode ^
+      toolRunId.hashCode ^
+      toolName.hashCode ^
+      toolState.hashCode ^
+      error.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GenerationSnapshot &&
+          runtimeType == other.runtimeType &&
+          revision == other.revision &&
+          generationId == other.generationId &&
+          conversationId == other.conversationId &&
+          assistantMessageId == other.assistantMessageId &&
+          operation == other.operation &&
+          status == other.status &&
+          phase == other.phase &&
+          text == other.text &&
+          reasoning == other.reasoning &&
+          inputTokens == other.inputTokens &&
+          outputTokens == other.outputTokens &&
+          totalTokens == other.totalTokens &&
+          toolRunId == other.toolRunId &&
+          toolName == other.toolName &&
+          toolState == other.toolState &&
+          error == other.error;
+}
+
+@freezed
+sealed class GenerationWatchUpdate with _$GenerationWatchUpdate {
+  const GenerationWatchUpdate._();
+
+  const factory GenerationWatchUpdate.snapshot({
+    required BigInt revision,
+    required List<GenerationSnapshot> generations,
+  }) = GenerationWatchUpdate_Snapshot;
+  const factory GenerationWatchUpdate.event({
+    required BigInt revision,
+    required String conversationId,
+    required GenerationEvent event,
+  }) = GenerationWatchUpdate_Event;
 }
 
 class ImageToolPresetView {

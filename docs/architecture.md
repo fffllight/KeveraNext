@@ -127,9 +127,9 @@ globally across the entire application at any time:
 
 1. **Global single active generation invariant**: `CoreInner.generation_state` maintains
    `active_conversation_id: Option<String>`. At most one generation session can run
-   globally. This ensures strict 1:1:1 cardinality alignment across the entire architecture:
+   globally. Execution and platform presentation retain these limits:
    - **Rust Core**: max 1 active `GenerationSession` globally.
-   - **Flutter UI**: max 1 active generation projection and ephemeral stream.
+   - **Flutter UI**: independent page and application subscriptions project the same Rust-owned generation.
    - **Android Native**: max 1 active `GenerationForegroundService` instance and stable notification.
 2. **Pre-mutation reservation**: Before Stage A SQLite mutations (e.g., persisting
    the user message, truncating history, or importing assets), Core acquires an atomic
@@ -159,6 +159,47 @@ globally across the entire application at any time:
    partitioned into focused submodules (`rust/src/storage/{mod, schema, conversation,
    message, mutation, generation, prompt_library, asset, tool, tests}.rs`) without introducing
    unnecessary repository or service abstractions.
+
+### Generation ownership and observation
+
+`CoreInner` owns generation execution independently of routes. Send, edit-and-regenerate,
+regenerate, retry, continue and impersonate are commands returning a generation ID;
+none returns a page-owned execution stream. Preparing sessions already have a cancellation
+token, so an explicit stop also works before the provider starts.
+
+`createGenerationSubscription` allocates an observation handle. `watchGenerations`
+sends an initial snapshot followed by revisioned domain events. Snapshot capture and
+receiver registration share a Rust lock. The broadcast channel holds 128 updates;
+a lagging receiver switches to a fresh snapshot and receiver under the same lock.
+Snapshots carry accumulated text/reasoning, operation and message identity, phase,
+usage, tool state and errors. Terminal ordinary text is loaded from durable messages,
+not retained as an additional history cache. `unwatchGenerations` releases the observer
+without cancelling the session, including when a page closes before watch attaches.
+
+`ChatPage` subscribes for rendering and coalesces updates by Flutter frame. Page disposal
+only unsubscribes and releases widgets. Reentry restores the snapshot and follows later
+revisions; asynchronous message reloads use projection/reload identities to reject stale
+results. Continue snapshots contain only the newly generated suffix, which is displayed
+after the existing persisted message. Page and notification Stop actions target the exact
+generation ID. A Stop pressed before the start command returns is applied to its returned
+ID, even if the page has since closed.
+
+`ChatGenerationMonitor`, mounted by `KeveraApp`, observes independently of pages and owns
+notification projection and credential orchestration for automatic Scene State, suggestions
+and title tasks. After successful terminal persistence, Core releases the generation slot
+before publishing completion. Core keeps completion descriptors until the application
+claims them once; reconnecting a page cannot rerun follow-ups. ModelTask prompts, stale
+anchor validation, cancellation tokens and persistence remain in Rust. Failed/cancelled
+generations do not schedule automatic follow-ups; storage finalization failures publish
+an error and preserve the existing degraded-storage guard.
+
+Impersonation drafts remain process-local Rust results, with at most one unclaimed draft
+per conversation. A subsequent impersonation replaces that draft; an ordinary reply does
+not consume it. Reentry restores an active draft or offers the completed result. A nonempty
+edited composer is preserved and requires explicit insertion. Draft claiming is a synchronous
+bridge operation paired with insertion in the same UI turn, so route disposal cannot occur
+between consumption and display. Restore clears these runtime projections; process death
+still uses existing interrupted-generation recovery and does not resume execution or drafts.
 
 ### Canonical prompt engine
 
@@ -500,8 +541,8 @@ The Android platform layer owns native window, Surface, and display integration:
 ```text
 Rust GenerationSession
     ↓ canonical GenerationEvent stream
-Flutter UI
-    ↓ FrameEventCoalescer (UI rendering)
+ChatGenerationMonitor (application lifetime; independent of page frame scheduling)
+    ↓
 GenerationPresentationProjector (pure derived projection)
     ↓ GenerationPresentation snapshot (version 1)
 GenerationPlatformBridge (thin MethodChannel)
@@ -575,7 +616,7 @@ Key invariants:
 - **Browsing never truncates**: `select_variant` flips visibility flags (and search docs) atomically; message row count and downstream history are untouched.
 - **Headless group healing**: any truncation that deletes the active member of a partially surviving group re-activates the highest-position remaining variant and restores its search document, inside the same transaction.
 - **Continue appends, failure rolls back**: completion appends text parts after the original ones (search re-indexed over the merged parts); failed/interrupted continuations leave the original text and `complete` status untouched — error state lives on the generation row.
-- **Impersonate owns no message rows**: `kind='impersonate'` generations have nullable user/assistant references; the draft streams into the composer via events carrying no message id and is never persisted (dropped on restart by design).
+- **Impersonate owns no message rows**: `kind='impersonate'` generations have nullable user/assistant references; the draft is observed through Core snapshots/events carrying no message id; unclaimed results stay in Core memory across navigation and are never persisted (dropped on restart by design).
 - **Synthetic control instructions**: continue/impersonate instructions are appended after the assembled prompt and included in mandatory token accounting. They are separate from the authored chat sequence and never supply keyword-trigger text.
 - **Recovery is kind-aware**: startup and backup-restore recovery mark nonterminal generations interrupted without clobbering continue target text or expecting message rows for impersonate drafts.
 

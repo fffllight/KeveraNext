@@ -3782,6 +3782,13 @@ async fn phase11_3_terminal_persistence_failure_degrades_core_and_blocks_new_gen
     assert!(saw_started);
     assert!(!saw_completed);
     assert_eq!(errors.lock().unwrap().len(), 1);
+    let (snapshot, _) = core.observations.subscribe();
+    let crate::api::GenerationWatchUpdate::Snapshot { generations, .. } = snapshot else {
+        panic!()
+    };
+    assert_eq!(generations[0].status, "failed");
+    assert!(generations[0].error.is_some());
+    assert!(core.observations.take_completed().is_empty());
 
     // Core must now be degraded: next generation fails with Storage error
     let (s2, _r2) = mpsc::unbounded_channel();
@@ -5417,4 +5424,106 @@ async fn tool_definitions_and_tool_continuations_cannot_bypass_prompt_budget() {
             .status,
         MessageStatus::Failed
     );
+}
+
+#[tokio::test]
+async fn detached_generation_recovers_snapshot_and_finishes_without_observers() {
+    use crate::api::GenerationWatchUpdate;
+    let (_directory, core, conversation) = test_core();
+    let id = core
+        .start_generation(
+            conversation.clone(),
+            "background response".into(),
+            vec![],
+            Arc::new(observation::DiscardSink),
+        )
+        .unwrap();
+    let (_, mut observer) = core.observations.subscribe();
+    let delta = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let GenerationWatchUpdate::Event {
+                event: GenerationEvent::TextDelta { delta, .. },
+                ..
+            } = observer.recv().await.unwrap()
+            {
+                break delta;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    drop(observer);
+    assert!(core.reserve_conversation(&conversation).is_err());
+    let (snapshot, observer) = core.observations.subscribe();
+    let GenerationWatchUpdate::Snapshot { generations, .. } = snapshot else {
+        panic!()
+    };
+    assert_eq!(generations[0].generation_id, id);
+    assert!(generations[0].text.starts_with(&delta));
+    drop(observer);
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if core.generation_state.lock().unwrap().sessions.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let messages = core.storage.load_messages(&conversation).unwrap();
+    assert_eq!(messages[1].status, MessageStatus::Complete);
+    assert_eq!(
+        messages[1].parts,
+        vec![MessagePart::Text {
+            text: "Mock response: background response".into()
+        }]
+    );
+    let (terminal, _) = core.observations.subscribe();
+    let GenerationWatchUpdate::Snapshot { generations, .. } = terminal else {
+        panic!()
+    };
+    assert_eq!(generations[0].status, "completed");
+    assert!(core.reserve_conversation(&conversation).is_ok());
+    assert_eq!(core.observations.take_completed().len(), 1);
+    assert!(core.observations.take_completed().is_empty());
+}
+
+#[tokio::test]
+async fn detached_generation_only_stops_on_explicit_cancel() {
+    use crate::api::GenerationWatchUpdate;
+    let (_directory, core, conversation) = test_core();
+    let id = core
+        .start_generation(
+            conversation.clone(),
+            "background cancellation".into(),
+            vec![],
+            Arc::new(observation::DiscardSink),
+        )
+        .unwrap();
+    assert!(core.cancel_generation(&id).unwrap());
+    let (initial, mut observer) = core.observations.subscribe();
+    let already_cancelled = matches!(initial, GenerationWatchUpdate::Snapshot { generations, .. } if generations[0].status == "cancelled");
+    tokio::time::timeout(Duration::from_secs(3), async {
+        if already_cancelled {
+            return;
+        }
+        loop {
+            if let GenerationWatchUpdate::Event {
+                event: GenerationEvent::Cancelled { .. },
+                ..
+            } = observer.recv().await.unwrap()
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        core.storage.load_messages(&conversation).unwrap()[1].status,
+        MessageStatus::Cancelled
+    );
+    assert!(core.reserve_conversation(&conversation).is_ok());
+    assert!(core.observations.take_completed().is_empty());
 }

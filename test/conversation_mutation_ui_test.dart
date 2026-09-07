@@ -1,4 +1,7 @@
 import 'dart:async';
+
+import 'package:kevera_next/chat/chat_generation_monitor.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -777,96 +780,102 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Stream error clears platform presentation if generationId was active',
-    (tester) async {
-      FlutterSecureStorage.setMockInitialValues({});
-      final channelCalls = <MethodCall>[];
-      const channel = MethodChannel('kevera/platform/generation_presentation');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            channelCalls.add(call);
-            return null;
-          });
+  testWidgets('Terminal persistence failure reaches application presentation', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final channelCalls = <MethodCall>[];
+    const channel = MethodChannel('kevera/platform/generation_presentation');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          channelCalls.add(call);
+          return null;
+        });
 
-      GenerationPlatformBridge.instance.resetForTesting();
+    GenerationPlatformBridge.instance.resetForTesting();
 
-      final controller = StreamController<GenerationEvent>();
-      final core = FakeKeveraCore(
-        conversations: [
-          const ConversationView(
-            id: 'conv-1',
-            title: 'Chat 1',
-            isPinned: false,
-            isArchived: false,
-            createdAtMs: 0,
-            updatedAtMs: 0,
-            lastActivityAtMs: 0,
-            promptPresetId: 'preset-1',
-          ),
-        ],
-        messages: [
-          const MessageView(
-            id: 'asst-1',
-            conversationId: 'conv-1',
-            role: MessageRoleView.assistant,
-            status: MessageStatusView.generating,
-            parts: [],
-            createdAtMs: 1,
-          ),
-        ],
-        onSendMessage: (convId, text, paths) => controller.stream,
-      );
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ChatPage(
-            core: core,
-            credentialStore: ProviderCredentialStore(),
-          ),
+    final controller = StreamController<GenerationEvent>();
+    final core = FakeKeveraCore(
+      conversations: [
+        const ConversationView(
+          id: 'conv-1',
+          title: 'Chat 1',
+          isPinned: false,
+          isArchived: false,
+          createdAtMs: 0,
+          updatedAtMs: 0,
+          lastActivityAtMs: 0,
+          promptPresetId: 'preset-1',
         ),
-      );
-      await tester.pumpAndSettle();
-
-      // Enter text and send
-      await tester.enterText(find.byType(TextField), 'Hello');
-      await tester.tap(find.byIcon(Icons.arrow_upward));
-      await tester.pump();
-
-      // Emit Started
-      controller.add(
-        const GenerationEvent.started(
-          generationId: 'gen-error-1',
-          assistantMessageId: 'asst-1',
+      ],
+      messages: [
+        const MessageView(
+          id: 'asst-1',
+          conversationId: 'conv-1',
+          role: MessageRoleView.assistant,
+          status: MessageStatusView.generating,
+          parts: [],
+          createdAtMs: 1,
         ),
-      );
-      // Emit the error before the next frame flushes the Started event.
-      controller.addError(
-        const CoreError(
-          kind: CoreErrorKind.storage,
-          userMessage: 'Terminal persistence failed',
-          debugContext: 'storage degraded',
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
+      ],
+      onSendMessage: (convId, text, paths) => controller.stream,
+    );
 
-      // Should show error in UI
-      expect(find.text('Terminal persistence failed'), findsOneWidget);
+    final monitor = ChatGenerationMonitor(
+      core: core,
+      credentials: ProviderCredentialStore(),
+    );
+    await monitor.start();
+    addTearDown(monitor.dispose);
 
-      // Verify clearPresentation was invoked for gen-error-1
-      final clearCalls = channelCalls
-          .where((c) => c.method == 'clearPresentation')
-          .toList();
-      expect(clearCalls, isNotEmpty);
-      expect(clearCalls.last.arguments, {'generationId': 'gen-error-1'});
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatPage(core: core, credentialStore: ProviderCredentialStore()),
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      await controller.close();
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
-      GenerationPlatformBridge.instance.resetForTesting();
-    },
-  );
+    // Enter text and send
+    await tester.enterText(find.byType(TextField), 'Hello');
+    await tester.tap(find.byIcon(Icons.arrow_upward));
+    await tester.pump();
+
+    // Emit Started
+    controller.add(
+      const GenerationEvent.started(
+        generationId: 'gen-error-1',
+        assistantMessageId: 'asst-1',
+      ),
+    );
+    // Emit the error before the next frame flushes the Started event.
+    controller.addError(
+      const CoreError(
+        kind: CoreErrorKind.storage,
+        userMessage: 'Terminal persistence failed',
+        debugContext: 'storage degraded',
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // Should show error in UI
+    expect(find.text('Terminal persistence failed'), findsOneWidget);
+
+    final terminalCalls = channelCalls
+        .where(
+          (c) =>
+              c.method == 'updatePresentation' &&
+              (c.arguments as Map)['terminal'] == true,
+        )
+        .toList();
+    expect(terminalCalls, isNotEmpty);
+    expect((terminalCalls.last.arguments as Map)['phase'], 'failed');
+
+    await controller.close();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+    GenerationPlatformBridge.instance.resetForTesting();
+  });
 
   testWidgets(
     'Pre-start edit regeneration error restores editing context and attachments',
@@ -1029,16 +1038,80 @@ class FakeKeveraCore implements KeveraCore {
     return mutationImpact;
   }
 
+  final updates = StreamController<GenerationWatchUpdate>.broadcast();
+  int revision = 0;
+  int subscriptions = 0;
   @override
-  Stream<GenerationEvent> sendMessage({
+  Future<String> createGenerationSubscription() async =>
+      'watch-${subscriptions++}';
+  @override
+  Future<void> unwatchGenerations({required String subscriptionId}) async {}
+  @override
+  Stream<GenerationWatchUpdate> watchGenerations({
+    required String subscriptionId,
+  }) => updates.stream;
+  @override
+  Future<List<GenerationSnapshot>> takeCompletedGenerations() async => [];
+
+  Future<String> forwardGeneration(
+    String conversationId,
+    Stream<GenerationEvent> events,
+  ) {
+    final started = Completer<String>();
+    String? generationId;
+    String messageId = '';
+    events.listen(
+      (event) {
+        event.whenOrNull(
+          started: (id, message) {
+            generationId = id;
+            messageId = message;
+            if (!started.isCompleted) started.complete(id);
+          },
+        );
+        updates.add(
+          GenerationWatchUpdate.event(
+            revision: BigInt.from(++revision),
+            conversationId: conversationId,
+            event: event,
+          ),
+        );
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!started.isCompleted) {
+          started.completeError(error, stack);
+          return;
+        }
+        updates.add(
+          GenerationWatchUpdate.event(
+            revision: BigInt.from(++revision),
+            conversationId: conversationId,
+            event: GenerationEvent.failed(
+              generationId: generationId!,
+              assistantMessageId: messageId,
+              error: error as CoreError,
+            ),
+          ),
+        );
+      },
+      onDone: () {
+        if (!started.isCompleted) started.complete('mock-generation');
+      },
+    );
+    return started.future;
+  }
+
+  @override
+  Future<String> sendMessage({
     required String conversationId,
     required String text,
     required List<String> imagePaths,
   }) {
-    if (onSendMessage != null) {
-      return onSendMessage!(conversationId, text, imagePaths);
-    }
-    return const Stream.empty();
+    return forwardGeneration(
+      conversationId,
+      onSendMessage?.call(conversationId, text, imagePaths) ??
+          const Stream.empty(),
+    );
   }
 
   @override
@@ -1056,21 +1129,24 @@ class FakeKeveraCore implements KeveraCore {
   }
 
   @override
-  Stream<GenerationEvent> editUserMessageAndRegenerate({
+  Future<String> editUserMessageAndRegenerate({
     required String conversationId,
     required String userMessageId,
     required String text,
     required List<String> retainedAssetIds,
     required List<String> newImagePaths,
   }) {
-    return onEditUserMessageAndRegenerate?.call(
-          conversationId,
-          userMessageId,
-          text,
-          retainedAssetIds,
-          newImagePaths,
-        ) ??
-        const Stream.empty();
+    return forwardGeneration(
+      conversationId,
+      onEditUserMessageAndRegenerate?.call(
+            conversationId,
+            userMessageId,
+            text,
+            retainedAssetIds,
+            newImagePaths,
+          ) ??
+          const Stream.empty(),
+    );
   }
 
   @override

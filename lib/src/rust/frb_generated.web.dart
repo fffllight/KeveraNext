@@ -54,9 +54,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  RustStreamSink<GenerationEvent> dco_decode_StreamSink_generation_event_Sse(
-    dynamic raw,
-  );
+  RustStreamSink<GenerationWatchUpdate>
+  dco_decode_StreamSink_generation_watch_update_Sse(dynamic raw);
 
   @protected
   RustStreamSink<MomentWatchEvent> dco_decode_StreamSink_moment_watch_event_Sse(
@@ -101,6 +100,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double dco_decode_box_autoadd_f_64(dynamic raw);
+
+  @protected
+  GenerationEvent dco_decode_box_autoadd_generation_event(dynamic raw);
 
   @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
@@ -160,6 +162,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SupplierInput dco_decode_box_autoadd_supplier_input(dynamic raw);
+
+  @protected
+  ToolStateView dco_decode_box_autoadd_tool_state_view(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -224,6 +229,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GenerationEvent dco_decode_generation_event(dynamic raw);
 
   @protected
+  GenerationSnapshot dco_decode_generation_snapshot(dynamic raw);
+
+  @protected
+  GenerationWatchUpdate dco_decode_generation_watch_update(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -280,6 +291,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ExampleDialogueTurnView> dco_decode_list_example_dialogue_turn_view(
     dynamic raw,
   );
+
+  @protected
+  List<GenerationSnapshot> dco_decode_list_generation_snapshot(dynamic raw);
 
   @protected
   List<LogEntryView> dco_decode_list_log_entry_view(dynamic raw);
@@ -461,6 +475,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CharacterView? dco_decode_opt_box_autoadd_character_view(dynamic raw);
 
   @protected
+  CoreError? dco_decode_opt_box_autoadd_core_error(dynamic raw);
+
+  @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
@@ -489,6 +506,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SceneStateSnapshotView? dco_decode_opt_box_autoadd_scene_state_snapshot_view(
     dynamic raw,
   );
+
+  @protected
+  ToolStateView? dco_decode_opt_box_autoadd_tool_state_view(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -633,7 +653,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  RustStreamSink<GenerationEvent> sse_decode_StreamSink_generation_event_Sse(
+  RustStreamSink<GenerationWatchUpdate>
+  sse_decode_StreamSink_generation_watch_update_Sse(
     SseDeserializer deserializer,
   );
 
@@ -686,6 +707,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
+  GenerationEvent sse_decode_box_autoadd_generation_event(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
@@ -767,6 +793,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ToolStateView sse_decode_box_autoadd_tool_state_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
@@ -843,6 +874,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GenerationEvent sse_decode_generation_event(SseDeserializer deserializer);
 
   @protected
+  GenerationSnapshot sse_decode_generation_snapshot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GenerationWatchUpdate sse_decode_generation_watch_update(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
@@ -913,6 +954,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ExampleDialogueTurnView> sse_decode_list_example_dialogue_turn_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<GenerationSnapshot> sse_decode_list_generation_snapshot(
     SseDeserializer deserializer,
   );
 
@@ -1150,6 +1196,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  CoreError? sse_decode_opt_box_autoadd_core_error(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
@@ -1182,6 +1233,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SceneStateSnapshotView? sse_decode_opt_box_autoadd_scene_state_snapshot_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ToolStateView? sse_decode_opt_box_autoadd_tool_state_view(
     SseDeserializer deserializer,
   );
 
@@ -1368,8 +1424,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_StreamSink_generation_event_Sse(
-    RustStreamSink<GenerationEvent> self,
+  void sse_encode_StreamSink_generation_watch_update_Sse(
+    RustStreamSink<GenerationWatchUpdate> self,
     SseSerializer serializer,
   );
 
@@ -1441,6 +1497,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_generation_event(
+    GenerationEvent self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_i_64(
@@ -1541,6 +1603,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_supplier_input(
     SupplierInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_tool_state_view(
+    ToolStateView self,
     SseSerializer serializer,
   );
 
@@ -1647,6 +1715,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_generation_snapshot(
+    GenerationSnapshot self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_generation_watch_update(
+    GenerationWatchUpdate self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
@@ -1730,6 +1810,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_example_dialogue_turn_view(
     List<ExampleDialogueTurnView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_generation_snapshot(
+    List<GenerationSnapshot> self,
     SseSerializer serializer,
   );
 
@@ -2043,6 +2129,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_core_error(
+    CoreError? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
@@ -2084,6 +2176,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_scene_state_snapshot_view(
     SceneStateSnapshotView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_tool_state_view(
+    ToolStateView? self,
     SseSerializer serializer,
   );
 

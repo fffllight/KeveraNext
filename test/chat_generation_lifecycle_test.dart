@@ -1,0 +1,456 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/chat/chat_generation_monitor.dart';
+import 'package:kevera_next/chat/chat_page.dart';
+import 'package:kevera_next/chat/chat_timeline.dart';
+import 'package:kevera_next/platform/generation_platform_bridge.dart';
+import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/model_tasks.dart';
+import 'package:kevera_next/src/rust/api/providers.dart';
+
+import 'conversation_mutation_ui_test.dart' show FakeKeveraCore;
+
+const conversation = ConversationView(
+  id: 'c',
+  title: 'Chat',
+  isPinned: false,
+  isArchived: false,
+  createdAtMs: 0,
+  updatedAtMs: 0,
+  lastActivityAtMs: 0,
+  promptPresetId: 'p',
+);
+
+class LifecycleCore extends FakeKeveraCore {
+  LifecycleCore() : super(conversations: [conversation]);
+  final command = Completer<String>();
+  final cancelled = <String>[];
+  final closed = <String>[];
+  String? status;
+  String text = '';
+  String operation = 'send';
+  bool completionClaimed = false;
+  final configuredTasks = <ModelTask>[];
+  bool enableFollowUps = false;
+  final followUpGate = Completer<void>();
+  final executedTasks = <ModelTask>[];
+  final cancelledTasks = <String>[];
+
+  GenerationSnapshot get snapshot => GenerationSnapshot(
+    revision: BigInt.from(revision),
+    generationId: 'g',
+    conversationId: 'c',
+    assistantMessageId: operation == 'impersonate' ? '' : 'm',
+    operation: operation,
+    phase: 'generating',
+    status: status!,
+    text: text,
+    reasoning: '',
+  );
+
+  @override
+  Stream<GenerationWatchUpdate> watchGenerations({
+    required String subscriptionId,
+  }) => Stream.multi((controller) {
+    final sub = updates.stream.listen(
+      controller.add,
+      onError: controller.addError,
+    );
+    controller.add(
+      GenerationWatchUpdate.snapshot(
+        revision: BigInt.from(revision),
+        generations: status == null ? [] : [snapshot],
+      ),
+    );
+    controller.onCancel = sub.cancel;
+  });
+
+  @override
+  Future<void> unwatchGenerations({required String subscriptionId}) async {
+    closed.add(subscriptionId);
+  }
+
+  @override
+  Future<String> sendMessage({
+    required String conversationId,
+    required String text,
+    required List<String> imagePaths,
+  }) => command.future;
+
+  @override
+  Future<List<MessageView>> loadMessages({
+    required String conversationId,
+  }) async => status == null || operation == 'impersonate'
+      ? []
+      : [
+          MessageView(
+            id: 'm',
+            conversationId: 'c',
+            role: MessageRoleView.assistant,
+            status: status == 'completed'
+                ? MessageStatusView.complete
+                : MessageStatusView.generating,
+            parts: status == 'completed'
+                ? [MessagePartView(kind: MessagePartKindView.text, text: text)]
+                : [],
+            createdAtMs: 0,
+          ),
+        ];
+
+  void begin({String kind = 'send'}) {
+    operation = kind;
+    status = 'running';
+    revision++;
+    updates.add(
+      GenerationWatchUpdate.snapshot(
+        revision: BigInt.from(revision),
+        generations: [snapshot],
+      ),
+    );
+  }
+
+  void delta(String delta) {
+    text += delta;
+    updates.add(
+      GenerationWatchUpdate.event(
+        revision: BigInt.from(++revision),
+        conversationId: 'c',
+        event: GenerationEvent.textDelta(
+          generationId: 'g',
+          assistantMessageId: operation == 'impersonate' ? '' : 'm',
+          delta: delta,
+        ),
+      ),
+    );
+  }
+
+  void complete() {
+    status = 'completed';
+    updates.add(
+      GenerationWatchUpdate.event(
+        revision: BigInt.from(++revision),
+        conversationId: 'c',
+        event: GenerationEvent.completed(
+          generationId: 'g',
+          assistantMessageId: operation == 'impersonate' ? '' : 'm',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<bool> cancelGeneration({required String generationId}) async {
+    cancelled.add(generationId);
+    status = 'cancelled';
+    updates.add(
+      GenerationWatchUpdate.event(
+        revision: BigInt.from(++revision),
+        conversationId: 'c',
+        event: GenerationEvent.cancelled(
+          generationId: generationId,
+          assistantMessageId: 'm',
+        ),
+      ),
+    );
+    return true;
+  }
+
+  @override
+  Future<List<GenerationSnapshot>> takeCompletedGenerations() async {
+    if (status != 'completed' ||
+        operation == 'impersonate' ||
+        completionClaimed) {
+      return [];
+    }
+    completionClaimed = true;
+    return [snapshot];
+  }
+
+  @override
+  Future<ModelTaskSettings> getModelTaskSettings({
+    required ModelTask task,
+  }) async {
+    configuredTasks.add(task);
+    return ModelTaskSettings(
+      task: task,
+      prompt: '',
+      modelId: enableFollowUps ? 'model' : null,
+    );
+  }
+
+  @override
+  Future<List<ProviderProfileView>> listProviderProfiles() async => const [
+    ProviderProfileView(
+      id: 'model',
+      displayName: 'Model',
+      kind: ProviderKindView.openAiCompatible,
+      baseUrl: 'https://example.com',
+      model: 'model',
+      allowInsecureHttp: false,
+      isActive: false,
+      position: 0,
+      createdAtMs: 0,
+      updatedAtMs: 0,
+      useResponsesApi: false,
+    ),
+  ];
+
+  @override
+  Future<void> runModelTask({
+    required ModelTaskRequest request,
+    required String apiKey,
+    required List<RequestHeader> headers,
+  }) async {
+    executedTasks.add(request.task);
+    if (request.task == ModelTask.sceneState) await followUpGate.future;
+  }
+
+  @override
+  Future<void> cancelModelTask({required String requestId}) async {
+    cancelledTasks.add(requestId);
+  }
+
+  @override
+  Future<ChatSuggestions> loadChatSuggestions({
+    required String conversationId,
+  }) async => const ChatSuggestions(
+    anchorMessageId: 'm',
+    suggestions: ['next'],
+    status: 'ready',
+  );
+
+  @override
+  String? takeImpersonateDraft({
+    required String conversationId,
+    required String generationId,
+  }) {
+    if (generationId != 'g' || status != 'completed') return null;
+    final result = text;
+    text = '';
+    return result;
+  }
+}
+
+void main() {
+  final calls = <MethodCall>[];
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    GenerationPlatformBridge.instance.resetForTesting();
+    calls.clear();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('kevera/platform/generation_presentation'),
+          (call) async {
+            calls.add(call);
+            return true;
+          },
+        );
+  });
+
+  Future<void> showChat(WidgetTester tester, LifecycleCore core) =>
+      tester.pumpWidget(
+        MaterialApp(
+          home: ChatPage(
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+
+  testWidgets(
+    'navigation detaches UI while generation and notification continue, then reattaches',
+    (tester) async {
+      final core = LifecycleCore();
+      final monitor = ChatGenerationMonitor(
+        core: core,
+        credentials: ProviderCredentialStore(),
+      );
+      await monitor.start();
+      addTearDown(monitor.dispose);
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'hello');
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pump();
+      // Dispose before the start command returns.
+      await tester.pumpWidget(const MaterialApp(home: Text('Main menu')));
+      await tester.pump();
+      core.begin();
+      core.command.complete('g');
+      core.delta('first');
+      await tester.pump();
+      expect(core.cancelled, isEmpty);
+      expect(core.closed, isNotEmpty);
+      expect(calls.where((c) => c.method == 'clearPresentation'), isEmpty);
+      expect(calls.where((c) => c.method == 'updatePresentation'), isNotEmpty);
+      await tester.pumpWidget(const MaterialApp(home: Text('Settings')));
+      core.delta(' second');
+      await tester.pump();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).liveText,
+        'first second',
+      );
+      expect(find.byTooltip('Stop'), findsOneWidget);
+      core.delta(' third');
+      await tester.pump();
+      await tester.pump();
+      expect(
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).liveText,
+        'first second third',
+      );
+      await tester.tap(find.byTooltip('Stop'));
+      await tester.pumpAndSettle();
+      expect(core.cancelled, ['g']);
+    },
+  );
+
+  testWidgets(
+    'explicit stop before command returns targets accepted generation after page disposal',
+    (tester) async {
+      final core = LifecycleCore();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'hello');
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Stop'));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      core.begin();
+      core.command.complete('g');
+      await tester.pump();
+      await tester.pump();
+      expect(core.cancelled, ['g']);
+    },
+  );
+
+  testWidgets(
+    'completion off page runs follow-ups once and reentry loads durable response',
+    (tester) async {
+      final core = LifecycleCore();
+      final monitor = ChatGenerationMonitor(
+        core: core,
+        credentials: ProviderCredentialStore(),
+      );
+      await monitor.start();
+      addTearDown(monitor.dispose);
+      core.begin();
+      core.delta('saved answer');
+      core.complete();
+      await tester.pumpAndSettle();
+      expect(core.completionClaimed, isTrue);
+      expect(core.configuredTasks, [
+        ModelTask.sceneState,
+        ModelTask.suggestions,
+        ModelTask.title,
+      ]);
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      expect(find.text('saved answer'), findsOneWidget);
+      expect(find.byTooltip('Stop'), findsNothing);
+      expect(
+        core.configuredTasks.where((t) => t == ModelTask.sceneState),
+        hasLength(1),
+      );
+    },
+  );
+
+  testWidgets(
+    'completed impersonation is recovered once after finishing off page',
+    (tester) async {
+      final core = LifecycleCore();
+      core.begin(kind: 'impersonate');
+      core.delta('finished draft');
+      core.complete();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      expect(find.text('finished draft'), findsOneWidget);
+      expect(find.text('插入代写草稿'), findsNothing);
+      expect(core.text, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'in-flight automatic tasks survive disposal and finish the sequence once',
+    (tester) async {
+      final core = LifecycleCore()..enableFollowUps = true;
+      final monitor = ChatGenerationMonitor(
+        core: core,
+        credentials: ProviderCredentialStore(),
+      );
+      await monitor.start();
+      addTearDown(monitor.dispose);
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      core.begin();
+      core.delta('answer');
+      core.complete();
+      await tester.pumpAndSettle();
+      expect(core.executedTasks, [ModelTask.sceneState]);
+      await tester.pumpWidget(const MaterialApp(home: Text('Settings')));
+      await tester.pump();
+      expect(core.cancelledTasks, isEmpty);
+      core.followUpGate.complete();
+      await tester.pumpAndSettle();
+      expect(core.executedTasks, [
+        ModelTask.sceneState,
+        ModelTask.suggestions,
+        ModelTask.title,
+      ]);
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      expect(core.executedTasks, hasLength(3));
+    },
+  );
+
+  testWidgets('notification stop works with no ChatPage', (tester) async {
+    final core = LifecycleCore();
+    final monitor = ChatGenerationMonitor(
+      core: core,
+      credentials: ProviderCredentialStore(),
+    );
+    await monitor.start();
+    addTearDown(monitor.dispose);
+    core.begin();
+    await tester.pump();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    await messenger.handlePlatformMessage(
+      'kevera/platform/generation_presentation',
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('cancelGeneration', {'generationId': 'g'}),
+      ),
+      (_) {},
+    );
+    await tester.pump();
+    expect(core.cancelled, ['g']);
+  });
+
+  testWidgets(
+    'impersonation resumes its draft and never overwrites edited composer text',
+    (tester) async {
+      final core = LifecycleCore();
+      core.begin(kind: 'impersonate');
+      core.delta('draft');
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      expect(find.text('draft'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'my words');
+      core.delta(' complete');
+      core.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('my words'), findsOneWidget);
+      expect(find.text('插入代写草稿'), findsOneWidget);
+      await tester.tap(find.text('插入代写草稿'));
+      await tester.pumpAndSettle();
+      expect(find.text('my words\ndraft complete'), findsOneWidget);
+    },
+  );
+}

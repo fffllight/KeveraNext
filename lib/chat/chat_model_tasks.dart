@@ -7,7 +7,8 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/model_tasks.dart';
 
-/// UI owns request cancellation and display; Core owns prompts, results and persistence.
+/// The application monitor owns execution; pages may load display-only results.
+/// Core owns prompts, validation, results and persistence.
 class ChatModelTasks extends ChangeNotifier {
   ChatModelTasks(this.core, this.credentials);
   final KeveraCore core;

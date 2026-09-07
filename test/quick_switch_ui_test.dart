@@ -30,6 +30,15 @@ class FakeQuickSwitchCore implements KeveraCore {
   String? updatedPromptPresetId;
 
   @override
+  Future<String> createGenerationSubscription() async => 'test-watch';
+  @override
+  Future<void> unwatchGenerations({required String subscriptionId}) async {}
+  @override
+  Stream<GenerationWatchUpdate> watchGenerations({
+    required String subscriptionId,
+  }) => const Stream.empty();
+
+  @override
   Future<List<ConversationView>> listConversations() async => [conversation];
 
   @override

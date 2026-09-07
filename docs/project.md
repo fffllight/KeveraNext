@@ -390,6 +390,27 @@ Emulator/build success is not HyperOS 4 device acceptance. HyperOS-specific
 features remain outside this milestone until they are implemented and verified
 on the target device.
 
+### Generation lifecycle decoupling (2026-09-07)
+
+Chat generation now belongs to the Rust Core lifetime rather than `ChatPage`.
+Start commands return IDs; revisioned snapshot/event subscriptions restore live content
+on reentry and can be closed without stopping generation. The application-level chat
+monitor keeps Android presentation and automatic Scene State/suggestions/title execution
+independent of navigation. Only explicit page/notification Stop actions request cancellation;
+Core shutdown and existing interrupted recovery retain their process-lifetime semantics.
+Impersonation drafts survive page changes in Rust memory and are claimed without replacing
+user edits. This changes no SQLite schema, provider protocol or Android notification payload.
+
+Validation for this change: shared-worktree Rust tests passed (463 passed, 3 ignored),
+`cargo fmt --all -- --check` and clippy with `-D warnings` passed. A temporary copy of
+`c5500ca0f48c9739de9acfb0fc75bed7036d8092` with only this lifecycle change and freshly
+generated FRB bindings passed Flutter analyze and all 238 Flutter tests. The shared
+worktree's Flutter gate is separately blocked by concurrent logging API edits
+(`appendApplicationLog` return type and `listLogEntries` pagination); those edits were
+preserved. Dart formatting and `git diff --check` passed. No ADB device was connected,
+so these results do not claim HyperOS device/FGS acceptance.
+
+
 ### Validation record scope
 
 The records below are historical results from their stated phases or revisions,

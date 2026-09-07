@@ -818,4 +818,357 @@ as CoreError,
 
 }
 
+/// @nodoc
+mixin _$GenerationWatchUpdate {
+
+ BigInt get revision;
+/// Create a copy of GenerationWatchUpdate
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GenerationWatchUpdateCopyWith<GenerationWatchUpdate> get copyWith => _$GenerationWatchUpdateCopyWithImpl<GenerationWatchUpdate>(this as GenerationWatchUpdate, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as GenerationWatchUpdate;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is GenerationWatchUpdate&&(identical(other.revision, _this.revision) || other.revision == _this.revision));
+}
+
+
+@override
+int get hashCode {
+  final _this = this as GenerationWatchUpdate;
+  return Object.hash(runtimeType,_this.revision);
+}
+
+@override
+String toString() {
+  final _this = this as GenerationWatchUpdate;
+  return 'GenerationWatchUpdate(revision: ${_this.revision})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GenerationWatchUpdateCopyWith<$Res>  {
+  factory $GenerationWatchUpdateCopyWith(GenerationWatchUpdate value, $Res Function(GenerationWatchUpdate) _then) = _$GenerationWatchUpdateCopyWithImpl;
+@useResult
+$Res call({
+ BigInt revision
+});
+
+
+
+
+}
+/// @nodoc
+class _$GenerationWatchUpdateCopyWithImpl<$Res>
+    implements $GenerationWatchUpdateCopyWith<$Res> {
+  _$GenerationWatchUpdateCopyWithImpl(this._self, this._then);
+
+  final GenerationWatchUpdate _self;
+  final $Res Function(GenerationWatchUpdate) _then;
+
+/// Create a copy of GenerationWatchUpdate
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? revision = null,}) {
+  return _then(_self.copyWith(
+revision: null == revision ? _self.revision : revision // ignore: cast_nullable_to_non_nullable
+as BigInt,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [GenerationWatchUpdate].
+extension GenerationWatchUpdatePatterns on GenerationWatchUpdate {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( GenerationWatchUpdate_Snapshot value)?  snapshot,TResult Function( GenerationWatchUpdate_Event value)?  event,required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case GenerationWatchUpdate_Snapshot() when snapshot != null:
+return snapshot(_that);case GenerationWatchUpdate_Event() when event != null:
+return event(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( GenerationWatchUpdate_Snapshot value)  snapshot,required TResult Function( GenerationWatchUpdate_Event value)  event,}){
+final _that = this;
+switch (_that) {
+case GenerationWatchUpdate_Snapshot():
+return snapshot(_that);case GenerationWatchUpdate_Event():
+return event(_that);}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( GenerationWatchUpdate_Snapshot value)?  snapshot,TResult? Function( GenerationWatchUpdate_Event value)?  event,}){
+final _that = this;
+switch (_that) {
+case GenerationWatchUpdate_Snapshot() when snapshot != null:
+return snapshot(_that);case GenerationWatchUpdate_Event() when event != null:
+return event(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( BigInt revision,  List<GenerationSnapshot> generations)?  snapshot,TResult Function( BigInt revision,  String conversationId,  GenerationEvent event)?  event,required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case GenerationWatchUpdate_Snapshot() when snapshot != null:
+return snapshot(_that.revision,_that.generations);case GenerationWatchUpdate_Event() when event != null:
+return event(_that.revision,_that.conversationId,_that.event);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( BigInt revision,  List<GenerationSnapshot> generations)  snapshot,required TResult Function( BigInt revision,  String conversationId,  GenerationEvent event)  event,}) {final _that = this;
+switch (_that) {
+case GenerationWatchUpdate_Snapshot():
+return snapshot(_that.revision,_that.generations);case GenerationWatchUpdate_Event():
+return event(_that.revision,_that.conversationId,_that.event);}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( BigInt revision,  List<GenerationSnapshot> generations)?  snapshot,TResult? Function( BigInt revision,  String conversationId,  GenerationEvent event)?  event,}) {final _that = this;
+switch (_that) {
+case GenerationWatchUpdate_Snapshot() when snapshot != null:
+return snapshot(_that.revision,_that.generations);case GenerationWatchUpdate_Event() when event != null:
+return event(_that.revision,_that.conversationId,_that.event);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class GenerationWatchUpdate_Snapshot extends GenerationWatchUpdate {
+  const GenerationWatchUpdate_Snapshot({required this.revision, required  List<GenerationSnapshot> generations}): _generations = generations,super._();
+
+
+@override final  BigInt revision;
+ final  List<GenerationSnapshot> _generations;
+ List<GenerationSnapshot> get generations {
+  if (_generations is EqualUnmodifiableListView) return _generations;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_generations);
+}
+
+
+/// Create a copy of GenerationWatchUpdate
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GenerationWatchUpdate_SnapshotCopyWith<GenerationWatchUpdate_Snapshot> get copyWith => _$GenerationWatchUpdate_SnapshotCopyWithImpl<GenerationWatchUpdate_Snapshot>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GenerationWatchUpdate_Snapshot&&(identical(other.revision, revision) || other.revision == revision)&&const DeepCollectionEquality().equals(other.generations, _generations));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,revision,const DeepCollectionEquality().hash(_generations));
+}
+
+@override
+String toString() {
+    return 'GenerationWatchUpdate.snapshot(revision: $revision, generations: $generations)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GenerationWatchUpdate_SnapshotCopyWith<$Res> implements $GenerationWatchUpdateCopyWith<$Res> {
+  factory $GenerationWatchUpdate_SnapshotCopyWith(GenerationWatchUpdate_Snapshot value, $Res Function(GenerationWatchUpdate_Snapshot) _then) = _$GenerationWatchUpdate_SnapshotCopyWithImpl;
+@override @useResult
+$Res call({
+ BigInt revision, List<GenerationSnapshot> generations
+});
+
+
+
+
+}
+/// @nodoc
+class _$GenerationWatchUpdate_SnapshotCopyWithImpl<$Res>
+    implements $GenerationWatchUpdate_SnapshotCopyWith<$Res> {
+  _$GenerationWatchUpdate_SnapshotCopyWithImpl(this._self, this._then);
+
+  final GenerationWatchUpdate_Snapshot _self;
+  final $Res Function(GenerationWatchUpdate_Snapshot) _then;
+
+/// Create a copy of GenerationWatchUpdate
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? revision = null,Object? generations = null,}) {
+  return _then(GenerationWatchUpdate_Snapshot(
+revision: null == revision ? _self.revision : revision // ignore: cast_nullable_to_non_nullable
+as BigInt,generations: null == generations ? _self._generations : generations // ignore: cast_nullable_to_non_nullable
+as List<GenerationSnapshot>,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class GenerationWatchUpdate_Event extends GenerationWatchUpdate {
+  const GenerationWatchUpdate_Event({required this.revision, required this.conversationId, required this.event}): super._();
+
+
+@override final  BigInt revision;
+ final  String conversationId;
+ final  GenerationEvent event;
+
+/// Create a copy of GenerationWatchUpdate
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GenerationWatchUpdate_EventCopyWith<GenerationWatchUpdate_Event> get copyWith => _$GenerationWatchUpdate_EventCopyWithImpl<GenerationWatchUpdate_Event>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GenerationWatchUpdate_Event&&(identical(other.revision, revision) || other.revision == revision)&&(identical(other.conversationId, conversationId) || other.conversationId == conversationId)&&(identical(other.event, event) || other.event == event));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,revision,conversationId,event);
+}
+
+@override
+String toString() {
+    return 'GenerationWatchUpdate.event(revision: $revision, conversationId: $conversationId, event: $event)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GenerationWatchUpdate_EventCopyWith<$Res> implements $GenerationWatchUpdateCopyWith<$Res> {
+  factory $GenerationWatchUpdate_EventCopyWith(GenerationWatchUpdate_Event value, $Res Function(GenerationWatchUpdate_Event) _then) = _$GenerationWatchUpdate_EventCopyWithImpl;
+@override @useResult
+$Res call({
+ BigInt revision, String conversationId, GenerationEvent event
+});
+
+
+$GenerationEventCopyWith<$Res> get event;
+
+}
+/// @nodoc
+class _$GenerationWatchUpdate_EventCopyWithImpl<$Res>
+    implements $GenerationWatchUpdate_EventCopyWith<$Res> {
+  _$GenerationWatchUpdate_EventCopyWithImpl(this._self, this._then);
+
+  final GenerationWatchUpdate_Event _self;
+  final $Res Function(GenerationWatchUpdate_Event) _then;
+
+/// Create a copy of GenerationWatchUpdate
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? revision = null,Object? conversationId = null,Object? event = null,}) {
+  return _then(GenerationWatchUpdate_Event(
+revision: null == revision ? _self.revision : revision // ignore: cast_nullable_to_non_nullable
+as BigInt,conversationId: null == conversationId ? _self.conversationId : conversationId // ignore: cast_nullable_to_non_nullable
+as String,event: null == event ? _self.event : event // ignore: cast_nullable_to_non_nullable
+as GenerationEvent,
+  ));
+}
+
+/// Create a copy of GenerationWatchUpdate
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$GenerationEventCopyWith<$Res> get event {
+
+  return $GenerationEventCopyWith<$Res>(_self.event, (value) {
+    return _then(_self.copyWith(event: value));
+  });
+}
+}
+
 // dart format on
