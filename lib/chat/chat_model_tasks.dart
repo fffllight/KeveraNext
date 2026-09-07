@@ -3,6 +3,8 @@ import 'package:kevera_next/src/rust/error.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:kevera_next/l10n/app_localizations.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/model_tasks.dart';
@@ -48,7 +50,11 @@ class ChatModelTasks extends ChangeNotifier {
     }
   }
 
-  Future<void> run(String conversationId, String anchor) async {
+  Future<void> run(
+    String conversationId,
+    String anchor,
+    AppLocalizations l10n,
+  ) async {
     cancel();
     final epoch = _epoch;
     busy = true;
@@ -101,11 +107,12 @@ class ChatModelTasks extends ChangeNotifier {
         if (epoch != _epoch) return;
         _request = null;
         final name = switch (task) {
-          ModelTask.suggestions => '聊天建议',
-          ModelTask.title => '标题总结',
-          _ => 'Scene State',
+          ModelTask.suggestions => l10n.modelTaskSuggestionsLabel,
+          ModelTask.title => l10n.modelTaskTitleLabel,
+          _ => l10n.sceneState,
         };
-        error = '$name：${e is CoreError ? e.userMessage : '生成失败，请检查模型配置。'}';
+        error =
+            '$name: ${e is CoreError ? coreErrorMessage(l10n, e) : l10n.modelTaskFailed}';
       }
     }
     if (epoch != _epoch) return;

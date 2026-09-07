@@ -107,7 +107,9 @@ class MomentJobView {
   final PlatformInt64 createdAtMs;
   final PlatformInt64? finishedAtMs;
   final List<MomentJobStepView> steps;
-  final String progressLabel;
+  final int completedSteps;
+  final int totalSteps;
+  final int failedSteps;
 
   const MomentJobView({
     required this.id,
@@ -119,7 +121,9 @@ class MomentJobView {
     required this.createdAtMs,
     this.finishedAtMs,
     required this.steps,
-    required this.progressLabel,
+    required this.completedSteps,
+    required this.totalSteps,
+    required this.failedSteps,
   });
 
   @override
@@ -133,7 +137,9 @@ class MomentJobView {
       createdAtMs.hashCode ^
       finishedAtMs.hashCode ^
       steps.hashCode ^
-      progressLabel.hashCode;
+      completedSteps.hashCode ^
+      totalSteps.hashCode ^
+      failedSteps.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -149,7 +155,9 @@ class MomentJobView {
           createdAtMs == other.createdAtMs &&
           finishedAtMs == other.finishedAtMs &&
           steps == other.steps &&
-          progressLabel == other.progressLabel;
+          completedSteps == other.completedSteps &&
+          totalSteps == other.totalSteps &&
+          failedSteps == other.failedSteps;
 }
 
 class MomentPostView {

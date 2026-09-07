@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/rp/album/album_detail_page.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
 import 'package:kevera_next/rp/album/album_shelf_page.dart';
@@ -51,6 +52,9 @@ void main() {
     final repo = FakeAlbumRepository()..failLoad = true;
     await tester.pumpWidget(
       MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: const [Locale('en'), Locale('zh')],
         theme: KeveraTheme.light(),
         home: AlbumShelfPage(repository: repo),
       ),
@@ -71,6 +75,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: Scaffold(body: AlbumShelfPage(repository: repo)),
         ),
@@ -106,6 +113,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: Scaffold(body: AlbumShelfPage(repository: repo)),
         ),
@@ -138,6 +148,9 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: const [Locale('en'), Locale('zh')],
             theme: KeveraTheme.light(),
             home: Scaffold(body: AlbumShelfPage(repository: repo)),
           ),
@@ -166,6 +179,9 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: const [Locale('en'), Locale('zh')],
             theme: KeveraTheme.light(),
             home: Scaffold(body: AlbumShelfPage(repository: repo)),
           ),
@@ -183,7 +199,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(AlbumDetailPage), findsOneWidget);
-        expect(find.text('收藏夹'), findsOneWidget);
+        expect(find.text('我的收藏'), findsOneWidget);
       },
     );
   });

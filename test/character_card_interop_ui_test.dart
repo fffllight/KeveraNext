@@ -84,7 +84,7 @@ class FakeInteropCore implements KeveraCore {
     if (failImport) {
       throw const CoreError(
         kind: CoreErrorKind.invalidInput,
-        userMessage: 'Corrupt card payload.',
+        code: 'invalid_input',
         debugContext: 'test',
       );
     }
@@ -170,7 +170,7 @@ void main() {
 
       // Verify imported character rendered in list
       expect(find.text('Imported Hero'), findsOneWidget);
-      expect(find.text('Character "Imported Hero" imported.'), findsOneWidget);
+      expect(find.text('Character “Imported Hero” imported.'), findsOneWidget);
     });
 
     testWidgets('Export character card opens format dialog and exports', (
@@ -220,7 +220,7 @@ void main() {
       expect(bridge.lastSavedSuggestedName, 'Sera.png');
       expect(bridge.lastSavedMimeType, 'image/png');
       expect(File(core.lastExportDestPath!).existsSync(), isFalse);
-      expect(find.text('Card exported for "Sera".'), findsOneWidget);
+      expect(find.text('Card exported for “Sera”.'), findsOneWidget);
     });
 
     testWidgets('Export failure still removes the temporary card file', (
@@ -288,7 +288,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(bridge.deletedPaths, contains(sampleCardFile.path));
-      expect(find.text('Corrupt card payload.'), findsOneWidget);
+      expect(find.text('The provided information is invalid.'), findsOneWidget);
     });
 
     testWidgets('Import PNG without stored card image warns user', (
@@ -338,7 +338,7 @@ void main() {
       // the snackbar must mention the missing card image.
       expect(
         find.text(
-          'Character "Imported Hero" imported (card image could not be stored).',
+          'Character “Imported Hero” imported (card image could not be stored).',
         ),
         findsOneWidget,
       );

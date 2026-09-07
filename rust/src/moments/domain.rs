@@ -102,7 +102,9 @@ pub struct MomentJobView {
     pub created_at_ms: i64,
     pub finished_at_ms: Option<i64>,
     pub steps: Vec<MomentJobStepView>,
-    pub progress_label: String,
+    pub completed_steps: u32,
+    pub total_steps: u32,
+    pub failed_steps: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

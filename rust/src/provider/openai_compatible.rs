@@ -1111,7 +1111,7 @@ mod tests {
             vec![],
         );
         let err = build_request("gpt-4o", None, req).unwrap_err();
-        assert!(err.user_message.contains("GIF format is not supported"));
+        assert!(err.debug_context.contains("GIF format is not supported"));
     }
 
     #[test]

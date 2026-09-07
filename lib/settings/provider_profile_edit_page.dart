@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_widgets.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -48,13 +50,13 @@ Widget _field(
   ),
 );
 
-void _validateJson(String raw, String label) {
+void _validateJson(String raw, String label, AppLocalizations l10n) {
   try {
     if (jsonDecode(raw.trim().isEmpty ? '{}' : raw) is! Map<String, dynamic>) {
       throw const FormatException();
     }
   } on FormatException {
-    throw FormatException('$label需要有效的 JSON 对象。');
+    throw FormatException(l10n.invalidJsonObject(label));
   }
 }
 
@@ -124,7 +126,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = '无法读取安全凭据，请重试。';
+          _error = context.l10n.providerReadCredentialsFailed;
         });
       }
     } finally {
@@ -159,8 +161,10 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
     SupplierView? created, saved;
     Future<void> Function()? restoreKey, restoreHeaders;
     try {
-      if (_name.text.trim().isEmpty) throw const FormatException('请输入供应商名称。');
-      _validateJson(_body.text, '默认请求体');
+      if (_name.text.trim().isEmpty) {
+        throw FormatException(context.l10n.providerNameRequired);
+      }
+      _validateJson(_body.text, context.l10n.defaultRequestBody, context.l10n);
       ProviderProfileCredentialStore.parseHeaders(_headers.text);
       final previous = widget.supplier;
       final target = ProviderProfileCredentialStore.supplierTarget(input);
@@ -221,7 +225,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('配置已保存，但动态模型凭据刷新失败：${providerErrorMessage(error)}'),
+              content: Text(context.l10n.providerCredentialsRefreshFailed),
             ),
           );
         }
@@ -250,8 +254,8 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
           SnackBar(
             content: Text(
               rollbackError == null
-                  ? providerErrorMessage(e)
-                  : '${providerErrorMessage(e)} 凭据回滚失败，请重新检查配置。',
+                  ? providerErrorMessage(context.l10n, e)
+                  : context.l10n.credentialRollbackFailed,
             ),
           ),
         );
@@ -271,16 +275,16 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除供应商？'),
-        content: const Text('请先移除此供应商下的模型。删除后会清除其 API 密钥和请求头。'),
+        title: Text(context.l10n.deleteProviderQuestion),
+        content: Text(context.l10n.deleteProviderDescription),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.l10n.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: Text(context.l10n.delete),
           ),
         ],
       ),
@@ -294,8 +298,9 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(providerErrorMessage(e))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(providerErrorMessage(context.l10n, e))),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -307,11 +312,13 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
     canPop: !_saving,
     child: Scaffold(
       appBar: KeAppBar(
-        title: widget.supplier == null ? '添加供应商' : '供应商设置',
+        title: widget.supplier == null
+            ? context.l10n.addProvider
+            : context.l10n.providerSettings,
         actions: [
           TextButton(
             onPressed: _saving || _loading || _error != null ? null : _save,
-            child: Text(_saving ? '保存中…' : '保存'),
+            child: Text(_saving ? context.l10n.saving : context.l10n.save),
           ),
         ],
       ),
@@ -321,7 +328,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
           ? KeEmptyState(
               icon: Icons.lock_outline,
               title: _error!,
-              action: KeButton(label: '重试', onPressed: _load),
+              action: KeButton(label: context.l10n.retry, onPressed: _load),
             )
           : AbsorbPointer(
               absorbing: _saving,
@@ -330,17 +337,17 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                 children: [
                   if (widget.supplier == null)
                     ProviderSection(
-                      title: '快速开始',
-                      description: '选择常用协议后填写 API 密钥，也可连接兼容该协议的自定义服务。',
+                      title: context.l10n.quickStart,
+                      description: context.l10n.quickStartDescription,
                       children: [
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            for (final preset in const [
-                              ('OpenAI', 'openai_compatible'),
-                              ('Google Gemini', 'gemini'),
-                              ('Claude', 'claude'),
+                            for (final preset in [
+                              (context.l10n.openAi, 'openai_compatible'),
+                              (context.l10n.googleGemini, 'gemini'),
+                              (context.l10n.claude, 'claude'),
                             ])
                               ActionChip(
                                 label: Text(preset.$1),
@@ -354,43 +361,47 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                       ],
                     ),
                   ProviderSection(
-                    title: '连接',
-                    description: '填写 API 根地址，具体请求路径由所选模型协议决定。密钥仅保存在设备安全存储中。',
+                    title: context.l10n.connection,
+                    description: context.l10n.connectionDescription,
                     children: [
-                      _field(_name, '供应商名称'),
+                      _field(_name, context.l10n.providerName),
                       DropdownButtonFormField<String>(
                         isExpanded: true,
                         key: ValueKey(_kind),
                         initialValue: _kind,
-                        decoration: const InputDecoration(labelText: '协议类型'),
-                        items: const [
+                        decoration: InputDecoration(
+                          labelText: context.l10n.protocolType,
+                        ),
+                        items: [
                           DropdownMenuItem(
                             value: 'openai_compatible',
-                            child: Text('OpenAI 兼容'),
+                            child: Text(context.l10n.openAiCompatible),
                           ),
                           DropdownMenuItem(
                             value: 'gemini',
-                            child: Text('Google Gemini'),
+                            child: Text(context.l10n.googleGemini),
                           ),
                           DropdownMenuItem(
                             value: 'claude',
-                            child: Text('Claude'),
+                            child: Text(context.l10n.claude),
                           ),
                         ],
                         onChanged: (value) => setState(() => _kind = value!),
                       ),
                       _field(
                         _url,
-                        'API 根地址',
-                        hint: '留空使用官方地址',
+                        context.l10n.apiRootUrl,
+                        hint: context.l10n.officialUrlHint,
                         keyboardType: TextInputType.url,
                       ),
                       _field(
                         _key,
-                        'API 密钥',
+                        context.l10n.apiKey,
                         secret: !_showKey,
                         suffix: IconButton(
-                          tooltip: _showKey ? '隐藏密钥' : '显示密钥',
+                          tooltip: _showKey
+                              ? context.l10n.hideSecret
+                              : context.l10n.showSecret,
                           onPressed: () => setState(() => _showKey = !_showKey),
                           icon: Icon(
                             _showKey
@@ -402,24 +413,34 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                     ],
                   ),
                   ProviderSection(
-                    title: '高级配置',
+                    title: context.l10n.advancedConfiguration,
                     collapsible: true,
                     initiallyExpanded:
                         _http ||
                         _body.text.trim() != '{}' ||
                         _headers.text.trim() != '{}',
-                    description: '默认请求体、请求头与 HTTP 连接',
+                    description: context.l10n.advancedProviderDescription,
                     children: [
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('允许 HTTP 连接'),
-                        subtitle: const Text('仅在自定义服务需要明文 HTTP 时启用。'),
+                        title: Text(context.l10n.allowHttpConnection),
+                        subtitle: Text(
+                          context.l10n.allowHttpConnectionSubtitle,
+                        ),
                         value: _http,
                         onChanged: (value) => setState(() => _http = value),
                       ),
-                      _field(_body, '默认请求体（JSON）', multiline: true),
-                      _field(_headers, '请求头（JSON）', multiline: true),
-                      const Text('模型级配置覆盖供应商默认值。请求头值必须为字符串，保存在安全存储中。'),
+                      _field(
+                        _body,
+                        context.l10n.defaultRequestBody,
+                        multiline: true,
+                      ),
+                      _field(
+                        _headers,
+                        context.l10n.requestHeaders,
+                        multiline: true,
+                      ),
+                      Text(context.l10n.modelOverridesProviderHint),
                     ],
                   ),
                   if (widget.supplier != null)
@@ -431,7 +452,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                         ),
                         onPressed: _delete,
                         icon: const Icon(Icons.delete_outline),
-                        label: const Text('删除供应商'),
+                        label: Text(context.l10n.deleteProvider),
                       ),
                     ),
                 ],
@@ -515,7 +536,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = '无法读取模型请求头，请重试。';
+          _error = context.l10n.modelHeadersReadFailed;
         });
       }
     } finally {
@@ -540,14 +561,16 @@ class _ModelEditPageState extends State<ModelEditPage> {
     if (value.trim().isEmpty) return null;
     final result = BigInt.tryParse(value.trim());
     if (result == null || result.isNegative) {
-      throw const FormatException('Token 限制必须填写整数。');
+      throw FormatException(context.l10n.tokenLimitInteger);
     }
     return result;
   }
 
   ModelInput _input() {
-    if (_id.text.trim().isEmpty) throw const FormatException('请输入模型 ID。');
-    _validateJson(_body.text, '模型请求体');
+    if (_id.text.trim().isEmpty) {
+      throw FormatException(context.l10n.modelIdRequired);
+    }
+    _validateJson(_body.text, context.l10n.modelRequestBody, context.l10n);
     return ModelInput(
       displayName: _name.text.trim().isEmpty
           ? _id.text.trim()
@@ -582,7 +605,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
       } catch (error) {
         if (mounted) {
           setState(() {
-            _result = providerErrorMessage(error);
+            _result = providerErrorMessage(context.l10n, error);
           });
         }
       }
@@ -615,14 +638,14 @@ class _ModelEditPageState extends State<ModelEditPage> {
       if (mounted) {
         setState(() {
           _result = result.ok
-              ? '连接成功 · ${result.latencyMs} ms'
-              : result.message;
+              ? context.l10n.connectionSuccessfulWithLatency(result.latencyMs)
+              : coreErrorCodeMessage(context.l10n, result.code);
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _result = providerErrorMessage(e);
+          _result = providerErrorMessage(context.l10n, e);
         });
       }
     } finally {
@@ -681,7 +704,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('配置已保存，但动态模型凭据刷新失败：${providerErrorMessage(error)}'),
+              content: Text(context.l10n.providerCredentialsRefreshFailed),
             ),
           );
         }
@@ -707,8 +730,8 @@ class _ModelEditPageState extends State<ModelEditPage> {
           SnackBar(
             content: Text(
               rollbackError == null
-                  ? providerErrorMessage(e)
-                  : '${providerErrorMessage(e)} 凭据回滚失败，请重新检查配置。',
+                  ? providerErrorMessage(context.l10n, e)
+                  : context.l10n.credentialRollbackFailed,
             ),
           ),
         );
@@ -731,10 +754,13 @@ class _ModelEditPageState extends State<ModelEditPage> {
             ? 'yes'
             : 'no',
         decoration: InputDecoration(labelText: title),
-        items: const [
-          DropdownMenuItem(value: 'auto', child: Text('Unspecified')),
-          DropdownMenuItem(value: 'yes', child: Text('Enabled')),
-          DropdownMenuItem(value: 'no', child: Text('Disabled')),
+        items: [
+          DropdownMenuItem(
+            value: 'auto',
+            child: Text(context.l10n.unspecified),
+          ),
+          DropdownMenuItem(value: 'yes', child: Text(context.l10n.enabled)),
+          DropdownMenuItem(value: 'no', child: Text(context.l10n.disabled)),
         ],
         onChanged: (value) => setState(() {
           update(value == 'auto' ? null : value == 'yes');
@@ -746,16 +772,19 @@ class _ModelEditPageState extends State<ModelEditPage> {
     child: Scaffold(
       appBar: KeAppBar(
         title: widget.copy
-            ? '复制模型'
+            ? context.l10n.copyModelTitle
             : widget.model == null
-            ? '添加模型'
-            : '模型设置',
+            ? context.l10n.addModel
+            : context.l10n.modelSettingsTitle,
         actions: [
           if (_testId != null)
-            TextButton(onPressed: _cancelTest, child: const Text('取消测试')),
+            TextButton(
+              onPressed: _cancelTest,
+              child: Text(context.l10n.cancelTest),
+            ),
           TextButton(
             onPressed: _busy || _loading || _error != null ? null : _save,
-            child: const Text('保存'),
+            child: Text(context.l10n.save),
           ),
         ],
       ),
@@ -765,7 +794,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
           ? KeEmptyState(
               icon: Icons.error_outline,
               title: _error!,
-              action: KeButton(label: '重试', onPressed: _load),
+              action: KeButton(label: context.l10n.retry, onPressed: _load),
             )
           : AbsorbPointer(
               absorbing: _busy,
@@ -773,21 +802,27 @@ class _ModelEditPageState extends State<ModelEditPage> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                 children: [
                   ProviderSection(
-                    title: '模型',
-                    description: '显示名称留空时使用模型 ID。不同参数组合可通过复制模型分别保存。',
+                    title: context.l10n.model,
+                    description: context.l10n.modelDescription,
                     children: [
-                      _field(_id, '模型 ID', hint: '供应商提供的模型标识'),
-                      _field(_name, '显示名称'),
+                      _field(
+                        _id,
+                        context.l10n.modelId,
+                        hint: context.l10n.modelIdHint,
+                      ),
+                      _field(_name, context.l10n.displayName),
                       DropdownButtonFormField<String>(
                         isExpanded: true,
                         initialValue: _protocol,
-                        decoration: const InputDecoration(labelText: 'API 协议'),
+                        decoration: InputDecoration(
+                          labelText: context.l10n.apiProtocol,
+                        ),
                         items: [
                           for (final protocol in _protocols)
                             DropdownMenuItem(
                               value: protocol,
                               child: Text(
-                                providerProtocolLabel(protocol),
+                                providerProtocolLabel(context.l10n, protocol),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -798,18 +833,20 @@ class _ModelEditPageState extends State<ModelEditPage> {
                       ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('收藏模型'),
+                        title: Text(context.l10n.favoriteModel),
                         value: _favorite,
                         onChanged: (value) => setState(() => _favorite = value),
                       ),
                     ],
                   ),
                   ProviderSection(
-                    title: '连接测试',
-                    description: '使用当前填写的配置发送简短测试请求，无需先保存。',
+                    title: context.l10n.connectionTest,
+                    description: context.l10n.connectionTestDescription,
                     children: [
                       KeButton(
-                        label: _busy ? '处理中…' : '测试连接',
+                        label: _busy
+                            ? context.l10n.processing
+                            : context.l10n.testConnection,
                         onPressed: _test,
                       ),
                       if (_result != null)
@@ -820,22 +857,36 @@ class _ModelEditPageState extends State<ModelEditPage> {
                     ],
                   ),
                   ProviderSection(
-                    title: '模型能力',
+                    title: context.l10n.modelCapabilities,
                     collapsible: true,
                     initiallyExpanded:
                         _vision != null ||
                         _tools != null ||
                         _reasoning != null ||
                         _effort != null,
-                    description: '图像输入、工具调用与推理',
+                    description: context.l10n.modelCapabilitiesDescription,
                     children: [
-                      _capability('图像输入', _vision, (v) => _vision = v),
-                      _capability('工具调用', _tools, (v) => _tools = v),
-                      _capability('推理能力', _reasoning, (v) => _reasoning = v),
+                      _capability(
+                        context.l10n.capabilityVision,
+                        _vision,
+                        (v) => _vision = v,
+                      ),
+                      _capability(
+                        context.l10n.capabilityTools,
+                        _tools,
+                        (v) => _tools = v,
+                      ),
+                      _capability(
+                        context.l10n.capabilityReasoning,
+                        _reasoning,
+                        (v) => _reasoning = v,
+                      ),
                       DropdownButtonFormField<String>(
                         isExpanded: true,
                         initialValue: _effort ?? 'default',
-                        decoration: const InputDecoration(labelText: '推理强度'),
+                        decoration: InputDecoration(
+                          labelText: context.l10n.reasoningEffort,
+                        ),
                         items: [
                           for (final effort in [
                             'default',
@@ -851,7 +902,9 @@ class _ModelEditPageState extends State<ModelEditPage> {
                             DropdownMenuItem(
                               value: effort,
                               child: Text(
-                                effort == 'default' ? '跟随模型默认值' : effort,
+                                effort == 'default'
+                                    ? context.l10n.useModelDefault
+                                    : effort,
                               ),
                             ),
                         ],
@@ -859,43 +912,51 @@ class _ModelEditPageState extends State<ModelEditPage> {
                           () => _effort = value == 'default' ? null : value,
                         ),
                       ),
-                      const Padding(
-                        padding: EdgeInsets.only(top: 12),
-                        child: Text('按供应商实际支持情况设置；能力覆盖不会让模型获得原本不支持的能力。'),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Text(context.l10n.capabilityHint),
                       ),
                     ],
                   ),
                   ProviderSection(
-                    title: '上下文预算',
+                    title: context.l10n.contextBudget,
                     collapsible: true,
                     initiallyExpanded:
                         _window.text.isNotEmpty || _reserve.text.isNotEmpty,
-                    description: '上下文窗口与回复预留 Token',
+                    description: context.l10n.contextBudgetDescription,
                     children: [
                       _field(
                         _window,
-                        '上下文窗口 Token',
+                        context.l10n.contextWindowTokens,
                         keyboardType: TextInputType.number,
                       ),
                       _field(
                         _reserve,
-                        '回复预留 Token',
+                        context.l10n.responseReserveTokens,
                         keyboardType: TextInputType.number,
                       ),
-                      const Text('两项同时填写或同时留空。回复预留必须小于上下文窗口。'),
+                      Text(context.l10n.contextBudgetHint),
                     ],
                   ),
                   ProviderSection(
-                    title: '请求覆盖',
+                    title: context.l10n.requestOverrides,
                     collapsible: true,
                     initiallyExpanded:
                         _body.text.trim() != '{}' ||
                         _headers.text.trim() != '{}',
-                    description: '覆盖此模型的请求参数与请求头',
+                    description: context.l10n.requestOverridesDescription,
                     children: [
-                      _field(_body, '模型请求体（JSON）', multiline: true),
-                      _field(_headers, '模型请求头（JSON）', multiline: true),
-                      const Text('请求体与供应商默认值合并，同名参数以模型为准。请求头保存在设备安全存储中。'),
+                      _field(
+                        _body,
+                        context.l10n.modelRequestBody,
+                        multiline: true,
+                      ),
+                      _field(
+                        _headers,
+                        context.l10n.modelRequestHeaders,
+                        multiline: true,
+                      ),
+                      Text(context.l10n.requestMergeHint),
                     ],
                   ),
                 ],

@@ -427,8 +427,7 @@ void main() {
         onEditUserMessage: (convId, msgId, text) async {
           throw const CoreError(
             kind: CoreErrorKind.conversationBusy,
-            userMessage:
-                'A generation is already running. Please stop it first.',
+            code: 'conversation_busy',
             debugContext: 'busy',
           );
         },
@@ -465,7 +464,7 @@ void main() {
 
       // Core failed -> error snackbar must be shown
       expect(
-        find.text('A generation is already running. Please stop it first.'),
+        find.text('A generation is already running. Stop it first.'),
         findsOneWidget,
       );
 
@@ -674,7 +673,7 @@ void main() {
       ],
       inspectMutationImpactError: const CoreError(
         kind: CoreErrorKind.storage,
-        userMessage: 'Database error reading tool runs',
+        code: 'storage_operation_failed',
         debugContext: 'db error',
       ),
       onDeleteMessageAndSubsequent: (convId, msgId) async {
@@ -701,7 +700,7 @@ void main() {
     // Deletion dialog must NOT be shown
     expect(find.text('Delete from here?'), findsNothing);
     // Error snackbar must be shown
-    expect(find.text('Database error reading tool runs'), findsOneWidget);
+    expect(find.text('Could not access local app data.'), findsOneWidget);
     expect(deleteCalled, isFalse);
   });
 
@@ -740,7 +739,7 @@ void main() {
         ],
         inspectMutationImpactError: const CoreError(
           kind: CoreErrorKind.storage,
-          userMessage: 'Failed to inspect tools',
+          code: 'storage_operation_failed',
           debugContext: 'storage',
         ),
         onEditUserMessage: (convId, msgId, text) async {
@@ -774,7 +773,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Error shown, still in editing mode, edit was not performed
-      expect(find.text('Failed to inspect tools'), findsOneWidget);
+      expect(find.text('Could not access local app data.'), findsOneWidget);
       expect(find.text('Editing message'), findsOneWidget);
       expect(editCalled, isFalse);
     },
@@ -851,7 +850,7 @@ void main() {
     controller.addError(
       const CoreError(
         kind: CoreErrorKind.storage,
-        userMessage: 'Terminal persistence failed',
+        code: 'storage_operation_failed',
         debugContext: 'storage degraded',
       ),
     );
@@ -859,7 +858,7 @@ void main() {
     await tester.pump();
 
     // Should show error in UI
-    expect(find.text('Terminal persistence failed'), findsOneWidget);
+    expect(find.text('Could not access local app data.'), findsOneWidget);
 
     final terminalCalls = channelCalls
         .where(
@@ -948,14 +947,14 @@ void main() {
       controller.addError(
         const CoreError(
           kind: CoreErrorKind.storage,
-          userMessage: 'Generation did not start',
+          code: 'storage_operation_failed',
           debugContext: 'pre-start failure',
         ),
       );
       await tester.pump();
       await tester.pump();
 
-      expect(find.text('Generation did not start'), findsOneWidget);
+      expect(find.text('Could not access local app data.'), findsOneWidget);
       expect(find.text('Editing message'), findsOneWidget);
       expect(find.text('Modified draft'), findsOneWidget);
 

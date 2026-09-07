@@ -129,7 +129,7 @@ void main() {
         // Page should still be present with draft preserved and error message visible
         expect(find.byType(RpEntityEditorPage), findsOneWidget);
         expect(find.text('Aria the Great'), findsOneWidget);
-        expect(find.text('Database write failed'), findsOneWidget);
+        expect(find.text('Could not save changes.'), findsOneWidget);
       },
     );
 

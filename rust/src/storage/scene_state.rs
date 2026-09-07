@@ -720,7 +720,7 @@ mod tests {
             )
             .unwrap_err();
 
-        assert!(error.user_message.contains("changed"));
+        assert!(error.debug_context.contains("changed"));
         assert_eq!(
             storage
                 .get_active_scene_state(&conversation.id)
@@ -751,7 +751,7 @@ mod tests {
                 Some(latest_snapshot.revision),
             )
             .unwrap_err();
-        assert!(revision_error.user_message.contains("changed"));
+        assert!(revision_error.debug_context.contains("changed"));
         assert_eq!(
             storage
                 .get_active_scene_state(&conversation.id)

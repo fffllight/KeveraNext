@@ -447,8 +447,8 @@ void main() {
       core.complete();
       await tester.pumpAndSettle();
       expect(find.text('my words'), findsOneWidget);
-      expect(find.text('插入代写草稿'), findsOneWidget);
-      await tester.tap(find.text('插入代写草稿'));
+      expect(find.text('Insert drafted message'), findsOneWidget);
+      await tester.tap(find.text('Insert drafted message'));
       await tester.pumpAndSettle();
       expect(find.text('my words\ndraft complete'), findsOneWidget);
     },

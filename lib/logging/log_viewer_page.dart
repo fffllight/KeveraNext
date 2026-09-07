@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -94,7 +95,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
   bool _loadingMore = false;
   String? _nextCursor;
   List<String> _warnings = const [];
-  String? _error;
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -109,7 +110,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
       _loadingMore = false;
       _nextCursor = null;
       _warnings = const [];
-      _error = null;
+      _loadFailed = false;
     });
     try {
       final page = await widget.dataSource.listEntries(_category);
@@ -120,11 +121,11 @@ class _LogViewerPageState extends State<LogViewerPage> {
         _warnings = page.warnings;
         _loading = false;
       });
-    } on Object catch (error) {
+    } on Object {
       if (!mounted || epoch != _loadEpoch) return;
       setState(() {
         _entries = const [];
-        _error = '$error';
+        _loadFailed = true;
         _loading = false;
       });
     }
@@ -146,9 +147,9 @@ class _LogViewerPageState extends State<LogViewerPage> {
         _nextCursor = page.nextCursor;
         _warnings = {..._warnings, ...page.warnings}.toList();
       });
-    } on Object catch (error) {
+    } on Object {
       if (mounted && epoch == _loadEpoch) {
-        _showMessage('Could not load older logs: $error');
+        _showMessage(context.l10n.loadOlderLogsFailed);
       }
     } finally {
       if (mounted && epoch == _loadEpoch) setState(() => _loadingMore = false);
@@ -171,6 +172,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
   }
 
   Future<void> _export() async {
+    final l10n = context.l10n;
     PreparedExportView? prepared;
     try {
       prepared = await widget.dataSource.prepareExport(_category);
@@ -180,17 +182,17 @@ class _LogViewerPageState extends State<LogViewerPage> {
         mimeType: prepared.mimeType,
       );
       if (saved && mounted) {
-        _showMessage('Log exported');
+        _showMessage(l10n.logExported);
       }
-    } on Object catch (error) {
-      if (mounted) _showMessage('Could not export log: $error');
+    } on Object {
+      if (mounted) _showMessage(l10n.exportLogFailed);
     } finally {
       if (prepared != null) {
         try {
           await widget.dataSource.cleanupPreparedFile(prepared.localPath);
-        } on Object catch (error) {
+        } on Object {
           if (mounted) {
-            _showMessage('Could not remove temporary export: $error');
+            _showMessage(l10n.cleanupTemporaryExportFailed);
           }
         }
       }
@@ -198,17 +200,16 @@ class _LogViewerPageState extends State<LogViewerPage> {
   }
 
   Future<void> _clear() async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Clear ${_category.label} logs?'),
-        content: const Text(
-          'This permanently deletes the displayed log history.',
-        ),
+        title: Text(l10n.clearCategoryLogs(_category.localizedLabel(l10n))),
+        content: Text(l10n.clearLogsPermanentlyDescription),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -216,7 +217,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
               foregroundColor: Theme.of(context).colorScheme.onError,
             ),
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Clear'),
+            child: Text(l10n.clear),
           ),
         ],
       ),
@@ -225,8 +226,8 @@ class _LogViewerPageState extends State<LogViewerPage> {
     try {
       await widget.dataSource.clear(_category);
       await _load();
-    } on Object catch (error) {
-      if (mounted) _showMessage('Could not clear logs: $error');
+    } on Object {
+      if (mounted) _showMessage(l10n.clearLogsFailed);
     }
   }
 
@@ -241,21 +242,21 @@ class _LogViewerPageState extends State<LogViewerPage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
-        title: 'Logs',
+        title: context.l10n.logs,
         actions: [
           KeIconButton(
             icon: Icons.refresh,
-            tooltip: 'Refresh',
+            tooltip: context.l10n.refresh,
             onPressed: _loading ? null : _load,
           ),
           KeIconButton(
             icon: Icons.ios_share_outlined,
-            tooltip: 'Export current log',
+            tooltip: context.l10n.exportCurrentLog,
             onPressed: _export,
           ),
           KeIconButton(
             icon: Icons.settings_outlined,
-            tooltip: 'Log settings',
+            tooltip: context.l10n.logSettings,
             onPressed: _showSettings,
           ),
         ],
@@ -274,20 +275,20 @@ class _LogViewerPageState extends State<LogViewerPage> {
                 tokens.spacing.sm,
               ),
               child: KeSegmentedControl<LogCategoryView>(
-                segments: const [
+                segments: [
                   KeSegment(
                     value: LogCategoryView.request,
-                    label: 'Requests',
+                    label: context.l10n.requests,
                     icon: Icons.language_outlined,
                   ),
                   KeSegment(
                     value: LogCategoryView.context,
-                    label: 'Context',
+                    label: context.l10n.context,
                     icon: Icons.subject_outlined,
                   ),
                   KeSegment(
                     value: LogCategoryView.application,
-                    label: 'App',
+                    label: context.l10n.app,
                     icon: Icons.terminal_outlined,
                   ),
                 ],
@@ -295,18 +296,19 @@ class _LogViewerPageState extends State<LogViewerPage> {
                 onChanged: _selectCategory,
               ),
             ),
-            ValueListenableBuilder<String?>(
+            ValueListenableBuilder<bool>(
               valueListenable: ApplicationLogCapture.warning,
               builder: (context, warning, _) {
-                final messages = [..._warnings, ?warning];
-                if (messages.isEmpty) return const SizedBox.shrink();
+                if (_warnings.isEmpty && !warning) {
+                  return const SizedBox.shrink();
+                }
                 return ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 100),
                   child: SingleChildScrollView(
                     child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: Text(
-                        messages.join('\n'),
+                        context.l10n.someLogsUnavailable,
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
                         ),
@@ -323,7 +325,9 @@ class _LogViewerPageState extends State<LogViewerPage> {
       floatingActionButton: _entries.isEmpty
           ? null
           : KeIconButton(
-              tooltip: 'Clear ${_category.label} logs',
+              tooltip: context.l10n.clearCategoryLogs(
+                _category.localizedLabel(context.l10n),
+              ),
               onPressed: _clear,
               icon: Icons.delete_outline,
               color: tokens.colors.danger,
@@ -336,13 +340,12 @@ class _LogViewerPageState extends State<LogViewerPage> {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_error != null) {
+    if (_loadFailed) {
       return KeEmptyState(
         icon: Icons.error_outline,
-        title: 'Could not load logs',
-        message: _error,
+        title: context.l10n.loadLogsFailed,
         action: KeButton(
-          label: 'Try Again',
+          label: context.l10n.tryAgain,
           role: KeButtonRole.secondary,
           onPressed: _load,
         ),
@@ -351,10 +354,12 @@ class _LogViewerPageState extends State<LogViewerPage> {
     if (_entries.isEmpty) {
       return KeEmptyState(
         icon: _category.icon,
-        title: 'No ${_category.label.toLowerCase()} logs',
+        title: context.l10n.noCategoryLogs(
+          _category.localizedLabel(context.l10n),
+        ),
         message: _category == LogCategoryView.context
-            ? 'Context logging is off by default because it stores private prompt text.'
-            : 'New entries will appear here when this log is enabled.',
+            ? context.l10n.contextLoggingPrivateDescription
+            : context.l10n.newLogEntriesDescription,
       );
     }
     final tokens = context.keTokens;
@@ -370,7 +375,9 @@ class _LogViewerPageState extends State<LogViewerPage> {
         if (index == _entries.length) {
           return TextButton(
             onPressed: _loadingMore ? null : _loadMore,
-            child: Text(_loadingMore ? 'Loading…' : 'Load older logs'),
+            child: Text(
+              _loadingMore ? context.l10n.loading : context.l10n.loadOlderLogs,
+            ),
           );
         }
         final entry = _entries[index];
@@ -469,14 +476,16 @@ class _LogDetailPage extends StatelessWidget {
 
   final LogEntryView entry;
 
-  String get _copyText {
+  String _copyText(AppLocalizations l10n) {
     final buffer = StringBuffer()
       ..writeln(
-        'Time: ${_formatTimestamp(entry.timestampMs.toInt(), seconds: true)}',
+        l10n.logDetailTime(
+          _formatTimestamp(entry.timestampMs.toInt(), seconds: true),
+        ),
       )
-      ..writeln('Level: ${entry.level}')
-      ..writeln('Title: ${entry.title}')
-      ..writeln('Summary: ${entry.summary}');
+      ..writeln(l10n.logDetailLevel(entry.level))
+      ..writeln(l10n.logDetailTitle(entry.title))
+      ..writeln(l10n.logDetailSummary(entry.summary));
     if (entry.details case final details? when details.isNotEmpty) {
       buffer
         ..writeln()
@@ -486,10 +495,11 @@ class _LogDetailPage extends StatelessWidget {
   }
 
   Future<void> _copy(BuildContext context) async {
-    await Clipboard.setData(ClipboardData(text: _copyText));
+    final l10n = context.l10n;
+    await Clipboard.setData(ClipboardData(text: _copyText(l10n)));
     if (context.mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Log details copied')));
+          .showSnackBar(SnackBar(content: Text(l10n.logDetailsCopied)));
     }
   }
 
@@ -503,7 +513,7 @@ class _LogDetailPage extends StatelessWidget {
         actions: [
           KeIconButton(
             icon: Icons.copy_all_outlined,
-            tooltip: 'Copy all visible details',
+            tooltip: context.l10n.copyAllVisibleDetails,
             onPressed: () => _copy(context),
           ),
         ],
@@ -518,7 +528,7 @@ class _LogDetailPage extends StatelessWidget {
           MediaQuery.viewPaddingOf(context).bottom + tokens.spacing.lg,
         ),
         child: SelectableText(
-          _copyText,
+          _copyText(context.l10n),
           style: tokens.typography.code.copyWith(
             color: tokens.colors.textPrimary,
             height: 1.45,
@@ -541,7 +551,7 @@ class LoggingSettingsPage extends StatefulWidget {
 class _LoggingSettingsPageState extends State<LoggingSettingsPage> {
   LoggingSettingsView? _settings;
   bool _saving = false;
-  String? _error;
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -553,8 +563,8 @@ class _LoggingSettingsPageState extends State<LoggingSettingsPage> {
     try {
       final settings = await widget.dataSource.getSettings();
       if (mounted) setState(() => _settings = settings);
-    } on Object catch (error) {
-      if (mounted) setState(() => _error = '$error');
+    } on Object {
+      if (mounted) setState(() => _loadFailed = true);
     }
   }
 
@@ -567,11 +577,11 @@ class _LoggingSettingsPageState extends State<LoggingSettingsPage> {
     });
     try {
       await widget.dataSource.setSettings(next);
-    } on Object catch (error) {
+    } on Object {
       if (!mounted) return;
       setState(() => _settings = previous);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save log settings: $error')),
+        SnackBar(content: Text(context.l10n.saveLogSettingsFailed)),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -601,23 +611,22 @@ class _LoggingSettingsPageState extends State<LoggingSettingsPage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
-        title: 'Log Settings',
-        subtitle: _saving ? 'Saving…' : null,
+        title: context.l10n.logSettings,
+        subtitle: _saving ? context.l10n.saving : null,
       ),
       body: Padding(
         padding: EdgeInsets.only(
           top: MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight,
         ),
-        child: _error != null
+        child: _loadFailed
             ? KeEmptyState(
                 icon: Icons.error_outline,
-                title: 'Could not load settings',
-                message: _error,
+                title: context.l10n.loadSettingsFailed,
                 action: KeButton(
-                  label: 'Try Again',
+                  label: context.l10n.tryAgain,
                   role: KeButtonRole.secondary,
                   onPressed: () {
-                    setState(() => _error = null);
+                    setState(() => _loadFailed = false);
                     _load();
                   },
                 ),
@@ -633,49 +642,51 @@ class _LoggingSettingsPageState extends State<LoggingSettingsPage> {
                 ),
                 children: [
                   KeListGroup(
-                    header: 'Capture',
+                    header: context.l10n.capture,
                     children: [
                       _switchRow(
-                        'Application Logs',
-                        'Flutter, Rust and Android errors with diagnostic details',
+                        context.l10n.applicationLogs,
+                        context.l10n.applicationLogsDescription,
                         _settings!.applicationEnabled,
                         (value) => _update(_copy(applicationEnabled: value)),
                       ),
                       _switchRow(
-                        'Request Logs',
-                        'Request start, outcome, duration, usage and error details',
+                        context.l10n.requestLogs,
+                        context.l10n.requestLogsDescription,
                         _settings!.requestEnabled,
                         (value) => _update(_copy(requestEnabled: value)),
                       ),
                       _switchRow(
-                        'Context Logs',
-                        'Stores canonical prompt text. May contain private conversations.',
+                        context.l10n.contextLogs,
+                        context.l10n.contextLogsDescription,
                         _settings!.contextEnabled,
                         (value) => _update(_copy(contextEnabled: value)),
                       ),
                     ],
                   ),
                   KeListGroup(
-                    header: 'Storage',
-                    footer: '0 means no automatic limit. Limits delete older log files. Full details are kept until deletion. Logs are excluded from Kevera backups.',
+                    header: context.l10n.storage,
+                    footer: context.l10n.logStorageDescription,
                     children: [
                       _optionRow(
-                        title: 'Retention',
-                        subtitle: 'Delete logs older than this',
+                        title: context.l10n.retention,
+                        subtitle: context.l10n.retentionDescription,
                         value: _settings!.retentionDays,
                         options: const [0, 3, 7, 14, 30],
-                        label: (value) =>
-                            value == 0 ? 'Forever' : '$value days',
+                        label: (value) => value == 0
+                            ? context.l10n.forever
+                            : context.l10n.dayCount(value),
                         onChanged: (value) =>
                             _update(_copy(retentionDays: value)),
                       ),
                       _optionRow(
-                        title: 'Storage Limit',
-                        subtitle: 'Delete oldest logs first',
+                        title: context.l10n.storageLimit,
+                        subtitle: context.l10n.storageLimitDescription,
                         value: _settings!.maxTotalSizeMb,
                         options: const [0, 25, 50, 100, 200, 500],
-                        label: (value) =>
-                            value == 0 ? 'Unlimited' : '$value MB',
+                        label: (value) => value == 0
+                            ? context.l10n.unlimited
+                            : context.l10n.megabytes(value),
                         onChanged: (value) =>
                             _update(_copy(maxTotalSizeMb: value)),
                       ),
@@ -736,10 +747,10 @@ class _LoggingSettingsPageState extends State<LoggingSettingsPage> {
 }
 
 extension on LogCategoryView {
-  String get label => switch (this) {
-    LogCategoryView.application => 'Application',
-    LogCategoryView.request => 'Request',
-    LogCategoryView.context => 'Context',
+  String localizedLabel(AppLocalizations l10n) => switch (this) {
+    LogCategoryView.application => l10n.application,
+    LogCategoryView.request => l10n.request,
+    LogCategoryView.context => l10n.context,
   };
 
   IconData get icon => switch (this) {

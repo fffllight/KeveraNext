@@ -8144,6 +8144,8 @@ impl SseDecode for crate::api::core::ConversationSummaryView {
         let mut var_promptPresetId = <String>::sse_decode(deserializer);
         let mut var_promptPresetName = <String>::sse_decode(deserializer);
         let mut var_lastMessagePreview = <Option<String>>::sse_decode(deserializer);
+        let mut var_lastMessagePreviewCode = <Option<String>>::sse_decode(deserializer);
+        let mut var_lastMessagePreviewImageCount = <Option<u32>>::sse_decode(deserializer);
         return crate::api::core::ConversationSummaryView {
             id: var_id,
             title: var_title,
@@ -8159,6 +8161,8 @@ impl SseDecode for crate::api::core::ConversationSummaryView {
             prompt_preset_id: var_promptPresetId,
             prompt_preset_name: var_promptPresetName,
             last_message_preview: var_lastMessagePreview,
+            last_message_preview_code: var_lastMessagePreviewCode,
+            last_message_preview_image_count: var_lastMessagePreviewImageCount,
         };
     }
 }
@@ -8195,11 +8199,11 @@ impl SseDecode for crate::error::CoreError {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_kind = <crate::error::CoreErrorKind>::sse_decode(deserializer);
-        let mut var_userMessage = <String>::sse_decode(deserializer);
+        let mut var_code = <String>::sse_decode(deserializer);
         let mut var_debugContext = <String>::sse_decode(deserializer);
         return crate::error::CoreError {
             kind: var_kind,
-            user_message: var_userMessage,
+            code: var_code,
             debug_context: var_debugContext,
         };
     }
@@ -8291,6 +8295,7 @@ impl SseDecode for crate::api::core::DisplaySettings {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_themeMode = <String>::sse_decode(deserializer);
+        let mut var_locale = <String>::sse_decode(deserializer);
         let mut var_markdownUser = <bool>::sse_decode(deserializer);
         let mut var_markdownReasoning = <bool>::sse_decode(deserializer);
         let mut var_markdownAssistant = <bool>::sse_decode(deserializer);
@@ -8299,6 +8304,7 @@ impl SseDecode for crate::api::core::DisplaySettings {
         let mut var_codeBlockWrap = <bool>::sse_decode(deserializer);
         return crate::api::core::DisplaySettings {
             theme_mode: var_themeMode,
+            locale: var_locale,
             markdown_user: var_markdownUser,
             markdown_reasoning: var_markdownReasoning,
             markdown_assistant: var_markdownAssistant,
@@ -9498,7 +9504,9 @@ impl SseDecode for crate::moments::domain::MomentJobView {
         let mut var_finishedAtMs = <Option<i64>>::sse_decode(deserializer);
         let mut var_steps =
             <Vec<crate::moments::domain::MomentJobStepView>>::sse_decode(deserializer);
-        let mut var_progressLabel = <String>::sse_decode(deserializer);
+        let mut var_completedSteps = <u32>::sse_decode(deserializer);
+        let mut var_totalSteps = <u32>::sse_decode(deserializer);
+        let mut var_failedSteps = <u32>::sse_decode(deserializer);
         return crate::moments::domain::MomentJobView {
             id: var_id,
             kind: var_kind,
@@ -9509,7 +9517,9 @@ impl SseDecode for crate::moments::domain::MomentJobView {
             created_at_ms: var_createdAtMs,
             finished_at_ms: var_finishedAtMs,
             steps: var_steps,
-            progress_label: var_progressLabel,
+            completed_steps: var_completedSteps,
+            total_steps: var_totalSteps,
+            failed_steps: var_failedSteps,
         };
     }
 }
@@ -9876,14 +9886,22 @@ impl SseDecode for crate::api::core::PromptInspectionEntryView {
         let mut var_role = <crate::api::core::PromptMessageRoleView>::sse_decode(deserializer);
         let mut var_source = <String>::sse_decode(deserializer);
         let mut var_sourceName = <Option<String>>::sse_decode(deserializer);
+        let mut var_sceneSnapshotId = <Option<String>>::sse_decode(deserializer);
+        let mut var_sceneAnchorMessageId = <Option<String>>::sse_decode(deserializer);
         let mut var_content = <String>::sse_decode(deserializer);
         let mut var_estimatedTokens = <u64>::sse_decode(deserializer);
+        let mut var_droppedMessageCount = <Option<u32>>::sse_decode(deserializer);
+        let mut var_droppedEstimatedTokens = <Option<u64>>::sse_decode(deserializer);
         return crate::api::core::PromptInspectionEntryView {
             role: var_role,
             source: var_source,
             source_name: var_sourceName,
+            scene_snapshot_id: var_sceneSnapshotId,
+            scene_anchor_message_id: var_sceneAnchorMessageId,
             content: var_content,
             estimated_tokens: var_estimatedTokens,
+            dropped_message_count: var_droppedMessageCount,
+            dropped_estimated_tokens: var_droppedEstimatedTokens,
         };
     }
 }
@@ -10138,11 +10156,11 @@ impl SseDecode for crate::api::core::ProviderTestResult {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_ok = <bool>::sse_decode(deserializer);
         let mut var_latencyMs = <i64>::sse_decode(deserializer);
-        let mut var_message = <String>::sse_decode(deserializer);
+        let mut var_code = <String>::sse_decode(deserializer);
         return crate::api::core::ProviderTestResult {
             ok: var_ok,
             latency_ms: var_latencyMs,
-            message: var_message,
+            code: var_code,
         };
     }
 }
@@ -11423,6 +11441,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::ConversationSummaryView
             self.prompt_preset_id.into_into_dart().into_dart(),
             self.prompt_preset_name.into_into_dart().into_dart(),
             self.last_message_preview.into_into_dart().into_dart(),
+            self.last_message_preview_code.into_into_dart().into_dart(),
+            self.last_message_preview_image_count
+                .into_into_dart()
+                .into_dart(),
         ]
         .into_dart()
     }
@@ -11472,7 +11494,7 @@ impl flutter_rust_bridge::IntoDart for crate::error::CoreError {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.kind.into_into_dart().into_dart(),
-            self.user_message.into_into_dart().into_dart(),
+            self.code.into_into_dart().into_dart(),
             self.debug_context.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -11592,6 +11614,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::DisplaySettings {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.theme_mode.into_into_dart().into_dart(),
+            self.locale.into_into_dart().into_dart(),
             self.markdown_user.into_into_dart().into_dart(),
             self.markdown_reasoning.into_into_dart().into_dart(),
             self.markdown_assistant.into_into_dart().into_dart(),
@@ -12482,7 +12505,9 @@ impl flutter_rust_bridge::IntoDart for crate::moments::domain::MomentJobView {
             self.created_at_ms.into_into_dart().into_dart(),
             self.finished_at_ms.into_into_dart().into_dart(),
             self.steps.into_into_dart().into_dart(),
-            self.progress_label.into_into_dart().into_dart(),
+            self.completed_steps.into_into_dart().into_dart(),
+            self.total_steps.into_into_dart().into_dart(),
+            self.failed_steps.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -12692,8 +12717,12 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::PromptInspectionEntryVi
             self.role.into_into_dart().into_dart(),
             self.source.into_into_dart().into_dart(),
             self.source_name.into_into_dart().into_dart(),
+            self.scene_snapshot_id.into_into_dart().into_dart(),
+            self.scene_anchor_message_id.into_into_dart().into_dart(),
             self.content.into_into_dart().into_dart(),
             self.estimated_tokens.into_into_dart().into_dart(),
+            self.dropped_message_count.into_into_dart().into_dart(),
+            self.dropped_estimated_tokens.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -13029,7 +13058,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::ProviderTestResult {
         [
             self.ok.into_into_dart().into_dart(),
             self.latency_ms.into_into_dart().into_dart(),
-            self.message.into_into_dart().into_dart(),
+            self.code.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -13538,6 +13567,8 @@ impl SseEncode for crate::api::core::ConversationSummaryView {
         <String>::sse_encode(self.prompt_preset_id, serializer);
         <String>::sse_encode(self.prompt_preset_name, serializer);
         <Option<String>>::sse_encode(self.last_message_preview, serializer);
+        <Option<String>>::sse_encode(self.last_message_preview_code, serializer);
+        <Option<u32>>::sse_encode(self.last_message_preview_image_count, serializer);
     }
 }
 
@@ -13561,7 +13592,7 @@ impl SseEncode for crate::error::CoreError {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::error::CoreErrorKind>::sse_encode(self.kind, serializer);
-        <String>::sse_encode(self.user_message, serializer);
+        <String>::sse_encode(self.code, serializer);
         <String>::sse_encode(self.debug_context, serializer);
     }
 }
@@ -13632,6 +13663,7 @@ impl SseEncode for crate::api::core::DisplaySettings {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.theme_mode, serializer);
+        <String>::sse_encode(self.locale, serializer);
         <bool>::sse_encode(self.markdown_user, serializer);
         <bool>::sse_encode(self.markdown_reasoning, serializer);
         <bool>::sse_encode(self.markdown_assistant, serializer);
@@ -14582,7 +14614,9 @@ impl SseEncode for crate::moments::domain::MomentJobView {
         <i64>::sse_encode(self.created_at_ms, serializer);
         <Option<i64>>::sse_encode(self.finished_at_ms, serializer);
         <Vec<crate::moments::domain::MomentJobStepView>>::sse_encode(self.steps, serializer);
-        <String>::sse_encode(self.progress_label, serializer);
+        <u32>::sse_encode(self.completed_steps, serializer);
+        <u32>::sse_encode(self.total_steps, serializer);
+        <u32>::sse_encode(self.failed_steps, serializer);
     }
 }
 
@@ -14854,8 +14888,12 @@ impl SseEncode for crate::api::core::PromptInspectionEntryView {
         <crate::api::core::PromptMessageRoleView>::sse_encode(self.role, serializer);
         <String>::sse_encode(self.source, serializer);
         <Option<String>>::sse_encode(self.source_name, serializer);
+        <Option<String>>::sse_encode(self.scene_snapshot_id, serializer);
+        <Option<String>>::sse_encode(self.scene_anchor_message_id, serializer);
         <String>::sse_encode(self.content, serializer);
         <u64>::sse_encode(self.estimated_tokens, serializer);
+        <Option<u32>>::sse_encode(self.dropped_message_count, serializer);
+        <Option<u64>>::sse_encode(self.dropped_estimated_tokens, serializer);
     }
 }
 
@@ -15053,7 +15091,7 @@ impl SseEncode for crate::api::core::ProviderTestResult {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.ok, serializer);
         <i64>::sse_encode(self.latency_ms, serializer);
-        <String>::sse_encode(self.message, serializer);
+        <String>::sse_encode(self.code, serializer);
     }
 }
 

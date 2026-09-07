@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/moments/moment_compose_dialog.dart';
 import 'package:kevera_next/moments/moment_jobs_page.dart';
 import 'package:kevera_next/moments/moment_repository.dart';
@@ -10,6 +12,7 @@ import 'package:kevera_next/moments/moment_settings_page.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/src/rust/moments/domain.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
@@ -98,8 +101,15 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       if (mounted && epoch == _feedEpoch) {
         setState(() => _loading = false);
         if (!silent) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('加载动态失败: $e')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                e is CoreError
+                    ? coreErrorMessage(context.l10n, e)
+                    : context.l10n.loadMomentsFailed,
+              ),
+            ),
+          );
         }
       }
     }
@@ -165,8 +175,15 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       await _loadFeed(silent: true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('发表评论失败: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is CoreError
+                  ? coreErrorMessage(context.l10n, e)
+                  : context.l10n.publishCommentFailed,
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _submittingComment = false);
@@ -178,16 +195,22 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
     final now = DateTime.now();
     final diff = now.difference(date);
 
-    if (diff.inMinutes < 1) return '刚刚';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}分钟前';
-    if (diff.inHours < 24) return '${diff.inHours}小时前';
-    if (diff.inDays < 7) return '${diff.inDays}天前';
-    return '${date.month}月${date.day}日';
+    if (diff.inMinutes < 1) return context.l10n.justNow;
+    if (diff.inMinutes < 60) return context.l10n.minutesAgo(diff.inMinutes);
+    if (diff.inHours < 24) return context.l10n.hoursAgo(diff.inHours);
+    if (diff.inDays < 7) return context.l10n.daysAgo(diff.inDays);
+    return context.l10n.monthDay(date.month, date.day);
   }
 
   String _authorName(MomentAuthorView author) {
-    return author.when(character: (id, name, _) => name, user: (name) => name);
+    return author.when(
+      character: (id, name, _) => _displayName(name),
+      user: (name) => name,
+    );
   }
+
+  String _displayName(String name) =>
+      name.isEmpty ? context.l10n.deletedCharacter : name;
 
   Future<AssetView?> _loadAsset(String assetId) {
     return _assetLoads.putIfAbsent(
@@ -222,7 +245,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('邀请角色互动'),
+          title: Text(context.l10n.inviteCharacterInteraction),
           content: SingleChildScrollView(
             child: Wrap(
               spacing: 8,
@@ -248,10 +271,10 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('取消'),
+              child: Text(context.l10n.cancel),
             ),
             KeButton(
-              label: '邀请 (${selectedIds.length})',
+              label: context.l10n.inviteCount(selectedIds.length),
               role: KeButtonRole.primary,
               onPressed: selectedIds.isEmpty
                   ? null
@@ -265,9 +288,15 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                         _checkActiveJobs();
                       } catch (e) {
                         if (mounted) {
-                          ScaffoldMessenger.of(
-                            context,
-                          ).showSnackBar(SnackBar(content: Text('邀请互动失败: $e')));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                e is CoreError
+                                    ? coreErrorMessage(context.l10n, e)
+                                    : context.l10n.inviteInteractionFailed,
+                              ),
+                            ),
+                          );
                         }
                       }
                     },
@@ -285,14 +314,14 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
-        title: '朋友圈',
+        title: context.l10n.momentsTitle,
         actions: [
           Stack(
             alignment: Alignment.center,
             children: [
               KeIconButton(
                 icon: Icons.list_alt_outlined,
-                tooltip: '任务队列',
+                tooltip: context.l10n.momentJobQueue,
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
@@ -330,7 +359,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
           ),
           KeIconButton(
             icon: Icons.add_circle_outline,
-            tooltip: '发表动态',
+            tooltip: context.l10n.publishMoment,
             onPressed: () async {
               final ok = await MomentComposeDialog.show(
                 context,
@@ -345,7 +374,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
           ),
           KeIconButton(
             icon: Icons.settings_outlined,
-            tooltip: '朋友圈设置',
+            tooltip: context.l10n.momentSettings,
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
@@ -372,10 +401,10 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                   ),
                   child: KeEmptyState(
                     icon: Icons.bubble_chart_outlined,
-                    title: '还没有任何朋友圈动态',
-                    message: '角色动态与共同故事会显示在这里。',
+                    title: context.l10n.noMoments,
+                    message: context.l10n.noMomentsHint,
                     action: KeButton(
-                      label: '发第一条动态',
+                      label: context.l10n.publishFirstMoment,
                       role: KeButtonRole.primary,
                       onPressed: () async {
                         final ok = await MomentComposeDialog.show(
@@ -450,7 +479,9 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                       Row(
                         children: [
                           Text(
-                            '回复 $_replyToAuthorName:',
+                            context.l10n.replyToAuthor(
+                              _displayName(_replyToAuthorName!),
+                            ),
                             style: tokens.typography.caption.copyWith(
                               color: tokens.colors.accent,
                             ),
@@ -474,8 +505,8 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                             focusNode: _commentFocusNode,
                             decoration: InputDecoration(
                               hintText: _replyToAuthorName != null
-                                  ? '回复内容...'
-                                  : '评论动态...',
+                                  ? context.l10n.replyContentHint
+                                  : context.l10n.commentMomentHint,
                               border: const OutlineInputBorder(),
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 12,
@@ -587,9 +618,15 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                       _checkActiveJobs();
                     } catch (e) {
                       if (mounted) {
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text('发起搭话失败: $e')));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              e is CoreError
+                                  ? coreErrorMessage(context.l10n, e)
+                                  : context.l10n.startBanterFailed,
+                            ),
+                          ),
+                        );
                       }
                     }
                   } else if (val == 'outreach' && characterId != null) {
@@ -601,25 +638,37 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                       _checkActiveJobs();
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('已触发主动私聊，前往聊天列表查看')),
+                          SnackBar(content: Text(context.l10n.outreachStarted)),
                         );
                       }
                     } catch (e) {
                       if (mounted) {
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text('私聊搭话失败: $e')));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              e is CoreError
+                                  ? coreErrorMessage(context.l10n, e)
+                                  : context.l10n.startOutreachFailed,
+                            ),
+                          ),
+                        );
                       }
                     }
                   }
                 },
                 itemBuilder: (ctx) => [
-                  const PopupMenuItem(value: 'invite', child: Text('邀请角色互动')),
-                  const PopupMenuItem(value: 'banter', child: Text('角色互相搭话')),
+                  PopupMenuItem(
+                    value: 'invite',
+                    child: Text(context.l10n.inviteCharacterInteraction),
+                  ),
+                  PopupMenuItem(
+                    value: 'banter',
+                    child: Text(context.l10n.characterBanter),
+                  ),
                   if (isCharacter && characterId != null)
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'outreach',
-                      child: Text('发起私聊 (Outreach)'),
+                      child: Text(context.l10n.startOutreach),
                     ),
                 ],
               ),
@@ -668,7 +717,9 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        post.likes.isEmpty ? '赞' : '${post.likes.length}',
+                        post.likes.isEmpty
+                            ? context.l10n.like
+                            : '${post.likes.length}',
                         style: tokens.typography.subheadline.copyWith(
                           color: post.userLiked
                               ? Colors.redAccent
@@ -698,7 +749,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                       const SizedBox(width: 4),
                       Text(
                         post.comments.isEmpty
-                            ? '评论'
+                            ? context.l10n.comment
                             : '${post.comments.length}',
                         style: tokens.typography.subheadline.copyWith(
                           color: tokens.colors.textSecondary,
@@ -778,7 +829,9 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                                       leading: const Icon(
                                         Icons.refresh_outlined,
                                       ),
-                                      title: const Text('重新生成该评论'),
+                                      title: Text(
+                                        context.l10n.regenerateComment,
+                                      ),
                                       onTap: () async {
                                         Navigator.of(ctx).pop();
                                         try {
@@ -789,12 +842,22 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                                           _checkActiveJobs();
                                         } catch (e) {
                                           if (mounted) {
-                                            ScaffoldMessenger.of(context)
-                                                .showSnackBar(
-                                                  SnackBar(
-                                                    content: Text('重新生成失败: $e'),
-                                                  ),
-                                                );
+                                            ScaffoldMessenger.of(
+                                              context,
+                                            ).showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  e is CoreError
+                                                      ? coreErrorMessage(
+                                                          context.l10n,
+                                                          e,
+                                                        )
+                                                      : context
+                                                            .l10n
+                                                            .regenerateCommentFailed,
+                                                ),
+                                              ),
+                                            );
                                           }
                                         }
                                       },
@@ -823,13 +886,13 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
                             ),
                             if (comment.replyToAuthorName != null) ...[
                               TextSpan(
-                                text: ' 回复 ',
+                                text: context.l10n.replyConnector,
                                 style: TextStyle(
                                   color: tokens.colors.textSecondary,
                                 ),
                               ),
                               TextSpan(
-                                text: comment.replyToAuthorName!,
+                                text: _displayName(comment.replyToAuthorName!),
                                 style: TextStyle(
                                   color: tokens.colors.accent,
                                   fontWeight: FontWeight.bold,
@@ -944,13 +1007,21 @@ class _MomentImageViewerState extends State<_MomentImageViewer> {
         mimeType: asset.mimeType,
       );
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(saved ? '已保存到相册' : '保存失败')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              saved
+                  ? context.l10n.savedToGallery
+                  : context.l10n.saveToGalleryFailed,
+            ),
+          ),
+        );
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('保存失败: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.saveToGalleryFailed)),
+        );
       }
     }
   }
@@ -965,7 +1036,7 @@ class _MomentImageViewerState extends State<_MomentImageViewer> {
         title: Text('${_index + 1}/${widget.assets.length}'),
         actions: [
           IconButton(
-            tooltip: '保存到相册',
+            tooltip: context.l10n.saveToGallery,
             onPressed: _saveCurrent,
             icon: const Icon(Icons.download_outlined),
           ),

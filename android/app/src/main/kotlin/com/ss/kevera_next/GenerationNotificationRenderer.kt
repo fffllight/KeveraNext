@@ -11,7 +11,6 @@ import androidx.core.app.NotificationCompat
 
 object GenerationNotificationRenderer {
     const val CHANNEL_ID = "kevera_generation"
-    const val CHANNEL_NAME = "Generation"
 
     data class NotificationSpec(
         val channelId: String,
@@ -41,10 +40,10 @@ object GenerationNotificationRenderer {
 
         val channel = NotificationChannel(
             CHANNEL_ID,
-            CHANNEL_NAME,
+            context.getString(R.string.generation_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Active LLM generation background execution status"
+            description = context.getString(R.string.generation_channel_description)
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
@@ -52,7 +51,16 @@ object GenerationNotificationRenderer {
 
     fun buildNotification(context: Context, payload: GenerationPresentationPayload): Notification {
         createNotificationChannel(context)
-        val spec = createSpec(payload)
+        val localizedPayload = payload.copy(
+            title = payload.title.ifBlank { context.getString(R.string.app_name) },
+            subtitle = payload.subtitle.ifBlank {
+                context.getString(R.string.generation_generating)
+            },
+            detail = payload.detail.ifBlank {
+                context.getString(R.string.generation_generating_detail)
+            }
+        )
+        val spec = createSpec(localizedPayload)
 
         val tapIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -94,7 +102,11 @@ object GenerationNotificationRenderer {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             builder.addAction(
-                NotificationCompat.Action.Builder(0, "Cancel", cancelPendingIntent).build()
+                NotificationCompat.Action.Builder(
+                    0,
+                    context.getString(R.string.generation_cancel),
+                    cancelPendingIntent
+                ).build()
             )
         }
 

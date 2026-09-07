@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
@@ -53,8 +55,8 @@ class _SceneStateSettingsDialogState extends State<SceneStateSettingsDialog> {
       setState(() {
         _loading = false;
         _errorMessage = error is CoreError
-            ? error.userMessage
-            : 'Failed to load Scene State settings.';
+            ? coreErrorMessage(context.l10n, error)
+            : context.l10n.loadSceneStateSettingsFailed;
       });
     }
   }
@@ -83,8 +85,8 @@ class _SceneStateSettingsDialogState extends State<SceneStateSettingsDialog> {
         setState(() {
           _saving = false;
           _errorMessage = error is CoreError
-              ? error.userMessage
-              : 'Failed to save settings.';
+              ? coreErrorMessage(context.l10n, error)
+              : context.l10n.saveSettingsFailed;
         });
       }
     }
@@ -95,7 +97,7 @@ class _SceneStateSettingsDialogState extends State<SceneStateSettingsDialog> {
     final tokens = context.keTokens;
 
     return AlertDialog(
-      title: const Text('Scene State Settings'),
+      title: Text(context.l10n.sceneStateSettings),
       content: _loading
           ? const SizedBox(
               height: 120,
@@ -117,9 +119,8 @@ class _SceneStateSettingsDialogState extends State<SceneStateSettingsDialog> {
                       ),
                     ),
                   KeListRow(
-                    title: 'Enable Scene State',
-                    subtitle:
-                        'Track scene environment, characters, and variables',
+                    title: context.l10n.enableSceneState,
+                    subtitle: context.l10n.enableSceneStateDescription,
                     trailing: KeSwitch(
                       value: _enabled,
                       onChanged: (val) => setState(() => _enabled = val),
@@ -128,8 +129,8 @@ class _SceneStateSettingsDialogState extends State<SceneStateSettingsDialog> {
                   SizedBox(height: tokens.spacing.xs),
                   KeListRow(
                     enabled: _enabled,
-                    title: 'Allow Model Updates',
-                    subtitle: 'Model can dynamically update state via tools',
+                    title: context.l10n.allowModelUpdates,
+                    subtitle: context.l10n.allowModelUpdatesDescription,
                     trailing: KeSwitch(
                       value: _allowModelUpdates && _enabled,
                       onChanged: _enabled
@@ -140,9 +141,8 @@ class _SceneStateSettingsDialogState extends State<SceneStateSettingsDialog> {
                   SizedBox(height: tokens.spacing.xs),
                   KeListRow(
                     enabled: _enabled,
-                    title: 'Inject into Prompt',
-                    subtitle:
-                        'Include active scene state in generation context',
+                    title: context.l10n.injectIntoPrompt,
+                    subtitle: context.l10n.injectIntoPromptDescription,
                     trailing: KeSwitch(
                       value: _injectIntoPrompt && _enabled,
                       onChanged: _enabled
@@ -153,8 +153,8 @@ class _SceneStateSettingsDialogState extends State<SceneStateSettingsDialog> {
                   SizedBox(height: tokens.spacing.xs),
                   KeListRow(
                     enabled: _enabled,
-                    title: 'Show State Changes',
-                    subtitle: 'Display change badge on assistant messages',
+                    title: context.l10n.showStateChanges,
+                    subtitle: context.l10n.showStateChangesDescription,
                     trailing: KeSwitch(
                       value: _showStateChanges && _enabled,
                       onChanged: _enabled
@@ -168,11 +168,11 @@ class _SceneStateSettingsDialogState extends State<SceneStateSettingsDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           onPressed: _loading || _saving ? null : _save,
-          child: const Text('Save'),
+          child: Text(context.l10n.save),
         ),
       ],
     );

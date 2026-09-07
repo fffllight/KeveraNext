@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/scene_state/scene_state_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -84,8 +86,8 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
       setState(() {
         _loading = false;
         _errorMessage = error is CoreError
-            ? error.userMessage
-            : 'Failed to load scene state changes.';
+            ? coreErrorMessage(context.l10n, error)
+            : context.l10n.loadSceneChangesFailed;
       });
     }
   }
@@ -112,14 +114,34 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
 
   String _changeTitle(SceneStateChangeView change) {
     final parts = change.path.split('.');
-    if (parts.length < 3 || parts.first != 'characters') return change.label;
-    final field = parts.last
-        .split('_')
-        .where((word) => word.isNotEmpty)
-        .map((word) => '${word[0].toUpperCase()}${word.substring(1)}')
-        .join(' ');
-    return '${_characterNames[parts[1]] ?? 'Character'} · $field';
+    if (parts.firstOrNull == 'variables' && parts.length >= 2) {
+      return parts.skip(1).join('.');
+    }
+    final field = _fieldLabel(context.l10n, parts.lastOrNull ?? change.label);
+    if (parts.length < 3 || parts.first != 'characters') return field;
+    return '${_characterNames[parts[1]] ?? context.l10n.character} · $field';
   }
+
+  String _fieldLabel(AppLocalizations l10n, String field) => switch (field) {
+    'location' => l10n.location,
+    'time' => l10n.timeLabel,
+    'weather' => l10n.weather,
+    'situation' => l10n.situation,
+    'present' => l10n.present,
+    'outfit' => l10n.outfit,
+    'pose' => l10n.pose,
+    'action' => l10n.actionLabel,
+    'expression' => l10n.expression,
+    'physical_state' => l10n.physicalState,
+    'mental_context' => l10n.mentalContext,
+    'held_items' => l10n.heldItems,
+    'valence' => l10n.valence,
+    'arousal' => l10n.arousal,
+    'stress' => l10n.stress,
+    'control' => l10n.control,
+    'openness' => l10n.openness,
+    _ => field,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -171,7 +193,7 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Scene Changes',
+                          context.l10n.sceneChanges,
                           style: tokens.typography.headline.copyWith(
                             color: colors.textPrimary,
                             fontWeight: FontWeight.bold,
@@ -179,7 +201,7 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
                         ),
                         if (_changes != null)
                           Text(
-                            '${_changes!.length} turn updates',
+                            context.l10n.turnUpdateCount(_changes!.length),
                             style: tokens.typography.caption.copyWith(
                               color: colors.textSecondary,
                             ),
@@ -213,7 +235,7 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
                   );
                 },
                 icon: const Icon(Icons.explore_outlined, size: 18),
-                label: const Text('View Current Scene State'),
+                label: Text(context.l10n.viewCurrentSceneState),
               ),
             ),
           ],
@@ -250,7 +272,7 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
               const SizedBox(height: 12),
               FilledButton.tonal(
                 onPressed: _loadChanges,
-                child: const Text('Retry'),
+                child: Text(context.l10n.retry),
               ),
             ],
           ),
@@ -264,7 +286,7 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
         child: Padding(
           padding: EdgeInsets.all(tokens.spacing.xl),
           child: Text(
-            'No scene changes recorded for this turn.',
+            context.l10n.noSceneChanges,
             style: tokens.typography.subheadline.copyWith(
               color: colors.textSecondary,
             ),
@@ -318,7 +340,9 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
                         borderRadius: BorderRadius.circular(tokens.radii.xs),
                       ),
                       child: Text(
-                        change.oldValue.isEmpty ? '(empty)' : change.oldValue,
+                        change.oldValue.isEmpty
+                            ? context.l10n.emptyValue
+                            : change.oldValue,
                         style: tokens.typography.caption.copyWith(
                           color: colors.textSecondary,
                           decoration: TextDecoration.lineThrough,
@@ -349,7 +373,9 @@ class _SceneStateDiffSheetState extends State<SceneStateDiffSheet> {
                         borderRadius: BorderRadius.circular(tokens.radii.xs),
                       ),
                       child: Text(
-                        change.newValue.isEmpty ? '(cleared)' : change.newValue,
+                        change.newValue.isEmpty
+                            ? context.l10n.clearedValue
+                            : change.newValue,
                         style: tokens.typography.caption.copyWith(
                           color: colors.accent,
                           fontWeight: FontWeight.w600,

@@ -5,7 +5,7 @@ use reqwest::{Client, StatusCode, header};
 use rustls::{ClientConfig, RootCertStore};
 use serde::Deserialize;
 
-use crate::error::{CoreError, CoreErrorKind};
+use crate::error::CoreError;
 
 const MAX_ERROR_BODY_BYTES: usize = 8 * 1024;
 
@@ -63,12 +63,10 @@ pub(super) async fn decode_http_error(response: reqwest::Response) -> CoreError 
             message.unwrap_or_else(|| "The provider rate limit was reached.".to_owned()),
             debug,
         ),
-        _ => CoreError {
-            kind: CoreErrorKind::Provider,
-            user_message: message
-                .unwrap_or_else(|| format!("The model provider returned HTTP {status}.")),
-            debug_context: debug,
-        },
+        _ => CoreError::provider(format!(
+            "{debug}; provider_message={}",
+            message.unwrap_or_else(|| format!("HTTP {status}"))
+        )),
     }
 }
 

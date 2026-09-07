@@ -2261,7 +2261,12 @@ fn phase12a_preview_generation_rules() {
 
     let summaries = storage.list_conversation_summaries(false).unwrap();
     let sum2 = summaries.iter().find(|s| s.id == conv2.id).unwrap();
-    assert_eq!(sum2.last_message_preview.as_deref(), Some("[Image]"));
+    assert_eq!(sum2.last_message_preview, None);
+    assert_eq!(
+        sum2.last_message_preview_code.as_deref(),
+        Some("image_count")
+    );
+    assert_eq!(sum2.last_message_preview_image_count, Some(1));
 
     // Two images
     let conn = storage.lock().unwrap();
@@ -2274,10 +2279,12 @@ fn phase12a_preview_generation_rules() {
 
     let summaries = storage.list_conversation_summaries(false).unwrap();
     let sum2_multi = summaries.iter().find(|s| s.id == conv2.id).unwrap();
+    assert_eq!(sum2_multi.last_message_preview, None);
     assert_eq!(
-        sum2_multi.last_message_preview.as_deref(),
-        Some("[2 images]")
+        sum2_multi.last_message_preview_code.as_deref(),
+        Some("image_count")
     );
+    assert_eq!(sum2_multi.last_message_preview_image_count, Some(2));
 
     // 3. Mixed image + text
     let conn = storage.lock().unwrap();
@@ -2316,9 +2323,10 @@ fn phase12a_preview_generation_rules() {
 
     let summaries = storage.list_conversation_summaries(false).unwrap();
     let sum3 = summaries.iter().find(|s| s.id == conv3.id).unwrap();
+    assert_eq!(sum3.last_message_preview, None);
     assert_eq!(
-        sum3.last_message_preview.as_deref(),
-        Some("Generation failed")
+        sum3.last_message_preview_code.as_deref(),
+        Some("generation_failed")
     );
 }
 
@@ -3036,7 +3044,7 @@ fn phase17_swipe_switch_restores_variant_visibility_without_truncation() {
     let error = storage.select_variant(&conv.id, &user_id).unwrap_err();
     assert!(
         error
-            .user_message
+            .debug_context
             .contains("Only assistant messages can switch")
     );
 
@@ -3442,7 +3450,7 @@ fn phase17_continue_requires_complete_visible_tail() {
         .unwrap_err();
     assert!(
         error
-            .user_message
+            .debug_context
             .contains("Continue is only available for the last reply")
     );
 
@@ -3452,7 +3460,7 @@ fn phase17_continue_requires_complete_visible_tail() {
         .unwrap_err();
     assert!(
         error
-            .user_message
+            .debug_context
             .contains("Only complete messages can be continued")
     );
 
@@ -3462,7 +3470,7 @@ fn phase17_continue_requires_complete_visible_tail() {
         .unwrap_err();
     assert!(
         error
-            .user_message
+            .debug_context
             .contains("Only assistant messages can be continued")
     );
 }
@@ -5988,7 +5996,7 @@ fn album_buckets_group_by_character_and_order_by_latest_photo() {
 
     // Latest first: Unbound (3000) -> Bob (2000) -> Alice (1000)
     assert_eq!(buckets[0].character_id, None);
-    assert_eq!(buckets[0].character_name, "Unbound");
+    assert!(buckets[0].character_name.is_empty());
     assert_eq!(buckets[0].photo_count, 1);
     assert_eq!(buckets[0].cover_asset_id, asset_unbound.id);
     assert_eq!(buckets[0].latest_photo_at_ms, 3000);
@@ -6253,7 +6261,7 @@ fn album_favorite_assets_and_queries() {
     let fav_bucket = storage.album_favorite_bucket().unwrap().unwrap();
     assert_eq!(fav_bucket.photo_count, 1);
     assert_eq!(fav_bucket.cover_asset_id, asset1.id);
-    assert_eq!(fav_bucket.character_name, "收藏夹");
+    assert!(fav_bucket.character_name.is_empty());
 
     let fav_photos = storage.album_favorite_photos().unwrap();
     assert_eq!(fav_photos.len(), 1);

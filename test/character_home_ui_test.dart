@@ -109,7 +109,7 @@ void main() {
       expect(find.text('Elena the Sorceress'), findsAtLeast(1));
       expect(find.text('A master of elemental magic.'), findsOneWidget);
       expect(find.text('Start Chat'), findsOneWidget);
-      expect(find.text('New Chat'), findsNothing);
+      expect(find.text('New chat'), findsNothing);
       expect(find.text('Gallery'), findsOneWidget);
       expect(find.text('Moments'), findsOneWidget);
       expect(find.text('Edit Character'), findsOneWidget);
@@ -160,7 +160,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Continue Chat'), findsOneWidget);
-        expect(find.text('New Chat'), findsOneWidget);
+        expect(find.text('New chat'), findsOneWidget);
         expect(find.text('Start Chat'), findsNothing);
         expect(find.text('RECENT CHATS'), findsOneWidget);
 

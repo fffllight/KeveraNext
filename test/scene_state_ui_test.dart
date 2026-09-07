@@ -254,7 +254,7 @@ void main() {
 
       expect(find.text('Scene Changes'), findsOneWidget);
       expect(find.text('2 turn updates'), findsOneWidget);
-      expect(find.text('Scene location'), findsOneWidget);
+      expect(find.text('Location'), findsOneWidget);
       expect(find.text('Courtyard'), findsOneWidget);
       expect(find.text('Library'), findsOneWidget);
       expect(find.text('Alice · Valence'), findsOneWidget);

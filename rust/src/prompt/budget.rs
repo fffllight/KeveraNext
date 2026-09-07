@@ -148,10 +148,10 @@ mod tests {
     }
 
     #[test]
-    fn budget_exceeded_error_is_user_facing() {
+    fn budget_exceeded_error_has_stable_code() {
         let err = CoreError::prompt_budget_exceeded("context window 100 < required 200");
-        assert!(!err.user_message.is_empty());
-        assert!(err.user_message.contains("超出上下文预算"));
+        assert!(!err.debug_context.is_empty());
+        assert_eq!(err.code, "prompt_budget_exceeded");
         assert_eq!(err.kind, crate::error::CoreErrorKind::InvalidInput);
     }
 

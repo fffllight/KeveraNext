@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/chat_page.dart';
 import 'package:kevera_next/conversations/conversation_dialogs.dart';
 import 'package:kevera_next/conversations/conversation_row.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/search/local_search_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
@@ -35,11 +37,15 @@ class _ConversationListPageState extends State<ConversationListPage> {
   bool _loading = true;
   String? _error;
   int _loadRevision = 0;
+  bool _initialLoadStarted = false;
 
   @override
-  void initState() {
-    super.initState();
-    unawaited(_loadSummaries());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialLoadStarted) {
+      _initialLoadStarted = true;
+      unawaited(_loadSummaries());
+    }
   }
 
   @override
@@ -51,6 +57,7 @@ class _ConversationListPageState extends State<ConversationListPage> {
   }
 
   Future<void> _loadSummaries() async {
+    final l10n = context.l10n;
     final revision = ++_loadRevision;
     try {
       final summaries = await widget.core.listConversationSummaries(
@@ -62,22 +69,23 @@ class _ConversationListPageState extends State<ConversationListPage> {
         _loading = false;
         _error = null;
       });
-    } on Object catch (e) {
+    } on Object {
       if (!mounted || revision != _loadRevision) return;
       setState(() {
         _loading = false;
-        _error = 'Could not load conversations: $e';
+        _error = l10n.loadConversationsFailed;
       });
     }
   }
 
   Future<void> _createNewChat() async {
+    final l10n = context.l10n;
     try {
-      final conv = await widget.core.createConversation(title: 'New chat');
+      final conv = await widget.core.createConversation(title: l10n.newChat);
       if (!mounted) return;
       await _openChat(conv.id);
     } on Object catch (e) {
-      _showSnackbar('Could not create conversation: $e');
+      _showSnackbar(coreErrorMessage(l10n, e));
     }
   }
 
@@ -111,18 +119,20 @@ class _ConversationListPageState extends State<ConversationListPage> {
   }
 
   Future<void> _togglePin(ConversationSummaryView summary) async {
+    final l10n = context.l10n;
     try {
       await widget.core.setConversationPinned(
         conversationId: summary.id,
         pinned: !summary.isPinned,
       );
       await _loadSummaries();
-    } on Object catch (e) {
-      _showSnackbar('Could not update pin status: $e');
+    } on Object {
+      _showSnackbar(l10n.updatePinFailed);
     }
   }
 
   Future<void> _renameConversation(ConversationSummaryView summary) async {
+    final l10n = context.l10n;
     final newTitle = await showRenameConversationDialog(context, summary.title);
     if (newTitle == null || newTitle == summary.title || !mounted) return;
     try {
@@ -131,31 +141,33 @@ class _ConversationListPageState extends State<ConversationListPage> {
         title: newTitle,
       );
       await _loadSummaries();
-    } on Object catch (e) {
-      _showSnackbar('Could not rename conversation: $e');
+    } on Object {
+      _showSnackbar(l10n.renameConversationFailed);
     }
   }
 
   Future<void> _archiveConversation(ConversationSummaryView summary) async {
+    final l10n = context.l10n;
     try {
       await widget.core.setConversationArchived(
         conversationId: summary.id,
         archived: true,
       );
       await _loadSummaries();
-      _showSnackbar('Conversation archived');
+      _showSnackbar(l10n.conversationArchived);
     } on CoreError catch (e) {
       if (e.kind == CoreErrorKind.conversationBusy) {
-        _showSnackbar('A generation is running. Stop it before archiving.');
+        _showSnackbar(l10n.generationMustStopBeforeArchive);
       } else {
-        _showSnackbar('Could not archive conversation: ${e.userMessage}');
+        _showSnackbar(coreErrorMessage(l10n, e));
       }
-    } on Object catch (e) {
-      _showSnackbar('Could not archive conversation: $e');
+    } on Object {
+      _showSnackbar(l10n.archiveConversationFailed);
     }
   }
 
   Future<void> _deleteConversation(ConversationSummaryView summary) async {
+    final l10n = context.l10n;
     final bool hasToolActivity;
     try {
       final impact = await widget.core.inspectMutationImpact(
@@ -163,12 +175,8 @@ class _ConversationListPageState extends State<ConversationListPage> {
         fromMessageId: null,
       );
       hasToolActivity = impact.hasToolActivity;
-    } on Object catch (e) {
-      _showSnackbar(
-        e is CoreError
-            ? 'Could not verify tool activity: ${e.userMessage}'
-            : 'Could not verify tool activity: $e',
-      );
+    } on Object {
+      _showSnackbar(l10n.verifyToolActivityFailed);
       return;
     }
     if (!mounted) return;
@@ -181,15 +189,15 @@ class _ConversationListPageState extends State<ConversationListPage> {
     try {
       await widget.core.deleteConversation(conversationId: summary.id);
       await _loadSummaries();
-      _showSnackbar('Conversation deleted');
+      _showSnackbar(l10n.conversationDeleted);
     } on CoreError catch (e) {
       if (e.kind == CoreErrorKind.conversationBusy) {
-        _showSnackbar('A generation is running. Stop it before deleting.');
+        _showSnackbar(l10n.generationMustStopBeforeDelete);
       } else {
-        _showSnackbar('Could not delete conversation: ${e.userMessage}');
+        _showSnackbar(coreErrorMessage(l10n, e));
       }
-    } on Object catch (e) {
-      _showSnackbar('Could not delete conversation: $e');
+    } on Object {
+      _showSnackbar(l10n.deleteConversationFailed);
     }
   }
 
@@ -243,14 +251,14 @@ class _ConversationListPageState extends State<ConversationListPage> {
                   runSpacing: 4,
                   children: [
                     Text(
-                      'Recent',
+                      context.l10n.recent,
                       style: tokens.typography.subheadline.copyWith(
                         color: tokens.colors.textSecondary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     Text(
-                      'Long-press for actions',
+                      context.l10n.longPressForActions,
                       style: tokens.typography.caption.copyWith(
                         color: tokens.colors.textTertiary,
                       ),
@@ -304,7 +312,7 @@ class _ConversationListPageState extends State<ConversationListPage> {
         ),
         const SizedBox(height: 16),
         Text(
-          'No conversations yet.',
+          context.l10n.noConversations,
           style: theme.textTheme.titleMedium?.copyWith(
             color: theme.colorScheme.outline,
           ),
@@ -313,7 +321,7 @@ class _ConversationListPageState extends State<ConversationListPage> {
         FilledButton.tonalIcon(
           onPressed: _createNewChat,
           icon: const Icon(Icons.add),
-          label: const Text('New chat'),
+          label: Text(context.l10n.newChat),
         ),
       ],
     );
@@ -363,7 +371,7 @@ class _ChatsHeader extends SliverPersistentHeaderDelegate {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Chats',
+                    context.l10n.chats,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: tokens.typography.title.copyWith(
@@ -383,7 +391,7 @@ class _ChatsHeader extends SliverPersistentHeaderDelegate {
                           child: Padding(
                             padding: const EdgeInsets.only(top: 7),
                             child: Text(
-                              '$count ${count == 1 ? 'conversation' : 'conversations'}',
+                              context.l10n.conversationCount(count!),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: tokens.typography.caption.copyWith(
@@ -400,9 +408,14 @@ class _ChatsHeader extends SliverPersistentHeaderDelegate {
               ),
             ),
             const SizedBox(width: 12),
-            _action(context, Icons.search, 'Search', onSearch),
+            _action(
+              context,
+              Icons.search,
+              context.l10n.searchConversations,
+              onSearch,
+            ),
             const SizedBox(width: 8),
-            _action(context, Icons.add, 'New chat', onCreate),
+            _action(context, Icons.add, context.l10n.newChat, onCreate),
           ],
         ),
       ),

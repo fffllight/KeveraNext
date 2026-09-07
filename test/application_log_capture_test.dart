@@ -98,7 +98,7 @@ void main() {
     final core = formatApplicationError(
       const CoreError(
         kind: CoreErrorKind.network,
-        userMessage: 'Could not connect',
+        code: 'Could not connect',
         debugContext: 'TLS certificate verification failed',
       ),
       StackTrace.fromString('caller frame'),
@@ -148,7 +148,7 @@ void main() {
       expect(api.messages.last, contains('async frame'));
       const failure = CoreError(
         kind: CoreErrorKind.storage,
-        userMessage: 'Storage failed',
+        code: 'Storage failed',
         debugContext: 'SQLite constraint failed',
       );
       final task = SyncTask(
@@ -185,11 +185,11 @@ void main() {
       final fallback = native.lastWhere((call) => call.method == 'record');
       expect(fallback.arguments['message'], contains('original failure'));
       expect(fallback.arguments['message'], contains('original frame'));
-      expect(ApplicationLogCapture.warning.value, isNotNull);
+      expect(ApplicationLogCapture.warning.value, isTrue);
     } finally {
       FlutterError.onError = originalFlutter;
       ui.PlatformDispatcher.instance.onError = originalPlatform;
-      ApplicationLogCapture.warning.value = null;
+      ApplicationLogCapture.warning.value = false;
     }
   });
 }

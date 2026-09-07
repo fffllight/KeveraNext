@@ -822,9 +822,7 @@ pub fn list_jobs(connection: &Connection) -> Result<Vec<MomentJobView>, CoreErro
                 not_before_ms: row.get(4)?,
                 outcome_json: row.get(5)?,
                 error: row.get(6)?,
-                character_name: row
-                    .get::<_, Option<String>>(7)?
-                    .unwrap_or_else(|| "(已删除)".to_owned()),
+                character_name: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -842,18 +840,6 @@ pub fn list_jobs(connection: &Connection) -> Result<Vec<MomentJobView>, CoreErro
         let answered = steps.iter().filter(|s| s.state == "answered").count();
         let failed = steps.iter().filter(|s| s.state == "failed").count();
 
-        let progress_label = if j.state == "done" {
-            format!("{total}/{total} 完成")
-        } else if j.state == "failed" {
-            "核心步骤失败".to_owned()
-        } else if j.state == "cancelled" {
-            "已中止".to_owned()
-        } else if j.state == "partial" {
-            format!("{answered}/{total} 部分完成 ({failed} 失败)")
-        } else {
-            format!("{}/{} 进行中", answered + failed, total)
-        };
-
         job_views.push(MomentJobView {
             id: j.id,
             kind: j.kind,
@@ -864,7 +850,9 @@ pub fn list_jobs(connection: &Connection) -> Result<Vec<MomentJobView>, CoreErro
             created_at_ms: j.created_at_ms,
             finished_at_ms: j.finished_at_ms,
             steps,
-            progress_label,
+            completed_steps: answered as u32,
+            total_steps: total as u32,
+            failed_steps: failed as u32,
         });
     }
 

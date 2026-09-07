@@ -113,6 +113,7 @@ Widget wrapDisplay(
 
 void main() {
   const baseSettings = DisplaySettings(
+    locale: 'system',
     themeMode: 'system',
     markdownUser: true,
     markdownReasoning: false,

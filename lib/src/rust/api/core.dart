@@ -816,6 +816,8 @@ class ConversationSummaryView {
   final String promptPresetId;
   final String promptPresetName;
   final String? lastMessagePreview;
+  final String? lastMessagePreviewCode;
+  final int? lastMessagePreviewImageCount;
 
   const ConversationSummaryView({
     required this.id,
@@ -832,6 +834,8 @@ class ConversationSummaryView {
     required this.promptPresetId,
     required this.promptPresetName,
     this.lastMessagePreview,
+    this.lastMessagePreviewCode,
+    this.lastMessagePreviewImageCount,
   });
 
   @override
@@ -849,7 +853,9 @@ class ConversationSummaryView {
       personaName.hashCode ^
       promptPresetId.hashCode ^
       promptPresetName.hashCode ^
-      lastMessagePreview.hashCode;
+      lastMessagePreview.hashCode ^
+      lastMessagePreviewCode.hashCode ^
+      lastMessagePreviewImageCount.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -869,7 +875,9 @@ class ConversationSummaryView {
           personaName == other.personaName &&
           promptPresetId == other.promptPresetId &&
           promptPresetName == other.promptPresetName &&
-          lastMessagePreview == other.lastMessagePreview;
+          lastMessagePreview == other.lastMessagePreview &&
+          lastMessagePreviewCode == other.lastMessagePreviewCode &&
+          lastMessagePreviewImageCount == other.lastMessagePreviewImageCount;
 }
 
 class ConversationView {
@@ -1020,6 +1028,9 @@ class CustomVariableView {
 class DisplaySettings {
   /// "system" | "light" | "dark"
   final String themeMode;
+
+  /// "system" | "zh_Hans" | "en"
+  final String locale;
   final bool markdownUser;
   final bool markdownReasoning;
   final bool markdownAssistant;
@@ -1029,6 +1040,7 @@ class DisplaySettings {
 
   const DisplaySettings({
     required this.themeMode,
+    required this.locale,
     required this.markdownUser,
     required this.markdownReasoning,
     required this.markdownAssistant,
@@ -1043,6 +1055,7 @@ class DisplaySettings {
   @override
   int get hashCode =>
       themeMode.hashCode ^
+      locale.hashCode ^
       markdownUser.hashCode ^
       markdownReasoning.hashCode ^
       markdownAssistant.hashCode ^
@@ -1056,6 +1069,7 @@ class DisplaySettings {
       other is DisplaySettings &&
           runtimeType == other.runtimeType &&
           themeMode == other.themeMode &&
+          locale == other.locale &&
           markdownUser == other.markdownUser &&
           markdownReasoning == other.markdownReasoning &&
           markdownAssistant == other.markdownAssistant &&
@@ -1696,15 +1710,23 @@ class PromptInspectionEntryView {
   final PromptMessageRoleView role;
   final String source;
   final String? sourceName;
+  final String? sceneSnapshotId;
+  final String? sceneAnchorMessageId;
   final String content;
   final BigInt estimatedTokens;
+  final int? droppedMessageCount;
+  final BigInt? droppedEstimatedTokens;
 
   const PromptInspectionEntryView({
     required this.role,
     required this.source,
     this.sourceName,
+    this.sceneSnapshotId,
+    this.sceneAnchorMessageId,
     required this.content,
     required this.estimatedTokens,
+    this.droppedMessageCount,
+    this.droppedEstimatedTokens,
   });
 
   @override
@@ -1712,8 +1734,12 @@ class PromptInspectionEntryView {
       role.hashCode ^
       source.hashCode ^
       sourceName.hashCode ^
+      sceneSnapshotId.hashCode ^
+      sceneAnchorMessageId.hashCode ^
       content.hashCode ^
-      estimatedTokens.hashCode;
+      estimatedTokens.hashCode ^
+      droppedMessageCount.hashCode ^
+      droppedEstimatedTokens.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1723,8 +1749,12 @@ class PromptInspectionEntryView {
           role == other.role &&
           source == other.source &&
           sourceName == other.sourceName &&
+          sceneSnapshotId == other.sceneSnapshotId &&
+          sceneAnchorMessageId == other.sceneAnchorMessageId &&
           content == other.content &&
-          estimatedTokens == other.estimatedTokens;
+          estimatedTokens == other.estimatedTokens &&
+          droppedMessageCount == other.droppedMessageCount &&
+          droppedEstimatedTokens == other.droppedEstimatedTokens;
 }
 
 class PromptInspectionView {
@@ -2096,16 +2126,16 @@ class ProviderSummaryView {
 class ProviderTestResult {
   final bool ok;
   final PlatformInt64 latencyMs;
-  final String message;
+  final String code;
 
   const ProviderTestResult({
     required this.ok,
     required this.latencyMs,
-    required this.message,
+    required this.code,
   });
 
   @override
-  int get hashCode => ok.hashCode ^ latencyMs.hashCode ^ message.hashCode;
+  int get hashCode => ok.hashCode ^ latencyMs.hashCode ^ code.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2114,7 +2144,7 @@ class ProviderTestResult {
           runtimeType == other.runtimeType &&
           ok == other.ok &&
           latencyMs == other.latencyMs &&
-          message == other.message;
+          code == other.code;
 }
 
 class ScanReportView {

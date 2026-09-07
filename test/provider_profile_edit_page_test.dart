@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_profile_edit_page.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
@@ -19,6 +20,15 @@ const supplier = SupplierView(
     customBody: '{}',
   ),
 );
+
+Widget _zhApp({required Widget home, TransitionBuilder? builder}) =>
+    MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      builder: builder,
+      home: home,
+    );
 
 class EditorCore implements KeveraCore {
   bool failSave = false;
@@ -60,7 +70,11 @@ class EditorCore implements KeveraCore {
   @override
   Future<void> cancelModelTest({required String id}) async {
     pendingTest?.complete(
-      const ProviderTestResult(ok: false, latencyMs: 1, message: '已取消'),
+      const ProviderTestResult(
+        ok: false,
+        latencyMs: 1,
+        code: 'model_test_cancelled',
+      ),
     );
     pendingTest = null;
   }
@@ -125,7 +139,11 @@ class EditorCore implements KeveraCore {
     tested = model;
     testedModels.add(model.model);
     if (pendingTest != null) return pendingTest!.future;
-    return const ProviderTestResult(ok: true, latencyMs: 5, message: 'OK');
+    return const ProviderTestResult(
+      ok: true,
+      latencyMs: 5,
+      code: 'connection_successful',
+    );
   }
 
   @override
@@ -159,7 +177,7 @@ void main() {
   ) async {
     final core = EditorCore();
     await tester.pumpWidget(
-      MaterialApp(
+      _zhApp(
         home: ProviderProfileEditPage(
           core: core,
           credentialStore: FailingCredentials(failRead: true),
@@ -189,7 +207,7 @@ void main() {
       '{"x-test":"original"}',
     );
     await tester.pumpWidget(
-      MaterialApp(
+      _zhApp(
         home: ProviderProfileEditPage(
           core: core,
           credentialStore: credentials,
@@ -216,7 +234,7 @@ void main() {
   ) async {
     final core = EditorCore();
     await tester.pumpWidget(
-      MaterialApp(
+      _zhApp(
         home: ProviderProfileEditPage(
           core: core,
           credentialStore: FailingCredentials(failWrite: true),
@@ -238,7 +256,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final core = EditorCore();
     await tester.pumpWidget(
-      MaterialApp(
+      _zhApp(
         home: ModelEditPage(
           core: core,
           credentials: ProviderProfileCredentialStore(),
@@ -264,7 +282,7 @@ void main() {
   ) async {
     final core = EditorCore();
     await tester.pumpWidget(
-      MaterialApp(
+      _zhApp(
         home: ProviderModelsPage(
           core: core,
           credentials: ProviderProfileCredentialStore(),
@@ -294,7 +312,7 @@ void main() {
         headers: [],
       );
       await tester.pumpWidget(
-        MaterialApp(
+        _zhApp(
           home: ProviderModelsPage(
             core: core,
             credentials: ProviderProfileCredentialStore(),
@@ -334,7 +352,7 @@ void main() {
       );
     }
     await tester.pumpWidget(
-      MaterialApp(
+      _zhApp(
         home: ProviderModelsPage(
           core: core,
           credentials: ProviderProfileCredentialStore(),
@@ -373,7 +391,7 @@ void main() {
         headers: [],
       );
       await tester.pumpWidget(
-        MaterialApp(
+        _zhApp(
           home: ProviderProfilesPage(
             core: core,
             credentialStore: ProviderProfileCredentialStore(),
@@ -400,7 +418,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      MaterialApp(
+      _zhApp(
         home: ProviderProfileEditPage(
           core: EditorCore(),
           credentialStore: ProviderProfileCredentialStore(),
@@ -427,7 +445,7 @@ void main() {
   testWidgets('saving a new supplier opens its model manager', (tester) async {
     final core = EditorCore();
     await tester.pumpWidget(
-      MaterialApp(
+      _zhApp(
         home: ProviderProfilesPage(
           core: core,
           credentialStore: ProviderProfileCredentialStore(),
@@ -456,7 +474,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      MaterialApp(
+      _zhApp(
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
               .copyWith(textScaler: TextScaler.linear(1.3)),

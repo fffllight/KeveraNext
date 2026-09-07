@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
@@ -79,7 +80,7 @@ class _ModelQuickSwitchSheetState extends State<ModelQuickSwitchSheet> {
                       ),
                       SizedBox(width: tokens.spacing.sm),
                       Text(
-                        'Current Model',
+                        context.l10n.currentModel,
                         style: tokens.typography.headline.copyWith(
                           color: colors.textPrimary,
                           fontWeight: FontWeight.bold,
@@ -92,7 +93,7 @@ class _ModelQuickSwitchSheetState extends State<ModelQuickSwitchSheet> {
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
                   child: Text(
-                    'Used for upcoming generations across all chats.',
+                    context.l10n.currentModelDescription,
                     style: tokens.typography.caption.copyWith(
                       color: colors.textTertiary,
                     ),
@@ -103,9 +104,9 @@ class _ModelQuickSwitchSheetState extends State<ModelQuickSwitchSheet> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: TextField(
-                    decoration: const InputDecoration(
-                      labelText: 'Search models',
-                      prefixIcon: Icon(Icons.search),
+                    decoration: InputDecoration(
+                      labelText: context.l10n.searchModels,
+                      prefixIcon: const Icon(Icons.search),
                     ),
                     onChanged: (value) => setState(() {
                       _query = value;
@@ -163,7 +164,7 @@ class _ModelQuickSwitchSheetState extends State<ModelQuickSwitchSheet> {
                   ),
                   child: TextButton.icon(
                     icon: const Icon(Icons.settings_outlined, size: 18),
-                    label: const Text('Manage Providers'),
+                    label: Text(context.l10n.manageProviders),
                     onPressed: () {
                       Navigator.pop(context);
                       widget.onManageProfiles();

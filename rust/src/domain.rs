@@ -31,7 +31,10 @@ pub struct ConversationSummary {
     pub persona_name: Option<String>,
     pub prompt_preset_id: String,
     pub prompt_preset_name: String,
+    /// User/model-authored text only. Static placeholders use the structured fields below.
     pub last_message_preview: Option<String>,
+    pub last_message_preview_code: Option<String>,
+    pub last_message_preview_image_count: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

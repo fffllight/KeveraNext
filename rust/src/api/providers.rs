@@ -638,9 +638,16 @@ impl KeveraCore {
         Ok(ProviderTestResult {
             ok: error.is_none(),
             latency_ms: start.elapsed().as_millis() as i64,
-            message: error
-                .map(|e| e.user_message)
-                .unwrap_or_else(|| "Connection successful.".into()),
+            code: error.map_or_else(
+                || "connection_successful".into(),
+                |error| {
+                    if error.is_cancelled() {
+                        "model_test_cancelled".into()
+                    } else {
+                        error.code
+                    }
+                },
+            ),
         })
     }
 }

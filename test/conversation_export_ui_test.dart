@@ -60,7 +60,7 @@ class FakeExportKeveraCore implements KeveraCore {
     if (busyOnExport) {
       throw const CoreError(
         kind: CoreErrorKind.conversationBusy,
-        userMessage: 'Conversation is busy generating.',
+        code: 'Conversation is busy generating.',
         debugContext: 'busy',
       );
     }
@@ -131,7 +131,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Expect Export menu item
-      final exportItem = find.text('Export Conversation');
+      final exportItem = find.text('Export conversation');
       expect(exportItem, findsOneWidget);
 
       await tester.tap(exportItem);
@@ -188,7 +188,7 @@ void main() {
       await tester.tap(find.byTooltip('Conversation options'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Export Conversation'));
+      await tester.tap(find.text('Export conversation'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Markdown (.md)'));
@@ -251,7 +251,7 @@ void main() {
       await tester.tap(find.byTooltip('Conversation options'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Export Conversation'));
+      await tester.tap(find.text('Export conversation'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('JSON (.json)'));
@@ -298,7 +298,7 @@ void main() {
     await tester.tap(find.byTooltip('Conversation options'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Export Conversation'));
+    await tester.tap(find.text('Export conversation'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Markdown (.md)'));

@@ -81,8 +81,8 @@ void main() {
     expect(find.byType(KeAppBar), findsOneWidget);
     expect(find.widgetWithText(KeCard, 'Daily model'), findsOneWidget);
     expect(find.widgetWithText(KeListRow, 'Daily model'), findsOneWidget);
-    expect(find.text('OpenAI Chat Completions · 0 个模型'), findsOneWidget);
-    expect(find.byTooltip('添加供应商'), findsOneWidget);
+    expect(find.text('OpenAI Chat Completions · 0 models'), findsOneWidget);
+    expect(find.byTooltip('Add Provider'), findsOneWidget);
     expect(find.byType(ListTile), findsNothing);
   });
 

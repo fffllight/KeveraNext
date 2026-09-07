@@ -1,4 +1,6 @@
-String formatActivityTime(int timestampMs) {
+import 'package:kevera_next/l10n/app_localizations.dart';
+
+String formatActivityTime(int timestampMs, AppLocalizations l10n) {
   if (timestampMs <= 0) return '';
   final now = DateTime.now();
   final date = DateTime.fromMillisecondsSinceEpoch(timestampMs);
@@ -16,7 +18,7 @@ String formatActivityTime(int timestampMs) {
   if (isToday) {
     return '$hh:$mm';
   } else if (isYesterday) {
-    return 'Yesterday';
+    return l10n.yesterday;
   } else if (now.year == date.year) {
     return '${date.month}/${date.day}';
   } else {

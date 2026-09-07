@@ -5,6 +5,7 @@ import 'package:kevera_next/src/rust/api/core.dart';
 extension DisplaySettingsCopyWith on DisplaySettings {
   DisplaySettings copyWith({
     String? themeMode,
+    String? locale,
     bool? markdownUser,
     bool? markdownReasoning,
     bool? markdownAssistant,
@@ -14,6 +15,7 @@ extension DisplaySettingsCopyWith on DisplaySettings {
   }) {
     return DisplaySettings(
       themeMode: themeMode ?? this.themeMode,
+      locale: locale ?? this.locale,
       markdownUser: markdownUser ?? this.markdownUser,
       markdownReasoning: markdownReasoning ?? this.markdownReasoning,
       markdownAssistant: markdownAssistant ?? this.markdownAssistant,
@@ -42,6 +44,7 @@ class DisplaySettingsController extends ChangeNotifier {
 
   static DisplaySettings _initial() => const DisplaySettings(
     themeMode: 'system',
+    locale: 'system',
     markdownUser: true,
     markdownReasoning: false,
     markdownAssistant: true,
@@ -64,6 +67,15 @@ class DisplaySettingsController extends ChangeNotifier {
     }
   }
 
+  Locale? get locale => switch (_settings.locale) {
+    'zh_Hans' => const Locale.fromSubtags(
+      languageCode: 'zh',
+      scriptCode: 'Hans',
+    ),
+    'en' => const Locale('en'),
+    _ => null,
+  };
+
   Future<void> load() async {
     try {
       _settings = await _core.getDisplaySettings();
@@ -84,6 +96,9 @@ class DisplaySettingsController extends ChangeNotifier {
       },
     ),
   );
+
+  Future<void> setLocale(String locale) =>
+      _update((settings) => settings.copyWith(locale: locale));
 
   Future<void> setMarkdownUser(bool v) =>
       _update((s) => s.copyWith(markdownUser: v));

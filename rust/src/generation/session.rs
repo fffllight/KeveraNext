@@ -582,7 +582,7 @@ fn finish_failed(
 ) -> SessionExit {
     parts.push(MessagePart::Error {
         kind: format!("{:?}", error.kind).to_lowercase(),
-        message: error.user_message.clone(),
+        message: error.code.clone(),
     });
     match storage.finish_generation(
         generation_id,

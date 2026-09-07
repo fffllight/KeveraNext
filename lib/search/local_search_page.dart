@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/chat_page.dart';
 import 'package:kevera_next/conversations/format_time.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
@@ -78,11 +79,11 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
         _loading = false;
         _error = null;
       });
-    } on Object catch (e) {
+    } on Object {
       if (!mounted || generation != _searchGeneration) return;
       setState(() {
         _loading = false;
-        _error = 'Search failed: $e';
+        _error = context.l10n.searchFailed;
       });
     }
   }
@@ -106,21 +107,21 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
 
     switch (result.source) {
       case SearchResultSourceView.conversationTitle:
-        label = 'Title';
+        label = context.l10n.titleSource;
         icon = Icons.title_outlined;
         break;
       case SearchResultSourceView.character:
         label = result.characterName != null
-            ? 'Character: ${result.characterName}'
-            : 'Character';
+            ? context.l10n.characterSource(result.characterName!)
+            : context.l10n.character;
         icon = Icons.face_outlined;
         break;
       case SearchResultSourceView.userMessage:
-        label = 'You';
+        label = context.l10n.you;
         icon = Icons.person_outline;
         break;
       case SearchResultSourceView.assistantMessage:
-        label = 'Assistant';
+        label = context.l10n.assistant;
         icon = Icons.smart_toy_outlined;
         break;
     }
@@ -136,7 +137,7 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
-        title: 'Search',
+        title: context.l10n.search,
         titleWidget: Container(
           height: 40,
           decoration: BoxDecoration(
@@ -152,7 +153,7 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
               color: tokens.colors.textPrimary,
             ),
             decoration: InputDecoration(
-              hintText: 'Search',
+              hintText: context.l10n.search,
               hintStyle: tokens.typography.body.copyWith(
                 color: tokens.colors.textTertiary,
               ),
@@ -169,7 +170,7 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
                   ? IconButton(
                       icon: const Icon(Icons.cancel, size: 18),
                       color: tokens.colors.textTertiary,
-                      tooltip: 'Clear search',
+                      tooltip: context.l10n.clearSearch,
                       onPressed: () {
                         _controller.clear();
                         _performSearch('');
@@ -206,7 +207,7 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
         padding: EdgeInsets.only(top: topInset),
         child: KeEmptyState(
           icon: Icons.error_outline,
-          title: 'Search unavailable',
+          title: context.l10n.searchUnavailable,
           message: _error!,
           iconColor: tokens.colors.danger,
         ),
@@ -216,10 +217,10 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
     if (_currentQuery.isEmpty) {
       return Padding(
         padding: EdgeInsets.only(top: topInset),
-        child: const KeEmptyState(
+        child: KeEmptyState(
           icon: Icons.search,
-          title: 'Search conversations and messages',
-          message: 'Find conversation titles, characters, and message text.',
+          title: context.l10n.searchConversationsMessages,
+          message: context.l10n.searchDescription,
         ),
       );
     }
@@ -227,10 +228,10 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
     if (!_loading && _results.isEmpty) {
       return Padding(
         padding: EdgeInsets.only(top: topInset),
-        child: const KeEmptyState(
+        child: KeEmptyState(
           icon: Icons.search_off,
-          title: 'No matches found',
-          message: 'Try a different name or phrase.',
+          title: context.l10n.noMatchesFound,
+          message: context.l10n.noMatchesHint,
         ),
       );
     }
@@ -244,13 +245,16 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
       ),
       children: [
         KeListGroup(
-          header: 'Results',
+          header: context.l10n.results,
           children: [
             for (final result in _results)
               Builder(
                 builder: (context) {
                   final (sourceLabel, sourceIcon) = _sourceMetadata(result);
-                  final timeStr = formatActivityTime(result.timestampMs);
+                  final timeStr = formatActivityTime(
+                    result.timestampMs,
+                    context.l10n,
+                  );
                   final showSnippet =
                       result.snippet.isNotEmpty &&
                       (result.source !=
@@ -309,7 +313,7 @@ class _LocalSearchPageState extends State<LocalSearchPage> {
                           ),
                         if (result.isArchived)
                           Text(
-                            'Archived',
+                            context.l10n.archived,
                             style: tokens.typography.caption.copyWith(
                               color: tokens.colors.textSecondary,
                             ),

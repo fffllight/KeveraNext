@@ -62,7 +62,9 @@ void main() {
         payloadJson: '{}',
         createdAtMs: 1,
         steps: [],
-        progressLabel: '0/1 步骤完成',
+        completedSteps: 0,
+        totalSteps: 1,
+        failedSteps: 0,
       ),
     );
     final monitor = MomentJobMonitor(core: core, platformBridge: bridge);

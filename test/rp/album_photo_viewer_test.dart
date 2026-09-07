@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/rp/album/album_photo_viewer.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -86,6 +87,9 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: const [Locale('en'), Locale('zh')],
             theme: KeveraTheme.light(),
             home: AlbumPhotoViewer(
               repository: repo,
@@ -131,6 +135,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: AlbumPhotoViewer(repository: repo, photos: [photos.first]),
         ),
@@ -150,6 +157,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: AlbumPhotoViewer(
             repository: repo,
@@ -180,6 +190,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: AlbumPhotoViewer(
             repository: repo,
@@ -214,6 +227,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: AlbumPhotoViewer(
             repository: repo,
@@ -253,6 +269,9 @@ void main() {
       final repo = FakeAlbumRepository();
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           home: AlbumPhotoViewer(repository: repo, photos: photos),
         ),
       );
@@ -262,8 +281,8 @@ void main() {
       expect(find.text('山间日落'), findsOneWidget);
       await tester.tap(find.byTooltip('照片信息'));
       await tester.pumpAndSettle();
-      expect(find.text('未记录提示词'), findsOneWidget);
-      Navigator.of(tester.element(find.text('未记录提示词'))).pop();
+      expect(find.text('未记录 Prompt'), findsOneWidget);
+      Navigator.of(tester.element(find.text('未记录 Prompt'))).pop();
       await tester.pumpAndSettle();
       await tester.drag(find.byType(PageView), const Offset(600, 0));
       await tester.pumpAndSettle();
@@ -304,6 +323,9 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         await tester.pumpWidget(
           MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: const [Locale('en'), Locale('zh')],
             theme: KeveraTheme.dark(),
             builder: (context, child) => MediaQuery(
               data: MediaQuery.of(context).copyWith(
@@ -348,6 +370,9 @@ void main() {
       final repo = FakeAlbumRepository();
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           home: Builder(
             builder: (context) => Scaffold(
               body: TextButton(

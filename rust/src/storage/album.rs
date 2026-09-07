@@ -78,7 +78,7 @@ impl Storage {
             )
             SELECT
                 bs.character_id,
-                COALESCE(ch.name, 'Unbound') AS character_name,
+                COALESCE(ch.name, '') AS character_name,
                 dp.asset_id AS cover_asset_id,
                 bs.photo_count,
                 bs.latest_photo_at_ms
@@ -157,7 +157,7 @@ impl Storage {
             if let Some(cover_asset_id) = cover_asset_id {
                 return Ok(Some(AlbumBucket {
                     character_id: Some("__favorites__".to_owned()),
-                    character_name: "收藏夹".to_owned(),
+                    character_name: String::new(),
                     cover_asset_id,
                     photo_count: photo_count as u32,
                     latest_photo_at_ms,
@@ -211,7 +211,7 @@ impl Storage {
                 WHERE r.rn = 1
             )
             SELECT asset_id, conversation_id, message_id, taken_at_ms,
-                   COALESCE(display_title, '未命名图片'), prompt, width, height, byte_size, is_favorite
+                   COALESCE(display_title, ''), prompt, width, height, byte_size, is_favorite
             FROM photo_metadata WHERE metadata_rank = 1
             ORDER BY CASE WHEN ?2 = 1 THEN favorited_at_ms END DESC, taken_at_ms DESC, asset_id DESC",
         )?;

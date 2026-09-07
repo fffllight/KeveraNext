@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/theme/glass/ke_glass_surface.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
 
@@ -102,7 +103,7 @@ class ChatComposer extends StatelessWidget {
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              'Editing message',
+                              context.l10n.editingMessage,
                               style: tokens.typography.caption.copyWith(
                                 fontWeight: FontWeight.bold,
                                 color: colors.textPrimary,
@@ -122,7 +123,7 @@ class ChatComposer extends StatelessWidget {
                               ),
                               onPressed: isGenerating ? null : onCancelEdit,
                               child: Text(
-                                'Cancel',
+                                context.l10n.cancel,
                                 style: TextStyle(color: colors.textSecondary),
                               ),
                             ),
@@ -133,12 +134,12 @@ class ChatComposer extends StatelessWidget {
                               ),
                               onPressed: isGenerating ? null : onSaveEditOnly,
                               child: Text(
-                                'Save only',
+                                context.l10n.saveOnly,
                                 style: TextStyle(color: colors.accent),
                               ),
                             ),
                             Tooltip(
-                              message: 'Save & Regenerate',
+                              message: context.l10n.saveAndRegenerate,
                               child: FilledButton(
                                 style: FilledButton.styleFrom(
                                   minimumSize: const Size(48, 48),
@@ -149,7 +150,7 @@ class ChatComposer extends StatelessWidget {
                                 onPressed: isGenerating
                                     ? null
                                     : onSaveEditAndRegenerate,
-                                child: const Text('Save & Regenerate'),
+                                child: Text(context.l10n.saveAndRegenerate),
                               ),
                             ),
                           ],
@@ -226,7 +227,9 @@ class ChatComposer extends StatelessWidget {
                               color: colors.textPrimary,
                             ),
                             decoration: InputDecoration(
-                              hintText: isEditing ? 'Edit message…' : 'Message',
+                              hintText: isEditing
+                                  ? context.l10n.editMessageHint
+                                  : context.l10n.messageHint,
                               hintStyle: tokens.typography.body.copyWith(
                                 color: colors.textTertiary,
                               ),
@@ -241,7 +244,9 @@ class ChatComposer extends StatelessWidget {
                       ),
                       if (!isEditing || isGenerating) ...[
                         IconButton.filled(
-                          tooltip: isGenerating ? 'Stop' : 'Send',
+                          tooltip: isGenerating
+                              ? context.l10n.stop
+                              : context.l10n.send,
                           style: IconButton.styleFrom(
                             minimumSize: const Size(48, 48),
                             tapTargetSize: MaterialTapTargetSize.padded,
@@ -399,25 +404,27 @@ class _ComposerMenuState extends State<_ComposerMenu> {
                       children: [
                         TextButton(
                           onPressed: () => _run(widget.onPickImages),
-                          child: const Row(
+                          child: Row(
                             children: [
                               Icon(
                                 Icons.add_photo_alternate_outlined,
                                 size: 20,
                               ),
                               SizedBox(width: 12),
-                              Expanded(child: Text('Attach images')),
+                              Expanded(child: Text(context.l10n.attachImages)),
                             ],
                           ),
                         ),
                         if (widget.onImpersonate case final action?)
                           TextButton(
                             onPressed: () => _run(action),
-                            child: const Row(
+                            child: Row(
                               children: [
                                 Icon(Icons.auto_fix_high_outlined, size: 20),
                                 SizedBox(width: 12),
-                                Expanded(child: Text('Draft my next message')),
+                                Expanded(
+                                  child: Text(context.l10n.draftNextMessage),
+                                ),
                               ],
                             ),
                           ),
@@ -430,7 +437,7 @@ class _ComposerMenuState extends State<_ComposerMenu> {
           ),
         ),
         builder: (context, controller, child) => IconButton(
-          tooltip: 'More actions',
+          tooltip: context.l10n.moreActions,
           onPressed: !widget.enabled
               ? null
               : () {

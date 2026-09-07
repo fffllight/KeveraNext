@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:kevera_next/conversations/archived_conversations_page.dart';
 import 'package:kevera_next/conversations/backup_restore_dialogs.dart';
 import 'package:kevera_next/logging/log_viewer_page.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
@@ -37,8 +38,8 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  String _providerSubtitle = 'No provider selected';
-  String _mcpSubtitle = 'Model Context Protocol servers';
+  String? _providerSubtitle;
+  int _connectedMcpServers = 0;
   late final DisplaySettingsController _displaySettings =
       widget.displaySettings ?? DisplaySettingsController(widget.core);
 
@@ -54,9 +55,9 @@ class _SettingsPageState extends State<SettingsPage> {
       final active = profiles.where((p) => p.isActive).firstOrNull;
       if (mounted) {
         setState(() {
-          _providerSubtitle = active != null
-              ? '${active.displayName} (${active.model})'
-              : 'No provider selected';
+          _providerSubtitle = active == null
+              ? null
+              : '${active.displayName} (${active.model})';
         });
       }
     } catch (_) {}
@@ -68,9 +69,7 @@ class _SettingsPageState extends State<SettingsPage> {
           .length;
       if (mounted) {
         setState(() {
-          _mcpSubtitle = connected > 0
-              ? '$connected connected'
-              : 'Model Context Protocol servers';
+          _connectedMcpServers = connected;
         });
       }
     } catch (_) {}
@@ -84,13 +83,11 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
+    final l10n = context.l10n;
 
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: const KeAppBar(
-        title: 'Settings',
-        automaticallyImplyLeading: false,
-      ),
+      appBar: KeAppBar(title: l10n.settings, automaticallyImplyLeading: false),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           0,
@@ -100,11 +97,11 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         children: [
           KeListGroup(
-            header: 'AI & Tools',
+            header: l10n.aiAndTools,
             children: [
               KeListRow(
-                title: '模型设置',
-                subtitle: '全局聊天、标题总结、聊天建议、Scene State 与提示词',
+                title: l10n.modelSettings,
+                subtitle: l10n.modelSettingsSubtitle,
                 onTap: () async {
                   await Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -122,8 +119,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   Icons.smart_toy_outlined,
                   color: tokens.colors.textSecondary,
                 ),
-                title: 'Model Provider',
-                subtitle: _providerSubtitle,
+                title: l10n.modelProvider,
+                subtitle: _providerSubtitle ?? l10n.noProviderSelected,
                 onTap: () async {
                   await Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -141,8 +138,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   Icons.extension_outlined,
                   color: tokens.colors.textSecondary,
                 ),
-                title: 'MCP Tools',
-                subtitle: _mcpSubtitle,
+                title: l10n.mcpTools,
+                subtitle: _connectedMcpServers > 0
+                    ? l10n.connectedCount(_connectedMcpServers)
+                    : l10n.mcpServersSubtitle,
                 onTap: () async {
                   await Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -155,15 +154,15 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           KeListGroup(
-            header: 'Display & Appearance',
+            header: l10n.displayAndAppearance,
             children: [
               KeListRow(
                 leading: Icon(
                   Icons.palette_outlined,
                   color: tokens.colors.textSecondary,
                 ),
-                title: 'Display',
-                subtitle: 'Color mode and rendering preferences',
+                title: l10n.display,
+                subtitle: l10n.displaySubtitle,
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute<void>(
@@ -175,14 +174,14 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           KeListGroup(
-            header: 'Roleplay & Personas',
+            header: l10n.roleplayAndPersonas,
             children: [
               KeListRow(
                 leading: Icon(
                   Icons.person_outline,
                   color: tokens.colors.textSecondary,
                 ),
-                title: 'User Personas',
+                title: l10n.userPersonas,
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -191,7 +190,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         credentialStore: widget.credentialStore,
                         documentBridge: widget.documentBridge,
                         initialTab: 1,
-                        title: 'Personas',
+                        title: l10n.personas,
                       ),
                     ),
                   );
@@ -202,7 +201,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   Icons.tune_outlined,
                   color: tokens.colors.textSecondary,
                 ),
-                title: 'Prompt Presets',
+                title: l10n.promptPresets,
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -211,7 +210,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         credentialStore: widget.credentialStore,
                         documentBridge: widget.documentBridge,
                         initialTab: 2,
-                        title: 'Prompt Presets',
+                        title: l10n.promptPresets,
                       ),
                     ),
                   );
@@ -220,14 +219,14 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           KeListGroup(
-            header: 'Data & Conversations',
+            header: l10n.dataAndConversations,
             children: [
               KeListRow(
                 leading: Icon(
                   Icons.archive_outlined,
                   color: tokens.colors.textSecondary,
                 ),
-                title: 'Archived Chats',
+                title: l10n.archivedChats,
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -244,7 +243,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   Icons.backup_outlined,
                   color: tokens.colors.textSecondary,
                 ),
-                title: 'Backup Kevera',
+                title: l10n.backupKevera,
                 onTap: () => unawaited(
                   handleBackupDialog(
                     context: context,
@@ -258,7 +257,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   Icons.settings_backup_restore_outlined,
                   color: tokens.colors.textSecondary,
                 ),
-                title: 'Restore Kevera',
+                title: l10n.restoreKevera,
                 onTap: () => unawaited(
                   handleRestoreDialog(
                     context: context,
@@ -277,14 +276,14 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           KeListGroup(
-            header: 'Diagnostics',
+            header: l10n.diagnostics,
             children: [
               KeListRow(
                 leading: Icon(
                   Icons.article_outlined,
                   color: tokens.colors.textSecondary,
                 ),
-                title: 'Logs',
+                title: l10n.logs,
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -299,17 +298,17 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           KeListGroup(
-            header: 'System',
+            header: l10n.system,
             children: [
               KeListRow(
                 leading: Icon(
                   Icons.info_outline,
                   color: tokens.colors.textSecondary,
                 ),
-                title: 'Kevera Next',
-                subtitle: 'Android 17 / HyperOS 4 • Rust Core',
+                title: l10n.appTitle,
+                subtitle: l10n.platformSummary,
                 trailing: Text(
-                  'v1.0.0',
+                  l10n.appVersion('1.0.0'),
                   style: tokens.typography.subheadline.copyWith(
                     color: tokens.colors.textTertiary,
                   ),

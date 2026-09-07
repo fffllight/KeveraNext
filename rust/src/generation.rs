@@ -942,7 +942,7 @@ impl CoreInner {
             Err(error) => {
                 let parts = [MessagePart::Error {
                     kind: format!("{:?}", error.kind).to_lowercase(),
-                    message: error.user_message.clone(),
+                    message: error.code.clone(),
                 }];
                 if let Err(persistence_error) = self.storage.finish_generation(
                     &generation_id,
@@ -1289,9 +1289,7 @@ impl CoreInner {
                             dropped_message_count: dropped_message_count as u32,
                             dropped_estimated_tokens,
                         },
-                        content: format!(
-                            "已截断 {dropped_message_count} 条最旧历史消息（估算 {dropped_estimated_tokens} tokens）"
-                        ),
+                        content: String::new(),
                     };
                     let insert_at = assembly
                         .inspection

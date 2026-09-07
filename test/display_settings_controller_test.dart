@@ -49,6 +49,7 @@ class FakeDisplayCore implements KeveraCore {
 
 void main() {
   const defaultSettings = DisplaySettings(
+    locale: 'system',
     themeMode: 'system',
     markdownUser: true,
     markdownReasoning: false,
@@ -130,6 +131,22 @@ void main() {
       expect(core.setCallCount, 0);
     });
 
+    test('setLocale persists the selected application locale', () async {
+      final core = FakeDisplayCore(defaultSettings);
+      final controller = DisplaySettingsController(core);
+      await controller.load();
+
+      await controller.setLocale('zh_Hans');
+
+      expect(controller.settings.locale, 'zh_Hans');
+      expect(controller.locale?.languageCode, 'zh');
+      expect(core._stored.locale, 'zh_Hans');
+
+      await controller.setLocale('system');
+      expect(controller.locale, isNull);
+      expect(core._stored.locale, 'system');
+    });
+
     test('failed write rollback does not clobber a concurrent update', () async {
       final core = FakeDisplayCore(defaultSettings);
       final controller = DisplaySettingsController(core);
@@ -171,6 +188,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Display'), findsOneWidget);
+      expect(find.text('Follow system'), findsOneWidget);
+      expect(find.text('Simplified Chinese'), findsOneWidget);
+      expect(find.text('English'), findsOneWidget);
       expect(find.text('COLOR MODE'), findsOneWidget);
       expect(find.text('Auto'), findsOneWidget);
       expect(find.text('Light'), findsOneWidget);
@@ -182,6 +202,11 @@ void main() {
 
       expect(controller.themeMode, ThemeMode.dark);
       expect(core._stored.themeMode, 'dark');
+
+      await tester.tap(find.text('Simplified Chinese'));
+      await tester.pumpAndSettle();
+      expect(controller.settings.locale, 'zh_Hans');
+      expect(core._stored.locale, 'zh_Hans');
     });
 
     testWidgets('SettingsPage navigates to DisplaySettingsPage on tap', (

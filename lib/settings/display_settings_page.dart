@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
@@ -74,10 +75,11 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
     final controller = widget.controller;
+    final l10n = context.l10n;
 
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: const KeAppBar(title: 'Display'),
+      appBar: KeAppBar(title: l10n.display),
       body: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
@@ -99,15 +101,53 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
             ),
             children: [
               KeListGroup(
-                header: 'Color Mode',
+                header: l10n.appLanguage,
                 children: [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const KeListRow(
-                        leading: Icon(Icons.contrast),
-                        title: 'Theme',
-                        subtitle: 'Light, dark, or follow the system',
+                      KeListRow(
+                        leading: const Icon(Icons.language),
+                        title: l10n.appLanguage,
+                        subtitle: l10n.appLanguageSubtitle,
+                      ),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          tokens.spacing.lg,
+                          0,
+                          tokens.spacing.lg,
+                          tokens.spacing.md,
+                        ),
+                        child: KeSegmentedControl<String>(
+                          segments: [
+                            KeSegment(
+                              value: 'system',
+                              label: l10n.languageSystem,
+                            ),
+                            KeSegment(
+                              value: 'zh_Hans',
+                              label: l10n.languageSimplifiedChinese,
+                            ),
+                            KeSegment(value: 'en', label: l10n.languageEnglish),
+                          ],
+                          selected: controller.settings.locale,
+                          onChanged: controller.setLocale,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              KeListGroup(
+                header: l10n.colorMode,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      KeListRow(
+                        leading: const Icon(Icons.contrast),
+                        title: l10n.theme,
+                        subtitle: l10n.themeSubtitle,
                       ),
                       Padding(
                         padding: EdgeInsets.fromLTRB(
@@ -117,10 +157,19 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                           tokens.spacing.md,
                         ),
                         child: KeSegmentedControl<ThemeMode>(
-                          segments: const [
-                            KeSegment(value: ThemeMode.system, label: 'Auto'),
-                            KeSegment(value: ThemeMode.light, label: 'Light'),
-                            KeSegment(value: ThemeMode.dark, label: 'Dark'),
+                          segments: [
+                            KeSegment(
+                              value: ThemeMode.system,
+                              label: l10n.themeAuto,
+                            ),
+                            KeSegment(
+                              value: ThemeMode.light,
+                              label: l10n.themeLight,
+                            ),
+                            KeSegment(
+                              value: ThemeMode.dark,
+                              label: l10n.themeDark,
+                            ),
                           ],
                           selected: controller.themeMode,
                           onChanged: controller.setThemeMode,
@@ -131,44 +180,44 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                 ],
               ),
               KeListGroup(
-                header: 'Rendering',
+                header: l10n.rendering,
                 children: [
                   _switchRow(
                     context,
-                    'User Markdown',
-                    'Render your messages with Markdown',
+                    l10n.userMarkdown,
+                    l10n.userMarkdownSubtitle,
                     controller.settings.markdownUser,
                     (v) => controller.setMarkdownUser(v),
                     leading: const Icon(Icons.person_outline),
                   ),
                   _switchRow(
                     context,
-                    'Assistant Markdown',
-                    'Render assistant replies with Markdown',
+                    l10n.assistantMarkdown,
+                    l10n.assistantMarkdownSubtitle,
                     controller.settings.markdownAssistant,
                     (v) => controller.setMarkdownAssistant(v),
                     leading: const Icon(Icons.smart_toy_outlined),
                   ),
                   _switchRow(
                     context,
-                    'Reasoning Markdown',
-                    'Render thinking text with Markdown',
+                    l10n.reasoningMarkdown,
+                    l10n.reasoningMarkdownSubtitle,
                     controller.settings.markdownReasoning,
                     (v) => controller.setMarkdownReasoning(v),
                     leading: const Icon(Icons.psychology_outlined),
                   ),
                   _switchRow(
                     context,
-                    'Collapse Code Blocks',
-                    'Auto-collapse long code blocks',
+                    l10n.collapseCodeBlocks,
+                    l10n.collapseCodeBlocksSubtitle,
                     controller.settings.autoCollapseCodeBlock,
                     (v) => controller.setAutoCollapseCodeBlock(v),
                     leading: const Icon(Icons.unfold_less),
                   ),
                   KeListRow(
                     leading: const Icon(Icons.format_list_numbered),
-                    title: 'Collapse Threshold',
-                    subtitle: 'Lines before a code block collapses',
+                    title: l10n.collapseThreshold,
+                    subtitle: l10n.collapseThresholdSubtitle,
                     enabled: controller.settings.autoCollapseCodeBlock,
                     trailing: SizedBox(
                       width: 56,
@@ -195,8 +244,8 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                   ),
                   _switchRow(
                     context,
-                    'Wrap Code',
-                    'Wrap long code lines instead of horizontal scrolling',
+                    l10n.wrapCode,
+                    l10n.wrapCodeSubtitle,
                     controller.settings.codeBlockWrap,
                     (v) => controller.setCodeBlockWrap(v),
                     leading: const Icon(Icons.wrap_text),

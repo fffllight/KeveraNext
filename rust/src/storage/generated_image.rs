@@ -45,7 +45,7 @@ fn display_title(prompt: Option<&str>) -> String {
             })
         })
         .find(|sentence| !sentence.is_empty())
-        .unwrap_or("未命名图片");
+        .unwrap_or_default();
     if title.chars().count() <= 24 {
         return title.to_owned();
     }
@@ -203,7 +203,7 @@ mod tests {
             display_title(Some("A quiet sunset over the distant mountain range")),
             "A quiet sunset over…"
         );
-        assert_eq!(display_title(None), "未命名图片");
+        assert_eq!(display_title(None), "");
         assert_eq!(display_title(Some(&"海".repeat(30))).chars().count(), 24);
     }
 }
@@ -403,9 +403,10 @@ mod persistence_tests {
             )
             .unwrap();
         assert_eq!(storage.album_photos(None).unwrap()[0].prompt, None);
-        assert_eq!(
-            storage.album_photos(None).unwrap()[0].display_title,
-            "未命名图片"
+        assert!(
+            storage.album_photos(None).unwrap()[0]
+                .display_title
+                .is_empty()
         );
         let mut conn = storage.lock().unwrap();
         let tx = conn.transaction().unwrap();

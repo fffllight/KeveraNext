@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/chat_page.dart';
 import 'package:kevera_next/conversations/conversation_dialogs.dart';
 import 'package:kevera_next/conversations/conversation_row.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -29,14 +31,19 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
   List<ConversationSummaryView> _summaries = const [];
   bool _loading = true;
   String? _error;
+  bool _initialLoadStarted = false;
 
   @override
-  void initState() {
-    super.initState();
-    unawaited(_loadSummaries());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialLoadStarted) {
+      _initialLoadStarted = true;
+      unawaited(_loadSummaries());
+    }
   }
 
   Future<void> _loadSummaries() async {
+    final l10n = context.l10n;
     try {
       final summaries = await widget.core.listConversationSummaries(
         archived: true,
@@ -47,11 +54,11 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
         _loading = false;
         _error = null;
       });
-    } on Object catch (e) {
+    } on Object {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Could not load archived conversations: $e';
+        _error = l10n.loadArchivedConversationsFailed;
       });
     }
   }
@@ -72,31 +79,34 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
   }
 
   Future<void> _unarchiveConversation(ConversationSummaryView summary) async {
+    final l10n = context.l10n;
     try {
       await widget.core.setConversationArchived(
         conversationId: summary.id,
         archived: false,
       );
       await _loadSummaries();
-      _showSnackbar('Conversation unarchived');
-    } on Object catch (e) {
-      _showSnackbar('Could not unarchive conversation: $e');
+      _showSnackbar(l10n.conversationUnarchived);
+    } on Object {
+      _showSnackbar(l10n.unarchiveConversationFailed);
     }
   }
 
   Future<void> _togglePin(ConversationSummaryView summary) async {
+    final l10n = context.l10n;
     try {
       await widget.core.setConversationPinned(
         conversationId: summary.id,
         pinned: !summary.isPinned,
       );
       await _loadSummaries();
-    } on Object catch (e) {
-      _showSnackbar('Could not update pin: $e');
+    } on Object {
+      _showSnackbar(l10n.updatePinFailed);
     }
   }
 
   Future<void> _renameConversation(ConversationSummaryView summary) async {
+    final l10n = context.l10n;
     final newTitle = await showRenameConversationDialog(context, summary.title);
     if (newTitle == null || newTitle == summary.title || !mounted) return;
     try {
@@ -105,12 +115,13 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
         title: newTitle,
       );
       await _loadSummaries();
-    } on Object catch (e) {
-      _showSnackbar('Could not rename conversation: $e');
+    } on Object {
+      _showSnackbar(l10n.renameConversationFailed);
     }
   }
 
   Future<void> _deleteConversation(ConversationSummaryView summary) async {
+    final l10n = context.l10n;
     final bool hasToolActivity;
     try {
       final impact = await widget.core.inspectMutationImpact(
@@ -118,12 +129,8 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
         fromMessageId: null,
       );
       hasToolActivity = impact.hasToolActivity;
-    } on Object catch (e) {
-      _showSnackbar(
-        e is CoreError
-            ? 'Could not verify tool activity: ${e.userMessage}'
-            : 'Could not verify tool activity: $e',
-      );
+    } on Object {
+      _showSnackbar(l10n.verifyToolActivityFailed);
       return;
     }
     if (!mounted) return;
@@ -136,15 +143,15 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
     try {
       await widget.core.deleteConversation(conversationId: summary.id);
       await _loadSummaries();
-      _showSnackbar('Conversation deleted');
+      _showSnackbar(l10n.conversationDeleted);
     } on CoreError catch (e) {
       if (e.kind == CoreErrorKind.conversationBusy) {
-        _showSnackbar('A generation is running. Stop it before deleting.');
+        _showSnackbar(l10n.generationMustStopBeforeDelete);
       } else {
-        _showSnackbar('Could not delete conversation: ${e.userMessage}');
+        _showSnackbar(coreErrorMessage(l10n, e));
       }
-    } on Object catch (e) {
-      _showSnackbar('Could not delete conversation: $e');
+    } on Object {
+      _showSnackbar(l10n.deleteConversationFailed);
     }
   }
 
@@ -160,7 +167,7 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
 
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: const KeAppBar(title: 'Archived'),
+      appBar: KeAppBar(title: context.l10n.archived),
       body: _buildBody(tokens),
     );
   }
@@ -178,7 +185,7 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
         padding: EdgeInsets.only(top: topPadding),
         child: KeEmptyState(
           icon: Icons.error_outline,
-          title: 'Could not load archived chats',
+          title: context.l10n.loadArchivedConversationsFailed,
           message: _error,
           iconColor: tokens.colors.danger,
         ),
@@ -187,10 +194,10 @@ class _ArchivedConversationsPageState extends State<ArchivedConversationsPage> {
     if (_summaries.isEmpty) {
       return Padding(
         padding: EdgeInsets.only(top: topPadding),
-        child: const KeEmptyState(
+        child: KeEmptyState(
           icon: Icons.archive_outlined,
-          title: 'No archived conversations.',
-          message: 'Chats you archive will appear here.',
+          title: context.l10n.noArchivedConversations,
+          message: context.l10n.archivedConversationsHint,
         ),
       );
     }

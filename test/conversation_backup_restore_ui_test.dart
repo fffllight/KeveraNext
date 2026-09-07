@@ -71,7 +71,7 @@ class FakeBackupRestoreKeveraCore implements KeveraCore {
     if (busy) {
       throw const CoreError(
         kind: CoreErrorKind.conversationBusy,
-        userMessage: 'A generation is currently running.',
+        code: 'A generation is currently running.',
         debugContext: 'busy',
       );
     }
@@ -88,7 +88,7 @@ class FakeBackupRestoreKeveraCore implements KeveraCore {
     if (busy) {
       throw const CoreError(
         kind: CoreErrorKind.conversationBusy,
-        userMessage: 'A generation is currently running.',
+        code: 'A generation is currently running.',
         debugContext: 'busy',
       );
     }
@@ -204,13 +204,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Backup Kevera'));
+      await tester.ensureVisible(find.text('Back Up Kevera'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Backup Kevera'));
+      await tester.tap(find.text('Back Up Kevera'));
       await tester.pumpAndSettle();
 
-      // Expect Backup Kevera explanation dialog
-      expect(find.text('Backup Kevera'), findsNWidgets(2));
+      // Expect Back Up Kevera explanation dialog
+      expect(find.text('Back Up Kevera'), findsNWidgets(2));
       expect(
         find.textContaining(
           'API keys and secure credentials are not included.',
@@ -219,7 +219,7 @@ void main() {
       );
 
       // Confirm backup
-      final backupButtons = find.widgetWithText(FilledButton, 'Backup');
+      final backupButtons = find.widgetWithText(FilledButton, 'Back Up');
       await tester.tap(backupButtons);
       await tester.pumpAndSettle();
 
@@ -346,11 +346,11 @@ void main() {
     await tester.pumpAndSettle();
 
     // Try Backup while busy
-    await tester.ensureVisible(find.text('Backup Kevera'));
+    await tester.ensureVisible(find.text('Back Up Kevera'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Backup Kevera'));
+    await tester.tap(find.text('Back Up Kevera'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Backup'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Back Up'));
     await tester.pumpAndSettle();
 
     expect(

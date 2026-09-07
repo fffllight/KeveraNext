@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_detail_page.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
@@ -93,14 +94,17 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
       final report = await widget.repository.scanUnmaterializedImages();
       if (!mounted) return;
       final msg = report.materializedImages > BigInt.zero
-          ? '成功恢复 ${report.materializedImages} 张生成图片'
-          : '未发现待恢复的历史图片';
+          ? context.l10n.restoredGeneratedImages(
+              report.materializedImages.toString(),
+            )
+          : context.l10n.noLegacyImagesToRestore;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       await _loadBuckets();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('扫描失败: $e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.scanImagesFailed)));
       }
     } finally {
       if (mounted) {
@@ -128,9 +132,9 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
   void _openFavorites() {
     final bucket =
         _favoriteBucket ??
-        const AlbumBucketView(
+        AlbumBucketView(
           characterId: '__favorites__',
-          characterName: '收藏夹',
+          characterName: context.l10n.favorites,
           coverAssetId: '',
           photoCount: 0,
           latestPhotoAtMs: 0,
@@ -145,7 +149,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
-        title: '相册',
+        title: context.l10n.galleryTitle,
         actions: [
           if (_scanning)
             const Center(
@@ -161,7 +165,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
           else
             KeIconButton(
               icon: Icons.sync_outlined,
-              tooltip: '扫描历史图片',
+              tooltip: context.l10n.scanHistoricalImages,
               onPressed: _scanLegacy,
             ),
         ],
@@ -171,10 +175,10 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
           : _loadFailed
           ? KeEmptyState(
               icon: Icons.error_outline,
-              title: '相册加载失败',
+              title: context.l10n.loadGalleryFailed,
               action: TextButton(
                 onPressed: _loadBuckets,
-                child: const Text('重试'),
+                child: Text(context.l10n.retry),
               ),
             )
           : Column(
@@ -250,7 +254,7 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '我的收藏',
+                                  context.l10n.myFavorites,
                                   style: tokens.typography.bodyMedium.copyWith(
                                     fontWeight: FontWeight.w600,
                                     color: tokens.colors.textPrimary,
@@ -260,8 +264,10 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                                 Text(
                                   _favoriteBucket != null &&
                                           _favoriteBucket!.photoCount > 0
-                                      ? '${_favoriteBucket!.photoCount} 张照片'
-                                      : '暂无收藏照片',
+                                      ? context.l10n.photoCount(
+                                          _favoriteBucket!.photoCount,
+                                        )
+                                      : context.l10n.noFavoritePhotos,
                                   style: tokens.typography.caption.copyWith(
                                     color: tokens.colors.textSecondary,
                                   ),
@@ -280,10 +286,10 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                 ),
                 Expanded(
                   child: _buckets.isEmpty
-                      ? const KeEmptyState(
+                      ? KeEmptyState(
                           icon: Icons.photo_library_outlined,
-                          title: '相册中暂无照片',
-                          message: '聊天中生成的照片将按角色整理在此处。',
+                          title: context.l10n.noPhotosInGallery,
+                          message: context.l10n.noPhotosInGalleryHint,
                         )
                       : GridView.builder(
                           padding: EdgeInsets.fromLTRB(
@@ -380,7 +386,9 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            bucket.characterName,
+                                            bucket.characterName.isEmpty
+                                                ? context.l10n.unbound
+                                                : bucket.characterName,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
@@ -391,7 +399,9 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
-                                            '${bucket.photoCount} 张照片',
+                                            context.l10n.photoCount(
+                                              bucket.photoCount,
+                                            ),
                                             style: TextStyle(
                                               fontSize: 12,
                                               color:

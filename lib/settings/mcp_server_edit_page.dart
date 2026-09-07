@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
@@ -42,15 +43,15 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
     final serverUrl = _serverUrlController.text.trim();
 
     if (displayName.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Server name cannot be empty.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.serverNameRequired)));
       return;
     }
     if (serverUrl.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Server URL cannot be empty.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.serverUrlRequired)));
       return;
     }
 
@@ -80,7 +81,7 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
           _saving = false;
         });
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Failed to save server: $e')));
+            .showSnackBar(SnackBar(content: Text(context.l10n.mcpSaveFailed)));
       }
     }
   }
@@ -93,10 +94,12 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
-        title: isEditing ? 'Edit MCP Server' : 'New MCP Server',
+        title: isEditing
+            ? context.l10n.editMcpServer
+            : context.l10n.newMcpServer,
         actions: [
           KeButton(
-            label: _saving ? 'Saving...' : 'Save',
+            label: _saving ? context.l10n.saving : context.l10n.save,
             role: KeButtonRole.primary,
             onPressed: _saving ? null : _save,
           ),
@@ -112,7 +115,7 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
         ),
         children: [
           KeListGroup(
-            header: 'Server Settings',
+            header: context.l10n.serverSettings,
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(
@@ -121,9 +124,9 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
                 ),
                 child: TextField(
                   controller: _displayNameController,
-                  decoration: const InputDecoration(
-                    labelText: 'Server Name',
-                    hintText: 'e.g. Local MCP, Weather Tools',
+                  decoration: InputDecoration(
+                    labelText: context.l10n.serverName,
+                    hintText: context.l10n.serverNameHint,
                     border: InputBorder.none,
                   ),
                 ),
@@ -135,9 +138,9 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
                 ),
                 child: TextField(
                   controller: _serverUrlController,
-                  decoration: const InputDecoration(
-                    labelText: 'Streamable HTTP Endpoint',
-                    hintText: 'https://example.com/mcp',
+                  decoration: InputDecoration(
+                    labelText: context.l10n.serverEndpoint,
+                    hintText: context.l10n.serverEndpointHint,
                     border: InputBorder.none,
                   ),
                 ),
@@ -146,13 +149,11 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
           ),
           const SizedBox(height: 16),
           KeListGroup(
-            header: 'Options',
+            header: context.l10n.options,
             children: [
               SwitchListTile(
-                title: const Text('Enabled'),
-                subtitle: const Text(
-                  'Allow connecting and using tools from this server',
-                ),
+                title: Text(context.l10n.enabled),
+                subtitle: Text(context.l10n.mcpEnabledSubtitle),
                 value: _enabled,
                 onChanged: (val) {
                   setState(() {
@@ -161,8 +162,8 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
                 },
               ),
               SwitchListTile(
-                title: const Text('Allow Insecure HTTP'),
-                subtitle: const Text('Permit unencrypted http:// connections'),
+                title: Text(context.l10n.allowInsecureHttp),
+                subtitle: Text(context.l10n.allowInsecureHttpSubtitle),
                 value: _allowInsecureHttp,
                 onChanged: (val) {
                   setState(() {

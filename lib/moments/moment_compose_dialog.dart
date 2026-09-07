@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/moments/moment_repository.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -57,8 +58,9 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
   Future<void> _submit() async {
     final body = _bodyController.text.trim();
     if (_selectedCharacterId == null && body.isEmpty && _images.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('请输入动态内容或选择图片')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.momentContentRequired)),
+      );
       return;
     }
 
@@ -82,8 +84,9 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('发表失败: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.publishMomentFailed)),
+        );
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -107,7 +110,11 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
     final tokens = context.keTokens;
 
     return AlertDialog(
-      title: Text(_selectedCharacterId == null ? '发表我的动态' : '触发角色发动态'),
+      title: Text(
+        _selectedCharacterId == null
+            ? context.l10n.publishMyMoment
+            : context.l10n.triggerCharacterMoment,
+      ),
       content: SingleChildScrollView(
         child: SizedBox(
           width: double.maxFinite,
@@ -117,23 +124,23 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
             children: [
               if (widget.characters.isNotEmpty) ...[
                 InputDecorator(
-                  decoration: const InputDecoration(
-                    labelText: '发布者',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: context.l10n.publisher,
+                    border: const OutlineInputBorder(),
                   ),
                   child: DropdownButtonHideUnderline(
                     child: DropdownButton<String?>(
                       value: _selectedCharacterId,
                       isDense: true,
                       items: [
-                        const DropdownMenuItem<String?>(
+                        DropdownMenuItem<String?>(
                           value: null,
-                          child: Text('我自己 (用户)'),
+                          child: Text(context.l10n.myselfUser),
                         ),
                         ...widget.characters.map(
                           (c) => DropdownMenuItem<String?>(
                             value: c.id,
-                            child: Text('角色: ${c.name}'),
+                            child: Text(context.l10n.namedCharacter(c.name)),
                           ),
                         ),
                       ],
@@ -161,9 +168,9 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
                   controller: _bodyController,
                   maxLines: 5,
                   autofocus: true,
-                  decoration: const InputDecoration(
-                    hintText: '这一刻的想法...',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    hintText: context.l10n.momentThoughtHint,
+                    border: const OutlineInputBorder(),
                   ),
                 ),
                 if (_images.isNotEmpty) ...[
@@ -191,7 +198,7 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
                               child: IconButton.filledTonal(
                                 visualDensity: VisualDensity.compact,
                                 iconSize: 16,
-                                tooltip: '移除图片',
+                                tooltip: context.l10n.removeImage,
                                 onPressed: () =>
                                     setState(() => _images.removeAt(index)),
                                 icon: const Icon(Icons.close),
@@ -208,12 +215,12 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
                   child: TextButton.icon(
                     onPressed: _images.length >= 9 ? null : _pickImages,
                     icon: const Icon(Icons.add_photo_alternate_outlined),
-                    label: Text('选择图片 (${_images.length}/9)'),
+                    label: Text(context.l10n.selectImagesCount(_images.length)),
                   ),
                 ),
               ] else ...[
                 Text(
-                  '选择围观/互动的角色观众 (选填):',
+                  context.l10n.selectAudienceOptional,
                   style: tokens.typography.caption.copyWith(
                     color: tokens.colors.textSecondary,
                   ),
@@ -244,7 +251,7 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  '提示：角色将根据自身设定与近期生活自主构思动态与配图提示词，选中的观众将适时点赞或发表评论。',
+                  context.l10n.characterMomentHint,
                   style: tokens.typography.caption.copyWith(
                     color: tokens.colors.textTertiary,
                   ),
@@ -259,10 +266,10 @@ class _MomentComposeDialogState extends State<MomentComposeDialog> {
           onPressed: _submitting
               ? null
               : () => Navigator.of(context).pop(false),
-          child: const Text('取消'),
+          child: Text(context.l10n.cancel),
         ),
         KeButton(
-          label: _submitting ? '发送中...' : '发表',
+          label: _submitting ? context.l10n.sending : context.l10n.publish,
           role: KeButtonRole.primary,
           onPressed: _submitting ? null : _submit,
         ),

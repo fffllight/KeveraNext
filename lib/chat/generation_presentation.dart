@@ -1,4 +1,6 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:kevera_next/l10n/app_localizations.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 
 enum GenerationPhase {
@@ -96,7 +98,9 @@ class GenerationPresentationProjector {
     required GenerationEvent event,
     required String conversationTitle,
     required String? activeGenerationId,
+    AppLocalizations? l10n,
   }) {
+    final strings = l10n ?? lookupAppLocalizations(const Locale('en'));
     final eventGenerationId = _extractGenerationId(event);
     if (activeGenerationId != null && eventGenerationId != activeGenerationId) {
       return null;
@@ -104,7 +108,7 @@ class GenerationPresentationProjector {
 
     final effectiveTitle = conversationTitle.trim().isNotEmpty
         ? conversationTitle.trim()
-        : 'Kevera Next';
+        : strings.appTitle;
 
     return event.when(
       started: (generationId, _) {
@@ -113,8 +117,8 @@ class GenerationPresentationProjector {
           generationId: generationId,
           phase: GenerationPhase.generating,
           title: effectiveTitle,
-          subtitle: 'Generating…',
-          detail: 'Generating response…',
+          subtitle: strings.generationGenerating,
+          detail: strings.generationGeneratingDetail,
           progressMode: GenerationProgressMode.indeterminate,
           progress: null,
           terminal: false,
@@ -131,8 +135,8 @@ class GenerationPresentationProjector {
           generationId: generationId,
           phase: GenerationPhase.reasoning,
           title: effectiveTitle,
-          subtitle: 'Thinking…',
-          detail: 'Thinking…',
+          subtitle: strings.generationThinking,
+          detail: strings.generationThinking,
           progressMode: GenerationProgressMode.indeterminate,
           progress: null,
           terminal: false,
@@ -149,8 +153,8 @@ class GenerationPresentationProjector {
           generationId: generationId,
           phase: GenerationPhase.generating,
           title: effectiveTitle,
-          subtitle: 'Generating…',
-          detail: 'Generating response…',
+          subtitle: strings.generationGenerating,
+          detail: strings.generationGeneratingDetail,
           progressMode: GenerationProgressMode.indeterminate,
           progress: null,
           terminal: false,
@@ -163,8 +167,8 @@ class GenerationPresentationProjector {
             generationId: generationId,
             phase: GenerationPhase.toolRunning,
             title: effectiveTitle,
-            subtitle: 'Using $toolName…',
-            detail: 'Using $toolName…',
+            subtitle: strings.generationUsingTool(toolName),
+            detail: strings.generationUsingTool(toolName),
             progressMode: GenerationProgressMode.indeterminate,
             progress: null,
             terminal: false,
@@ -175,8 +179,8 @@ class GenerationPresentationProjector {
             generationId: generationId,
             phase: GenerationPhase.generating,
             title: effectiveTitle,
-            subtitle: 'Generating…',
-            detail: 'Generating response…',
+            subtitle: strings.generationGenerating,
+            detail: strings.generationGeneratingDetail,
             progressMode: GenerationProgressMode.indeterminate,
             progress: null,
             terminal: false,
@@ -192,8 +196,8 @@ class GenerationPresentationProjector {
           generationId: generationId,
           phase: GenerationPhase.completed,
           title: effectiveTitle,
-          subtitle: 'Completed',
-          detail: 'Completed',
+          subtitle: strings.generationCompleted,
+          detail: strings.generationCompleted,
           progressMode: GenerationProgressMode.none,
           progress: null,
           terminal: true,
@@ -205,23 +209,21 @@ class GenerationPresentationProjector {
           generationId: generationId,
           phase: GenerationPhase.cancelled,
           title: effectiveTitle,
-          subtitle: 'Cancelled',
-          detail: 'Cancelled',
+          subtitle: strings.generationCancelled,
+          detail: strings.generationCancelled,
           progressMode: GenerationProgressMode.none,
           progress: null,
           terminal: true,
         );
       },
       failed: (generationId, _, error) {
-        final errorDetail = error.userMessage.trim().isNotEmpty
-            ? error.userMessage.trim()
-            : 'Generation failed';
+        final errorDetail = coreErrorMessage(strings, error);
         return GenerationPresentation(
           version: 1,
           generationId: generationId,
           phase: GenerationPhase.failed,
           title: effectiveTitle,
-          subtitle: 'Generation failed',
+          subtitle: strings.generationFailed,
           detail: errorDetail,
           progressMode: GenerationProgressMode.none,
           progress: null,

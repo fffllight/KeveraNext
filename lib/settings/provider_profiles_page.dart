@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_widgets.dart';
 import 'package:kevera_next/settings/provider_profile_edit_page.dart';
@@ -48,7 +50,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
     } catch (error) {
       if (mounted && epoch == _epoch) {
         setState(() {
-          _error = providerErrorMessage(error);
+          _error = providerErrorMessage(context.l10n, error);
           _loading = false;
         });
       }
@@ -96,8 +98,9 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
       await _refresh();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(providerErrorMessage(error))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(providerErrorMessage(context.l10n, error))),
+        );
       }
     } finally {
       if (mounted) setState(() => _reordering = false);
@@ -110,7 +113,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
     final visible = _providers
         .where(
           (p) =>
-              '${p.config.displayName} ${providerProtocolLabel(p.config.kind)}'
+              '${p.config.displayName} ${providerProtocolLabel(context.l10n, p.config.kind)}'
                   .toLowerCase()
                   .contains(query) ||
               _models.any(
@@ -124,10 +127,10 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
         .toList();
     return Scaffold(
       appBar: KeAppBar(
-        title: '供应商',
+        title: context.l10n.providers,
         actions: [
           IconButton(
-            tooltip: '添加供应商',
+            tooltip: context.l10n.addProvider,
             onPressed: _reordering ? null : () => _edit(),
             icon: const Icon(Icons.add),
           ),
@@ -139,23 +142,26 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
           ? KeEmptyState(
               icon: Icons.error_outline,
               title: _error!,
-              action: KeButton(label: '重试', onPressed: _refresh),
+              action: KeButton(label: context.l10n.retry, onPressed: _refresh),
             )
           : _providers.isEmpty
           ? KeEmptyState(
               icon: Icons.hub_outlined,
-              title: '连接你的模型供应商',
-              message: '添加 API 连接，再获取模型列表或手动添加模型。',
-              action: KeButton(label: '添加供应商', onPressed: () => _edit()),
+              title: context.l10n.connectModelProvider,
+              message: context.l10n.connectModelProviderHint,
+              action: KeButton(
+                label: context.l10n.addProvider,
+                onPressed: () => _edit(),
+              ),
             )
           : Column(
               children: [
                 Padding(
                   padding: const EdgeInsets.all(16),
                   child: TextField(
-                    decoration: const InputDecoration(
-                      hintText: '搜索供应商或模型',
-                      prefixIcon: Icon(Icons.search),
+                    decoration: InputDecoration(
+                      hintText: context.l10n.searchProviderOrModel,
+                      prefixIcon: const Icon(Icons.search),
                     ),
                     onChanged: (value) => setState(() => _query = value),
                   ),
@@ -168,16 +174,19 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      '${_providers.length} 个供应商 · ${_models.length} 个模型',
+                      context.l10n.providerCountSummary(
+                        _providers.length,
+                        _models.length,
+                      ),
                     ),
                   ),
                 ),
                 if (_reordering) const LinearProgressIndicator(),
                 Expanded(
                   child: visible.isEmpty
-                      ? const KeEmptyState(
+                      ? KeEmptyState(
                           icon: Icons.search_off,
-                          title: '没有匹配的供应商',
+                          title: context.l10n.noMatchingProviders,
                         )
                       : RefreshIndicator(
                           onRefresh: _refresh,
@@ -206,7 +215,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                                   title: provider.config.displayName,
                                   titleMaxLines: 2,
                                   subtitle:
-                                      '${providerProtocolLabel(provider.config.kind)} · ${models.length} 个模型${active == null ? '' : '\n当前：${active.config.displayName}'}',
+                                      '${context.l10n.providerModelSummary(providerProtocolLabel(context.l10n, provider.config.kind), models.length)}${active == null ? '' : '\n${context.l10n.currentModelName(active.config.displayName)}'}',
                                   subtitleMaxLines: 3,
                                   onTap: _reordering
                                       ? null
@@ -215,7 +224,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       IconButton(
-                                        tooltip: '编辑供应商',
+                                        tooltip: context.l10n.editProvider,
                                         onPressed: _reordering
                                             ? null
                                             : () => _edit(provider),
@@ -290,8 +299,9 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
 
   void _report(Object error) {
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(providerErrorMessage(error))));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(providerErrorMessage(context.l10n, error))),
+      );
     }
   }
 
@@ -309,7 +319,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
     } catch (e) {
       if (mounted && epoch == _epoch) {
         setState(() {
-          _error = providerErrorMessage(e);
+          _error = providerErrorMessage(context.l10n, e);
           _loading = false;
         });
       }
@@ -389,16 +399,16 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('删除 ${ids.length} 个模型？'),
-        content: const Text('此操作将移除所选模型及其请求头。正在使用的默认模型或任务模型需先更换。'),
+        title: Text(context.l10n.deleteModelsQuestion(ids.length)),
+        content: Text(context.l10n.deleteModelsDescription),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.l10n.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: Text(context.l10n.delete),
           ),
         ],
       ),
@@ -451,7 +461,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
             _target,
           );
           if (_cancelTests || !mounted) break;
-          setState(() => _results[model.id] = '测试中…');
+          setState(() => _results[model.id] = context.l10n.processing);
           _testId = 'batch-$hashCode-${DateTime.now().microsecondsSinceEpoch}';
           final result = await widget.core.testModel(
             testId: _testId,
@@ -465,14 +475,14 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
             setState(() {
               _results[model.id] = result.ok
                   ? '${result.latencyMs} ms'
-                  : result.message;
+                  : coreErrorCodeMessage(context.l10n, result.code);
             });
           }
         } catch (e) {
           _testId = null;
           if (mounted) {
             setState(() {
-              _results[model.id] = providerErrorMessage(e);
+              _results[model.id] = providerErrorMessage(context.l10n, e);
             });
           }
         }
@@ -539,8 +549,9 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
         ),
       );
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('已添加 ${added.length} 个模型')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.modelsAdded(added.length))),
+        );
       }
     } catch (e) {
       _report(e);
@@ -572,7 +583,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
     return Scaffold(
       appBar: KeAppBar(
         title: _selectionMode
-            ? '已选择 ${_selected.length} 个模型'
+            ? context.l10n.selectedModels(_selected.length)
             : _provider.config.displayName,
         actions: [
           if (_selectionMode)
@@ -583,16 +594,16 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                       _selectionMode = false;
                       _selected.clear();
                     }),
-              child: const Text('完成'),
+              child: Text(context.l10n.done),
             )
           else ...[
             IconButton(
-              tooltip: '供应商设置',
+              tooltip: context.l10n.providerSettings,
               onPressed: _busy ? null : _editProvider,
               icon: const Icon(Icons.tune),
             ),
             IconButton(
-              tooltip: '添加模型',
+              tooltip: context.l10n.addModel,
               onPressed: _busy ? null : () => _edit(),
               icon: const Icon(Icons.add),
             ),
@@ -614,17 +625,23 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            providerProtocolLabel(_provider.config.kind),
+                            providerProtocolLabel(
+                              context.l10n,
+                              _provider.config.kind,
+                            ),
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
                           Text(
-                            '${_models.length} 个模型 · ${_models.where((m) => m.config.favorite).length} 个收藏',
+                            context.l10n.modelCountFavorites(
+                              _models.length,
+                              _models.where((m) => m.config.favorite).length,
+                            ),
                           ),
                         ],
                       ),
                     ),
                     IconButton(
-                      tooltip: '获取模型',
+                      tooltip: context.l10n.fetchModels,
                       onPressed: _busy ? null : _discover,
                       icon: const Icon(Icons.cloud_download_outlined),
                     ),
@@ -635,9 +652,9 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
           Padding(
             padding: const EdgeInsets.all(16),
             child: TextField(
-              decoration: const InputDecoration(
-                hintText: '搜索模型名称或 ID',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                hintText: context.l10n.searchModelNameOrId,
+                prefixIcon: const Icon(Icons.search),
               ),
               onChanged: (value) => setState(() => _query = value),
             ),
@@ -650,7 +667,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
               children: [
                 if (!_selectionMode) ...[
                   FilterChip(
-                    label: const Text('仅收藏'),
+                    label: Text(context.l10n.favoritesOnly),
                     selected: _favoritesOnly,
                     onSelected: _busy
                         ? null
@@ -661,7 +678,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                         ? null
                         : () => setState(() => _selectionMode = true),
                     icon: const Icon(Icons.checklist),
-                    label: const Text('批量管理'),
+                    label: Text(context.l10n.bulkManage),
                   ),
                 ] else ...[
                   TextButton(
@@ -674,21 +691,28 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                               _selected.addAll(visible.map((m) => m.id));
                             }
                           }),
-                    child: Text(allSelected ? '取消全选' : '全选当前结果'),
+                    child: Text(
+                      allSelected
+                          ? context.l10n.clearAllSelection
+                          : context.l10n.selectAllResults,
+                    ),
                   ),
                   TextButton.icon(
                     onPressed: _busy || _selected.isEmpty ? null : _test,
                     icon: const Icon(Icons.network_check),
-                    label: const Text('测试'),
+                    label: Text(context.l10n.test),
                   ),
                   TextButton.icon(
                     onPressed: _busy || _selected.isEmpty ? null : _delete,
                     icon: const Icon(Icons.delete_outline),
-                    label: const Text('删除'),
+                    label: Text(context.l10n.delete),
                   ),
                 ],
                 if (_testing)
-                  TextButton(onPressed: _cancelTest, child: const Text('取消测试')),
+                  TextButton(
+                    onPressed: _cancelTest,
+                    child: Text(context.l10n.cancelTest),
+                  ),
               ],
             ),
           ),
@@ -700,20 +724,25 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                 ? KeEmptyState(
                     icon: Icons.error_outline,
                     title: _error!,
-                    action: KeButton(label: '重试', onPressed: _refresh),
+                    action: KeButton(
+                      label: context.l10n.retry,
+                      onPressed: _refresh,
+                    ),
                   )
                 : visible.isEmpty
                 ? KeEmptyState(
                     icon: _models.isEmpty
                         ? Icons.smart_toy_outlined
                         : Icons.search_off,
-                    title: _models.isEmpty ? '还没有模型' : '没有匹配的模型',
+                    title: _models.isEmpty
+                        ? context.l10n.noModels
+                        : context.l10n.noMatchingModels,
                     message: _models.isEmpty
-                        ? '从供应商获取模型列表，或手动添加模型 ID。'
-                        : '试试其他关键词或取消收藏筛选。',
+                        ? context.l10n.noModelsHint
+                        : context.l10n.noMatchingModelsHint,
                     action: _models.isEmpty
                         ? KeButton(
-                            label: '获取模型',
+                            label: context.l10n.fetchModels,
                             onPressed: _busy ? null : _discover,
                           )
                         : null,
@@ -736,9 +765,12 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                     itemBuilder: (context, index) {
                       final model = visible[index];
                       final capabilities = [
-                        if (model.config.vision == true) '图像',
-                        if (model.config.tools == true) '工具',
-                        if (model.config.reasoning == true) '推理',
+                        if (model.config.vision == true)
+                          context.l10n.capabilityVision,
+                        if (model.config.tools == true)
+                          context.l10n.capabilityTools,
+                        if (model.config.reasoning == true)
+                          context.l10n.capabilityReasoning,
                       ];
                       return KeCard(
                         key: ValueKey(model.id),
@@ -766,8 +798,8 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                                   )
                                 : IconButton(
                                     tooltip: model.config.favorite
-                                        ? '取消收藏'
-                                        : '收藏模型',
+                                        ? context.l10n.unfavoriteModel
+                                        : context.l10n.favoriteModel,
                                     icon: Icon(
                                       model.config.favorite
                                           ? Icons.star
@@ -796,12 +828,15 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 Text(
-                                  providerProtocolLabel(model.config.protocol),
+                                  providerProtocolLabel(
+                                    context.l10n,
+                                    model.config.protocol,
+                                  ),
                                   style: Theme.of(context).textTheme.labelSmall,
                                 ),
                                 if (model.isActive)
                                   Text(
-                                    '当前默认模型',
+                                    context.l10n.currentDefaultModel,
                                     style: TextStyle(
                                       color: Theme.of(context)
                                           .colorScheme
@@ -846,7 +881,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                                     children: [
                                       PopupMenuButton<String>(
                                         enabled: !_busy,
-                                        tooltip: '模型操作',
+                                        tooltip: context.l10n.modelActions,
                                         onSelected: (value) {
                                           switch (value) {
                                             case 'activate':
@@ -868,17 +903,21 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                                                 : 'activate',
                                             child: Text(
                                               model.isActive
-                                                  ? '取消默认模型'
-                                                  : '设为默认模型',
+                                                  ? context
+                                                        .l10n
+                                                        .clearDefaultModel
+                                                  : context
+                                                        .l10n
+                                                        .setDefaultModel,
                                             ),
                                           ),
-                                          const PopupMenuItem(
+                                          PopupMenuItem(
                                             value: 'edit',
-                                            child: Text('编辑模型'),
+                                            child: Text(context.l10n.editModel),
                                           ),
-                                          const PopupMenuItem(
+                                          PopupMenuItem(
                                             value: 'copy',
-                                            child: Text('复制模型'),
+                                            child: Text(context.l10n.copyModel),
                                           ),
                                         ],
                                       ),
@@ -930,22 +969,24 @@ class _DiscoverDialogState extends State<_DiscoverDialog> {
         available.isNotEmpty &&
         available.every((m) => _selected.contains(m.id));
     return AlertDialog(
-      title: const Text('添加模型'),
+      title: Text(context.l10n.addModel),
       content: SizedBox(
         width: 440,
         height: MediaQuery.sizeOf(context).height * .5,
         child: Column(
           children: [
             TextField(
-              decoration: const InputDecoration(
-                hintText: '搜索模型',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                hintText: context.l10n.searchProviderOrModel,
+                prefixIcon: const Icon(Icons.search),
               ),
               onChanged: (value) => setState(() => _query = value),
             ),
             Row(
               children: [
-                Expanded(child: Text('已选择 ${_selected.length} 个')),
+                Expanded(
+                  child: Text(context.l10n.selectedCount(_selected.length)),
+                ),
                 TextButton(
                   onPressed: available.isEmpty
                       ? null
@@ -956,13 +997,17 @@ class _DiscoverDialogState extends State<_DiscoverDialog> {
                             _selected.addAll(available.map((m) => m.id));
                           }
                         }),
-                  child: Text(allSelected ? '取消全选' : '全选当前结果'),
+                  child: Text(
+                    allSelected
+                        ? context.l10n.clearAllSelection
+                        : context.l10n.selectAllResults,
+                  ),
                 ),
               ],
             ),
             Expanded(
               child: visible.isEmpty
-                  ? const Center(child: Text('没有匹配的模型'))
+                  ? Center(child: Text(context.l10n.noMatchingModels))
                   : ListView.builder(
                       itemCount: visible.length,
                       itemBuilder: (context, index) {
@@ -972,7 +1017,7 @@ class _DiscoverDialogState extends State<_DiscoverDialog> {
                           contentPadding: EdgeInsets.zero,
                           title: Text(model.displayName),
                           subtitle: Text(
-                            '${model.id}${exists ? ' · 已添加' : ''}',
+                            '${model.id}${exists ? ' · ${context.l10n.alreadyAdded}' : ''}',
                           ),
                           value: exists || _selected.contains(model.id),
                           onChanged: exists
@@ -994,7 +1039,7 @@ class _DiscoverDialogState extends State<_DiscoverDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
+          child: Text(context.l10n.cancel),
         ),
         TextButton(
           onPressed: _selected.isEmpty
@@ -1003,7 +1048,7 @@ class _DiscoverDialogState extends State<_DiscoverDialog> {
                   context,
                   widget.models.where((m) => _selected.contains(m.id)).toList(),
                 ),
-          child: const Text('添加所选'),
+          child: Text(context.l10n.addSelected),
         ),
       ],
     );

@@ -1790,10 +1790,7 @@ mod tests {
         };
 
         let err = build_request("gemini-2.5-flash", None, req).unwrap_err();
-        assert!(
-            err.user_message
-                .contains("model provider could not complete")
-        );
+        assert_eq!(err.code, "provider_failed");
         assert!(err.debug_context.contains("exceeds limit"));
     }
 
@@ -1817,7 +1814,7 @@ mod tests {
             cancellation: None,
         };
         let err = build_request("gemini-2.5-flash", None, req).unwrap_err();
-        assert!(err.user_message.contains("GIF format is not supported"));
+        assert!(err.debug_context.contains("GIF format is not supported"));
     }
 
     #[test]
@@ -1891,7 +1888,7 @@ mod tests {
             "http://192.168.1.100:8080",
         )
         .unwrap_err();
-        assert!(err.user_message.contains("uses unencrypted HTTP"));
+        assert!(err.debug_context.contains("uses unencrypted HTTP"));
 
         let config_insecure_allowed = GeminiInteractionsConfig {
             api_key: "key".to_owned(),

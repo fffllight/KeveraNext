@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/chat_page.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
+import 'package:kevera_next/conversations/conversation_preview.dart';
 import 'package:kevera_next/conversations/format_time.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/moments/moment_feed_page.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_detail_page.dart';
@@ -97,8 +100,8 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
         SnackBar(
           content: Text(
             e is CoreError
-                ? e.userMessage
-                : 'Could not create conversation: $e',
+                ? coreErrorMessage(context.l10n, e)
+                : context.l10n.createConversationFailed,
           ),
         ),
       );
@@ -124,11 +127,11 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
   Future<void> _editCharacter() async {
     await RpEntityEditorPage.show(
       context: context,
-      title: 'Edit Character',
+      title: context.l10n.editCharacter,
       initialName: _character.name,
       initialContent: _character.definition,
-      nameLabel: 'Character Name',
-      contentLabel: 'Character Definition',
+      nameLabel: context.l10n.characterName,
+      contentLabel: context.l10n.characterDefinition,
       onSave: (name, content) async {
         await widget.core.updateCharacter(
           id: _character.id,
@@ -204,7 +207,9 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                           });
                         },
                         child: Text(
-                          _expandedDescription ? 'Show less' : 'Read more',
+                          _expandedDescription
+                              ? context.l10n.showLess
+                              : context.l10n.readMore,
                           style: tokens.typography.caption.copyWith(
                             color: colors.accent,
                             fontWeight: FontWeight.w600,
@@ -215,7 +220,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                   ],
                 ] else ...[
                   Text(
-                    'No definition provided.',
+                    context.l10n.noDefinitionProvided,
                     style: tokens.typography.caption.copyWith(
                       color: colors.textTertiary,
                       fontStyle: FontStyle.italic,
@@ -234,7 +239,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                         child: KeButton(
                           onPressed: _continueRecentChat,
                           icon: Icons.chat_bubble_outline,
-                          label: 'Continue Chat',
+                          label: context.l10n.continueChat,
                         ),
                       ),
                       SizedBox(width: tokens.spacing.sm),
@@ -242,7 +247,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                         child: KeButton(
                           onPressed: _startNewChat,
                           icon: Icons.add_comment_outlined,
-                          label: 'New Chat',
+                          label: context.l10n.newChat,
                           role: KeButtonRole.secondary,
                         ),
                       ),
@@ -254,7 +259,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                     child: KeButton(
                       onPressed: _startNewChat,
                       icon: Icons.chat_bubble_outline,
-                      label: 'Start Chat',
+                      label: context.l10n.startChat,
                     ),
                   ),
 
@@ -267,7 +272,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                   children: [
                     TextButton.icon(
                       icon: const Icon(Icons.photo_library_outlined, size: 18),
-                      label: const Text('Gallery'),
+                      label: Text(context.l10n.galleryTitle),
                       style: TextButton.styleFrom(
                         foregroundColor: colors.textSecondary,
                         minimumSize: const Size(48, 48),
@@ -294,7 +299,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                     ),
                     TextButton.icon(
                       icon: const Icon(Icons.bubble_chart_outlined, size: 18),
-                      label: const Text('Moments'),
+                      label: Text(context.l10n.moments),
                       style: TextButton.styleFrom(
                         foregroundColor: colors.textSecondary,
                         minimumSize: const Size(48, 48),
@@ -319,7 +324,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                 if (hasConversations) ...[
                   SizedBox(height: tokens.spacing.xl),
                   KeListGroup(
-                    header: 'Recent Chats',
+                    header: context.l10n.recentChats,
                     margin: EdgeInsets.zero,
                     children: [
                       for (final summary in _characterConversations.take(3))
@@ -331,10 +336,16 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                           ),
                           title: summary.title,
                           titleMaxLines: 1,
-                          subtitle: summary.lastMessagePreview,
+                          subtitle: localizedConversationPreview(
+                            context.l10n,
+                            summary,
+                          ),
                           subtitleMaxLines: 1,
                           trailing: Text(
-                            formatActivityTime(summary.lastActivityAtMs),
+                            formatActivityTime(
+                              summary.lastActivityAtMs,
+                              context.l10n,
+                            ),
                             style: tokens.typography.caption.copyWith(
                               color: colors.textTertiary,
                             ),
@@ -349,7 +360,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
                 Center(
                   child: KeButton(
                     icon: Icons.edit_outlined,
-                    label: 'Edit Character',
+                    label: context.l10n.editCharacter,
                     role: KeButtonRole.secondary,
                     onPressed: _editCharacter,
                   ),

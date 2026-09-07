@@ -127,7 +127,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('damaged record'), findsOneWidget);
+    expect(
+      find.text('Some logs could not be loaded or saved.'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Load older logs'));
     await tester.pumpAndSettle();
     expect(source.cursors, [null, 'older']);
@@ -164,7 +167,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Log settings'));
+    await tester.tap(find.byTooltip('Log Settings'));
     await tester.pumpAndSettle();
 
     expect(find.text('Context Logs'), findsOneWidget);

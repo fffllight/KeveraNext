@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/settings/mcp_server_edit_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -53,7 +54,7 @@ class _McpServersPageState extends State<McpServersPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Connected to ${server.displayName} (${res.toolCount} tools)',
+              context.l10n.connectedToServer(server.displayName, res.toolCount),
             ),
           ),
         );
@@ -61,11 +62,9 @@ class _McpServersPageState extends State<McpServersPage> {
     } catch (e) {
       await _refresh();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to connect to ${server.displayName}: $e'),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.mcpConnectFailed)));
       }
     } finally {
       if (mounted) {
@@ -82,17 +81,17 @@ class _McpServersPageState extends State<McpServersPage> {
       await _refresh();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Disconnected from ${server.displayName}')),
+          SnackBar(
+            content: Text(
+              context.l10n.disconnectedFromServer(server.displayName),
+            ),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Failed to disconnect from ${server.displayName}: $e',
-            ),
-          ),
+          SnackBar(content: Text(context.l10n.mcpDisconnectFailed)),
         );
       }
     }
@@ -114,7 +113,7 @@ class _McpServersPageState extends State<McpServersPage> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not update server: $e')));
+        ).showSnackBar(SnackBar(content: Text(context.l10n.mcpUpdateFailed)));
       }
     }
   }
@@ -123,18 +122,19 @@ class _McpServersPageState extends State<McpServersPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete MCP Server'),
-        content: Text(
-          'Are you sure you want to delete "${server.displayName}"?',
-        ),
+        title: Text(context.l10n.deleteMcpServer),
+        content: Text(context.l10n.deleteMcpServerQuestion(server.displayName)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+            child: Text(
+              context.l10n.delete,
+              style: const TextStyle(color: Colors.red),
+            ),
           ),
         ],
       ),
@@ -147,14 +147,16 @@ class _McpServersPageState extends State<McpServersPage> {
       await _refresh();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Deleted "${server.displayName}"')),
+          SnackBar(
+            content: Text(context.l10n.mcpServerDeleted(server.displayName)),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not delete server: $e')));
+        ).showSnackBar(SnackBar(content: Text(context.l10n.mcpDeleteFailed)));
       }
     }
   }
@@ -170,26 +172,30 @@ class _McpServersPageState extends State<McpServersPage> {
     }
   }
 
-  Widget _buildStateBadge(McpServerView server, KeTokens tokens) {
+  Widget _buildStateBadge(
+    BuildContext context,
+    McpServerView server,
+    KeTokens tokens,
+  ) {
     Color dotColor;
     String label;
 
     switch (server.state) {
       case McpConnectionStateView.connected:
         dotColor = Colors.green;
-        label = '${server.toolCount} tools';
+        label = context.l10n.toolCount(server.toolCount);
       case McpConnectionStateView.connecting:
         dotColor = Colors.amber;
-        label = 'Connecting';
+        label = context.l10n.connecting;
       case McpConnectionStateView.error:
         dotColor = tokens.colors.danger;
-        label = 'Error';
+        label = context.l10n.error;
       case McpConnectionStateView.disconnected:
         dotColor = tokens.colors.textSecondary;
-        label = 'Disconnected';
+        label = context.l10n.disconnected;
       case McpConnectionStateView.disabled:
         dotColor = tokens.colors.textSecondary.withValues(alpha: 0.4);
-        label = 'Disabled';
+        label = context.l10n.disabled;
     }
 
     return Row(
@@ -220,11 +226,11 @@ class _McpServersPageState extends State<McpServersPage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
-        title: 'MCP Servers',
+        title: context.l10n.mcpServers,
         actions: [
           KeIconButton(
             icon: Icons.add,
-            tooltip: 'Add Server',
+            tooltip: context.l10n.addServer,
             onPressed: () => _openEdit(),
           ),
           const SizedBox(width: 8),
@@ -244,7 +250,7 @@ class _McpServersPageState extends State<McpServersPage> {
               children: [
                 if (_servers.isNotEmpty)
                   KeListGroup(
-                    header: 'Servers',
+                    header: context.l10n.servers,
                     children: [
                       for (final s in _servers)
                         KeListRow(
@@ -291,7 +297,7 @@ class _McpServersPageState extends State<McpServersPage> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              _buildStateBadge(s, tokens),
+                              _buildStateBadge(context, s, tokens),
                             ],
                           ),
                           subtitleWidget: Column(
@@ -306,7 +312,7 @@ class _McpServersPageState extends State<McpServersPage> {
                                   s.state == McpConnectionStateView.error) ...[
                                 const SizedBox(height: 2),
                                 Text(
-                                  s.error!,
+                                  context.l10n.mcpServerError,
                                   style: tokens.typography.caption.copyWith(
                                     color: tokens.colors.danger,
                                   ),
@@ -323,7 +329,7 @@ class _McpServersPageState extends State<McpServersPage> {
                                 if (s.state == McpConnectionStateView.connected)
                                   KeIconButton(
                                     icon: Icons.link_off_outlined,
-                                    tooltip: 'Disconnect',
+                                    tooltip: context.l10n.disconnect,
                                     onPressed: () => _disconnect(s),
                                   )
                                 else if (_connectingServerId == s.id)
@@ -343,14 +349,15 @@ class _McpServersPageState extends State<McpServersPage> {
                                 else
                                   KeIconButton(
                                     icon: Icons.link_outlined,
-                                    tooltip: 'Connect',
+                                    tooltip: context.l10n.connect,
                                     onPressed: _connectingServerId != null
                                         ? null
                                         : () => _connect(s),
                                   ),
                               KeSwitch(
                                 value: s.enabled,
-                                semanticLabel: '${s.displayName} enabled',
+                                semanticLabel:
+                                    '${s.displayName}: ${context.l10n.enabled}',
                                 onChanged: (val) => _toggleEnabled(s),
                               ),
                               PopupMenuButton<String>(
@@ -362,14 +369,14 @@ class _McpServersPageState extends State<McpServersPage> {
                                   }
                                 },
                                 itemBuilder: (ctx) => [
-                                  const PopupMenuItem(
+                                  PopupMenuItem(
                                     value: 'edit',
-                                    child: Text('Edit'),
+                                    child: Text(context.l10n.edit),
                                   ),
                                   PopupMenuItem(
                                     value: 'delete',
                                     child: Text(
-                                      'Delete',
+                                      context.l10n.delete,
                                       style: TextStyle(
                                         color: tokens.colors.danger,
                                       ),
@@ -387,11 +394,10 @@ class _McpServersPageState extends State<McpServersPage> {
                     padding: const EdgeInsets.symmetric(vertical: 32),
                     child: KeEmptyState(
                       icon: Icons.extension_outlined,
-                      title: 'No MCP servers configured',
-                      message:
-                          'Add a server to make tools available to models.',
+                      title: context.l10n.noMcpServers,
+                      message: context.l10n.noMcpServersHint,
                       action: KeButton(
-                        label: 'Add MCP Server',
+                        label: context.l10n.addMcpServer,
                         icon: Icons.add,
                         role: KeButtonRole.secondary,
                         onPressed: () => _openEdit(),

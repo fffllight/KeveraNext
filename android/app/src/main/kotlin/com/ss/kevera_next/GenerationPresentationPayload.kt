@@ -62,9 +62,9 @@ data class GenerationPresentationPayload(
             val rawPhase = (map[KEY_PHASE] as? String) ?: "generating"
             val phase = if (rawPhase in KNOWN_PHASES) rawPhase else "generating"
 
-            val title = (map[KEY_TITLE] as? String)?.takeIf { it.isNotBlank() } ?: "Kevera Next"
-            val subtitle = (map[KEY_SUBTITLE] as? String) ?: "Generating…"
-            val detail = (map[KEY_DETAIL] as? String) ?: "Generating response…"
+            val title = (map[KEY_TITLE] as? String).orEmpty()
+            val subtitle = (map[KEY_SUBTITLE] as? String).orEmpty()
+            val detail = (map[KEY_DETAIL] as? String).orEmpty()
             val progressMode = (map[KEY_PROGRESS_MODE] as? String) ?: "none"
             val progress = (map[KEY_PROGRESS] as? Number)?.toDouble()
             val terminal = (map[KEY_TERMINAL] as? Boolean) ?: false
@@ -92,9 +92,9 @@ data class GenerationPresentationPayload(
             val rawPhase = bundle.getString(KEY_PHASE) ?: "generating"
             val phase = if (rawPhase in KNOWN_PHASES) rawPhase else "generating"
 
-            val title = bundle.getString(KEY_TITLE)?.takeIf { it.isNotBlank() } ?: "Kevera Next"
-            val subtitle = bundle.getString(KEY_SUBTITLE) ?: "Generating…"
-            val detail = bundle.getString(KEY_DETAIL) ?: "Generating response…"
+            val title = bundle.getString(KEY_TITLE).orEmpty()
+            val subtitle = bundle.getString(KEY_SUBTITLE).orEmpty()
+            val detail = bundle.getString(KEY_DETAIL).orEmpty()
             val progressMode = bundle.getString(KEY_PROGRESS_MODE) ?: "none"
             val progress = if (bundle.containsKey(KEY_PROGRESS)) bundle.getDouble(KEY_PROGRESS) else null
             val terminal = bundle.getBoolean(KEY_TERMINAL, false)

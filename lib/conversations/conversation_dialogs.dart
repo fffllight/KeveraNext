@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 Future<String?> showRenameConversationDialog(
@@ -18,12 +19,15 @@ Future<String?> showRenameConversationDialog(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(tokens.radii.card),
       ),
-      title: Text('Rename conversation', style: tokens.typography.headline),
+      title: Text(
+        context.l10n.renameConversation,
+        style: tokens.typography.headline,
+      ),
       content: TextField(
         controller: controller,
         autofocus: true,
         decoration: InputDecoration(
-          labelText: 'Title',
+          labelText: context.l10n.titleLabel,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(tokens.radii.control),
           ),
@@ -33,7 +37,7 @@ Future<String?> showRenameConversationDialog(
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(
-            'Cancel',
+            context.l10n.cancel,
             style: TextStyle(color: tokens.colors.textSecondary),
           ),
         ),
@@ -51,7 +55,7 @@ Future<String?> showRenameConversationDialog(
               Navigator.of(context).pop(trimmed);
             }
           },
-          child: const Text('Save'),
+          child: Text(context.l10n.save),
         ),
       ],
     ),
@@ -71,11 +75,14 @@ Future<bool?> showDeleteConversationDialog(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(tokens.radii.card),
       ),
-      title: Text('Delete conversation?', style: tokens.typography.headline),
+      title: Text(
+        context.l10n.deleteConversationQuestion,
+        style: tokens.typography.headline,
+      ),
       content: Text(
         hasToolActivity
-            ? 'Are you sure you want to delete "$title"? This permanently removes messages and local attachments.\n\nExternal tool actions that already happened will not be undone.'
-            : 'Are you sure you want to delete "$title"? This permanently removes messages and local attachments.',
+            ? context.l10n.deleteConversationWithToolsMessage(title)
+            : context.l10n.deleteConversationMessage(title),
         style: tokens.typography.body.copyWith(
           color: tokens.colors.textSecondary,
         ),
@@ -84,13 +91,16 @@ Future<bool?> showDeleteConversationDialog(
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
           child: Text(
-            'Cancel',
+            context.l10n.cancel,
             style: TextStyle(color: tokens.colors.textSecondary),
           ),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(true),
-          child: Text('Delete', style: TextStyle(color: tokens.colors.danger)),
+          child: Text(
+            context.l10n.delete,
+            style: TextStyle(color: tokens.colors.danger),
+          ),
         ),
       ],
     ),

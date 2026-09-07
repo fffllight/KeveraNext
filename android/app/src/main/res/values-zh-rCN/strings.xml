@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kevera Next</string>
+    <string name="generation_channel_name">生成任务</string>
+    <string name="generation_channel_description">LLM 生成任务的后台运行状态</string>
+    <string name="generation_cancel">取消</string>
+    <string name="generation_generating">生成中…</string>
+    <string name="generation_generating_detail">正在生成回复…</string>
+</resources>

@@ -323,13 +323,13 @@ fn moments_crud_feed_and_soft_delete() {
     let post1_deleted_view = &feed4[1];
     match &post1_deleted_view.author {
         MomentAuthorView::Character { name, .. } => {
-            assert_eq!(name, "(已删除)");
+            assert!(name.is_empty());
         }
         _ => panic!("expected Character author"),
     }
     match &post1_deleted_view.comments[0].author {
         MomentAuthorView::Character { name, .. } => {
-            assert_eq!(name, "(已删除)");
+            assert!(name.is_empty());
         }
         _ => panic!("expected Character author"),
     }

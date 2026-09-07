@@ -2,8 +2,9 @@ import 'package:kevera_next/logging/application_log_capture.dart';
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:kevera_next/chat/generation_presentation.dart';
+import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/moments/domain.dart';
@@ -12,10 +13,12 @@ class MomentJobMonitor {
   MomentJobMonitor({
     required this.core,
     GenerationPlatformBridge? platformBridge,
+    this.localizations,
   }) : _platformBridge = platformBridge ?? GenerationPlatformBridge.instance;
 
   final KeveraCore core;
   final GenerationPlatformBridge _platformBridge;
+  final AppLocalizations Function()? localizations;
   final Object _cancelHandlerOwner = Object();
 
   StreamSubscription<MomentWatchEvent>? _watchSubscription;
@@ -102,6 +105,17 @@ class MomentJobMonitor {
     }
 
     final topJob = active.first;
+    final l10n =
+        localizations?.call() ?? lookupAppLocalizations(const Locale('en'));
+    final kind = switch (topJob.kind) {
+      'post' => l10n.momentJobPost,
+      'reactions' => l10n.momentJobReactions,
+      'replies' => l10n.momentJobReplies,
+      'banter' => l10n.momentJobBanter,
+      'regenerate' => l10n.momentJobRegenerate,
+      'outreach' => l10n.momentJobOutreach,
+      _ => topJob.kind,
+    };
     final generationId = 'moment-job:${topJob.id}';
     _presentedGenerationId = generationId;
     _presentedJobId = topJob.id;
@@ -110,9 +124,13 @@ class MomentJobMonitor {
         version: 1,
         generationId: generationId,
         phase: GenerationPhase.generating,
-        title: 'Moments (朋友圈)',
-        subtitle: '${active.length} 个任务进行中',
-        detail: '${topJob.kind}: ${topJob.progressLabel}',
+        title: l10n.momentsTitle,
+        subtitle: l10n.activeMomentJobs(active.length),
+        detail: l10n.momentJobNotificationDetail(
+          kind,
+          topJob.completedSteps,
+          topJob.totalSteps,
+        ),
         progressMode: GenerationProgressMode.indeterminate,
         progress: null,
         terminal: false,

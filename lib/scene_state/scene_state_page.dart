@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:kevera_next/conversations/format_time.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/scene_state/scene_state_settings_dialog.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -149,8 +151,8 @@ class _SceneStatePageState extends State<SceneStatePage> {
       setState(() {
         _loading = false;
         _errorMessage = error is CoreError
-            ? error.userMessage
-            : 'Failed to load Scene State.';
+            ? coreErrorMessage(context.l10n, error)
+            : context.l10n.loadSceneStateFailed;
       });
     }
   }
@@ -244,7 +246,9 @@ class _SceneStatePageState extends State<SceneStatePage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              error is CoreError ? error.userMessage : 'Failed to update lock.',
+              error is CoreError
+                  ? coreErrorMessage(context.l10n, error)
+                  : context.l10n.updateSceneLockFailed,
             ),
           ),
         );
@@ -376,8 +380,9 @@ class _SceneStatePageState extends State<SceneStatePage> {
         _saving = false;
         _populateEditControllers(snapshot.state);
       });
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Scene state updated')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.sceneStateUpdated)));
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {
@@ -387,8 +392,8 @@ class _SceneStatePageState extends State<SceneStatePage> {
         SnackBar(
           content: Text(
             error is CoreError
-                ? error.userMessage
-                : 'Failed to update scene state.',
+                ? coreErrorMessage(context.l10n, error)
+                : context.l10n.updateSceneStateFailed,
           ),
         ),
       );
@@ -404,26 +409,38 @@ class _SceneStatePageState extends State<SceneStatePage> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Add Variable'),
+          title: Text(context.l10n.addVariable),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: keyController,
-                decoration: const InputDecoration(
-                  labelText: 'Key',
-                  hintText: 'e.g. affinity, weather_detail',
+                decoration: InputDecoration(
+                  labelText: context.l10n.keyLabel,
+                  hintText: context.l10n.variableKeyHint,
                 ),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: type,
-                decoration: const InputDecoration(labelText: 'Type'),
-                items: const [
-                  DropdownMenuItem(value: 'string', child: Text('String')),
-                  DropdownMenuItem(value: 'number', child: Text('Number')),
-                  DropdownMenuItem(value: 'integer', child: Text('Integer')),
-                  DropdownMenuItem(value: 'bool', child: Text('Boolean')),
+                decoration: InputDecoration(labelText: context.l10n.typeLabel),
+                items: [
+                  DropdownMenuItem(
+                    value: 'string',
+                    child: Text(context.l10n.typeString),
+                  ),
+                  DropdownMenuItem(
+                    value: 'number',
+                    child: Text(context.l10n.typeNumber),
+                  ),
+                  DropdownMenuItem(
+                    value: 'integer',
+                    child: Text(context.l10n.typeInteger),
+                  ),
+                  DropdownMenuItem(
+                    value: 'bool',
+                    child: Text(context.l10n.typeBoolean),
+                  ),
                 ],
                 onChanged: (val) {
                   if (val != null) {
@@ -435,10 +452,18 @@ class _SceneStatePageState extends State<SceneStatePage> {
               if (type == 'bool')
                 DropdownButtonFormField<bool>(
                   initialValue: true,
-                  decoration: const InputDecoration(labelText: 'Initial Value'),
-                  items: const [
-                    DropdownMenuItem(value: true, child: Text('true')),
-                    DropdownMenuItem(value: false, child: Text('false')),
+                  decoration: InputDecoration(
+                    labelText: context.l10n.initialValue,
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: true,
+                      child: Text(context.l10n.booleanTrue),
+                    ),
+                    DropdownMenuItem(
+                      value: false,
+                      child: Text(context.l10n.booleanFalse),
+                    ),
                   ],
                   onChanged: (val) {
                     valController.text = (val ?? true).toString();
@@ -450,14 +475,16 @@ class _SceneStatePageState extends State<SceneStatePage> {
                   keyboardType: (type == 'integer' || type == 'number')
                       ? TextInputType.number
                       : TextInputType.text,
-                  decoration: const InputDecoration(labelText: 'Value'),
+                  decoration: InputDecoration(
+                    labelText: context.l10n.valueLabel,
+                  ),
                 ),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
+              child: Text(context.l10n.cancel),
             ),
             FilledButton(
               onPressed: () {
@@ -484,7 +511,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
                   Navigator.of(context).pop();
                 }
               },
-              child: const Text('Add'),
+              child: Text(context.l10n.add),
             ),
           ],
         ),
@@ -497,17 +524,19 @@ class _SceneStatePageState extends State<SceneStatePage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
-        title: 'Scene State',
+        title: context.l10n.sceneState,
         actions: [
           IconButton(
-            tooltip: 'Settings',
+            tooltip: context.l10n.settings,
             icon: const Icon(Icons.settings_outlined),
             onPressed: () =>
                 SceneStateSettingsDialog.show(context, widget.core),
           ),
           if (!_loading && _errorMessage == null)
             IconButton(
-              tooltip: _isEditing ? 'Save Changes' : 'Edit Scene',
+              tooltip: _isEditing
+                  ? context.l10n.saveChanges
+                  : context.l10n.editScene,
               icon: Icon(_isEditing ? Icons.check : Icons.edit_outlined),
               onPressed: _saving
                   ? null
@@ -547,7 +576,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
               const SizedBox(height: 12),
               FilledButton.tonal(
                 onPressed: _loadData,
-                child: const Text('Retry'),
+                child: Text(context.l10n.retry),
               ),
             ],
           ),
@@ -580,11 +609,11 @@ class _SceneStatePageState extends State<SceneStatePage> {
     final snapshot = _snapshot;
 
     final revisionText = snapshot != null
-        ? 'Revision #${snapshot.revision}'
-        : 'Initial State';
+        ? context.l10n.revisionNumber(snapshot.revision.toString())
+        : context.l10n.initialState;
     final timeText = snapshot != null
-        ? formatActivityTime(snapshot.createdAtMs.toInt())
-        : 'Not yet persisted';
+        ? formatActivityTime(snapshot.createdAtMs.toInt(), context.l10n)
+        : context.l10n.notYetPersisted;
 
     return Container(
       padding: EdgeInsets.symmetric(
@@ -626,7 +655,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
                 borderRadius: BorderRadius.circular(tokens.radii.full),
               ),
               child: Text(
-                'Editing',
+                context.l10n.editing,
                 style: tokens.typography.caption.copyWith(
                   color: colors.accent,
                   fontSize: 10,
@@ -653,7 +682,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
               Icon(Icons.place_outlined, size: 20, color: colors.accent),
               SizedBox(width: tokens.spacing.xs),
               Text(
-                'Environment',
+                context.l10n.environment,
                 style: tokens.typography.headline.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
@@ -664,34 +693,34 @@ class _SceneStatePageState extends State<SceneStatePage> {
           _buildFieldRow(
             context,
             path: 'scene.location',
-            label: 'Location',
+            label: context.l10n.location,
             controller: _locationController,
             viewValue: _state?.scene.location,
-            hint: 'e.g. Castle library, 2nd floor',
+            hint: context.l10n.locationHint,
           ),
           _buildFieldRow(
             context,
             path: 'scene.time',
-            label: 'Time',
+            label: context.l10n.timeLabel,
             controller: _timeController,
             viewValue: _state?.scene.time,
-            hint: 'e.g. Late evening, dusk',
+            hint: context.l10n.timeHint,
           ),
           _buildFieldRow(
             context,
             path: 'scene.weather',
-            label: 'Weather',
+            label: context.l10n.weather,
             controller: _weatherController,
             viewValue: _state?.scene.weather,
-            hint: 'e.g. Heavy rain outside',
+            hint: context.l10n.weatherHint,
           ),
           _buildFieldRow(
             context,
             path: 'scene.situation',
-            label: 'Situation',
+            label: context.l10n.situation,
             controller: _situationController,
             viewValue: _state?.scene.situation,
-            hint: 'e.g. Discussing the ancient artifact',
+            hint: context.l10n.situationHint,
             maxLines: 2,
           ),
         ],
@@ -729,7 +758,10 @@ class _SceneStatePageState extends State<SceneStatePage> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Present', style: tokens.typography.caption),
+                    Text(
+                      context.l10n.present,
+                      style: tokens.typography.caption,
+                    ),
                     Switch(
                       value: _charPresent,
                       onChanged: (v) => setState(() => _charPresent = v),
@@ -759,7 +791,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
                     borderRadius: BorderRadius.circular(tokens.radii.full),
                   ),
                   child: Text(
-                    'Absent',
+                    context.l10n.absent,
                     style: tokens.typography.caption.copyWith(fontSize: 10),
                   ),
                 ),
@@ -767,7 +799,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
           ),
           SizedBox(height: tokens.spacing.md),
           Text(
-            'Affect State (Emotion)',
+            context.l10n.affectState,
             style: tokens.typography.subheadline.copyWith(
               fontWeight: FontWeight.w600,
               color: colors.textSecondary,
@@ -777,8 +809,8 @@ class _SceneStatePageState extends State<SceneStatePage> {
           _buildAffectBar(
             context,
             path: '$characterPath.affect.valence',
-            label: 'Valence',
-            description: 'Pleasantness (-100..+100)',
+            label: context.l10n.valence,
+            description: context.l10n.valenceDescription,
             value: _valence,
             min: -100,
             max: 100,
@@ -787,8 +819,8 @@ class _SceneStatePageState extends State<SceneStatePage> {
           _buildAffectBar(
             context,
             path: '$characterPath.affect.arousal',
-            label: 'Arousal',
-            description: 'Energy level (0..100)',
+            label: context.l10n.arousal,
+            description: context.l10n.arousalDescription,
             value: _arousal,
             min: 0,
             max: 100,
@@ -797,8 +829,8 @@ class _SceneStatePageState extends State<SceneStatePage> {
           _buildAffectBar(
             context,
             path: '$characterPath.affect.stress',
-            label: 'Stress',
-            description: 'Tension (0..100)',
+            label: context.l10n.stress,
+            description: context.l10n.stressDescription,
             value: _stress,
             min: 0,
             max: 100,
@@ -807,8 +839,8 @@ class _SceneStatePageState extends State<SceneStatePage> {
           _buildAffectBar(
             context,
             path: '$characterPath.affect.control',
-            label: 'Control',
-            description: 'Dominance (0..100)',
+            label: context.l10n.control,
+            description: context.l10n.controlDescription,
             value: _control,
             min: 0,
             max: 100,
@@ -817,8 +849,8 @@ class _SceneStatePageState extends State<SceneStatePage> {
           _buildAffectBar(
             context,
             path: '$characterPath.affect.openness',
-            label: 'Openness',
-            description: 'Receptivity (0..100)',
+            label: context.l10n.openness,
+            description: context.l10n.opennessDescription,
             value: _openness,
             min: 0,
             max: 100,
@@ -826,7 +858,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
           ),
           const Divider(height: 24),
           Text(
-            'Runtime Descriptors',
+            context.l10n.runtimeDescriptors,
             style: tokens.typography.subheadline.copyWith(
               fontWeight: FontWeight.w600,
               color: colors.textSecondary,
@@ -836,58 +868,58 @@ class _SceneStatePageState extends State<SceneStatePage> {
           _buildFieldRow(
             context,
             path: '$characterPath.location',
-            label: 'Location',
+            label: context.l10n.location,
             controller: _charLocationController,
             viewValue: characterState?.location,
-            hint: 'e.g. Near the desk',
+            hint: context.l10n.characterLocationHint,
           ),
           _buildFieldRow(
             context,
             path: '$characterPath.outfit',
-            label: 'Outfit',
+            label: context.l10n.outfit,
             controller: _charOutfitController,
             viewValue: characterState?.outfit,
-            hint: 'e.g. Dark robes, casual shirt',
+            hint: context.l10n.outfitHint,
           ),
           _buildFieldRow(
             context,
             path: '$characterPath.pose',
-            label: 'Pose',
+            label: context.l10n.pose,
             controller: _charPoseController,
             viewValue: characterState?.pose,
-            hint: 'e.g. Leaning against bookshelf',
+            hint: context.l10n.poseHint,
           ),
           _buildFieldRow(
             context,
             path: '$characterPath.action',
-            label: 'Action',
+            label: context.l10n.actionLabel,
             controller: _charActionController,
             viewValue: characterState?.action,
-            hint: 'e.g. Turning a page quietly',
+            hint: context.l10n.actionHint,
           ),
           _buildFieldRow(
             context,
             path: '$characterPath.expression',
-            label: 'Expression',
+            label: context.l10n.expression,
             controller: _charExpressionController,
             viewValue: characterState?.expression,
-            hint: 'e.g. Thoughtful, slight smirk',
+            hint: context.l10n.expressionHint,
           ),
           _buildFieldRow(
             context,
             path: '$characterPath.physical_state',
-            label: 'Physical State',
+            label: context.l10n.physicalState,
             controller: _charPhysicalStateController,
             viewValue: characterState?.physicalState,
-            hint: 'e.g. Slightly exhausted',
+            hint: context.l10n.physicalStateHint,
           ),
           _buildFieldRow(
             context,
             path: '$characterPath.mental_context',
-            label: 'Mental Context',
+            label: context.l10n.mentalContext,
             controller: _charMentalContextController,
             viewValue: characterState?.mentalContext,
-            hint: 'e.g. Wondering about user\'s motives',
+            hint: context.l10n.mentalContextHint,
             maxLines: 2,
           ),
           SizedBox(height: tokens.spacing.sm),
@@ -910,7 +942,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
           children: [
             Expanded(
               child: Text(
-                'Held Items',
+                context.l10n.heldItems,
                 style: tokens.typography.caption.copyWith(
                   fontWeight: FontWeight.w600,
                   color: colors.textSecondary,
@@ -943,7 +975,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
               ),
             if (_charHeldItems.isEmpty && !_isEditing)
               Text(
-                '(none)',
+                context.l10n.noneParenthesized,
                 style: tokens.typography.caption.copyWith(
                   color: colors.textTertiary,
                 ),
@@ -957,10 +989,10 @@ class _SceneStatePageState extends State<SceneStatePage> {
               Expanded(
                 child: TextField(
                   controller: _heldItemInputController,
-                  decoration: const InputDecoration(
-                    hintText: 'Add held item...',
+                  decoration: InputDecoration(
+                    hintText: context.l10n.addHeldItemHint,
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(
+                    contentPadding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 8,
                     ),
@@ -1083,7 +1115,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
               SizedBox(width: tokens.spacing.xs),
               Expanded(
                 child: Text(
-                  'Custom Variables',
+                  context.l10n.customVariables,
                   style: tokens.typography.headline.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
@@ -1092,7 +1124,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
               if (_isEditing)
                 IconButton.filledTonal(
                   icon: const Icon(Icons.add, size: 18),
-                  tooltip: 'Add variable',
+                  tooltip: context.l10n.addVariable,
                   onPressed: _addCustomVariableDialog,
                 ),
             ],
@@ -1102,7 +1134,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
             Padding(
               padding: EdgeInsets.symmetric(vertical: tokens.spacing.sm),
               child: Text(
-                'No custom variables defined.',
+                context.l10n.noCustomVariables,
                 style: tokens.typography.caption.copyWith(
                   color: colors.textTertiary,
                 ),
@@ -1133,7 +1165,7 @@ class _SceneStatePageState extends State<SceneStatePage> {
                             ),
                           ),
                           Text(
-                            variable.typeName,
+                            _variableTypeLabel(context, variable.typeName),
                             style: tokens.typography.caption.copyWith(
                               color: colors.textTertiary,
                               fontSize: 10,
@@ -1229,6 +1261,15 @@ class _SceneStatePageState extends State<SceneStatePage> {
     if (v.typeName == 'number') return v.numberValue.toString();
     return v.stringValue;
   }
+
+  String _variableTypeLabel(BuildContext context, String typeName) =>
+      switch (typeName) {
+        'string' => context.l10n.typeString,
+        'number' => context.l10n.typeNumber,
+        'integer' => context.l10n.typeInteger,
+        'bool' => context.l10n.typeBoolean,
+        _ => typeName,
+      };
 
   Widget _buildFieldRow(
     BuildContext context, {

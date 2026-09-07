@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/chat/swipe_variant_info.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 
 class ChatTimeline extends StatelessWidget {
@@ -85,10 +86,7 @@ class ChatTimeline extends StatelessWidget {
       return Center(
         child: Padding(
           padding: contentPadding,
-          child: const Text(
-            'Send a message to exercise the Rust generation and persistence loop.',
-            textAlign: TextAlign.center,
-          ),
+          child: Text(context.l10n.chatEmptyHint, textAlign: TextAlign.center),
         ),
       );
     }

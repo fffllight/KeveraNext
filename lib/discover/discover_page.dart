@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/chat_page.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/moments/moment_feed_page.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
@@ -25,7 +26,7 @@ class DiscoverPage extends StatelessWidget {
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('$feature will be available in a future update.'),
+        content: Text(context.l10n.comingSoon(feature)),
         duration: const Duration(seconds: 2),
       ),
     );
@@ -56,8 +57,8 @@ class DiscoverPage extends StatelessWidget {
 
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: const KeAppBar(
-        title: 'Discover',
+      appBar: KeAppBar(
+        title: context.l10n.discover,
         automaticallyImplyLeading: false,
       ),
       body: ListView(
@@ -69,15 +70,15 @@ class DiscoverPage extends StatelessWidget {
         ),
         children: [
           KeListGroup(
-            header: 'Social & Media',
+            header: context.l10n.socialAndMedia,
             children: [
               KeListRow(
                 leading: Icon(
                   Icons.bubble_chart_outlined,
                   color: tokens.colors.textSecondary,
                 ),
-                title: 'Moments',
-                subtitle: 'Character updates and shared stories',
+                title: context.l10n.moments,
+                subtitle: context.l10n.momentsSubtitle,
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
                   if (core != null && credentialStore != null) {
@@ -90,7 +91,7 @@ class DiscoverPage extends StatelessWidget {
                       ),
                     );
                   } else {
-                    _showComingSoon(context, 'Moments');
+                    _showComingSoon(context, context.l10n.moments);
                   }
                 },
               ),
@@ -99,8 +100,8 @@ class DiscoverPage extends StatelessWidget {
                   Icons.photo_library_outlined,
                   color: tokens.colors.textSecondary,
                 ),
-                title: 'Gallery',
-                subtitle: 'Character visual assets & generated images',
+                title: context.l10n.gallery,
+                subtitle: context.l10n.gallerySubtitle,
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
                   if (core != null) {
@@ -116,7 +117,7 @@ class DiscoverPage extends StatelessWidget {
                       ),
                     );
                   } else {
-                    _showComingSoon(context, 'Gallery');
+                    _showComingSoon(context, context.l10n.gallery);
                   }
                 },
               ),

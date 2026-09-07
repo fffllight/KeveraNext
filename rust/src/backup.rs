@@ -771,7 +771,7 @@ pub fn validate_staged_database(
                     crate::asset::sniff_image_format(&asset_path).map_err(|error| {
                         CoreError::invalid_input(format!(
                             "Asset {id} has invalid image content: {}",
-                            error.user_message
+                            error.debug_context
                         ))
                     })?;
                 if actual_mime_type != mime_type {
@@ -828,8 +828,8 @@ pub fn validate_staged_database(
     //    This mirrors the Storage::open startup recovery by design.
     crate::storage::generation::recover_nonterminal_generations_in(
         &mut conn,
-        "Generation was interrupted by restore.",
-        "Generation was interrupted by restore.",
+        "generation_interrupted",
+        "generation_interrupted",
         "nonterminal generation recovered on restore",
     )?;
     crate::storage::generation::recover_nonterminal_tool_runs_in(&mut conn)?;
@@ -889,7 +889,7 @@ mod tests {
         assert!(res.is_err());
         let err = res.unwrap_err();
         assert!(
-            err.user_message.contains("Path traversal")
+            err.debug_context.contains("Path traversal")
                 || err.debug_context.contains("Path traversal")
         );
     }
@@ -928,7 +928,7 @@ mod tests {
         let res = extract_and_validate_staging(&zip_path, &staging_dir);
         assert!(res.is_err());
         let err = res.unwrap_err();
-        assert!(err.user_message.contains("secrets"));
+        assert!(err.debug_context.contains("secrets"));
     }
 
     #[test]
@@ -947,7 +947,7 @@ mod tests {
         zip.finish().unwrap();
 
         let error = extract_and_validate_staging(&zip_path, &staging_dir).unwrap_err();
-        assert!(error.user_message.contains("size limit"));
+        assert!(error.debug_context.contains("size limit"));
         assert!(!staging_dir.join("manifest.json").exists());
     }
 
@@ -979,7 +979,7 @@ mod tests {
         zip.finish().unwrap();
 
         let error = extract_and_validate_staging(&zip_path, &staging_dir).unwrap_err();
-        assert!(error.user_message.contains("database path"));
+        assert!(error.debug_context.contains("database path"));
     }
 
     #[test]
@@ -1012,7 +1012,7 @@ mod tests {
         };
 
         let error = validate_manifest_layout(&manifest).unwrap_err();
-        assert!(error.user_message.contains("asset id"));
+        assert!(error.debug_context.contains("asset id"));
     }
 
     #[test]
@@ -1075,7 +1075,7 @@ mod tests {
             1,
         )
         .unwrap_err();
-        assert!(error.user_message.contains("assets directory"));
+        assert!(error.debug_context.contains("assets directory"));
         assert!(!temp.path().join("backup.zip").exists());
     }
 
@@ -1217,7 +1217,7 @@ mod tests {
         drop(connection);
         let invalid_size =
             validate_staged_database(&database_path, std::slice::from_ref(&expected)).unwrap_err();
-        assert!(invalid_size.user_message.contains("byte size"));
+        assert!(invalid_size.debug_context.contains("byte size"));
 
         let connection = rusqlite::Connection::open(&database_path).unwrap();
         connection
@@ -1229,7 +1229,7 @@ mod tests {
         drop(connection);
         let invalid_mime =
             validate_staged_database(&database_path, std::slice::from_ref(&expected)).unwrap_err();
-        assert!(invalid_mime.user_message.contains("MIME type"));
+        assert!(invalid_mime.debug_context.contains("MIME type"));
 
         let connection = rusqlite::Connection::open(&database_path).unwrap();
         connection
@@ -1241,6 +1241,6 @@ mod tests {
         drop(connection);
         let invalid_dimensions =
             validate_staged_database(&database_path, std::slice::from_ref(&expected)).unwrap_err();
-        assert!(invalid_dimensions.user_message.contains("dimensions"));
+        assert!(invalid_dimensions.debug_context.contains("dimensions"));
     }
 }

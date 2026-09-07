@@ -20,118 +20,117 @@ pub enum CoreErrorKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CoreError {
     pub kind: CoreErrorKind,
-    pub user_message: String,
+    /// Stable machine-readable code. Flutter owns the localized presentation.
+    pub code: String,
     pub debug_context: String,
 }
 
 impl CoreError {
-    pub fn invalid_input(message: impl Into<String>) -> Self {
+    fn new(kind: CoreErrorKind, code: &'static str, debug_context: impl Into<String>) -> Self {
         Self {
-            kind: CoreErrorKind::InvalidInput,
-            user_message: message.into(),
-            debug_context: "input validation failed".to_owned(),
+            kind,
+            code: code.to_owned(),
+            debug_context: debug_context.into(),
         }
+    }
+
+    fn with_detail(
+        kind: CoreErrorKind,
+        code: &'static str,
+        detail: impl Into<String>,
+        debug_context: impl Into<String>,
+    ) -> Self {
+        let detail = detail.into();
+        let debug_context = debug_context.into();
+        Self::new(
+            kind,
+            code,
+            if detail.is_empty() {
+                debug_context
+            } else {
+                format!("{debug_context}; detail={detail}")
+            },
+        )
+    }
+
+    pub fn invalid_input(message: impl Into<String>) -> Self {
+        Self::with_detail(
+            CoreErrorKind::InvalidInput,
+            "invalid_input",
+            message,
+            "input validation failed",
+        )
     }
 
     pub fn card_parse(message: impl Into<String>, context: impl Into<String>) -> Self {
-        Self {
-            kind: CoreErrorKind::InvalidInput,
-            user_message: message.into(),
-            debug_context: context.into(),
-        }
+        Self::with_detail(
+            CoreErrorKind::InvalidInput,
+            "card_parse_failed",
+            message,
+            context,
+        )
     }
 
     pub fn prompt_budget_exceeded(context: impl Into<String>) -> Self {
-        Self {
-            kind: CoreErrorKind::InvalidInput,
-            user_message:
-                "Prompt 配置超出上下文预算：请提高上下文窗口、降低响应预留或精简 prompt 模块。"
-                    .to_owned(),
-            debug_context: context.into(),
-        }
+        Self::new(
+            CoreErrorKind::InvalidInput,
+            "prompt_budget_exceeded",
+            context,
+        )
     }
 
     pub fn storage(context: impl Into<String>) -> Self {
-        Self {
-            kind: CoreErrorKind::Storage,
-            user_message: "Could not access local conversations.".to_owned(),
-            debug_context: context.into(),
-        }
+        Self::new(CoreErrorKind::Storage, "storage_unavailable", context)
     }
 
-    pub fn storage_with_message(
-        user_message: impl Into<String>,
-        context: impl Into<String>,
-    ) -> Self {
-        Self {
-            kind: CoreErrorKind::Storage,
-            user_message: user_message.into(),
-            debug_context: context.into(),
-        }
+    pub fn storage_with_message(detail: impl Into<String>, context: impl Into<String>) -> Self {
+        Self::with_detail(
+            CoreErrorKind::Storage,
+            "storage_operation_failed",
+            detail,
+            context,
+        )
     }
 
     pub fn internal(context: impl Into<String>) -> Self {
-        Self {
-            kind: CoreErrorKind::Internal,
-            user_message: "Kevera could not complete that operation.".to_owned(),
-            debug_context: context.into(),
-        }
+        Self::new(CoreErrorKind::Internal, "internal_error", context)
     }
 
     pub fn provider(context: impl Into<String>) -> Self {
-        Self {
-            kind: CoreErrorKind::Provider,
-            user_message: "The model provider could not complete the response.".to_owned(),
-            debug_context: context.into(),
-        }
+        Self::new(CoreErrorKind::Provider, "provider_failed", context)
     }
 
     pub fn tool(message: impl Into<String>, context: impl Into<String>) -> Self {
-        Self {
-            kind: CoreErrorKind::Tool,
-            user_message: message.into(),
-            debug_context: context.into(),
-        }
+        Self::with_detail(CoreErrorKind::Tool, "tool_failed", message, context)
     }
 
     pub fn network(context: impl Into<String>) -> Self {
-        Self {
-            kind: CoreErrorKind::Network,
-            user_message: "Could not reach the model provider.".to_owned(),
-            debug_context: context.into(),
-        }
+        Self::new(CoreErrorKind::Network, "network_unavailable", context)
     }
 
     pub fn authentication(message: impl Into<String>, context: impl Into<String>) -> Self {
-        Self {
-            kind: CoreErrorKind::Authentication,
-            user_message: message.into(),
-            debug_context: context.into(),
-        }
+        Self::with_detail(
+            CoreErrorKind::Authentication,
+            "authentication_failed",
+            message,
+            context,
+        )
     }
 
     pub fn rate_limit(message: impl Into<String>, context: impl Into<String>) -> Self {
-        Self {
-            kind: CoreErrorKind::RateLimit,
-            user_message: message.into(),
-            debug_context: context.into(),
-        }
+        Self::with_detail(CoreErrorKind::RateLimit, "rate_limited", message, context)
     }
 
     pub fn protocol(context: impl Into<String>) -> Self {
-        Self {
-            kind: CoreErrorKind::Protocol,
-            user_message: "The model provider returned an incomplete response.".to_owned(),
-            debug_context: context.into(),
-        }
+        Self::new(CoreErrorKind::Protocol, "protocol_error", context)
     }
 
     pub fn cancelled() -> Self {
-        Self {
-            kind: CoreErrorKind::Cancelled,
-            user_message: "Generation was cancelled.".to_owned(),
-            debug_context: "cancelled by user or system".to_owned(),
-        }
+        Self::new(
+            CoreErrorKind::Cancelled,
+            "generation_cancelled",
+            "cancelled by user or system",
+        )
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -139,33 +138,35 @@ impl CoreError {
     }
 
     pub fn conversation_busy() -> Self {
-        Self {
-            kind: CoreErrorKind::ConversationBusy,
-            user_message: "A generation is already running. Please stop it first.".to_owned(),
-            debug_context: "active generation is running".to_owned(),
-        }
+        Self::new(
+            CoreErrorKind::ConversationBusy,
+            "conversation_busy",
+            "active generation is running",
+        )
     }
 
     pub fn runtime_busy(message: impl Into<String>) -> Self {
-        Self {
-            kind: CoreErrorKind::RuntimeBusy,
-            user_message: message.into(),
-            debug_context: "runtime operation is busy".to_owned(),
-        }
+        Self::with_detail(
+            CoreErrorKind::RuntimeBusy,
+            "runtime_busy",
+            message,
+            "runtime operation is busy",
+        )
     }
 
     pub fn not_found(message: impl Into<String>) -> Self {
-        Self {
-            kind: CoreErrorKind::NotFound,
-            user_message: message.into(),
-            debug_context: "entity not found".to_owned(),
-        }
+        Self::with_detail(
+            CoreErrorKind::NotFound,
+            "not_found",
+            message,
+            "entity not found",
+        )
     }
 }
 
 impl fmt::Display for CoreError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.user_message)
+        formatter.write_str(&self.code)
     }
 }
 

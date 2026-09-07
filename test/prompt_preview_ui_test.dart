@@ -18,9 +18,11 @@ void main() {
         PromptInspectionEntryView(
           role: PromptMessageRoleView.system,
           source: 'history_truncation',
-          sourceName: '2',
-          content: '已截断 2 条最旧历史消息（估算 96 tokens）',
-          estimatedTokens: BigInt.from(24),
+          sourceName: null,
+          content: '',
+          estimatedTokens: BigInt.zero,
+          droppedMessageCount: 2,
+          droppedEstimatedTokens: BigInt.from(96),
         ),
         PromptInspectionEntryView(
           role: PromptMessageRoleView.user,
@@ -36,6 +38,14 @@ void main() {
           content: 'current draft',
           estimatedTokens: BigInt.from(4),
         ),
+        PromptInspectionEntryView(
+          role: PromptMessageRoleView.system,
+          source: 'scene_state',
+          sceneSnapshotId: 'snapshot-1',
+          sceneAnchorMessageId: 'message-2',
+          content: 'scene payload',
+          estimatedTokens: BigInt.from(3),
+        ),
       ];
 
       await tester.pumpWidget(
@@ -49,7 +59,10 @@ void main() {
         find.byKey(const ValueKey('history_truncation_banner')),
         findsOneWidget,
       );
-      expect(find.text('已截断 2 条最旧历史消息（估算 96 tokens）'), findsOneWidget);
+      expect(
+        find.text('Dropped 2 oldest history messages (about 96 tokens)'),
+        findsOneWidget,
+      );
       expect(find.byIcon(Icons.content_cut), findsOneWidget);
 
       // 普通条目仍然渲染为卡片
@@ -57,6 +70,12 @@ void main() {
       expect(find.text('latest kept message'), findsOneWidget);
       expect(find.text('current draft'), findsOneWidget);
       expect(find.text('~7 tokens'), findsOneWidget);
+      expect(
+        find.text(
+          'Scene State · snapshot: snapshot-1 (anchor variant: message-2)',
+        ),
+        findsOneWidget,
+      );
     },
   );
 }

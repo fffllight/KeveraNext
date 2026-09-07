@@ -7116,8 +7116,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ConversationSummaryView dco_decode_conversation_summary_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 14)
-      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return ConversationSummaryView(
       id: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
@@ -7133,6 +7133,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       promptPresetId: dco_decode_String(arr[11]),
       promptPresetName: dco_decode_String(arr[12]),
       lastMessagePreview: dco_decode_opt_String(arr[13]),
+      lastMessagePreviewCode: dco_decode_opt_String(arr[14]),
+      lastMessagePreviewImageCount: dco_decode_opt_box_autoadd_u_32(arr[15]),
     );
   }
 
@@ -7164,7 +7166,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return CoreError(
       kind: dco_decode_core_error_kind(arr[0]),
-      userMessage: dco_decode_String(arr[1]),
+      code: dco_decode_String(arr[1]),
       debugContext: dco_decode_String(arr[2]),
     );
   }
@@ -7226,16 +7228,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DisplaySettings dco_decode_display_settings(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return DisplaySettings(
       themeMode: dco_decode_String(arr[0]),
-      markdownUser: dco_decode_bool(arr[1]),
-      markdownReasoning: dco_decode_bool(arr[2]),
-      markdownAssistant: dco_decode_bool(arr[3]),
-      autoCollapseCodeBlock: dco_decode_bool(arr[4]),
-      autoCollapseCodeBlockLines: dco_decode_i_64(arr[5]),
-      codeBlockWrap: dco_decode_bool(arr[6]),
+      locale: dco_decode_String(arr[1]),
+      markdownUser: dco_decode_bool(arr[2]),
+      markdownReasoning: dco_decode_bool(arr[3]),
+      markdownAssistant: dco_decode_bool(arr[4]),
+      autoCollapseCodeBlock: dco_decode_bool(arr[5]),
+      autoCollapseCodeBlockLines: dco_decode_i_64(arr[6]),
+      codeBlockWrap: dco_decode_bool(arr[7]),
     );
   }
 
@@ -7979,8 +7982,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   MomentJobView dco_decode_moment_job_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return MomentJobView(
       id: dco_decode_String(arr[0]),
       kind: dco_decode_String(arr[1]),
@@ -7991,7 +7994,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       createdAtMs: dco_decode_i_64(arr[6]),
       finishedAtMs: dco_decode_opt_box_autoadd_i_64(arr[7]),
       steps: dco_decode_list_moment_job_step_view(arr[8]),
-      progressLabel: dco_decode_String(arr[9]),
+      completedSteps: dco_decode_u_32(arr[9]),
+      totalSteps: dco_decode_u_32(arr[10]),
+      failedSteps: dco_decode_u_32(arr[11]),
     );
   }
 
@@ -8235,14 +8240,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return PromptInspectionEntryView(
       role: dco_decode_prompt_message_role_view(arr[0]),
       source: dco_decode_String(arr[1]),
       sourceName: dco_decode_opt_String(arr[2]),
-      content: dco_decode_String(arr[3]),
-      estimatedTokens: dco_decode_u_64(arr[4]),
+      sceneSnapshotId: dco_decode_opt_String(arr[3]),
+      sceneAnchorMessageId: dco_decode_opt_String(arr[4]),
+      content: dco_decode_String(arr[5]),
+      estimatedTokens: dco_decode_u_64(arr[6]),
+      droppedMessageCount: dco_decode_opt_box_autoadd_u_32(arr[7]),
+      droppedEstimatedTokens: dco_decode_opt_box_autoadd_u_64(arr[8]),
     );
   }
 
@@ -8429,7 +8438,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return ProviderTestResult(
       ok: dco_decode_bool(arr[0]),
       latencyMs: dco_decode_i_64(arr[1]),
-      message: dco_decode_String(arr[2]),
+      code: dco_decode_String(arr[2]),
     );
   }
 
@@ -9091,6 +9100,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_promptPresetId = sse_decode_String(deserializer);
     var var_promptPresetName = sse_decode_String(deserializer);
     var var_lastMessagePreview = sse_decode_opt_String(deserializer);
+    var var_lastMessagePreviewCode = sse_decode_opt_String(deserializer);
+    var var_lastMessagePreviewImageCount = sse_decode_opt_box_autoadd_u_32(
+      deserializer,
+    );
     return ConversationSummaryView(
       id: var_id,
       title: var_title,
@@ -9106,6 +9119,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       promptPresetId: var_promptPresetId,
       promptPresetName: var_promptPresetName,
       lastMessagePreview: var_lastMessagePreview,
+      lastMessagePreviewCode: var_lastMessagePreviewCode,
+      lastMessagePreviewImageCount: var_lastMessagePreviewImageCount,
     );
   }
 
@@ -9140,11 +9155,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   CoreError sse_decode_core_error(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_kind = sse_decode_core_error_kind(deserializer);
-    var var_userMessage = sse_decode_String(deserializer);
+    var var_code = sse_decode_String(deserializer);
     var var_debugContext = sse_decode_String(deserializer);
     return CoreError(
       kind: var_kind,
-      userMessage: var_userMessage,
+      code: var_code,
       debugContext: var_debugContext,
     );
   }
@@ -9216,6 +9231,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DisplaySettings sse_decode_display_settings(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_themeMode = sse_decode_String(deserializer);
+    var var_locale = sse_decode_String(deserializer);
     var var_markdownUser = sse_decode_bool(deserializer);
     var var_markdownReasoning = sse_decode_bool(deserializer);
     var var_markdownAssistant = sse_decode_bool(deserializer);
@@ -9224,6 +9240,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_codeBlockWrap = sse_decode_bool(deserializer);
     return DisplaySettings(
       themeMode: var_themeMode,
+      locale: var_locale,
       markdownUser: var_markdownUser,
       markdownReasoning: var_markdownReasoning,
       markdownAssistant: var_markdownAssistant,
@@ -10356,7 +10373,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_createdAtMs = sse_decode_i_64(deserializer);
     var var_finishedAtMs = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_steps = sse_decode_list_moment_job_step_view(deserializer);
-    var var_progressLabel = sse_decode_String(deserializer);
+    var var_completedSteps = sse_decode_u_32(deserializer);
+    var var_totalSteps = sse_decode_u_32(deserializer);
+    var var_failedSteps = sse_decode_u_32(deserializer);
     return MomentJobView(
       id: var_id,
       kind: var_kind,
@@ -10367,7 +10386,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       createdAtMs: var_createdAtMs,
       finishedAtMs: var_finishedAtMs,
       steps: var_steps,
-      progressLabel: var_progressLabel,
+      completedSteps: var_completedSteps,
+      totalSteps: var_totalSteps,
+      failedSteps: var_failedSteps,
     );
   }
 
@@ -10742,14 +10763,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_role = sse_decode_prompt_message_role_view(deserializer);
     var var_source = sse_decode_String(deserializer);
     var var_sourceName = sse_decode_opt_String(deserializer);
+    var var_sceneSnapshotId = sse_decode_opt_String(deserializer);
+    var var_sceneAnchorMessageId = sse_decode_opt_String(deserializer);
     var var_content = sse_decode_String(deserializer);
     var var_estimatedTokens = sse_decode_u_64(deserializer);
+    var var_droppedMessageCount = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_droppedEstimatedTokens = sse_decode_opt_box_autoadd_u_64(
+      deserializer,
+    );
     return PromptInspectionEntryView(
       role: var_role,
       source: var_source,
       sourceName: var_sourceName,
+      sceneSnapshotId: var_sceneSnapshotId,
+      sceneAnchorMessageId: var_sceneAnchorMessageId,
       content: var_content,
       estimatedTokens: var_estimatedTokens,
+      droppedMessageCount: var_droppedMessageCount,
+      droppedEstimatedTokens: var_droppedEstimatedTokens,
     );
   }
 
@@ -10999,11 +11030,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_ok = sse_decode_bool(deserializer);
     var var_latencyMs = sse_decode_i_64(deserializer);
-    var var_message = sse_decode_String(deserializer);
+    var var_code = sse_decode_String(deserializer);
     return ProviderTestResult(
       ok: var_ok,
       latencyMs: var_latencyMs,
-      message: var_message,
+      code: var_code,
     );
   }
 
@@ -11687,6 +11718,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.promptPresetId, serializer);
     sse_encode_String(self.promptPresetName, serializer);
     sse_encode_opt_String(self.lastMessagePreview, serializer);
+    sse_encode_opt_String(self.lastMessagePreviewCode, serializer);
+    sse_encode_opt_box_autoadd_u_32(
+      self.lastMessagePreviewImageCount,
+      serializer,
+    );
   }
 
   @protected
@@ -11711,7 +11747,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_core_error(CoreError self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_core_error_kind(self.kind, serializer);
-    sse_encode_String(self.userMessage, serializer);
+    sse_encode_String(self.code, serializer);
     sse_encode_String(self.debugContext, serializer);
   }
 
@@ -11772,6 +11808,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.themeMode, serializer);
+    sse_encode_String(self.locale, serializer);
     sse_encode_bool(self.markdownUser, serializer);
     sse_encode_bool(self.markdownReasoning, serializer);
     sse_encode_bool(self.markdownAssistant, serializer);
@@ -12725,7 +12762,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_64(self.createdAtMs, serializer);
     sse_encode_opt_box_autoadd_i_64(self.finishedAtMs, serializer);
     sse_encode_list_moment_job_step_view(self.steps, serializer);
-    sse_encode_String(self.progressLabel, serializer);
+    sse_encode_u_32(self.completedSteps, serializer);
+    sse_encode_u_32(self.totalSteps, serializer);
+    sse_encode_u_32(self.failedSteps, serializer);
   }
 
   @protected
@@ -13054,8 +13093,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_prompt_message_role_view(self.role, serializer);
     sse_encode_String(self.source, serializer);
     sse_encode_opt_String(self.sourceName, serializer);
+    sse_encode_opt_String(self.sceneSnapshotId, serializer);
+    sse_encode_opt_String(self.sceneAnchorMessageId, serializer);
     sse_encode_String(self.content, serializer);
     sse_encode_u_64(self.estimatedTokens, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.droppedMessageCount, serializer);
+    sse_encode_opt_box_autoadd_u_64(self.droppedEstimatedTokens, serializer);
   }
 
   @protected
@@ -13238,7 +13281,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.ok, serializer);
     sse_encode_i_64(self.latencyMs, serializer);
-    sse_encode_String(self.message, serializer);
+    sse_encode_String(self.code, serializer);
   }
 
   @protected

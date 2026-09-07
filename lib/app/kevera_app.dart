@@ -6,7 +6,10 @@ import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/chat/chat_generation_monitor.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/moments/moment_job_monitor.dart';
+import 'package:kevera_next/platform/app_locale_platform_bridge.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/display_settings_scope.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
@@ -37,20 +40,41 @@ class _KeveraAppState extends State<KeveraApp> {
   @override
   void initState() {
     super.initState();
+    widget.displaySettings.addListener(_syncPlatformLocale);
+    _syncPlatformLocale();
     _chatGenerationMonitor = ChatGenerationMonitor(
       core: widget.core,
       credentials: widget.credentialStore,
+      localizations: () => appLocalizationsFor(
+        widget.displaySettings.locale ??
+            WidgetsBinding.instance.platformDispatcher.locale,
+      ),
     );
     unawaited(_chatGenerationMonitor.start());
-    _momentJobMonitor = MomentJobMonitor(core: widget.core);
+    _momentJobMonitor = MomentJobMonitor(
+      core: widget.core,
+      localizations: () => appLocalizationsFor(
+        widget.displaySettings.locale ??
+            WidgetsBinding.instance.platformDispatcher.locale,
+      ),
+    );
     unawaited(_momentJobMonitor.start());
   }
 
   @override
   void dispose() {
+    widget.displaySettings.removeListener(_syncPlatformLocale);
     _chatGenerationMonitor.dispose();
     _momentJobMonitor.dispose();
     super.dispose();
+  }
+
+  void _syncPlatformLocale() {
+    unawaited(
+      AppLocalePlatformBridge.instance.setLocale(
+        widget.displaySettings.settings.locale,
+      ),
+    );
   }
 
   @override
@@ -59,8 +83,16 @@ class _KeveraAppState extends State<KeveraApp> {
       listenable: widget.displaySettings,
       builder: (context, _) {
         return MaterialApp(
-          title: 'Kevera Next',
+          onGenerateTitle: (context) => context.l10n.appTitle,
           debugShowCheckedModeBanner: false,
+          locale: widget.displaySettings.locale,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
           theme: KeveraTheme.light(),
           darkTheme: KeveraTheme.dark(),
           themeMode: widget.displaySettings.themeMode,
@@ -97,11 +129,7 @@ class KeveraBootstrapFailure extends StatelessWidget {
     } on Object {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Could not export diagnostics. Check available storage.',
-            ),
-          ),
+          SnackBar(content: Text(context.l10n.exportDiagnosticsFailure)),
         );
       }
     } finally {
@@ -122,6 +150,14 @@ class KeveraBootstrapFailure extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      onGenerateTitle: (context) => context.l10n.appTitle,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
         body: SafeArea(
           child: Center(
@@ -131,15 +167,15 @@ class KeveraBootstrapFailure extends StatelessWidget {
                 builder: (context) => Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text(
-                      'Kevera could not open local storage. Restart the app to try again.',
+                    Text(
+                      context.l10n.bootstrapStorageFailure,
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 16),
                     TextButton.icon(
                       onPressed: () => _export(context),
                       icon: const Icon(Icons.ios_share),
-                      label: const Text('Export diagnostics'),
+                      label: Text(context.l10n.exportDiagnostics),
                     ),
                   ],
                 ),

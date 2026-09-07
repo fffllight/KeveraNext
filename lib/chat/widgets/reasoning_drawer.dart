@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 
 import '../../settings/display_settings_scope.dart';
 import '../../theme/tokens/ke_tokens.dart';
@@ -71,7 +72,9 @@ class _ReasoningDrawerState extends State<ReasoningDrawer>
                   SizedBox(width: tokens.spacing.sm),
                   Expanded(
                     child: Text(
-                      widget.isLive ? 'Thinking…' : 'Thought process',
+                      widget.isLive
+                          ? context.l10n.thinkingEllipsis
+                          : context.l10n.thoughtProcess,
                       style: tokens.typography.caption.copyWith(
                         color: widget.isLive
                             ? colors.accent

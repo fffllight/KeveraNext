@@ -1,5 +1,7 @@
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/model_tasks.dart';
@@ -22,11 +24,11 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
   List<ProviderProfileView> _profiles = [];
   bool _busy = true;
   String? _error;
-  static const labels = {
-    ModelTask.chat: '全局默认聊天模型',
-    ModelTask.title: '标题总结',
-    ModelTask.suggestions: '聊天建议',
-    ModelTask.sceneState: 'Scene State',
+  String _label(ModelTask task) => switch (task) {
+    ModelTask.chat => context.l10n.modelTaskChat,
+    ModelTask.title => context.l10n.modelTaskTitle,
+    ModelTask.suggestions => context.l10n.modelTaskSuggestions,
+    ModelTask.sceneState => context.l10n.modelTaskSceneState,
   };
   @override
   void initState() {
@@ -56,7 +58,9 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
     if (mounted) {
       setState(() {
         _busy = false;
-        _error = e is CoreError ? e.userMessage : '无法保存或加载模型设置。';
+        _error = e is CoreError
+            ? coreErrorMessage(context.l10n, e)
+            : context.l10n.modelSettingsLoadFailed;
       });
     }
   }
@@ -73,8 +77,8 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
         emptyLabel: task == ModelTask.chat
             ? null
             : task == ModelTask.sceneState
-            ? '跟随聊天模型（工具更新）'
-            : '关闭',
+            ? context.l10n.followChatModel
+            : context.l10n.off,
       ),
     );
     if (id == null || !mounted) return;
@@ -110,7 +114,7 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
     final prompt = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) => _TaskPromptEditor(
-          title: labels[task]!,
+          title: _label(task),
           prompt: current.prompt,
           preset: preset,
         ),
@@ -137,7 +141,7 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: const KeAppBar(title: '模型设置'),
+    appBar: KeAppBar(title: context.l10n.modelSettings),
     body: _settings.isEmpty && _busy
         ? const Center(child: CircularProgressIndicator())
         : ListView(
@@ -155,10 +159,10 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
               for (final task in ModelTask.values)
                 if (_settings[task] case final settings?)
                   KeListGroup(
-                    header: labels[task],
+                    header: _label(task),
                     children: [
                       KeListRow(
-                        title: '选择模型',
+                        title: context.l10n.selectModel,
                         subtitle:
                             _profiles
                                 .where((p) => p.id == settings.modelId)
@@ -168,26 +172,24 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
                                 )
                                 .firstOrNull ??
                             (settings.modelId != null
-                                ? '模型不可用，请重新选择'
+                                ? context.l10n.modelUnavailable
                                 : task == ModelTask.sceneState
-                                ? '跟随聊天模型（工具更新）'
+                                ? context.l10n.followChatModel
                                 : task == ModelTask.chat
-                                ? '尚未选择'
-                                : '关闭'),
+                                ? context.l10n.modelNotSelected
+                                : context.l10n.off),
                         onTap: _busy ? null : () => _select(task),
                       ),
                       KeListRow(
-                        title: '提示词',
+                        title: context.l10n.prompt,
                         subtitle: settings.prompt,
                         onTap: _busy ? null : () => _editPrompt(task),
                       ),
                     ],
                   ),
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text(
-                  '标题在首轮回复成功后自动生成。聊天建议在回复成功后生成，点击可依次加入草稿。Scene State 独立模型在回复后更新，保留字段锁与回复分支。全局聊天提示词与角色、会话预设一起由 Core 组装。',
-                ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(context.l10n.modelTasksExplanation),
               ),
             ],
           ),
@@ -218,9 +220,9 @@ class _TaskModelPickerState extends State<_TaskModelPicker> {
           Padding(
             padding: const EdgeInsets.all(16),
             child: TextField(
-              decoration: const InputDecoration(
-                labelText: '搜索供应商或模型',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                labelText: context.l10n.searchProviderOrModel,
+                prefixIcon: const Icon(Icons.search),
               ),
               onChanged: (v) => setState(() => query = v.toLowerCase()),
             ),
@@ -251,7 +253,7 @@ class _TaskModelPickerState extends State<_TaskModelPicker> {
                     onTap: () => Navigator.pop(context, p.id),
                   ),
                 if (widget.profiles.isEmpty)
-                  const ListTile(title: Text('请先在供应商设置中添加模型')),
+                  ListTile(title: Text(context.l10n.addModelFirst)),
               ],
             ),
           ),
@@ -283,11 +285,11 @@ class _TaskPromptEditorState extends State<_TaskPromptEditor> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: KeAppBar(
-      title: '${widget.title}提示词',
+      title: context.l10n.promptEditorTitle(widget.title),
       actions: [
         TextButton(
           onPressed: () => setState(() => _controller.text = widget.preset),
-          child: const Text('恢复预设'),
+          child: Text(context.l10n.restorePreset),
         ),
         TextButton(
           onPressed: () {
@@ -295,7 +297,7 @@ class _TaskPromptEditorState extends State<_TaskPromptEditor> {
               Navigator.pop(context, _controller.text);
             }
           },
-          child: const Text('保存'),
+          child: Text(context.l10n.save),
         ),
       ],
     ),
@@ -308,9 +310,9 @@ class _TaskPromptEditorState extends State<_TaskPromptEditor> {
         minLines: null,
         maxLength: 16000,
         textAlignVertical: TextAlignVertical.top,
-        decoration: const InputDecoration(
-          hintText: '输入提示词。对话上下文和结构化输出约束由 Core 自动附加。',
-          border: OutlineInputBorder(),
+        decoration: InputDecoration(
+          hintText: context.l10n.taskPromptHint,
+          border: const OutlineInputBorder(),
         ),
       ),
     ),

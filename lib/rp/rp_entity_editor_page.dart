@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
 import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
@@ -89,16 +91,16 @@ class _RpEntityEditorPageState extends State<RpEntityEditorPage> {
     final result = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Discard changes?'),
-        content: const Text('You have unsaved changes that will be lost.'),
+        title: Text(context.l10n.discardChangesQuestion),
+        content: Text(context.l10n.discardChangesMessage),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Keep editing'),
+            child: Text(context.l10n.keepEditing),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Discard'),
+            child: Text(context.l10n.discard),
           ),
         ],
       ),
@@ -110,7 +112,7 @@ class _RpEntityEditorPageState extends State<RpEntityEditorPage> {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       setState(() {
-        _errorMessage = '${widget.nameLabel} cannot be empty.';
+        _errorMessage = context.l10n.fieldCannotBeEmpty(widget.nameLabel);
       });
       return;
     }
@@ -129,7 +131,9 @@ class _RpEntityEditorPageState extends State<RpEntityEditorPage> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _errorMessage = e is CoreError ? e.userMessage : e.toString();
+          _errorMessage = e is CoreError
+              ? coreErrorMessage(context.l10n, e)
+              : context.l10n.saveEntityFailed;
         });
       }
     }
@@ -167,7 +171,7 @@ class _RpEntityEditorPageState extends State<RpEntityEditorPage> {
                           color: Colors.white,
                         ),
                       )
-                    : const Text('Save'),
+                    : Text(context.l10n.save),
               ),
             ),
           ],

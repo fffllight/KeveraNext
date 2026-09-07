@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/moments/moment_repository.dart';
 import 'package:kevera_next/src/rust/moments/domain.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -60,8 +61,9 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
       if (mounted && epoch == _loadEpoch) {
         setState(() => _loading = false);
         if (!silent) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('加载任务失败: $e')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.l10n.loadMomentJobsFailed)),
+          );
         }
       }
     }
@@ -89,17 +91,21 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
   String _kindLabel(String kind) {
     switch (kind) {
       case 'post':
-        return '动态发布';
+        return context.l10n.momentJobPost;
       case 'reactions':
-        return '互动邀请';
+        return context.l10n.momentJobReactions;
       case 'replies':
-        return '回复讨论';
+        return context.l10n.momentJobReplies;
       case 'banter':
-        return '角色搭话';
+        return context.l10n.momentJobBanter;
       case 'regenerate':
-        return '重新生成';
+        return context.l10n.momentJobRegenerate;
       case 'outreach':
-        return '主动私聊';
+        return context.l10n.momentJobOutreach;
+      case 'comment':
+        return context.l10n.momentActionComment;
+      case 'reply':
+        return context.l10n.momentActionReply;
       default:
         return kind;
     }
@@ -112,13 +118,40 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
       final decoded = jsonDecode(outcome);
       if (decoded is Map<String, dynamic>) {
         final warning = decoded['image_warning'];
-        if (warning is String && warning.isNotEmpty) return warning;
+        if (warning is String && warning.isNotEmpty) {
+          return switch (warning.split(':').first) {
+            'picture_none_returned' => context.l10n.imageNotGeneratedNoResult,
+            'picture_tool_failed' => context.l10n.imageNotGeneratedToolFailed,
+            'picture_no_prompt' => context.l10n.imageNotGeneratedNoPrompt,
+            _ => context.l10n.imageNotGenerated,
+          };
+        }
       }
     } on FormatException {
       return null;
     }
     return null;
   }
+
+  String _stateLabel(String state) => switch (state) {
+    'queued' => context.l10n.jobStateQueued,
+    'running' => context.l10n.jobStateRunning,
+    'done' => context.l10n.jobStateDone,
+    'partial' => context.l10n.jobStatePartial,
+    'failed' => context.l10n.jobStateFailed,
+    'cancelled' => context.l10n.jobStateCancelled,
+    'pending' => context.l10n.jobStatePending,
+    'answered' => context.l10n.jobStateAnswered,
+    _ => state,
+  };
+
+  String _progressLabel(MomentJobView job) => job.failedSteps == 0
+      ? context.l10n.jobProgress(job.completedSteps, job.totalSteps)
+      : context.l10n.jobProgressWithFailures(
+          job.completedSteps,
+          job.totalSteps,
+          job.failedSteps,
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -127,11 +160,11 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
-        title: '朋友圈任务队列',
+        title: context.l10n.momentJobQueue,
         actions: [
           KeIconButton(
             icon: Icons.refresh,
-            tooltip: '刷新',
+            tooltip: context.l10n.refreshAction,
             onPressed: () => _loadJobs(),
           ),
         ],
@@ -145,10 +178,10 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                     MediaQuery.viewPaddingOf(context).top +
                     tokens.sizes.navHeight,
               ),
-              child: const KeEmptyState(
+              child: KeEmptyState(
                 icon: Icons.task_alt_outlined,
-                title: '暂无后台任务',
-                message: '角色动态生成任务会显示在这里。',
+                title: context.l10n.noBackgroundJobs,
+                message: context.l10n.noBackgroundJobsHint,
               ),
             )
           : RefreshIndicator(
@@ -205,7 +238,7 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
-                              job.state.toUpperCase(),
+                              _stateLabel(job.state),
                               style: tokens.typography.caption.copyWith(
                                 color: _stateColor(job.state, context),
                                 fontWeight: FontWeight.bold,
@@ -214,7 +247,7 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                           ),
                           const Spacer(),
                           Text(
-                            job.progressLabel,
+                            _progressLabel(job),
                             style: tokens.typography.subheadline.copyWith(
                               color: tokens.colors.textSecondary,
                             ),
@@ -228,14 +261,14 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                           children: [
                             if (job.model != null)
                               Text(
-                                '模型: ${job.model}',
+                                context.l10n.modelLabelValue(job.model!),
                                 style: tokens.typography.caption.copyWith(
                                   color: tokens.colors.textTertiary,
                                 ),
                               ),
                             if (job.error != null)
                               Text(
-                                '错误: ${job.error}',
+                                context.l10n.momentJobFailed,
                                 style: tokens.typography.caption.copyWith(
                                   color: tokens.colors.danger,
                                 ),
@@ -267,7 +300,9 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
-                                      step.characterName,
+                                      step.characterName.isEmpty
+                                          ? context.l10n.deletedCharacter
+                                          : step.characterName,
                                       style: tokens.typography.subheadline
                                           .copyWith(
                                             fontWeight: FontWeight.bold,
@@ -275,14 +310,14 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                                     ),
                                     const SizedBox(width: 6),
                                     Text(
-                                      '(${step.action})',
+                                      '(${_kindLabel(step.action)})',
                                       style: tokens.typography.caption.copyWith(
                                         color: tokens.colors.textTertiary,
                                       ),
                                     ),
                                     const Spacer(),
                                     Text(
-                                      step.state,
+                                      _stateLabel(step.state),
                                       style: tokens.typography.caption.copyWith(
                                         color: _stateColor(step.state, context),
                                       ),
@@ -296,7 +331,7 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                                       top: 4,
                                     ),
                                     child: Text(
-                                      '配图未生成：$imageWarning',
+                                      imageWarning,
                                       style: tokens.typography.caption.copyWith(
                                         color: Colors.amber.shade800,
                                       ),
@@ -314,7 +349,7 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                               children: [
                                 if (isRunning)
                                   KeButton(
-                                    label: '取消任务',
+                                    label: context.l10n.cancelJob,
                                     role: KeButtonRole.secondary,
                                     onPressed: () async {
                                       await widget.repository.core
@@ -324,7 +359,7 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                                   ),
                                 if (isFailed)
                                   KeButton(
-                                    label: '重试失败步骤',
+                                    label: context.l10n.retryFailedSteps,
                                     role: KeButtonRole.primary,
                                     onPressed: () async {
                                       await widget.repository.core

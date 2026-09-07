@@ -114,13 +114,7 @@ impl CoreInner {
         api_key: &str,
         headers: &[crate::api::providers::RequestHeader],
     ) -> Result<ProviderSummary, CoreError> {
-        let _reservation = self.reserve_provider_mutation().map_err(|error| {
-            if error.kind == crate::error::CoreErrorKind::ConversationBusy {
-                CoreError::invalid_input("Cannot switch providers while a generation is active.")
-            } else {
-                error
-            }
-        })?;
+        let _reservation = self.reserve_provider_mutation()?;
 
         let profile = self
             .storage

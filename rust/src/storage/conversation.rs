@@ -283,7 +283,11 @@ impl Storage {
                     persona_name: it.persona_name,
                     prompt_preset_id: it.prompt_preset_id,
                     prompt_preset_name: it.prompt_preset_name,
-                    last_message_preview: preview,
+                    last_message_preview: preview.as_ref().and_then(|value| value.text.clone()),
+                    last_message_preview_code: preview
+                        .as_ref()
+                        .and_then(|value| value.code.map(str::to_owned)),
+                    last_message_preview_image_count: preview.and_then(|value| value.image_count),
                 }
             })
             .collect();
@@ -667,15 +671,33 @@ fn safe_truncate_chars(s: &str, max_chars: usize) -> String {
     }
 }
 
-fn format_last_message_preview(status: &str, parts: &[MessagePart]) -> Option<String> {
+struct LastMessagePreview {
+    text: Option<String>,
+    code: Option<&'static str>,
+    image_count: Option<u32>,
+}
+
+fn format_last_message_preview(status: &str, parts: &[MessagePart]) -> Option<LastMessagePreview> {
     if status == MessageStatus::Failed.as_str() {
-        return Some("Generation failed".to_owned());
+        return Some(LastMessagePreview {
+            text: None,
+            code: Some("generation_failed"),
+            image_count: None,
+        });
     }
     if status == MessageStatus::Interrupted.as_str() {
-        return Some("Generation interrupted".to_owned());
+        return Some(LastMessagePreview {
+            text: None,
+            code: Some("generation_interrupted"),
+            image_count: None,
+        });
     }
     if status == MessageStatus::Cancelled.as_str() {
-        return Some("Generation cancelled".to_owned());
+        return Some(LastMessagePreview {
+            text: None,
+            code: Some("generation_cancelled"),
+            image_count: None,
+        });
     }
 
     // Prioritize text snippet
@@ -684,7 +706,11 @@ fn format_last_message_preview(status: &str, parts: &[MessagePart]) -> Option<St
             let trimmed = text.trim();
             if !trimmed.is_empty() {
                 let collapsed: String = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
-                return Some(safe_truncate_chars(&collapsed, 140));
+                return Some(LastMessagePreview {
+                    text: Some(safe_truncate_chars(&collapsed, 140)),
+                    code: None,
+                    image_count: None,
+                });
             }
         }
     }
@@ -694,10 +720,12 @@ fn format_last_message_preview(status: &str, parts: &[MessagePart]) -> Option<St
         .iter()
         .filter(|p| matches!(p, MessagePart::Image { .. }))
         .count();
-    if image_count == 1 {
-        return Some("[Image]".to_owned());
-    } else if image_count > 1 {
-        return Some(format!("[{image_count} images]"));
+    if image_count > 0 {
+        return Some(LastMessagePreview {
+            text: None,
+            code: Some("image_count"),
+            image_count: Some(image_count as u32),
+        });
     }
 
     None

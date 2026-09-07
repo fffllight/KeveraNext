@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/character_home_page.dart';
 import 'package:kevera_next/rp/prompt_settings_page.dart';
@@ -31,6 +33,10 @@ class RpLibraryPage extends StatefulWidget {
 
   @override
   State<RpLibraryPage> createState() => _RpLibraryPageState();
+}
+
+class _CharacterCardTooLargeException implements Exception {
+  const _CharacterCardTooLargeException();
 }
 
 class _RpLibraryPageState extends State<RpLibraryPage> {
@@ -63,7 +69,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
     } on Object catch (error) {
       if (mounted) {
         setState(() => _loading = false);
-        _showError(error, 'Failed to load RP library.');
+        _showError(error, context.l10n.loadRpLibraryFailed);
       }
     }
   }
@@ -74,7 +80,13 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(error is CoreError ? error.userMessage : fallback),
+        content: Text(
+          error is CoreError
+              ? coreErrorMessage(context.l10n, error)
+              : error is _CharacterCardTooLargeException
+              ? context.l10n.characterCardTooLarge
+              : fallback,
+        ),
       ),
     );
   }
@@ -83,9 +95,9 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
   Future<void> _createCharacter() async {
     await RpEntityEditorPage.show(
       context: context,
-      title: 'New Character',
-      nameLabel: 'Character Name',
-      contentLabel: 'Character Definition',
+      title: context.l10n.newCharacter,
+      nameLabel: context.l10n.characterName,
+      contentLabel: context.l10n.characterDefinition,
       onSave: (name, content) async {
         await widget.core.createCharacter(name: name, definition: content);
         _loadAll();
@@ -96,11 +108,11 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
   Future<void> _editCharacter(CharacterView character) async {
     await RpEntityEditorPage.show(
       context: context,
-      title: 'Edit Character',
+      title: context.l10n.editCharacter,
       initialName: character.name,
       initialContent: character.definition,
-      nameLabel: 'Character Name',
-      contentLabel: 'Character Definition',
+      nameLabel: context.l10n.characterName,
+      contentLabel: context.l10n.characterDefinition,
       onSave: (name, content) async {
         await widget.core.updateCharacter(
           id: character.id,
@@ -113,18 +125,20 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
   }
 
   Future<void> _duplicateCharacter(CharacterView character) async {
+    final l10n = context.l10n;
     try {
       await widget.core.duplicateCharacter(id: character.id);
       _loadAll();
     } on Object catch (error) {
-      _showError(error, 'Could not duplicate character.');
+      _showError(error, l10n.duplicateCharacterFailed);
     }
   }
 
   Future<void> _deleteCharacter(CharacterView character) async {
+    final l10n = context.l10n;
     final confirmed = await _confirmDelete(
-      'Delete Character?',
-      '“${character.name}” will be removed. Conversations bound to it will fall back to having no character.',
+      l10n.deleteCharacterQuestion,
+      l10n.deleteCharacterMessage(character.name),
     );
     if (confirmed != true) {
       return;
@@ -133,11 +147,12 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
       await widget.core.deleteCharacter(id: character.id);
       _loadAll();
     } on Object catch (error) {
-      _showError(error, 'Could not delete character.');
+      _showError(error, l10n.deleteCharacterFailed);
     }
   }
 
   Future<void> _importCharacterCard() async {
+    final l10n = context.l10n;
     try {
       final path = await widget.documentBridge.openDocument(
         mimeTypes: ['application/json', 'image/png'],
@@ -154,11 +169,11 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         final Uint8List bytes;
         try {
           if (await input.length() > maxCardBytes) {
-            throw const FormatException('Character card exceeds 10 MiB.');
+            throw const _CharacterCardTooLargeException();
           }
           bytes = await input.read(maxCardBytes + 1);
           if (bytes.length > maxCardBytes) {
-            throw const FormatException('Character card exceeds 10 MiB.');
+            throw const _CharacterCardTooLargeException();
           }
         } finally {
           await input.close();
@@ -179,9 +194,8 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
             SnackBar(
               content: Text(
                 lostCardImage
-                    ? 'Character "${character.name}" imported '
-                          '(card image could not be stored).'
-                    : 'Character "${character.name}" imported.',
+                    ? l10n.characterImportedWithoutImage(character.name)
+                    : l10n.characterImported(character.name),
               ),
             ),
           );
@@ -190,38 +204,39 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         await widget.documentBridge.deleteImportedDocument(path);
       }
     } on Object catch (error) {
-      _showError(error, 'Could not import character card.');
+      _showError(error, l10n.importCharacterCardFailed);
     }
   }
 
   Future<void> _exportCharacterCard(CharacterView character) async {
+    final l10n = context.l10n;
     final format = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('Export character card'),
+        title: Text(context.l10n.exportCharacterCard),
         children: [
           SimpleDialogOption(
             onPressed: () => Navigator.of(context).pop('json'),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
                 children: [
-                  Icon(Icons.data_object_outlined),
-                  SizedBox(width: 12),
-                  Text('JSON (.json)'),
+                  const Icon(Icons.data_object_outlined),
+                  const SizedBox(width: 12),
+                  Text(context.l10n.jsonFileFormat),
                 ],
               ),
             ),
           ),
           SimpleDialogOption(
             onPressed: () => Navigator.of(context).pop('png'),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
                 children: [
-                  Icon(Icons.image_outlined),
-                  SizedBox(width: 12),
-                  Text('PNG with embedded card (.png)'),
+                  const Icon(Icons.image_outlined),
+                  const SizedBox(width: 12),
+                  Text(context.l10n.pngCharacterCardFormat),
                 ],
               ),
             ),
@@ -254,11 +269,11 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
 
       if (saved && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Card exported for "${character.name}".')),
+          SnackBar(content: Text(l10n.characterCardExported(character.name))),
         );
       }
     } on Object catch (error) {
-      _showError(error, 'Could not export character card.');
+      _showError(error, l10n.exportCharacterCardFailed);
     } finally {
       if (tempPath != null) {
         try {
@@ -277,9 +292,9 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
   Future<void> _createPersona() async {
     await RpEntityEditorPage.show(
       context: context,
-      title: 'New Persona',
-      nameLabel: 'Persona Name',
-      contentLabel: 'Persona Content',
+      title: context.l10n.newPersona,
+      nameLabel: context.l10n.personaName,
+      contentLabel: context.l10n.personaContent,
       onSave: (name, content) async {
         await widget.core.createPersona(name: name, content: content);
         _loadAll();
@@ -290,11 +305,11 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
   Future<void> _editPersona(PersonaView persona) async {
     await RpEntityEditorPage.show(
       context: context,
-      title: 'Edit Persona',
+      title: context.l10n.editPersona,
       initialName: persona.name,
       initialContent: persona.content,
-      nameLabel: 'Persona Name',
-      contentLabel: 'Persona Content',
+      nameLabel: context.l10n.personaName,
+      contentLabel: context.l10n.personaContent,
       onSave: (name, content) async {
         await widget.core.updatePersona(
           id: persona.id,
@@ -307,18 +322,20 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
   }
 
   Future<void> _duplicatePersona(PersonaView persona) async {
+    final l10n = context.l10n;
     try {
       await widget.core.duplicatePersona(id: persona.id);
       _loadAll();
     } on Object catch (error) {
-      _showError(error, 'Could not duplicate persona.');
+      _showError(error, l10n.duplicatePersonaFailed);
     }
   }
 
   Future<void> _deletePersona(PersonaView persona) async {
+    final l10n = context.l10n;
     final confirmed = await _confirmDelete(
-      'Delete Persona?',
-      '“${persona.name}” will be removed. Conversations bound to it will fall back to having no persona.',
+      l10n.deletePersonaQuestion,
+      l10n.deletePersonaMessage(persona.name),
     );
     if (confirmed != true) {
       return;
@@ -327,15 +344,16 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
       await widget.core.deletePersona(id: persona.id);
       _loadAll();
     } on Object catch (error) {
-      _showError(error, 'Could not delete persona.');
+      _showError(error, l10n.deletePersonaFailed);
     }
   }
 
   // --- Preset Handlers ---
   Future<void> _createPreset() async {
+    final l10n = context.l10n;
     final name = await _showSingleInputDialog(
-      title: 'New Prompt Preset',
-      label: 'Preset Name',
+      title: context.l10n.newPromptPreset,
+      label: context.l10n.presetName,
     );
     if (name == null || name.trim().isEmpty) {
       return;
@@ -361,23 +379,25 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
       );
       _loadAll();
     } on Object catch (error) {
-      _showError(error, 'Could not create prompt preset.');
+      _showError(error, l10n.createPromptPresetFailed);
     }
   }
 
   Future<void> _duplicatePreset(PromptPresetSummaryView preset) async {
+    final l10n = context.l10n;
     try {
       await widget.core.duplicatePromptPreset(id: preset.id);
       _loadAll();
     } on Object catch (error) {
-      _showError(error, 'Could not duplicate prompt preset.');
+      _showError(error, l10n.duplicatePromptPresetFailed);
     }
   }
 
   Future<void> _deletePreset(PromptPresetSummaryView preset) async {
+    final l10n = context.l10n;
     final confirmed = await _confirmDelete(
-      'Delete Prompt Preset?',
-      '“${preset.name}” will be removed. Any conversations using this preset will atomically rebind to the Default preset.',
+      l10n.deletePromptPresetQuestion,
+      l10n.deletePromptPresetMessage(preset.name),
     );
     if (confirmed != true) {
       return;
@@ -386,7 +406,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
       await widget.core.deletePromptPreset(id: preset.id);
       _loadAll();
     } on Object catch (error) {
-      _showError(error, 'Could not delete prompt preset.');
+      _showError(error, l10n.deletePromptPresetFailed);
     }
   }
 
@@ -411,7 +431,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.cancel),
           ),
           FilledButton(
             onPressed: () {
@@ -421,7 +441,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
               }
               Navigator.pop(context, text);
             },
-            child: const Text('Create'),
+            child: Text(context.l10n.create),
           ),
         ],
       ),
@@ -439,11 +459,11 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            child: Text(context.l10n.delete),
           ),
         ],
       ),
@@ -462,18 +482,18 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         title:
             widget.title ??
             switch (widget.initialTab) {
-              0 => 'Characters',
-              1 => 'Personas',
-              _ => 'Prompt Presets',
+              0 => context.l10n.characters,
+              1 => context.l10n.personas,
+              _ => context.l10n.promptPresets,
             },
         automaticallyImplyLeading: isSecondaryPage,
         actions: [
           KeIconButton(
             icon: Icons.add,
             tooltip: switch (widget.initialTab) {
-              0 => 'Add Character',
-              1 => 'Add Persona',
-              _ => 'Add Preset',
+              0 => context.l10n.addCharacter,
+              1 => context.l10n.addPersona,
+              _ => context.l10n.addPreset,
             },
             onPressed: switch (widget.initialTab) {
               0 => _createCharacter,
@@ -490,10 +510,10 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                   _importCharacterCard();
                 }
               },
-              itemBuilder: (context) => const [
+              itemBuilder: (context) => [
                 PopupMenuItem(
                   value: 'import_card',
-                  child: Text('Import character card'),
+                  child: Text(context.l10n.importCharacterCard),
                 ),
               ],
             ),
@@ -513,9 +533,9 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
 
   Widget _buildCharactersList(KeTokens tokens) {
     if (_characters.isEmpty) {
-      return const Center(
+      return Center(
         child: Text(
-          'No characters in library.\nTap + to create one.',
+          context.l10n.noCharactersInLibrary,
           textAlign: TextAlign.center,
         ),
       );
@@ -593,17 +613,23 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                           _deleteCharacter(character);
                       }
                     },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: Text(context.l10n.edit),
+                      ),
                       PopupMenuItem(
                         value: 'duplicate',
-                        child: Text('Duplicate'),
+                        child: Text(context.l10n.duplicate),
                       ),
                       PopupMenuItem(
                         value: 'export',
-                        child: Text('Export card'),
+                        child: Text(context.l10n.exportCard),
                       ),
-                      PopupMenuItem(value: 'delete', child: Text('Delete')),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text(context.l10n.delete),
+                      ),
                     ],
                   ),
                 ],
@@ -621,10 +647,10 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         padding: EdgeInsets.only(
           top: MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight,
         ),
-        child: const KeEmptyState(
+        child: KeEmptyState(
           icon: Icons.person_outline,
-          title: 'No personas in library',
-          message: 'Create a persona to define who you are in roleplay chats.',
+          title: context.l10n.noPersonasInLibrary,
+          message: context.l10n.noPersonasInLibraryHint,
         ),
       );
     }
@@ -639,7 +665,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
       padding: EdgeInsets.fromLTRB(0, topPadding, 0, bottomPadding),
       children: [
         KeListGroup(
-          header: 'Personas',
+          header: context.l10n.personas,
           children: [
             for (final persona in _personas)
               KeListRow(
@@ -659,7 +685,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                 title: persona.name,
                 titleMaxLines: 1,
                 subtitle: persona.content.isEmpty
-                    ? 'No content'
+                    ? context.l10n.noContent
                     : persona.content,
                 subtitleMaxLines: 2,
                 onTap: () => _editPersona(persona),
@@ -678,10 +704,19 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                         _deletePersona(persona);
                     }
                   },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'edit', child: Text('Edit')),
-                    PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
-                    PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'edit',
+                      child: Text(context.l10n.edit),
+                    ),
+                    PopupMenuItem(
+                      value: 'duplicate',
+                      child: Text(context.l10n.duplicate),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text(context.l10n.delete),
+                    ),
                   ],
                 ),
               ),
@@ -697,10 +732,10 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         padding: EdgeInsets.only(
           top: MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight,
         ),
-        child: const KeEmptyState(
+        child: KeEmptyState(
           icon: Icons.tune_outlined,
-          title: 'No prompt presets in library',
-          message: 'Create a preset to control prompt assembly.',
+          title: context.l10n.noPromptPresetsInLibrary,
+          message: context.l10n.noPromptPresetsInLibraryHint,
         ),
       );
     }
@@ -715,7 +750,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
       padding: EdgeInsets.fromLTRB(0, topPadding, 0, bottomPadding),
       children: [
         KeListGroup(
-          header: 'Prompt Presets',
+          header: context.l10n.promptPresets,
           children: [
             for (final preset in _presets)
               KeListRow(
@@ -746,7 +781,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                     ),
                     if (preset.isDefault)
                       Text(
-                        'Default',
+                        context.l10n.defaultLabel,
                         style: tokens.typography.caption.copyWith(
                           color: tokens.colors.accent,
                           fontWeight: FontWeight.w600,
@@ -789,15 +824,18 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                     }
                   },
                   itemBuilder: (context) => [
-                    const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                    const PopupMenuItem(
+                    PopupMenuItem(
+                      value: 'edit',
+                      child: Text(context.l10n.edit),
+                    ),
+                    PopupMenuItem(
                       value: 'duplicate',
-                      child: Text('Duplicate'),
+                      child: Text(context.l10n.duplicate),
                     ),
                     if (!preset.isDefault)
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'delete',
-                        child: Text('Delete'),
+                        child: Text(context.l10n.delete),
                       ),
                   ],
                 ),

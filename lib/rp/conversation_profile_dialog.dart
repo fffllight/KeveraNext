@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -77,8 +79,8 @@ class _ConversationProfileDialogState extends State<ConversationProfileDialog> {
         setState(() {
           _loading = false;
           _errorMessage = error is CoreError
-              ? error.userMessage
-              : 'Failed to load RP entities.';
+              ? coreErrorMessage(context.l10n, error)
+              : context.l10n.loadRpEntitiesFailed;
         });
       }
     }
@@ -121,8 +123,8 @@ class _ConversationProfileDialogState extends State<ConversationProfileDialog> {
         setState(() {
           _saving = false;
           _errorMessage = error is CoreError
-              ? error.userMessage
-              : 'Could not update conversation profile.';
+              ? coreErrorMessage(context.l10n, error)
+              : context.l10n.updateConversationProfileFailed;
         });
       }
     }
@@ -160,7 +162,7 @@ class _ConversationProfileDialogState extends State<ConversationProfileDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Conversation Profile'),
+      title: Text(context.l10n.conversationProfile),
       content: _loading
           ? const SizedBox(
               height: 120,
@@ -206,11 +208,11 @@ class _ConversationProfileDialogState extends State<ConversationProfileDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           onPressed: _loading || _saving ? null : _save,
-          child: const Text('Save Profile'),
+          child: Text(context.l10n.saveProfile),
         ),
       ],
     );
@@ -255,18 +257,18 @@ class ConversationProfileForm extends StatelessWidget {
       children: [
         // Character selector
         InputDecorator(
-          decoration: const InputDecoration(
-            labelText: 'Character (AI Persona)',
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            labelText: context.l10n.characterAiPersona,
+            border: const OutlineInputBorder(),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String?>(
               isExpanded: true,
               value: selectedCharacterId,
               items: [
-                const DropdownMenuItem<String?>(
+                DropdownMenuItem<String?>(
                   value: null,
-                  child: Text('None (Default Assistant)'),
+                  child: Text(context.l10n.noneDefaultAssistant),
                 ),
                 for (final character in characters)
                   DropdownMenuItem<String?>(
@@ -281,18 +283,18 @@ class ConversationProfileForm extends StatelessWidget {
         const SizedBox(height: 16),
         // Persona selector
         InputDecorator(
-          decoration: const InputDecoration(
-            labelText: 'Persona (User Persona)',
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            labelText: context.l10n.personaUserPersona,
+            border: const OutlineInputBorder(),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String?>(
               isExpanded: true,
               value: selectedPersonaId,
               items: [
-                const DropdownMenuItem<String?>(
+                DropdownMenuItem<String?>(
                   value: null,
-                  child: Text('None (Default User)'),
+                  child: Text(context.l10n.noneDefaultUser),
                 ),
                 for (final persona in personas)
                   DropdownMenuItem<String?>(
@@ -307,9 +309,9 @@ class ConversationProfileForm extends StatelessWidget {
         const SizedBox(height: 16),
         // Prompt Preset selector
         InputDecorator(
-          decoration: const InputDecoration(
-            labelText: 'Prompt Preset',
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            labelText: context.l10n.promptPreset,
+            border: const OutlineInputBorder(),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
@@ -321,7 +323,7 @@ class ConversationProfileForm extends StatelessWidget {
                     value: preset.id,
                     child: Text(
                       preset.isDefault
-                          ? '${preset.name} (Default)'
+                          ? context.l10n.namedDefault(preset.name)
                           : preset.name,
                     ),
                   ),
@@ -336,12 +338,12 @@ class ConversationProfileForm extends StatelessWidget {
             Expanded(
               child: Tooltip(
                 message: hasUnsavedChanges
-                    ? 'Save profile before previewing.'
+                    ? context.l10n.saveProfileBeforePreview
                     : '',
                 child: OutlinedButton.icon(
                   onPressed: hasUnsavedChanges ? null : onPreview,
                   icon: const Icon(Icons.preview_outlined, size: 18),
-                  label: const Text('Preview'),
+                  label: Text(context.l10n.preview),
                 ),
               ),
             ),
@@ -350,7 +352,7 @@ class ConversationProfileForm extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: onOpenRpLibrary,
                 icon: const Icon(Icons.auto_stories_outlined, size: 18),
-                label: const Text('RP Library'),
+                label: Text(context.l10n.rpLibrary),
               ),
             ),
           ],
@@ -359,7 +361,7 @@ class ConversationProfileForm extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              'Save profile before previewing.',
+              context.l10n.saveProfileBeforePreview,
               style: TextStyle(
                 fontSize: 12,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -43,7 +45,7 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
       }
       if (current == null) {
         setState(() {
-          _errorMessage = 'Conversation no longer exists.';
+          _errorMessage = context.l10n.conversationNoLongerExists;
           _loading = false;
         });
         return;
@@ -56,8 +58,8 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
       if (mounted) {
         setState(() {
           _errorMessage = error is CoreError
-              ? error.userMessage
-              : 'Failed to load conversation.';
+              ? coreErrorMessage(context.l10n, error)
+              : context.l10n.loadConversationFailed;
           _loading = false;
         });
       }
@@ -72,10 +74,10 @@ class _PromptSettingsPageState extends State<PromptSettingsPage> {
     if (_errorMessage != null || _presetId == null) {
       return Scaffold(
         extendBodyBehindAppBar: true,
-        appBar: const KeAppBar(title: 'Prompt Settings'),
+        appBar: KeAppBar(title: context.l10n.promptSettings),
         body: Center(
           child: Text(
-            _errorMessage ?? 'Conversation no longer exists.',
+            _errorMessage ?? context.l10n.conversationNoLongerExists,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         ),
@@ -145,14 +147,17 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
       }
       if (preset == null) {
         setState(() => _loading = false);
-        _showError('Preset not found.', 'Could not load preset.');
+        _showError(
+          context.l10n.presetNotFound,
+          context.l10n.loadPromptPresetFailed,
+        );
         return;
       }
       _replacePreset(preset);
     } on Object catch (error) {
       if (mounted) {
         setState(() => _loading = false);
-        _showError(error, 'Could not load prompt preset.');
+        _showError(error, context.l10n.loadPromptPresetFailed);
       }
     }
   }
@@ -214,13 +219,13 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
       if (notify) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('Prompt preset saved.')));
+        ).showSnackBar(SnackBar(content: Text(context.l10n.promptPresetSaved)));
       }
       return true;
     } on Object catch (error) {
       if (mounted) {
         setState(() => _saving = false);
-        _showError(error, 'Could not save prompt preset.');
+        _showError(error, context.l10n.savePromptPresetFailed);
       }
       return false;
     }
@@ -247,6 +252,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
   }
 
   Future<void> _reorderLayout(int oldIndex, int newIndex) async {
+    final l10n = context.l10n;
     final previous = _layout;
     final reordered = [..._layout];
     final moved = reordered.removeAt(oldIndex);
@@ -264,7 +270,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
       if (mounted) {
         setState(() => _layout = previous);
       }
-      _showError(error, 'Could not reorder layout.');
+      _showError(error, l10n.reorderPromptLayoutFailed);
     }
   }
 
@@ -272,6 +278,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
     PromptLayoutEntryView entry,
     bool enabled,
   ) async {
+    final l10n = context.l10n;
     try {
       final preset = await widget.core.toggleLayoutEntry(
         presetId: widget.presetId,
@@ -283,11 +290,12 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         _replacePreset(preset, preserveFieldDrafts: true);
       }
     } on Object catch (error) {
-      _showError(error, 'Could not toggle layout entry.');
+      _showError(error, l10n.togglePromptEntryFailed);
     }
   }
 
   Future<void> _addCustomPrompt() async {
+    final l10n = context.l10n;
     final edit = await showDialog<_CustomPromptEdit>(
       context: context,
       builder: (context) => const _CustomPromptDialog(),
@@ -309,11 +317,12 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         _replacePreset(preset, preserveFieldDrafts: true);
       }
     } on Object catch (error) {
-      _showError(error, 'Could not add custom prompt.');
+      _showError(error, l10n.addCustomPromptFailed);
     }
   }
 
   Future<void> _editCustomPrompt(CustomPromptModuleView module) async {
+    final l10n = context.l10n;
     final edit = await showDialog<_CustomPromptEdit>(
       context: context,
       builder: (context) => _CustomPromptDialog(module: module),
@@ -337,24 +346,25 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         _replacePreset(preset, preserveFieldDrafts: true);
       }
     } on Object catch (error) {
-      _showError(error, 'Could not update custom prompt.');
+      _showError(error, l10n.updateCustomPromptFailed);
     }
   }
 
   Future<void> _deleteCustomPrompt(CustomPromptModuleView module) async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete custom prompt?'),
-        content: Text('“${module.name}” will be removed.'),
+        title: Text(context.l10n.deleteCustomPromptQuestion),
+        content: Text(context.l10n.removeNamedItem(module.name)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            child: Text(context.l10n.delete),
           ),
         ],
       ),
@@ -371,7 +381,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         _replacePreset(preset, preserveFieldDrafts: true);
       }
     } on Object catch (error) {
-      _showError(error, 'Could not delete custom prompt.');
+      _showError(error, l10n.deleteCustomPromptFailed);
     }
   }
 
@@ -379,7 +389,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
     final text = await showDialog<String>(
       context: context,
       builder: (context) => _TextContentDialog(
-        title: 'System Prompt',
+        title: context.l10n.systemPrompt,
         initialText: _systemPrompt.text,
       ),
     );
@@ -392,8 +402,10 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
   Future<void> _editScenario() async {
     final text = await showDialog<String>(
       context: context,
-      builder: (context) =>
-          _TextContentDialog(title: 'Scenario', initialText: _scenario.text),
+      builder: (context) => _TextContentDialog(
+        title: context.l10n.scenario,
+        initialText: _scenario.text,
+      ),
     );
     if (text != null && text != _scenario.text) {
       _scenario.text = text;
@@ -429,7 +441,9 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(error is CoreError ? error.userMessage : fallback),
+        content: Text(
+          error is CoreError ? coreErrorMessage(context.l10n, error) : fallback,
+        ),
       ),
     );
   }
@@ -442,17 +456,17 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
         title: _isDefault
-            ? 'Edit Preset: ${_name.text} (Default)'
-            : 'Edit Preset: ${_name.text}',
+            ? context.l10n.editDefaultPreset(_name.text)
+            : context.l10n.editPreset(_name.text),
         actions: [
           if (widget.conversationId != null)
             IconButton(
-              tooltip: 'Prompt preview',
+              tooltip: context.l10n.promptPreview,
               onPressed: _loading || _saving ? null : _openPreview,
               icon: const Icon(Icons.preview_outlined),
             ),
           IconButton(
-            tooltip: 'Save',
+            tooltip: context.l10n.save,
             onPressed: _loading || _saving ? null : _saveFields,
             icon: const Icon(Icons.save_outlined),
           ),
@@ -471,24 +485,24 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
               ),
               children: [
                 _PromptSection(
-                  title: 'Preset info',
+                  title: context.l10n.presetInfo,
                   child: _PromptTextField(
                     controller: _name,
-                    label: 'Preset name',
+                    label: context.l10n.presetName,
                     maxLines: 1,
                   ),
                 ),
                 _PromptSection(
-                  title: 'Prompt layout & ordering',
+                  title: context.l10n.promptLayoutOrdering,
                   action: IconButton(
-                    tooltip: 'Add custom prompt',
+                    tooltip: context.l10n.addCustomPrompt,
                     onPressed: _addCustomPrompt,
                     icon: const Icon(Icons.add),
                   ),
                   child: _layout.isEmpty
-                      ? const Align(
+                      ? Align(
                           alignment: Alignment.centerLeft,
-                          child: Text('No layout entries.'),
+                          child: Text(context.l10n.noLayoutEntries),
                         )
                       : ReorderableListView.builder(
                           shrinkWrap: true,
@@ -507,7 +521,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
                   FilledButton.icon(
                     onPressed: _saving ? null : _openPreview,
                     icon: const Icon(Icons.preview_outlined),
-                    label: const Text('Save and preview canonical prompt'),
+                    label: Text(context.l10n.savePreviewCanonicalPrompt),
                   ),
                 ],
               ],
@@ -533,43 +547,46 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
 
     switch (entry.entryId) {
       case 'system':
-        title = 'System Prompt';
+        title = context.l10n.systemPrompt;
         preview = _systemPrompt.text.isEmpty
-            ? 'No system prompt configured'
+            ? context.l10n.noSystemPromptConfigured
             : _systemPrompt.text;
         onEdit = _editSystemPrompt;
         isEditable = true;
       case 'character':
-        title = 'Character Definition';
-        preview = 'Configured in Character Settings';
+        title = context.l10n.characterDefinition;
+        preview = context.l10n.configuredInCharacterSettings;
         onEdit = null;
         isEditable = false;
       case 'persona':
-        title = 'User Persona';
-        preview = 'Configured in Persona Settings';
+        title = context.l10n.userPersona;
+        preview = context.l10n.configuredInPersonaSettings;
         onEdit = null;
         isEditable = false;
       case 'scenario':
-        title = 'Scenario';
+        title = context.l10n.scenario;
         preview = _scenario.text.isEmpty
-            ? 'No scenario configured'
+            ? context.l10n.noScenarioConfigured
             : _scenario.text;
         onEdit = _editScenario;
         isEditable = true;
       case 'example_dialogue':
-        title = 'Example Dialogue';
+        title = context.l10n.exampleDialogue;
         preview = _examples.isEmpty
-            ? 'No example turns'
-            : '${_examples.length} turn(s): ${_examples.map((e) => e.content.text).join(' / ')}';
+            ? context.l10n.noExampleTurns
+            : context.l10n.exampleTurnPreview(
+                _examples.length,
+                _examples.map((e) => e.content.text).join(' / '),
+              );
         onEdit = _editExampleDialogue;
         isEditable = true;
       case 'chat_history':
-        title = 'Chat History';
-        preview = 'Previous turns and current user turn insert here';
+        title = context.l10n.chatHistory;
+        preview = context.l10n.chatHistoryAnchorDescription;
         onEdit = null;
         isEditable = false;
       default:
-        title = 'Anchor: ${entry.entryId}';
+        title = context.l10n.namedAnchor(entry.entryId);
         preview = '';
         onEdit = null;
         isEditable = false;
@@ -582,7 +599,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         leading: _isMandatoryAnchor(entry.entryId)
             ? Tooltip(
-                message: 'Required anchor — cannot be disabled',
+                message: context.l10n.requiredAnchor,
                 child: Icon(
                   Icons.lock_outline,
                   size: 20,
@@ -604,7 +621,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
-                'Anchor',
+                context.l10n.anchor,
                 style: Theme.of(context).textTheme.labelSmall,
               ),
             ),
@@ -621,7 +638,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
           children: [
             if (isEditable)
               IconButton(
-                tooltip: 'Edit',
+                tooltip: context.l10n.edit,
                 icon: const Icon(Icons.edit_outlined),
                 onPressed: onEdit,
               ),
@@ -648,7 +665,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         key: ValueKey('module_${entry.entryId}'),
         margin: const EdgeInsets.only(bottom: 8),
         child: ListTile(
-          title: Text('Module: ${entry.entryId} (Missing)'),
+          title: Text(context.l10n.missingModule(entry.entryId)),
           trailing: ReorderableDragStartListener(
             index: index,
             child: const Icon(Icons.drag_handle),
@@ -658,14 +675,14 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
     }
 
     final roleLabel = switch (module.role) {
-      PromptModuleRoleView.system => 'System',
-      PromptModuleRoleView.user => 'User',
-      PromptModuleRoleView.assistant => 'Assistant',
+      PromptModuleRoleView.system => context.l10n.roleSystem,
+      PromptModuleRoleView.user => context.l10n.roleUser,
+      PromptModuleRoleView.assistant => context.l10n.roleAssistant,
     };
 
     final placementLabel = module.placement == PromptModulePlacementView.inChat
-        ? 'In-Chat (D=${module.injectionDepth})'
-        : 'Relative';
+        ? context.l10n.placementInChatDepth(module.injectionDepth)
+        : context.l10n.placementRelative;
 
     return Card(
       key: ValueKey('module_${entry.entryId}'),
@@ -734,7 +751,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      'Triggers (${module.triggers.length})',
+                      context.l10n.triggerCount(module.triggers.length),
                       style: TextStyle(
                         fontSize: 11,
                         color: Theme.of(context)
@@ -747,7 +764,9 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              module.content.isEmpty ? 'Empty prompt' : module.content,
+              module.content.isEmpty
+                  ? context.l10n.emptyPrompt
+                  : module.content,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall,
@@ -758,12 +777,12 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
-              tooltip: 'Edit',
+              tooltip: context.l10n.edit,
               icon: const Icon(Icons.edit_outlined),
               onPressed: () => _editCustomPrompt(module),
             ),
             IconButton(
-              tooltip: 'Delete',
+              tooltip: context.l10n.delete,
               icon: const Icon(Icons.delete_outline),
               onPressed: () => _deleteCustomPrompt(module),
             ),
@@ -893,11 +912,11 @@ class _TextContentDialogState extends State<_TextContentDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, _controller.text),
-          child: const Text('Save'),
+          child: Text(context.l10n.save),
         ),
       ],
     );
@@ -954,9 +973,9 @@ class _ExampleDialogueEditorDialogState
     return AlertDialog(
       title: Row(
         children: [
-          const Expanded(child: Text('Example Dialogue')),
+          Expanded(child: Text(context.l10n.exampleDialogue)),
           IconButton(
-            tooltip: 'Add turn',
+            tooltip: context.l10n.addTurn,
             icon: const Icon(Icons.add),
             onPressed: _addTurn,
           ),
@@ -966,7 +985,7 @@ class _ExampleDialogueEditorDialogState
         width: 520,
         height: 380,
         child: _drafts.isEmpty
-            ? const Center(child: Text('No example turns yet. Tap + to add.'))
+            ? Center(child: Text(context.l10n.noExampleTurnsHint))
             : ListView.builder(
                 itemCount: _drafts.length,
                 itemBuilder: (context, index) {
@@ -978,14 +997,14 @@ class _ExampleDialogueEditorDialogState
                       children: [
                         DropdownButton<ExampleDialogueRoleView>(
                           value: draft.role,
-                          items: const [
+                          items: [
                             DropdownMenuItem(
                               value: ExampleDialogueRoleView.user,
-                              child: Text('User'),
+                              child: Text(context.l10n.roleUser),
                             ),
                             DropdownMenuItem(
                               value: ExampleDialogueRoleView.assistant,
-                              child: Text('Assistant'),
+                              child: Text(context.l10n.roleAssistant),
                             ),
                           ],
                           onChanged: (role) {
@@ -1000,14 +1019,14 @@ class _ExampleDialogueEditorDialogState
                             controller: draft.content,
                             minLines: 2,
                             maxLines: 4,
-                            decoration: const InputDecoration(
-                              labelText: 'Content',
-                              border: OutlineInputBorder(),
+                            decoration: InputDecoration(
+                              labelText: context.l10n.contentLabel,
+                              border: const OutlineInputBorder(),
                             ),
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Delete turn',
+                          tooltip: context.l10n.deleteTurn,
                           icon: const Icon(Icons.delete_outline),
                           onPressed: () => _removeTurn(index),
                         ),
@@ -1020,7 +1039,7 @@ class _ExampleDialogueEditorDialogState
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           onPressed: () {
@@ -1030,7 +1049,7 @@ class _ExampleDialogueEditorDialogState
             ];
             Navigator.pop(context, result);
           },
-          child: const Text('Save'),
+          child: Text(context.l10n.save),
         ),
       ],
     );
@@ -1072,11 +1091,12 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
 
   late PromptModuleRoleView _role;
   late PromptModulePlacementView _placement;
+  bool _initializedDefaultName = false;
 
   @override
   void initState() {
     super.initState();
-    _name = TextEditingController(text: widget.module?.name ?? 'New prompt');
+    _name = TextEditingController(text: widget.module?.name);
     _content = TextEditingController(text: widget.module?.content ?? '');
     _depthController = TextEditingController(
       text: (widget.module?.injectionDepth ?? 4).toString(),
@@ -1086,6 +1106,15 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
     );
     _role = widget.module?.role ?? PromptModuleRoleView.system;
     _placement = widget.module?.placement ?? PromptModulePlacementView.relative;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.module == null && !_initializedDefaultName) {
+      _name.text = context.l10n.newPrompt;
+      _initializedDefaultName = true;
+    }
   }
 
   @override
@@ -1101,7 +1130,9 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(
-        widget.module == null ? 'Add custom prompt' : 'Edit custom prompt',
+        widget.module == null
+            ? context.l10n.addCustomPrompt
+            : context.l10n.editCustomPrompt,
       ),
       content: SizedBox(
         width: 460,
@@ -1114,9 +1145,9 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                 controller: _name,
                 autofocus: true,
                 onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  labelText: 'Name',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: context.l10n.nameLabel,
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
@@ -1126,22 +1157,22 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                     child: DropdownButtonFormField<PromptModuleRoleView>(
                       initialValue: _role,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Role',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: context.l10n.roleLabel,
+                        border: const OutlineInputBorder(),
                       ),
-                      items: const [
+                      items: [
                         DropdownMenuItem(
                           value: PromptModuleRoleView.system,
-                          child: Text('System'),
+                          child: Text(context.l10n.roleSystem),
                         ),
                         DropdownMenuItem(
                           value: PromptModuleRoleView.user,
-                          child: Text('User'),
+                          child: Text(context.l10n.roleUser),
                         ),
                         DropdownMenuItem(
                           value: PromptModuleRoleView.assistant,
-                          child: Text('Assistant'),
+                          child: Text(context.l10n.roleAssistant),
                         ),
                       ],
                       onChanged: (val) {
@@ -1156,18 +1187,18 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                     child: DropdownButtonFormField<PromptModulePlacementView>(
                       initialValue: _placement,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Placement',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: context.l10n.placementLabel,
+                        border: const OutlineInputBorder(),
                       ),
-                      items: const [
+                      items: [
                         DropdownMenuItem(
                           value: PromptModulePlacementView.relative,
-                          child: Text('Relative'),
+                          child: Text(context.l10n.placementRelative),
                         ),
                         DropdownMenuItem(
                           value: PromptModulePlacementView.inChat,
-                          child: Text('In-Chat'),
+                          child: Text(context.l10n.placementInChat),
                         ),
                       ],
                       onChanged: (val) {
@@ -1184,21 +1215,21 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                 TextField(
                   controller: _depthController,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Injection depth',
-                    hintText: 'e.g. 4 (turns from end, 0-64)',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: context.l10n.injectionDepth,
+                    hintText: context.l10n.injectionDepthHint,
+                    border: const OutlineInputBorder(),
                   ),
                 ),
               ],
               const SizedBox(height: 12),
               TextField(
                 controller: _triggersController,
-                decoration: const InputDecoration(
-                  labelText: 'Trigger words (optional)',
-                  hintText: 'e.g. sword, blade (comma-separated)',
-                  helperText: 'Leave empty to always activate',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: context.l10n.triggerWordsOptional,
+                  hintText: context.l10n.triggerWordsHint,
+                  helperText: context.l10n.triggerWordsHelp,
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
@@ -1206,10 +1237,10 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                 controller: _content,
                 minLines: 4,
                 maxLines: 10,
-                decoration: const InputDecoration(
-                  labelText: 'Prompt content',
+                decoration: InputDecoration(
+                  labelText: context.l10n.promptContent,
                   alignLabelWithHint: true,
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ],
@@ -1219,7 +1250,7 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           onPressed: _name.text.trim().isEmpty
@@ -1243,7 +1274,7 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                     ),
                   );
                 },
-          child: const Text('Save'),
+          child: Text(context.l10n.save),
         ),
       ],
     );

@@ -18,6 +18,8 @@ import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/chat/widgets/chat_suggestion_chips.dart';
 import 'package:kevera_next/chat/widgets/model_quick_switch_sheet.dart';
 import 'package:kevera_next/chat/widgets/prompt_context_quick_switch_sheet.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/rp/conversation_profile_dialog.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
@@ -107,6 +109,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   double _lastBottomInset = 0.0;
   double _topOverlayHeight = 64;
   double _bottomOverlayHeight = 80;
+  bool _initialLoadStarted = false;
 
   void _overlayResized({double? top, double? bottom}) {
     if (!mounted) return;
@@ -130,12 +133,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _eventCoalescer = FrameEventCoalescer<GenerationWatchUpdate>(
       onFlush: _applyWatchUpdates,
     );
-    unawaited(_loadInitialConversation());
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_initialLoadStarted) {
+      _initialLoadStarted = true;
+      unawaited(_loadInitialConversation());
+    }
     final monitor = ChatGenerationScope.of(context);
     if (monitor != _generationMonitor) {
       _generationMonitor?.removeListener(_backgroundTasksChanged);
@@ -155,6 +161,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _refreshBackgroundResults(String conversationId) async {
+    final l10n = context.l10n;
     final epoch = _projectionEpoch;
     await _reloadMessages(
       clearTerminalProjection: false,
@@ -174,7 +181,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _sceneStateRefreshEpoch++;
       });
     } on Object {
-      _showError('Could not refresh model task results.');
+      _showError(l10n.refreshModelTasksFailed);
     }
   }
 
@@ -231,11 +238,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _loadInitialConversation() async {
+    final l10n = context.l10n;
     final projectionEpoch = _projectionEpoch;
     try {
       var conversations = await widget.core.listConversations();
       if (conversations.isEmpty) {
-        await widget.core.createConversation(title: 'New chat');
+        await widget.core.createConversation(title: l10n.newChat);
         conversations = await widget.core.listConversations();
       }
       if (!mounted || projectionEpoch != _projectionEpoch) {
@@ -306,7 +314,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       setState(() {
         _loading = false;
-        _liveError = 'Could not load local conversations.';
+        _liveError = context.l10n.loadConversationsFailed;
       });
     }
   }
@@ -315,6 +323,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (_generating || _loading) {
       return;
     }
+    final l10n = context.l10n;
     try {
       final picker = ImagePicker();
       final images = await picker.pickMultiImage(limit: 8);
@@ -330,7 +339,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
     } on Object catch (e, stack) {
       ApplicationLogCapture.captureHandled('Image selection', e, stack);
-      _showError('Could not select images: $e');
+      _showError(l10n.selectImagesFailed);
     }
   }
 
@@ -384,12 +393,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     String conversationId,
     String? fromMessageId,
   ) async {
+    final l10n = context.l10n;
     final bool hasActivity;
     try {
       hasActivity = await _checkToolActivity(conversationId, fromMessageId);
     } on Object catch (error) {
       _showError(
-        error is CoreError ? error.userMessage : 'Could not verify external tool activity. The change was not applied.',
+        error is CoreError
+            ? coreErrorMessage(l10n, error)
+            : l10n.verifyToolActivityFailed,
       );
       return false;
     }
@@ -399,18 +411,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('External Tools Warning'),
-        content: const Text(
-          'This operation replaces conversation history that executed external tools. Past tool actions and external side effects will not be rolled back. Do you wish to proceed?',
-        ),
+        title: Text(context.l10n.externalToolsWarning),
+        content: Text(context.l10n.externalToolsChangeWarning),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Proceed'),
+            child: Text(context.l10n.proceed),
           ),
         ],
       ),
@@ -430,7 +440,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         .listen(
           _eventCoalescer.add,
           onError: (Object error) {
-            if (mounted) _showError('Could not observe generation.');
+            if (mounted) _showError(context.l10n.observeGenerationFailed);
           },
         );
   }
@@ -479,9 +489,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _liveTotalTokens = snapshot.totalTokens;
             _liveToolName = snapshot.toolName;
             _liveToolState = snapshot.toolState;
-            _liveError = snapshot.error?.userMessage;
+            _liveError = snapshot.error == null
+                ? null
+                : coreErrorMessage(context.l10n, snapshot.error!);
           });
-          if (snapshot.error != null) _showError(snapshot.error!.userMessage);
+          if (snapshot.error != null) {
+            _showError(coreErrorMessage(context.l10n, snapshot.error!));
+          }
           if (snapshot.operation == 'impersonate') {
             if (snapshot.isActive) {
               _projectDraft(snapshot.text);
@@ -509,7 +523,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               cancelled: (id, _) => _finishDraft(id),
               failed: (id, _, error) {
                 _finishDraft(id);
-                _showError(error.userMessage);
+                _showError(coreErrorMessage(context.l10n, error));
               },
             );
           } else {
@@ -591,8 +605,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             });
             _showError(
               error is CoreError
-                  ? error.userMessage
-                  : 'Could not start generation.',
+                  ? coreErrorMessage(context.l10n, error)
+                  : context.l10n.startGenerationFailed,
             );
             unawaited(
               _reloadMessages(
@@ -644,6 +658,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _submitEdit({required bool regenerate}) async {
+    final l10n = context.l10n;
     final editingId = _editingMessageId;
     final conversation = _conversation;
     if (editingId == null || conversation == null || _generating) {
@@ -655,7 +670,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final retainedIds = _retainedAssets.map((a) => a.assetId).toList();
     final newImagePaths = List<String>.from(_pendingImagePaths);
     if (text.isEmpty && retainedIds.isEmpty && newImagePaths.isEmpty) {
-      _showError('Message cannot be empty.');
+      _showError(l10n.messageCannotBeEmpty);
       return;
     }
 
@@ -677,8 +692,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       } on Object catch (error) {
         _showError(
           error is CoreError
-              ? error.userMessage
-              : 'Could not regenerate message.',
+              ? coreErrorMessage(l10n, error)
+              : l10n.regenerateMessageFailed,
         );
         return;
       }
@@ -715,7 +730,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         );
       } on Object catch (error) {
         _showError(
-          error is CoreError ? error.userMessage : 'Could not save edit.',
+          error is CoreError
+              ? coreErrorMessage(l10n, error)
+              : l10n.saveEditFailed,
         );
       }
     }
@@ -843,6 +860,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _selectVariant(String messageId) async {
+    final l10n = context.l10n;
     _modelTasks.cancel();
     if (_generating) {
       return;
@@ -859,7 +877,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       HapticFeedback.selectionClick();
     } on Object catch (error) {
       _showError(
-        error is CoreError ? error.userMessage : 'Could not switch variant.',
+        error is CoreError
+            ? coreErrorMessage(l10n, error)
+            : l10n.switchVariantFailed,
       );
       return;
     }
@@ -873,6 +893,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _deleteMessageAndSubsequent(MessageView message) async {
+    final l10n = context.l10n;
     _modelTasks.cancel();
     if (_generating) {
       return;
@@ -886,7 +907,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       hasTools = await _checkToolActivity(conversation.id, message.id);
     } on Object catch (error) {
       _showError(
-        error is CoreError ? error.userMessage : 'Could not verify external tool activity. The message was not deleted.',
+        error is CoreError
+            ? coreErrorMessage(l10n, error)
+            : l10n.verifyToolActivityDeleteFailed,
       );
       return;
     }
@@ -896,20 +919,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete from here?'),
+        title: Text(context.l10n.deleteFromHereQuestion),
         content: Text(
           hasTools
-              ? 'This will delete this message and everything after it.\n\nExternal tool actions that already happened will not be undone.'
-              : 'Delete this message and all subsequent messages in the conversation?',
+              ? context.l10n.deleteFromHereWithToolsMessage
+              : context.l10n.deleteFromHereMessage,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
+            child: Text(context.l10n.delete),
           ),
         ],
       ),
@@ -931,12 +954,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       );
     } on Object catch (error) {
       _showError(
-        error is CoreError ? error.userMessage : 'Could not delete messages.',
+        error is CoreError
+            ? coreErrorMessage(l10n, error)
+            : l10n.deleteMessagesFailed,
       );
     }
   }
 
   Future<void> _cancelGeneration() async {
+    final l10n = context.l10n;
     final generationId = _generationId;
     final conversation = _conversation;
     if (generationId == null && conversation == null) {
@@ -950,7 +976,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _stopRequested = true;
       }
     } on Object {
-      _showError('Could not stop generation.');
+      _showError(l10n.stopGenerationFailed);
     }
   }
 
@@ -977,7 +1003,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await _loadProviderProfiles();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Activated ${profile.displayName}')),
+          SnackBar(
+            content: Text(context.l10n.activatedProvider(profile.displayName)),
+          ),
         );
       }
     } on Object catch (e) {
@@ -986,8 +1014,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           SnackBar(
             content: Text(
               e is CoreError
-                  ? e.userMessage
-                  : 'Could not activate provider: $e',
+                  ? coreErrorMessage(context.l10n, e)
+                  : context.l10n.activateProviderFailed,
             ),
           ),
         );
@@ -1085,7 +1113,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     if (_generating) {
-      _showError('Conversation is currently generating. Please stop it first.');
+      _showError(context.l10n.conversationGeneratingStopFirst);
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
@@ -1196,8 +1224,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _assistantMessageId = assistantMessageId;
             _generating = false;
             terminalReceived = true;
-            _liveError = error.userMessage;
-            _showError(error.userMessage);
+            _liveError = coreErrorMessage(context.l10n, error);
+            _showError(coreErrorMessage(context.l10n, error));
             shouldReloadMessages = true;
           },
         );
@@ -1209,7 +1237,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           clearTerminalProjection: terminalReceived,
           projectionEpoch: projectionEpoch,
         ).catchError((Object _) {
-          if (mounted) _showError('Could not refresh model task results.');
+          if (mounted) _showError(context.l10n.refreshModelTasksFailed);
         }),
       );
     }
@@ -1240,6 +1268,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     required bool clearTerminalProjection,
     required int projectionEpoch,
   }) async {
+    final l10n = context.l10n;
     final conversation = _conversation;
     if (conversation == null) {
       return;
@@ -1271,7 +1300,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await _modelTasks.load(conversation.id);
       _scrollAfterLayout();
     } on Object {
-      _showError('Could not refresh local messages.');
+      _showError(l10n.refreshMessagesFailed);
     }
   }
 
@@ -1304,9 +1333,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String? _tokenUsageText() {
     if (_liveTotalTokens != null) {
       if (_liveInputTokens != null && _liveOutputTokens != null) {
-        return '$_liveTotalTokens tokens ($_liveInputTokens in · $_liveOutputTokens out)';
+        return context.l10n.tokenUsageBreakdown(
+          _liveTotalTokens.toString(),
+          _liveInputTokens.toString(),
+          _liveOutputTokens.toString(),
+        );
       }
-      return '$_liveTotalTokens tokens';
+      return context.l10n.tokenCount(_liveTotalTokens.toString());
     }
     return null;
   }
@@ -1350,10 +1383,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final conversation = _conversation;
     final modelLabel = _activeProfile != null
         ? '${_activeProfile!.model}${_activeProfile!.reasoningEffort != null ? ' · ${_activeProfile!.reasoningEffort}' : ''}'
-        : 'Select a provider';
+        : context.l10n.selectProvider;
     final hasCharacter =
         _characterName != null && _characterName!.trim().isNotEmpty;
-    final convTitle = conversation?.title ?? 'Kevera Next';
+    final convTitle = conversation?.title ?? context.l10n.appTitle;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1427,7 +1460,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   Flexible(
                     flex: 2,
                     child: Text(
-                      'Default Assistant',
+                      context.l10n.defaultAssistant,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: tokens.typography.subheadline.copyWith(
@@ -1611,7 +1644,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         width: 48,
                         height: 48,
                         child: PopupMenuButton<String>(
-                          tooltip: 'Conversation options',
+                          tooltip: context.l10n.conversationOptions,
                           icon: const Icon(Icons.more_horiz),
                           enabled:
                               !_generating &&
@@ -1634,14 +1667,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 unawaited(_exportConversation());
                             }
                           },
-                          itemBuilder: (context) => const [
+                          itemBuilder: (context) => [
                             PopupMenuItem(
                               value: 'scene_state',
                               child: Row(
                                 children: [
-                                  Icon(Icons.wb_twilight_outlined, size: 20),
-                                  SizedBox(width: 12),
-                                  Expanded(child: Text('Scene State')),
+                                  const Icon(
+                                    Icons.wb_twilight_outlined,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(context.l10n.sceneState),
+                                  ),
                                 ],
                               ),
                             ),
@@ -1649,9 +1687,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                               value: 'prompt_preview',
                               child: Row(
                                 children: [
-                                  Icon(Icons.preview_outlined, size: 20),
-                                  SizedBox(width: 12),
-                                  Expanded(child: Text('Prompt Preview')),
+                                  const Icon(Icons.preview_outlined, size: 20),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(context.l10n.promptPreview),
+                                  ),
                                 ],
                               ),
                             ),
@@ -1659,10 +1699,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                               value: 'settings',
                               child: Row(
                                 children: [
-                                  Icon(Icons.settings_outlined, size: 20),
-                                  SizedBox(width: 12),
+                                  const Icon(Icons.settings_outlined, size: 20),
+                                  const SizedBox(width: 12),
                                   Expanded(
-                                    child: Text('Conversation Settings'),
+                                    child: Text(
+                                      context.l10n.conversationSettings,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -1671,9 +1713,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                               value: 'export',
                               child: Row(
                                 children: [
-                                  Icon(Icons.ios_share, size: 20),
-                                  SizedBox(width: 12),
-                                  Expanded(child: Text('Export Conversation')),
+                                  const Icon(Icons.ios_share, size: 20),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      context.l10n.exportConversation,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -1693,7 +1739,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               child: FloatingActionButton.small(
                 heroTag: 'chat_scroll_to_bottom',
                 onPressed: _scrollToBottomManual,
-                tooltip: 'Scroll to bottom',
+                tooltip: context.l10n.scrollToBottom,
                 child: const Icon(Icons.arrow_downward, size: 18),
               ),
             ),
@@ -1721,7 +1767,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     if (_availableDraftId != null)
                       TextButton(
                         onPressed: _insertDraft,
-                        child: const Text('插入代写草稿'),
+                        child: Text(context.l10n.insertDraft),
                       ),
                     if (!_generating && displayedTasks.busy)
                       const LinearProgressIndicator(minHeight: 2),

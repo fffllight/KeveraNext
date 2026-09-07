@@ -1,22 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:kevera_next/src/rust/error.dart';
+import 'package:kevera_next/l10n/app_localizations.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
-String providerProtocolLabel(String protocol) => switch (protocol) {
-  'openai_compatible' => 'OpenAI Chat Completions',
-  'openai_responses' => 'OpenAI Responses',
-  'gemini' => 'Google Gemini',
-  'gemini_interactions' => 'Gemini Interactions',
-  'gemini_generate_content' => 'Gemini Generate Content',
-  'claude' || 'claude_messages' => 'Claude Messages',
-  _ => protocol,
-};
+String providerProtocolLabel(AppLocalizations l10n, String protocol) =>
+    switch (protocol) {
+      'openai_compatible' => l10n.openAiChatCompletions,
+      'openai_responses' => l10n.openAiResponses,
+      'gemini' => l10n.googleGemini,
+      'gemini_interactions' => l10n.geminiInteractions,
+      'gemini_generate_content' => l10n.geminiGenerateContent,
+      'claude' || 'claude_messages' => l10n.claudeMessages,
+      _ => protocol,
+    };
 
-String providerErrorMessage(Object error) => switch (error) {
-  CoreError() => error.userMessage,
-  FormatException() => error.message,
-  _ => '操作失败，请重试。',
-};
+String providerErrorMessage(AppLocalizations l10n, Object error) =>
+    error is FormatException ? error.message : coreErrorMessage(l10n, error);
 
 class ProviderAvatar extends StatelessWidget {
   const ProviderAvatar({super.key, required this.kind});

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:kevera_next/conversations/conversation_list_page.dart';
 import 'package:kevera_next/discover/discover_page.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
@@ -130,24 +131,24 @@ class _KeveraShellPageState extends State<KeveraShellPage> {
         bottomNavigationBar: KeTabBar(
           currentIndex: _currentIndex,
           isMinimized: _isTabBarMinimized,
-          items: const [
+          items: [
             KeTabItem(
-              label: 'Chats',
+              label: context.l10n.chats,
               icon: Icons.chat_bubble_outline_rounded,
               selectedIcon: Icons.chat_bubble_rounded,
             ),
             KeTabItem(
-              label: 'Characters',
+              label: context.l10n.characters,
               icon: Icons.person_outline_rounded,
               selectedIcon: Icons.person_rounded,
             ),
             KeTabItem(
-              label: 'Discover',
+              label: context.l10n.discover,
               icon: Icons.explore_outlined,
               selectedIcon: Icons.explore,
             ),
             KeTabItem(
-              label: 'Settings',
+              label: context.l10n.settings,
               icon: Icons.settings_outlined,
               selectedIcon: Icons.settings,
             ),

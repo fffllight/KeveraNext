@@ -203,7 +203,7 @@ void main() {
           assistantMessageId: 'msg-1',
           error: CoreError(
             kind: CoreErrorKind.rateLimit,
-            userMessage: 'Rate limit exceeded',
+            code: 'rate_limited',
             debugContext: 'provider 429',
           ),
         ),
@@ -212,7 +212,10 @@ void main() {
       );
       expect(failed, isNotNull);
       expect(failed!.phase, GenerationPhase.failed);
-      expect(failed.detail, 'Rate limit exceeded');
+      expect(
+        failed.detail,
+        'The model provider rate limit was reached. Try again later.',
+      );
       expect(failed.terminal, isTrue);
     });
 

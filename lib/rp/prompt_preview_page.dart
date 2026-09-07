@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
@@ -19,7 +20,7 @@ class PromptPreviewPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: const KeAppBar(title: 'Prompt preview'),
+      appBar: KeAppBar(title: context.l10n.promptPreview),
       body: FutureBuilder<PromptInspectionView>(
         future: core.previewPrompt(
           conversationId: conversationId,
@@ -30,7 +31,7 @@ class PromptPreviewPage extends StatelessWidget {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return const Center(child: Text('Could not build prompt preview.'));
+            return Center(child: Text(context.l10n.buildPromptPreviewFailed));
           }
           final entries = snapshot.data!.entries;
           return PromptPreviewEntriesView(entries: entries);
@@ -56,7 +57,7 @@ class PromptPreviewEntriesView extends StatelessWidget {
       return Center(
         child: Padding(
           padding: EdgeInsets.fromLTRB(24, topPadding, 24, 24),
-          child: const Text('The canonical prompt is empty.'),
+          child: Text(context.l10n.canonicalPromptEmpty),
         ),
       );
     }
@@ -72,7 +73,7 @@ class PromptPreviewEntriesView extends StatelessWidget {
       itemBuilder: (context, index) {
         final entry = entries[index];
         if (entry.source == 'history_truncation') {
-          return _buildTruncationBanner(entry);
+          return _buildTruncationBanner(context, entry);
         }
         return KeCard(
           padding: EdgeInsets.all(tokens.spacing.md),
@@ -83,9 +84,15 @@ class PromptPreviewEntriesView extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  Chip(label: Text(_roleLabel(entry.role))),
-                  Chip(label: Text(_sourceLabel(entry))),
-                  Chip(label: Text('~${entry.estimatedTokens} tokens')),
+                  Chip(label: Text(_roleLabel(context.l10n, entry.role))),
+                  Chip(label: Text(_sourceLabel(context.l10n, entry))),
+                  Chip(
+                    label: Text(
+                      context.l10n.estimatedTokenCount(
+                        entry.estimatedTokens.toString(),
+                      ),
+                    ),
+                  ),
                 ],
               ),
               SizedBox(height: tokens.spacing.sm),
@@ -102,7 +109,10 @@ class PromptPreviewEntriesView extends StatelessWidget {
     );
   }
 
-  Widget _buildTruncationBanner(PromptInspectionEntryView entry) {
+  Widget _buildTruncationBanner(
+    BuildContext context,
+    PromptInspectionEntryView entry,
+  ) {
     return Container(
       key: const ValueKey('history_truncation_banner'),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -117,7 +127,10 @@ class PromptPreviewEntriesView extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: SelectableText(
-              entry.content,
+              context.l10n.historyTruncationMessage(
+                entry.droppedMessageCount ?? 0,
+                (entry.droppedEstimatedTokens ?? BigInt.zero).toString(),
+              ),
               style: const TextStyle(
                 color: Color(0xFF5D4A1F),
                 fontWeight: FontWeight.w500,
@@ -129,26 +142,41 @@ class PromptPreviewEntriesView extends StatelessWidget {
     );
   }
 
-  static String _roleLabel(PromptMessageRoleView role) => switch (role) {
-    PromptMessageRoleView.system => 'System',
-    PromptMessageRoleView.user => 'User',
-    PromptMessageRoleView.assistant => 'Assistant',
-  };
+  static String _roleLabel(AppLocalizations l10n, PromptMessageRoleView role) =>
+      switch (role) {
+        PromptMessageRoleView.system => l10n.roleSystem,
+        PromptMessageRoleView.user => l10n.roleUser,
+        PromptMessageRoleView.assistant => l10n.roleAssistant,
+      };
 
-  static String _sourceLabel(PromptInspectionEntryView entry) {
+  static String _sourceLabel(
+    AppLocalizations l10n,
+    PromptInspectionEntryView entry,
+  ) {
     final source = switch (entry.source) {
-      'system' => 'System',
-      'character' => 'Character',
-      'persona' => 'Persona',
-      'scenario' => 'Scenario',
-      'scene_state' => 'Scene State',
-      'custom' => 'Custom prompt',
-      'example_dialogue' => 'Example dialogue',
-      'conversation' => 'Conversation',
-      'current_user' => 'Current user',
-      'history_truncation' => 'History truncation',
+      'system' => l10n.roleSystem,
+      'character' => l10n.character,
+      'persona' => l10n.persona,
+      'scenario' => l10n.sourceScenario,
+      'scene_state' => l10n.sceneState,
+      'custom' => l10n.sourceCustomPrompt,
+      'example_dialogue' => l10n.sourceExampleDialogue,
+      'conversation' => l10n.sourceConversation,
+      'current_user' => l10n.sourceCurrentUser,
+      'history_truncation' => l10n.sourceHistoryTruncation,
       _ => entry.source,
     };
-    return entry.sourceName == null ? source : '$source · ${entry.sourceName}';
+    final detail = switch ((
+      entry.sceneSnapshotId,
+      entry.sceneAnchorMessageId,
+    )) {
+      (final snapshotId?, final anchorMessageId?) => l10n.sceneSnapshotAnchor(
+        snapshotId,
+        anchorMessageId,
+      ),
+      (final snapshotId?, null) => l10n.sceneSnapshotRoot(snapshotId),
+      _ => entry.sourceName,
+    };
+    return detail == null ? source : '$source · $detail';
   }
 }

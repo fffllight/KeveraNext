@@ -8,6 +8,8 @@ import 'package:kevera_next/chat/widgets/chat_image_viewer.dart';
 import 'package:kevera_next/chat/widgets/ke_markdown.dart';
 import 'package:kevera_next/chat/widgets/reasoning_drawer.dart';
 import 'package:kevera_next/chat/widgets/tool_run_card.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/scene_state/scene_state_diff_sheet.dart';
 import 'package:kevera_next/settings/display_settings_scope.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -214,7 +216,7 @@ class MessageBubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Message Information',
+                context.l10n.messageInformation,
                 style: tokens.typography.headline.copyWith(
                   color: colors.textPrimary,
                   fontWeight: FontWeight.bold,
@@ -223,7 +225,7 @@ class MessageBubble extends StatelessWidget {
               const SizedBox(height: 12),
               if (tokenUsageText != null && tokenUsageText!.isNotEmpty) ...[
                 Text(
-                  'Token usage',
+                  context.l10n.tokenUsage,
                   style: tokens.typography.caption.copyWith(
                     color: colors.textSecondary,
                     fontWeight: FontWeight.w600,
@@ -239,7 +241,15 @@ class MessageBubble extends StatelessWidget {
                 const SizedBox(height: 12),
               ],
               Text(
-                'Status: ${message.status.name}',
+                context.l10n.messageStatus(switch (message.status) {
+                  MessageStatusView.complete => context.l10n.statusComplete,
+                  MessageStatusView.generating =>
+                    context.l10n.generationGenerating,
+                  MessageStatusView.cancelled => context.l10n.statusCancelled,
+                  MessageStatusView.failed => context.l10n.statusFailed,
+                  MessageStatusView.interrupted =>
+                    context.l10n.statusInterrupted,
+                }),
                 style: tokens.typography.caption.copyWith(
                   color: colors.textSecondary,
                 ),
@@ -282,7 +292,7 @@ class MessageBubble extends StatelessWidget {
                     tokenUsageText!.isNotEmpty)
                   ListTile(
                     leading: const Icon(Icons.info_outline),
-                    title: const Text('Message details'),
+                    title: Text(context.l10n.messageDetails),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       _showMessageInfo(context);
@@ -291,15 +301,15 @@ class MessageBubble extends StatelessWidget {
                 if (extracted.isNotEmpty)
                   ListTile(
                     leading: const Icon(Icons.copy_outlined),
-                    title: const Text('Copy text'),
+                    title: Text(context.l10n.copyText),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       Clipboard.setData(ClipboardData(text: extracted));
                       HapticFeedback.lightImpact();
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Copied to clipboard'),
-                          duration: Duration(seconds: 2),
+                        SnackBar(
+                          content: Text(context.l10n.copiedToClipboard),
+                          duration: const Duration(seconds: 2),
                         ),
                       );
                     },
@@ -307,7 +317,7 @@ class MessageBubble extends StatelessWidget {
                 if (extracted.isNotEmpty && onQuote != null)
                   ListTile(
                     leading: const Icon(Icons.reply_outlined),
-                    title: const Text('Quote reply'),
+                    title: Text(context.l10n.quoteReply),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       onQuote?.call(extracted);
@@ -316,7 +326,7 @@ class MessageBubble extends StatelessWidget {
                 if (isUser && onEdit != null)
                   ListTile(
                     leading: const Icon(Icons.edit_outlined),
-                    title: const Text('Edit message'),
+                    title: Text(context.l10n.editMessage),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       onEdit?.call();
@@ -327,7 +337,7 @@ class MessageBubble extends StatelessWidget {
                     onRegenerate != null)
                   ListTile(
                     leading: const Icon(Icons.refresh),
-                    title: const Text('Regenerate'),
+                    title: Text(context.l10n.regenerate),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       onRegenerate?.call();
@@ -339,7 +349,7 @@ class MessageBubble extends StatelessWidget {
                     onContinue != null)
                   ListTile(
                     leading: const Icon(Icons.more_time_outlined),
-                    title: const Text('Continue'),
+                    title: Text(context.l10n.continueGeneration),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       onContinue?.call();
@@ -352,7 +362,7 @@ class MessageBubble extends StatelessWidget {
                     onRetry != null)
                   ListTile(
                     leading: const Icon(Icons.replay),
-                    title: const Text('Retry'),
+                    title: Text(context.l10n.retry),
                     onTap: () {
                       Navigator.of(bottomSheetContext).pop();
                       onRetry?.call();
@@ -366,8 +376,8 @@ class MessageBubble extends StatelessWidget {
                     ),
                     title: Text(
                       !isUser && isLastAssistantMessage
-                          ? 'Delete response'
-                          : 'Delete from here',
+                          ? context.l10n.deleteResponse
+                          : context.l10n.deleteFromHere,
                       style: TextStyle(color: theme.colorScheme.error),
                     ),
                     onTap: () {
@@ -433,7 +443,7 @@ class MessageBubble extends StatelessWidget {
             ),
             onPressed: actionsEnabled ? onRetry : null,
             icon: const Icon(Icons.replay, size: 14),
-            label: const Text('Retry'),
+            label: Text(context.l10n.retry),
           ),
         ),
       if (!isUser &&
@@ -452,7 +462,7 @@ class MessageBubble extends StatelessWidget {
                   variantInfo!.count > 1 &&
                   onSelectVariant != null) ...[
                 IconButton(
-                  tooltip: 'Previous variant',
+                  tooltip: context.l10n.previousVariant,
                   visualDensity: VisualDensity.compact,
                   onPressed: (actionsEnabled && variantInfo!.previous != null)
                       ? () => onSelectVariant!(variantInfo!.previous!)
@@ -466,7 +476,7 @@ class MessageBubble extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Next variant',
+                  tooltip: context.l10n.nextVariant,
                   visualDensity: VisualDensity.compact,
                   onPressed: (actionsEnabled && variantInfo!.next != null)
                       ? () => onSelectVariant!(variantInfo!.next!)
@@ -497,7 +507,7 @@ class MessageBubble extends StatelessWidget {
                   ),
                   onPressed: actionsEnabled ? onContinue : null,
                   icon: const Icon(Icons.more_time_outlined, size: 14),
-                  label: const Text('Continue'),
+                  label: Text(context.l10n.continueGeneration),
                 ),
             ],
           ),
@@ -586,13 +596,13 @@ class MessageBubble extends StatelessWidget {
                             CharacterAvatar(
                               core: core,
                               assetId: characterAssetId,
-                              name: characterName ?? 'Assistant',
+                              name: characterName ?? context.l10n.assistant,
                               isAssistant: true,
                               size: 20,
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              characterName ?? 'Assistant',
+                              characterName ?? context.l10n.assistant,
                               style: tokens.typography.caption.copyWith(
                                 color: colors.textSecondary,
                                 fontWeight: FontWeight.w600,
@@ -644,26 +654,30 @@ class MessageBubble extends StatelessWidget {
       alignment: isUser ? WrapAlignment.end : WrapAlignment.start,
       children: [
         if (text.isNotEmpty)
-          action('Copy text', Icons.copy_outlined, () {
+          action(context.l10n.copyText, Icons.copy_outlined, () {
             Clipboard.setData(ClipboardData(text: text));
             HapticFeedback.selectionClick();
           }),
         if (isUser && onEdit != null)
-          action('Edit message', Icons.edit_outlined, onEdit!),
+          action(context.l10n.editMessage, Icons.edit_outlined, onEdit!),
         if (!isUser &&
             message.status == MessageStatusView.complete &&
             onRegenerate != null)
-          action('Regenerate', Icons.refresh, onRegenerate!),
+          action(context.l10n.regenerate, Icons.refresh, onRegenerate!),
         if (!isUser &&
             (message.status == MessageStatusView.failed ||
                 message.status == MessageStatusView.interrupted ||
                 message.status == MessageStatusView.cancelled) &&
             onRetry != null)
-          action('Retry', Icons.replay, onRetry!),
+          action(context.l10n.retry, Icons.replay, onRetry!),
         if (text.isNotEmpty && onQuote != null)
-          action('Quote reply', Icons.reply_outlined, () => onQuote!(text)),
+          action(
+            context.l10n.quoteReply,
+            Icons.reply_outlined,
+            () => onQuote!(text),
+          ),
         action(
-          'Message actions',
+          context.l10n.messageActions,
           Icons.more_horiz,
           () => _showActionMenu(context),
         ),
@@ -678,7 +692,9 @@ class MessageBubble extends StatelessWidget {
       MessagePartKindView.text => _buildTextPart(context, part.text ?? ''),
       MessagePartKindView.nativeReasoning ||
       MessagePartKindView.taggedDraft => ReasoningDrawer(text: part.text ?? ''),
-      MessagePartKindView.error => _ErrorPart(text: part.text ?? 'Error'),
+      MessagePartKindView.error => _ErrorPart(
+        text: coreErrorCodeMessage(context.l10n, part.text ?? ''),
+      ),
       MessagePartKindView.image => _buildImagePart(context, part),
       MessagePartKindView.file || MessagePartKindView.reference => Container(
         padding: EdgeInsets.all(tokens.spacing.sm),
@@ -697,7 +713,7 @@ class MessageBubble extends StatelessWidget {
             ),
             SizedBox(width: tokens.spacing.xs),
             Text(
-              part.name ?? part.reference ?? 'Attachment',
+              part.name ?? part.reference ?? context.l10n.attachment,
               style: tokens.typography.caption.copyWith(
                 color: tokens.colors.textPrimary,
               ),
@@ -706,12 +722,12 @@ class MessageBubble extends StatelessWidget {
         ),
       ),
       MessagePartKindView.toolCall => ToolRunCard(
-        name: part.name ?? 'Unknown tool',
-        statusLabel: 'Tool requested',
+        name: part.name ?? context.l10n.unknownTool,
+        statusLabel: context.l10n.toolRequested,
       ),
       MessagePartKindView.toolResult => ToolRunCard(
-        name: part.name ?? 'Unknown tool',
-        statusLabel: 'Tool completed',
+        name: part.name ?? context.l10n.unknownTool,
+        statusLabel: context.l10n.toolCompleted,
       ),
     };
   }
@@ -808,7 +824,7 @@ class _ImageUnavailablePart extends StatelessWidget {
           Icon(Icons.broken_image_outlined, size: 18, color: colors.danger),
           const SizedBox(width: 6),
           Text(
-            'Image unavailable',
+            context.l10n.imageUnavailable,
             style: tokens.typography.caption.copyWith(color: colors.danger),
           ),
         ],
@@ -955,7 +971,7 @@ class _SceneStateChangeBadgeState extends State<_SceneStateChangeBadge> {
               Icon(Icons.auto_awesome_outlined, size: 13, color: colors.accent),
               const SizedBox(width: 4),
               Text(
-                '${changes.length} scene ${changes.length == 1 ? 'change' : 'changes'}',
+                context.l10n.sceneChangeCount(changes.length),
                 style: tokens.typography.caption.copyWith(
                   color: colors.accent,
                   fontWeight: FontWeight.w600,

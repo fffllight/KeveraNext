@@ -258,6 +258,8 @@ pub struct ConversationSummaryView {
     pub prompt_preset_id: String,
     pub prompt_preset_name: String,
     pub last_message_preview: Option<String>,
+    pub last_message_preview_code: Option<String>,
+    pub last_message_preview_image_count: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -473,8 +475,12 @@ pub struct PromptInspectionEntryView {
     pub role: PromptMessageRoleView,
     pub source: String,
     pub source_name: Option<String>,
+    pub scene_snapshot_id: Option<String>,
+    pub scene_anchor_message_id: Option<String>,
     pub content: String,
     pub estimated_tokens: u64,
+    pub dropped_message_count: Option<u32>,
+    pub dropped_estimated_tokens: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -593,6 +599,8 @@ pub enum GenerationWatchUpdate {
 pub struct DisplaySettings {
     /// "system" | "light" | "dark"
     pub theme_mode: String,
+    /// "system" | "zh_Hans" | "en"
+    pub locale: String,
     pub markdown_user: bool,
     pub markdown_reasoning: bool,
     pub markdown_assistant: bool,
@@ -605,6 +613,7 @@ impl Default for DisplaySettings {
     fn default() -> Self {
         Self {
             theme_mode: "system".to_string(),
+            locale: "system".to_string(),
             markdown_user: true,
             markdown_assistant: true,
             // KeveraNext 现状：reasoning 正文是纯文本，故默认 false 保持现状
@@ -2489,7 +2498,7 @@ impl KeveraCore {
                             r.get(0)
                         })
                         .optional()?
-                        .or_else(|| Some("(已删除)".to_owned())),
+                        .or_else(|| Some(String::new())),
                     None => Some(settings.user_display_name.clone()),
                 }
             } else {
@@ -2956,7 +2965,7 @@ pub struct ProviderProfileInput {
 pub struct ProviderTestResult {
     pub ok: bool,
     pub latency_ms: i64,
-    pub message: String,
+    pub code: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3125,34 +3134,45 @@ impl From<CustomPromptModule> for CustomPromptModuleView {
 impl From<PromptInspectionEntry> for PromptInspectionEntryView {
     fn from(value: PromptInspectionEntry) -> Self {
         let estimated_tokens = crate::prompt::estimator::estimate_text_tokens(&value.content);
-        let (source, source_name) = match value.source {
-            PromptSource::System => ("system", None),
-            PromptSource::Character => ("character", None),
-            PromptSource::Persona => ("persona", None),
-            PromptSource::Scenario => ("scenario", None),
+        let (
+            source,
+            source_name,
+            scene_snapshot_id,
+            scene_anchor_message_id,
+            dropped_message_count,
+            dropped_estimated_tokens,
+        ) = match value.source {
+            PromptSource::System => ("system", None, None, None, None, None),
+            PromptSource::Character => ("character", None, None, None, None, None),
+            PromptSource::Persona => ("persona", None, None, None, None, None),
+            PromptSource::Scenario => ("scenario", None, None, None, None, None),
             PromptSource::SceneState {
                 snapshot_id,
                 anchor_message_id,
-            } => {
-                let desc = match (snapshot_id, anchor_message_id) {
-                    (Some(sid), Some(aid)) => {
-                        Some(format!("snapshot: {sid} (anchor variant: {aid})"))
-                    }
-                    (Some(sid), None) => Some(format!("snapshot: {sid} (root)")),
-                    _ => None,
-                };
-                ("scene_state", desc)
+            } => (
+                "scene_state",
+                None,
+                snapshot_id,
+                anchor_message_id,
+                None,
+                None,
+            ),
+            PromptSource::Custom { name } => ("custom", Some(name), None, None, None, None),
+            PromptSource::ExampleDialogue => ("example_dialogue", None, None, None, None, None),
+            PromptSource::Conversation { message_id } => {
+                ("conversation", Some(message_id), None, None, None, None)
             }
-            PromptSource::Custom { name } => ("custom", Some(name)),
-            PromptSource::ExampleDialogue => ("example_dialogue", None),
-            PromptSource::Conversation { message_id } => ("conversation", Some(message_id)),
-            PromptSource::CurrentUser => ("current_user", None),
+            PromptSource::CurrentUser => ("current_user", None, None, None, None, None),
             PromptSource::HistoryTruncation {
                 dropped_message_count,
-                ..
+                dropped_estimated_tokens,
             } => (
                 "history_truncation",
-                Some(dropped_message_count.to_string()),
+                None,
+                None,
+                None,
+                Some(dropped_message_count),
+                Some(dropped_estimated_tokens),
             ),
         };
         Self {
@@ -3163,8 +3183,12 @@ impl From<PromptInspectionEntry> for PromptInspectionEntryView {
             },
             source: source.to_owned(),
             source_name,
+            scene_snapshot_id,
+            scene_anchor_message_id,
             content: value.content,
             estimated_tokens,
+            dropped_message_count,
+            dropped_estimated_tokens,
         }
     }
 }
@@ -3208,6 +3232,8 @@ impl From<ConversationSummary> for ConversationSummaryView {
             prompt_preset_id: value.prompt_preset_id,
             prompt_preset_name: value.prompt_preset_name,
             last_message_preview: value.last_message_preview,
+            last_message_preview_code: value.last_message_preview_code,
+            last_message_preview_image_count: value.last_message_preview_image_count,
         }
     }
 }
@@ -3744,7 +3770,7 @@ mod tests {
         let err = core
             .create_provider_profile(input_invalid_effort)
             .unwrap_err();
-        assert!(err.user_message.contains("Invalid reasoning effort"));
+        assert!(err.debug_context.contains("Invalid reasoning effort"));
 
         // 2. Responses API for non-OpenAI provider is rejected
         let input_gemini_responses = ProviderProfileInput {
@@ -3762,7 +3788,7 @@ mod tests {
             .create_provider_profile(input_gemini_responses)
             .unwrap_err();
         assert!(
-            err.user_message
+            err.debug_context
                 .contains("Responses API is only supported for OpenAI")
         );
 
@@ -3781,7 +3807,7 @@ mod tests {
         let err = core
             .create_provider_profile(input_gemini_insecure)
             .unwrap_err();
-        assert!(err.user_message.contains("uses unencrypted HTTP"));
+        assert!(err.debug_context.contains("uses unencrypted HTTP"));
 
         // Credentials must never be accepted as part of a persisted base URL.
         let input_with_url_credentials = ProviderProfileInput {
@@ -3798,7 +3824,7 @@ mod tests {
         let err = core
             .create_provider_profile(input_with_url_credentials)
             .unwrap_err();
-        assert!(err.user_message.contains("credentials"));
+        assert!(err.debug_context.contains("credentials"));
 
         // 4. Valid OpenAI profile with effort and responses api succeeds
         let input_valid_openai = ProviderProfileInput {
@@ -3842,6 +3868,7 @@ mod tests {
         let s = core.get_display_settings().unwrap();
         assert_eq!(s, DisplaySettings::default());
         assert_eq!(s.theme_mode, "system");
+        assert_eq!(s.locale, "system");
     }
 
     #[test]
@@ -3851,12 +3878,14 @@ mod tests {
         let core = KeveraCore::open(path.clone(), false).unwrap();
         let mut s = core.get_display_settings().unwrap();
         s.theme_mode = "dark".into();
+        s.locale = "zh_Hans".into();
         s.auto_collapse_code_block = true;
         core.set_display_settings(s.clone()).unwrap();
         assert_eq!(core.get_display_settings().unwrap(), s);
         drop(core);
         let core = KeveraCore::open(path, false).unwrap();
         assert_eq!(core.get_display_settings().unwrap().theme_mode, "dark");
+        assert_eq!(core.get_display_settings().unwrap().locale, "zh_Hans");
         assert!(
             core.get_display_settings()
                 .unwrap()
@@ -3874,6 +3903,7 @@ mod tests {
         }
         let s = core.get_display_settings().unwrap();
         assert_eq!(s.theme_mode, "dark");
+        assert_eq!(s.locale, "system");
         assert!(s.markdown_user);
         assert_eq!(s.auto_collapse_code_block_lines, 2);
     }
@@ -3987,6 +4017,22 @@ mod tests {
             content: "你好abcd".to_owned(),
         });
         assert_eq!(view.estimated_tokens, 3);
+
+        let scene_view = PromptInspectionEntryView::from(crate::prompt::PromptInspectionEntry {
+            role: CanonicalMessageRole::System,
+            source: PromptSource::SceneState {
+                snapshot_id: Some("snapshot-1".to_owned()),
+                anchor_message_id: Some("message-2".to_owned()),
+            },
+            content: "scene payload".to_owned(),
+        });
+        assert_eq!(scene_view.source, "scene_state");
+        assert_eq!(scene_view.source_name, None);
+        assert_eq!(scene_view.scene_snapshot_id.as_deref(), Some("snapshot-1"));
+        assert_eq!(
+            scene_view.scene_anchor_message_id.as_deref(),
+            Some("message-2")
+        );
     }
 }
 

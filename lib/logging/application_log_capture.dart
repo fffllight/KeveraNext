@@ -9,7 +9,7 @@ import 'package:kevera_next/src/rust/error.dart';
 
 String formatApplicationError(Object error, StackTrace stack) {
   final description = error is CoreError
-      ? '${error.kind.name}: ${error.userMessage}\n${error.debugContext}'
+      ? '${error.kind.name}/${error.code}\n${error.debugContext}'
       : '$error';
   return '$description\n$stack';
 }
@@ -32,7 +32,7 @@ class ApplicationLogCapture with WidgetsBindingObserver {
 
   static final instance = ApplicationLogCapture._();
   static const _channel = MethodChannel('kevera/platform/diagnostics');
-  static final warning = ValueNotifier<String?>(null);
+  static final warning = ValueNotifier<bool>(false);
   KeveraCore? _core;
   String? _nativeDirectory;
   bool _installed = false;
@@ -62,9 +62,9 @@ class ApplicationLogCapture with WidgetsBindingObserver {
     };
   }
 
-  static void _warn(String message) {
+  static void _warn() {
     // Error hooks can run while Flutter is building a frame.
-    scheduleMicrotask(() => warning.value = message);
+    scheduleMicrotask(() => warning.value = true);
   }
 
   static void captureHandled(String source, Object error, StackTrace stack) {
@@ -92,9 +92,7 @@ class ApplicationLogCapture with WidgetsBindingObserver {
           );
           return;
         } on Object {
-          _warn(
-            'Some diagnostics could not be saved to the application log. A native recovery copy was attempted.',
-          );
+          _warn();
         }
       }
       await _channel.invokeMethod<void>('record', {
@@ -102,9 +100,7 @@ class ApplicationLogCapture with WidgetsBindingObserver {
         'message': message,
       });
     } on Object {
-      _warn(
-        'Diagnostics could not be saved. Check available storage and export existing logs.',
-      );
+      _warn();
       debugPrint('Kevera diagnostics could not be persisted.');
     }
   }
@@ -137,7 +133,7 @@ class ApplicationLogCapture with WidgetsBindingObserver {
       });
       instance._nativeSettings = settings;
     } on Object {
-      _warn('Native diagnostic settings could not be updated.');
+      _warn();
     }
   }
 
@@ -147,7 +143,7 @@ class ApplicationLogCapture with WidgetsBindingObserver {
     try {
       await syncNativeSettings(await getLoggingSettings(core: core));
     } on Object {
-      _warn('Native diagnostic settings could not be refreshed.');
+      _warn();
     }
   }
 
@@ -192,11 +188,9 @@ class ApplicationLogCapture with WidgetsBindingObserver {
       await refreshNativeSettings();
       await importNativeLogs(core: core, directory: directory);
       final nativeWarning = await _channel.invokeMethod<String>('status');
-      if (nativeWarning != null) _warn(nativeWarning);
+      if (nativeWarning != null) _warn();
     } on Object {
-      _warn(
-        'Native diagnostics are waiting for recovery. Refresh logs after checking available storage.',
-      );
+      _warn();
     }
   }
 

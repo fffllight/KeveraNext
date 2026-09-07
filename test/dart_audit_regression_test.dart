@@ -98,9 +98,9 @@ void searchAndAlbumRegressions() {
     expect(page.controller!.page, 1);
     repo.pending.complete();
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('更多'));
+    await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('跳转至消息'));
+    await tester.tap(find.text('Go to Message'));
     expect(navigated, 'm-1', reason: 'Current photo must remain second photo');
   });
 }
@@ -228,9 +228,9 @@ void momentSettingsRegressions() {
     );
     core.pending.completeError(StateError('settings unavailable'));
     await tester.pumpAndSettle();
-    expect(find.text('加载设置失败'), findsOneWidget);
+    expect(find.text('Could not load settings.'), findsWidgets);
     expect(
-      tester.widget<KeButton>(find.widgetWithText(KeButton, '保存')).onPressed,
+      tester.widget<KeButton>(find.widgetWithText(KeButton, 'Save')).onPressed,
       isNull,
     );
   });
@@ -327,11 +327,11 @@ void loadingAndRestoreRegressions() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('操作失败，请重试。'), findsOneWidget);
+    expect(find.text('Something went wrong.'), findsOneWidget);
     core.fail = false;
-    await tester.tap(find.text('重试'));
+    await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(find.text('连接你的模型供应商'), findsOneWidget);
+    expect(find.text('Connect your model provider'), findsOneWidget);
   });
   testWidgets('oversized card is rejected before crossing the bridge', (
     tester,
@@ -362,7 +362,7 @@ void loadingAndRestoreRegressions() {
     await tester.pumpAndSettle();
     expect(core.importCalled, isFalse);
     expect(bridge.deletedPaths, contains(file.path));
-    expect(find.text('Could not import character card.'), findsOneWidget);
+    expect(find.text('Character card exceeds 10 MiB.'), findsOneWidget);
   });
   testWidgets('restore reloads mounted chat and character tabs', (
     tester,

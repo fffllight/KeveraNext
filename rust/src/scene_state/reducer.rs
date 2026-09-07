@@ -448,28 +448,28 @@ pub fn compute_scene_state_diff(before: &SceneState, after: &SceneState) -> Vec<
     diff_opt_str(
         &mut changes,
         "scene.location",
-        "Location",
+        "location",
         before.scene.location.as_deref(),
         after.scene.location.as_deref(),
     );
     diff_opt_str(
         &mut changes,
         "scene.time",
-        "Time",
+        "time",
         before.scene.time.as_deref(),
         after.scene.time.as_deref(),
     );
     diff_opt_str(
         &mut changes,
         "scene.weather",
-        "Weather",
+        "weather",
         before.scene.weather.as_deref(),
         after.scene.weather.as_deref(),
     );
     diff_opt_str(
         &mut changes,
         "scene.situation",
-        "Situation",
+        "situation",
         before.scene.situation.as_deref(),
         after.scene.situation.as_deref(),
     );
@@ -642,12 +642,8 @@ pub fn compute_scene_state_diff(before: &SceneState, after: &SceneState) -> Vec<
             changes.push(SceneStateChange {
                 path: format!("variables.{var_key}"),
                 label: var_key.clone(),
-                old_value: b_val
-                    .map(|v| v.to_display_string())
-                    .unwrap_or_else(|| "(none)".to_owned()),
-                new_value: a_val
-                    .map(|v| v.to_display_string())
-                    .unwrap_or_else(|| "(none)".to_owned()),
+                old_value: b_val.map(|v| v.to_display_string()).unwrap_or_default(),
+                new_value: a_val.map(|v| v.to_display_string()).unwrap_or_default(),
             });
         }
     }
@@ -668,16 +664,8 @@ fn diff_opt_str(
         changes.push(SceneStateChange {
             path: path.to_owned(),
             label: label.to_owned(),
-            old_value: if old_val.is_empty() {
-                "(none)".to_owned()
-            } else {
-                old_val.to_owned()
-            },
-            new_value: if new_val.is_empty() {
-                "(none)".to_owned()
-            } else {
-                new_val.to_owned()
-            },
+            old_value: old_val.to_owned(),
+            new_value: new_val.to_owned(),
         });
     }
 }

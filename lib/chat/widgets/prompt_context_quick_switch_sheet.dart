@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -148,7 +150,9 @@ class _PromptContextQuickSwitchSheetState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            e is CoreError ? e.userMessage : 'Could not update context: $e',
+            e is CoreError
+                ? coreErrorMessage(context.l10n, e)
+                : context.l10n.updateContextFailed,
           ),
         ),
       );
@@ -182,7 +186,7 @@ class _PromptContextQuickSwitchSheetState
                     ),
                     SizedBox(width: tokens.spacing.sm),
                     Text(
-                      'Chat Prompt Context',
+                      context.l10n.chatPromptContext,
                       style: tokens.typography.headline.copyWith(
                         color: colors.textPrimary,
                         fontWeight: FontWeight.bold,
@@ -195,7 +199,7 @@ class _PromptContextQuickSwitchSheetState
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
                 child: Text(
-                  'Tap an item to immediately update the conversation context',
+                  context.l10n.chatPromptContextHint,
                   style: tokens.typography.caption.copyWith(
                     color: colors.textTertiary,
                   ),
@@ -205,20 +209,20 @@ class _PromptContextQuickSwitchSheetState
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: tokens.spacing.md),
                 child: KeSegmentedControl<int>(
-                  segments: const [
+                  segments: [
                     KeSegment(
                       value: 0,
-                      label: 'Character',
+                      label: context.l10n.character,
                       icon: Icons.face_outlined,
                     ),
                     KeSegment(
                       value: 1,
-                      label: 'Persona',
+                      label: context.l10n.persona,
                       icon: Icons.person_outline,
                     ),
                     KeSegment(
                       value: 2,
-                      label: 'Preset',
+                      label: context.l10n.preset,
                       icon: Icons.tune_outlined,
                     ),
                   ],
@@ -246,7 +250,7 @@ class _PromptContextQuickSwitchSheetState
                   ),
                   child: TextButton.icon(
                     icon: const Icon(Icons.settings_outlined, size: 18),
-                    label: const Text('Advanced Profile Settings'),
+                    label: Text(context.l10n.advancedProfileSettings),
                     onPressed: () {
                       Navigator.pop(context);
                       widget.onOpenFullProfileDialog!();
@@ -274,13 +278,13 @@ class _PromptContextQuickSwitchSheetState
                 : colors.textSecondary,
           ),
           title: Text(
-            'None (Default Assistant)',
+            context.l10n.noneDefaultAssistant,
             style: tokens.typography.bodyMedium.copyWith(
               color: colors.textPrimary,
             ),
           ),
           subtitle: Text(
-            'Standard helpful AI persona',
+            context.l10n.standardHelpfulAssistant,
             style: tokens.typography.caption.copyWith(
               color: colors.textSecondary,
             ),
@@ -313,7 +317,9 @@ class _PromptContextQuickSwitchSheetState
               ),
             ),
             subtitle: Text(
-              char.definition.isEmpty ? 'No definition' : char.definition,
+              char.definition.isEmpty
+                  ? context.l10n.noDefinition
+                  : char.definition,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: tokens.typography.caption.copyWith(
@@ -339,13 +345,13 @@ class _PromptContextQuickSwitchSheetState
                 : colors.textSecondary,
           ),
           title: Text(
-            'None (Default User)',
+            context.l10n.noneDefaultUser,
             style: tokens.typography.bodyMedium.copyWith(
               color: colors.textPrimary,
             ),
           ),
           subtitle: Text(
-            'Standard user persona',
+            context.l10n.standardUserPersona,
             style: tokens.typography.caption.copyWith(
               color: colors.textSecondary,
             ),
@@ -372,7 +378,9 @@ class _PromptContextQuickSwitchSheetState
               ),
             ),
             subtitle: Text(
-              persona.content.isEmpty ? 'No persona content' : persona.content,
+              persona.content.isEmpty
+                  ? context.l10n.noPersonaContent
+                  : persona.content,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: tokens.typography.caption.copyWith(
@@ -408,7 +416,9 @@ class _PromptContextQuickSwitchSheetState
               ),
             ),
             subtitle: Text(
-              preset.isDefault ? 'Default preset' : 'Custom preset',
+              preset.isDefault
+                  ? context.l10n.defaultPreset
+                  : context.l10n.customPreset,
               style: tokens.typography.caption.copyWith(
                 color: colors.textSecondary,
               ),

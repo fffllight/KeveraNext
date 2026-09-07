@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
@@ -106,11 +107,12 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
 
   Future<void> _saveToGallery() async {
     if (_photos.isEmpty) return;
+    final l10n = context.l10n;
     final photo = _photos[_currentIndex];
     try {
       final asset = await widget.repository.getAsset(photo.assetId);
       if (asset == null) {
-        _showSnackBar('未找到该图片资源');
+        _showSnackBar(l10n.imageAssetNotFound);
         return;
       }
 
@@ -129,7 +131,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
       );
 
       if (saved) {
-        _showSnackBar('已保存到相册');
+        _showSnackBar(l10n.imageSaved);
       } else {
         // Fallback to SAF document picker
         final docSaved = await widget.documentBridge.saveDocument(
@@ -138,16 +140,17 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
           mimeType: asset.mimeType,
         );
         if (docSaved) {
-          _showSnackBar('图片已保存');
+          _showSnackBar(l10n.imageSaved);
         }
       }
-    } catch (e) {
-      _showSnackBar('保存失败: $e');
+    } catch (_) {
+      _showSnackBar(l10n.saveImageFailed);
     }
   }
 
   Future<void> _toggleFavoriteCurrent() async {
     if (_photos.isEmpty || _favoriteBusy) return;
+    final l10n = context.l10n;
     _favoriteBusy = true;
     final photo = _photos[_currentIndex];
     final newFavorite = !photo.isFavorite;
@@ -157,7 +160,9 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
       final index = _photos.indexWhere((item) => item.assetId == photo.assetId);
       if (index < 0) return;
       HapticFeedback.lightImpact();
-      _showSnackBar(newFavorite ? '已添加到收藏' : '已取消收藏');
+      _showSnackBar(
+        newFavorite ? l10n.addedToFavorites : l10n.removedFromFavorites,
+      );
       setState(() {
         _photos[index] = AlbumPhotoView(
           assetId: photo.assetId,
@@ -172,8 +177,8 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
           isFavorite: newFavorite,
         );
       });
-    } catch (e) {
-      _showSnackBar('操作失败: $e');
+    } catch (_) {
+      _showSnackBar(l10n.photoActionFailed);
     } finally {
       _favoriteBusy = false;
     }
@@ -181,6 +186,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
 
   Future<void> _hideCurrentPhoto() async {
     if (_photos.isEmpty || _hideBusy) return;
+    final l10n = context.l10n;
     _hideBusy = true;
     final photo = _photos[_currentIndex];
     try {
@@ -188,7 +194,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
       if (!mounted) return;
       final index = _photos.indexWhere((item) => item.assetId == photo.assetId);
       if (index < 0) return;
-      _showSnackBar('照片已隐藏');
+      _showSnackBar(l10n.photoHidden);
       setState(() {
         _photos.removeAt(index);
         if (index < _currentIndex) _currentIndex--;
@@ -207,8 +213,8 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
         _preloadCurrent();
         _syncFilmstrip();
       }
-    } catch (e) {
-      _showSnackBar('隐藏失败: $e');
+    } catch (_) {
+      _showSnackBar(l10n.hidePhotoFailed);
     } finally {
       _hideBusy = false;
     }
@@ -223,7 +229,20 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
   String _photoTime(AlbumPhotoView photo) {
     final time = DateTime.fromMillisecondsSinceEpoch(photo.takenAtMs.toInt());
     String two(int value) => value.toString().padLeft(2, '0');
-    return '${time.year}年${time.month}月${time.day}日 ${two(time.hour)}:${two(time.minute)}';
+    return context.l10n.photoDateTime(
+      time.year,
+      time.month,
+      time.day,
+      '${two(time.hour)}:${two(time.minute)}',
+    );
+  }
+
+  String _photoTitle(AlbumPhotoView photo) {
+    // Preserve compatibility with titles persisted before localization support.
+    if (photo.displayTitle.isEmpty || photo.displayTitle == '未命名图片') {
+      return context.l10n.unnamedImage;
+    }
+    return photo.displayTitle;
   }
 
   void _showInfo(BuildContext context) {
@@ -259,7 +278,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                       ),
                     ),
                     Text(
-                      photo.displayTitle,
+                      _photoTitle(photo),
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w600,
@@ -269,15 +288,19 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                     Text(_photoTime(photo)),
                     const SizedBox(height: 8),
                     Text(
-                      '${photo.width} × ${photo.height} · ${photo.byteSize} 字节',
+                      context.l10n.photoMetadata(
+                        photo.width.toString(),
+                        photo.height.toString(),
+                        photo.byteSize.toString(),
+                      ),
                     ),
                     const Divider(height: 32),
-                    const Text(
-                      '提示词',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                    Text(
+                      context.l10n.promptLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 8),
-                    Text(photo.prompt ?? '未记录提示词'),
+                    Text(photo.prompt ?? context.l10n.noPromptRecorded),
                   ],
                 ),
               ),
@@ -302,9 +325,9 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
       child: Builder(
         builder: (context) {
           if (_photos.isEmpty) {
-            return const Scaffold(
+            return Scaffold(
               backgroundColor: Colors.white,
-              body: Center(child: Text('暂无照片')),
+              body: Center(child: Text(context.l10n.noPhotos)),
             );
           }
           final photo = _photos[_currentIndex];
@@ -362,7 +385,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                               _glass(
                                 IconButton(
                                   icon: const Icon(Icons.arrow_back_ios_new),
-                                  tooltip: '返回',
+                                  tooltip: context.l10n.back,
                                   onPressed: () =>
                                       Navigator.of(context).maybePop(),
                                 ),
@@ -381,7 +404,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         Text(
-                                          photo.displayTitle,
+                                          _photoTitle(photo),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
@@ -407,7 +430,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                               _glass(
                                 PopupMenuButton<String>(
                                   icon: const Icon(Icons.more_horiz),
-                                  tooltip: '更多',
+                                  tooltip: context.l10n.more,
                                   onSelected: (value) {
                                     if (value == 'hide') _hideCurrentPhoto();
                                     if (value == 'message') {
@@ -419,13 +442,13 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                                   },
                                   itemBuilder: (_) => [
                                     if (widget.onNavigateToMessage != null)
-                                      const PopupMenuItem(
+                                      PopupMenuItem(
                                         value: 'message',
-                                        child: Text('跳转至消息'),
+                                        child: Text(context.l10n.goToMessage),
                                       ),
-                                    const PopupMenuItem(
+                                    PopupMenuItem(
                                       value: 'hide',
-                                      child: Text('隐藏照片'),
+                                      child: Text(context.l10n.hidePhoto),
                                     ),
                                   ],
                                 ),
@@ -462,8 +485,10 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                                   itemBuilder: (context, index) => Semantics(
                                     selected: index == _currentIndex,
                                     button: true,
-                                    label:
-                                        '第${index + 1}张，${_photos[index].displayTitle}',
+                                    label: context.l10n.photoSemantics(
+                                      index + 1,
+                                      _photoTitle(_photos[index]),
+                                    ),
                                     child: GestureDetector(
                                       key: ValueKey(
                                         'photo_thumbnail_${_photos[index].assetId}',
@@ -546,7 +571,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                                     children: [
                                       IconButton(
                                         icon: const Icon(Icons.save_alt),
-                                        tooltip: '保存到相册',
+                                        tooltip: context.l10n.saveToGallery,
                                         onPressed: _saveToGallery,
                                       ),
                                       const SizedBox(width: 16),
@@ -563,14 +588,14 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                                               : null,
                                         ),
                                         tooltip: photo.isFavorite
-                                            ? '取消收藏'
-                                            : '收藏',
+                                            ? context.l10n.removeFromFavorites
+                                            : context.l10n.favorite,
                                         onPressed: _toggleFavoriteCurrent,
                                       ),
                                       const SizedBox(width: 16),
                                       IconButton(
                                         icon: const Icon(Icons.info_outline),
-                                        tooltip: '照片信息',
+                                        tooltip: context.l10n.photoInformation,
                                         onPressed: () => _showInfo(context),
                                       ),
                                     ],

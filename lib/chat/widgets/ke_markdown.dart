@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
+import 'package:kevera_next/l10n/l10n.dart';
 
 import '../../settings/display_settings_scope.dart';
 import '../../theme/kevera_theme.dart';
@@ -207,7 +208,9 @@ class _KeCodeBlockState extends State<KeCodeBlock> {
     final colors = tokens.colors;
     final display = DisplaySettingsScope.of(context);
 
-    final displayLang = widget.language.isEmpty ? 'code' : widget.language;
+    final displayLang = widget.language.isEmpty
+        ? context.l10n.codeLanguage
+        : widget.language;
 
     final lines = widget.code.split('\n');
     final threshold = display.autoCollapseCodeBlock
@@ -281,7 +284,7 @@ class _KeCodeBlockState extends State<KeCodeBlock> {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          _copied ? 'Copied' : 'Copy',
+                          _copied ? context.l10n.copied : context.l10n.copy,
                           style: tokens.typography.caption.copyWith(
                             color: _copied
                                 ? colors.accent
@@ -331,8 +334,10 @@ class _KeCodeBlockState extends State<KeCodeBlock> {
                     const SizedBox(width: 4),
                     Text(
                       _expanded
-                          ? 'Collapse'
-                          : 'Expand ${lines.length - threshold} more lines',
+                          ? context.l10n.collapse
+                          : context.l10n.expandMoreLines(
+                              lines.length - threshold,
+                            ),
                       style: tokens.typography.caption.copyWith(
                         color: colors.textSecondary,
                       ),

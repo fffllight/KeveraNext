@@ -424,7 +424,7 @@ impl Storage {
                         generation_id,
                         status.as_str(),
                         error.map(|value| format!("{:?}", value.kind)),
-                        error.map(|value| value.user_message.as_str()),
+                        error.map(|value| value.code.as_str()),
                         error.map(|value| value.debug_context.as_str()),
                         now
                     ],
@@ -483,7 +483,7 @@ impl Storage {
                         generation_id,
                         status.as_str(),
                         error.map(|value| format!("{:?}", value.kind)),
-                        error.map(|value| value.user_message.as_str()),
+                        error.map(|value| value.code.as_str()),
                         error.map(|value| value.debug_context.as_str()),
                         now
                     ],
@@ -554,7 +554,7 @@ impl Storage {
                         generation_id,
                         status.as_str(),
                         error.map(|value| format!("{:?}", value.kind)),
-                        error.map(|value| value.user_message.as_str()),
+                        error.map(|value| value.code.as_str()),
                         error.map(|value| value.debug_context.as_str()),
                         now
                     ],
@@ -752,8 +752,8 @@ impl Storage {
     }
 }
 
-const STARTUP_PART_MESSAGE: &str = "Generation was interrupted when the app stopped.";
-const STARTUP_USER_MESSAGE: &str = "Generation was interrupted.";
+const STARTUP_PART_MESSAGE: &str = "generation_interrupted";
+const STARTUP_USER_MESSAGE: &str = "generation_interrupted";
 const STARTUP_DEBUG_CONTEXT: &str = "nonterminal generation recovered on startup";
 
 /// Appends parts after any existing ones instead of replacing them (used by

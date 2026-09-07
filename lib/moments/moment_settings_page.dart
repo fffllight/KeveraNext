@@ -1,11 +1,14 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/moments/moment_repository.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/mcp_servers_page.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
@@ -21,6 +24,13 @@ class MomentSettingsPage extends StatefulWidget {
 
   @override
   State<MomentSettingsPage> createState() => _MomentSettingsPageState();
+}
+
+enum _MomentSettingsValidation {
+  providerModelRequired,
+  imageToolRequired,
+  imageArgumentsObject,
+  imagePromptRequired,
 }
 
 class _MomentSettingsPageState extends State<MomentSettingsPage> {
@@ -154,8 +164,9 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
       _settingsLoaded = true;
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('加载设置失败: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.loadMomentSettingsFailed)),
+        );
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -190,13 +201,14 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
         _imageArgumentsController.text = const JsonEncoder.withIndent('  ')
             .convert(jsonDecode(selected.suggestedArgumentsJson));
       }
-    } on Object catch (error) {
+    } on Object {
       if (!notify) {
         rethrow;
       }
       if (mounted && epoch == _imageToolsEpoch) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('加载 MCP 工具失败: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.loadMcpToolsFailed)),
+        );
       }
     } finally {
       if (notify && mounted && epoch == _imageToolsEpoch) {
@@ -240,7 +252,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
             .where((p) => p.id == _selectedProfileId)
             .firstOrNull;
         if (profile == null) {
-          throw Exception('请先选择一个供应商模型');
+          throw _MomentSettingsValidation.providerModelRequired;
         }
         final apiKey =
             await secureStore.readApiKey(
@@ -289,14 +301,14 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
 
       if (_useImageTool) {
         if (_selectedMcpServerId == null || _selectedMcpToolName == null) {
-          throw Exception('请先选择已连接的 MCP 图片工具');
+          throw _MomentSettingsValidation.imageToolRequired;
         }
         final arguments = jsonDecode(_imageArgumentsController.text);
         if (arguments is! Map<String, dynamic>) {
-          throw const FormatException('图片工具参数必须是 JSON 对象');
+          throw _MomentSettingsValidation.imageArgumentsObject;
         }
         if (!_containsPromptPlaceholder(arguments)) {
-          throw const FormatException('图片工具参数必须包含 {{prompt}}');
+          throw _MomentSettingsValidation.imagePromptRequired;
         }
         patch['image_tool'] = {
           'server_id': _selectedMcpServerId,
@@ -327,22 +339,35 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
               previousApiKey ?? '',
               target: previousCredentialTarget,
             );
-          } on Object catch (rollbackError) {
-            throw Exception('设置保存失败，且无法恢复原凭据: $error; $rollbackError');
+          } on Object {
+            throw error;
           }
         }
         rethrow;
       }
       await secureStore.refreshMomentsCredentials(widget.repository.core);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('设置已保存')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.momentSettingsSaved)),
+        );
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
+        final message = switch (e) {
+          _MomentSettingsValidation.providerModelRequired =>
+            context.l10n.selectProviderModelRequired,
+          _MomentSettingsValidation.imageToolRequired =>
+            context.l10n.selectMcpImageToolRequired,
+          _MomentSettingsValidation.imageArgumentsObject =>
+            context.l10n.imageToolArgumentsJsonObject,
+          _MomentSettingsValidation.imagePromptRequired =>
+            context.l10n.imageToolArgumentsPromptRequired,
+          CoreError() => coreErrorMessage(context.l10n, e),
+          _ => context.l10n.saveMomentSettingsFailed,
+        };
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('保存设置失败: $e')));
+            .showSnackBar(SnackBar(content: Text(message)));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -356,10 +381,10 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: KeAppBar(
-        title: '朋友圈设置',
+        title: context.l10n.momentSettings,
         actions: [
           KeButton(
-            label: _saving ? '保存中...' : '保存',
+            label: _saving ? context.l10n.saving : context.l10n.save,
             role: KeButtonRole.primary,
             onPressed: _saving || _loading || !_settingsLoaded
                 ? null
@@ -372,8 +397,11 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
           : !_settingsLoaded
           ? KeEmptyState(
               icon: Icons.error_outline,
-              title: '加载设置失败',
-              action: KeButton(label: '重试', onPressed: _loadSettings),
+              title: context.l10n.loadMomentSettingsFailed,
+              action: KeButton(
+                label: context.l10n.retry,
+                onPressed: _loadSettings,
+              ),
             )
           : ListView(
               padding: EdgeInsets.fromLTRB(
@@ -386,7 +414,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
               ),
               children: [
                 KeListGroup(
-                  header: '通用设置',
+                  header: context.l10n.generalSettings,
                   children: [
                     Padding(
                       padding: const EdgeInsets.symmetric(
@@ -395,18 +423,18 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                       ),
                       child: TextField(
                         controller: _nameController,
-                        decoration: const InputDecoration(
-                          labelText: '我的朋友圈昵称',
-                          border: OutlineInputBorder(),
+                        decoration: InputDecoration(
+                          labelText: context.l10n.myMomentDisplayName,
+                          border: const OutlineInputBorder(),
                         ),
                       ),
                     ),
                     KeListRow(
-                      title: '下拉触发发帖',
-                      subtitle: '下拉朋友圈刷新时弹出快速发帖',
+                      title: context.l10n.pullToPost,
+                      subtitle: context.l10n.pullToPostDescription,
                       trailing: KeSwitch(
                         value: _pullToPost,
-                        semanticLabel: '下拉触发发帖',
+                        semanticLabel: context.l10n.pullToPost,
                         onChanged: (val) => setState(() => _pullToPost = val),
                       ),
                     ),
@@ -414,14 +442,16 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                 ),
                 const SizedBox(height: 16),
                 KeListGroup(
-                  header: '动态配图 (MCP)',
+                  header: context.l10n.momentImagesMcp,
                   children: [
                     KeListRow(
-                      title: '生成角色动态配图',
-                      subtitle: '角色发帖文本完成后调用指定 MCP 工具；配图失败不影响动态发布',
+                      title: context.l10n.generateCharacterMomentImages,
+                      subtitle:
+                          context.l10n.generateCharacterMomentImagesDescription,
                       trailing: KeSwitch(
                         value: _useImageTool,
-                        semanticLabel: '生成角色动态配图',
+                        semanticLabel:
+                            context.l10n.generateCharacterMomentImages,
                         onChanged: (value) {
                           setState(() => _useImageTool = value);
                         },
@@ -441,9 +471,9 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                                   )
                                   ? _selectedMcpServerId
                                   : null,
-                              decoration: const InputDecoration(
-                                labelText: 'MCP 服务器',
-                                border: OutlineInputBorder(),
+                              decoration: InputDecoration(
+                                labelText: context.l10n.mcpServer,
+                                border: const OutlineInputBorder(),
                               ),
                               items: _mcpServers
                                   .map(
@@ -451,12 +481,16 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                                       value: server.id,
                                       child: Text(
                                         !server.enabled
-                                            ? '${server.displayName}（已禁用）'
+                                            ? context.l10n.namedDisabled(
+                                                server.displayName,
+                                              )
                                             : server.state ==
                                                   McpConnectionStateView
                                                       .connected
                                             ? server.displayName
-                                            : '${server.displayName}（未连接）',
+                                            : context.l10n.namedDisconnected(
+                                                server.displayName,
+                                              ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
@@ -477,8 +511,10 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                             else if (_mcpTools.isEmpty) ...[
                               Text(
                                 _selectedMcpToolName == null
-                                    ? '该服务器当前没有可用工具，请先连接 MCP 服务器。'
-                                    : '已配置工具：$_selectedMcpToolName（服务器当前未连接）',
+                                    ? context.l10n.noAvailableToolsForServer
+                                    : context.l10n.configuredToolDisconnected(
+                                        _selectedMcpToolName!,
+                                      ),
                                 style: tokens.typography.subheadline.copyWith(
                                   color: tokens.colors.textSecondary,
                                 ),
@@ -490,17 +526,17 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                                   minLines: 4,
                                   maxLines: 10,
                                   autocorrect: false,
-                                  decoration: const InputDecoration(
-                                    labelText: '工具参数 JSON',
+                                  decoration: InputDecoration(
+                                    labelText: context.l10n.toolArgumentsJson,
                                     helperText:
-                                        '必须包含 {{prompt}}；可选使用 {{seed}}。',
-                                    border: OutlineInputBorder(),
+                                        context.l10n.toolArgumentsTemplateHelp,
+                                    border: const OutlineInputBorder(),
                                   ),
                                 ),
                               ],
                               const SizedBox(height: 8),
                               KeButton(
-                                label: '前往 MCP 管理',
+                                label: context.l10n.openMcpManagement,
                                 role: KeButtonRole.secondary,
                                 onPressed: () async {
                                   await Navigator.of(context).push(
@@ -522,9 +558,9 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                                     )
                                     ? _selectedMcpToolName
                                     : null,
-                                decoration: const InputDecoration(
-                                  labelText: '图片工具',
-                                  border: OutlineInputBorder(),
+                                decoration: InputDecoration(
+                                  labelText: context.l10n.imageTool,
+                                  border: const OutlineInputBorder(),
                                 ),
                                 items: _mcpTools
                                     .map(
@@ -560,10 +596,11 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                                 minLines: 4,
                                 maxLines: 10,
                                 autocorrect: false,
-                                decoration: const InputDecoration(
-                                  labelText: '工具参数 JSON',
-                                  helperText: '必须包含 {{prompt}}；可选使用 {{seed}}。',
-                                  border: OutlineInputBorder(),
+                                decoration: InputDecoration(
+                                  labelText: context.l10n.toolArgumentsJson,
+                                  helperText:
+                                      context.l10n.toolArgumentsTemplateHelp,
+                                  border: const OutlineInputBorder(),
                                 ),
                               ),
                             ],
@@ -574,23 +611,23 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                 ),
                 const SizedBox(height: 16),
                 KeListGroup(
-                  header: '调度与互动',
+                  header: context.l10n.schedulingAndInteraction,
                   children: [
                     KeListRow(
-                      title: '自动回复互动',
-                      subtitle: '收到你的评论时角色自动排期回复',
+                      title: context.l10n.automaticReplies,
+                      subtitle: context.l10n.automaticRepliesDescription,
                       trailing: KeSwitch(
                         value: _autoReply,
-                        semanticLabel: '自动回复互动',
+                        semanticLabel: context.l10n.automaticReplies,
                         onChanged: (val) => setState(() => _autoReply = val),
                       ),
                     ),
                     KeListRow(
-                      title: '真实时间错峰 (Stagger)',
-                      subtitle: '观众评论随机错峰(4~16分钟)，模拟真实社交',
+                      title: context.l10n.realTimeStagger,
+                      subtitle: context.l10n.realTimeStaggerDescription,
                       trailing: KeSwitch(
                         value: _staggerEnabled,
-                        semanticLabel: '真实时间错峰',
+                        semanticLabel: context.l10n.realTimeStagger,
                         onChanged: (val) =>
                             setState(() => _staggerEnabled = val),
                       ),
@@ -604,7 +641,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '角色互评活跃度 (Banter Level):',
+                            context.l10n.banterLevel,
                             style: tokens.typography.subheadline,
                           ),
                           const SizedBox(height: 8),
@@ -616,18 +653,18 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                               child: DropdownButton<String>(
                                 value: _banterLevel,
                                 isDense: true,
-                                items: const [
+                                items: [
                                   DropdownMenuItem(
                                     value: 'off',
-                                    child: Text('关闭 (Off) - 不自动互评'),
+                                    child: Text(context.l10n.banterOff),
                                   ),
                                   DropdownMenuItem(
                                     value: 'normal',
-                                    child: Text('正常 (Normal) - 适度互动'),
+                                    child: Text(context.l10n.banterNormal),
                                   ),
                                   DropdownMenuItem(
                                     value: 'lively',
-                                    child: Text('活跃 (Lively) - 频繁讨论'),
+                                    child: Text(context.l10n.banterLively),
                                   ),
                                 ],
                                 onChanged: (val) {
@@ -652,7 +689,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                           Row(
                             children: [
                               Text(
-                                '并发限制 (Concurrency):',
+                                context.l10n.concurrencyLimit,
                                 style: tokens.typography.subheadline,
                               ),
                               const Spacer(),
@@ -679,14 +716,14 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                 ),
                 const SizedBox(height: 16),
                 KeListGroup(
-                  header: '独立模型预设 (Preset)',
+                  header: context.l10n.independentModelPreset,
                   children: [
                     KeListRow(
-                      title: '使用独立模型配置',
-                      subtitle: '开启后不复用对话主模型，独立选择已配置的供应商模型',
+                      title: context.l10n.useIndependentModel,
+                      subtitle: context.l10n.useIndependentModelDescription,
                       trailing: KeSwitch(
                         value: _useCustomPreset,
-                        semanticLabel: '使用独立模型配置',
+                        semanticLabel: context.l10n.useIndependentModel,
                         onChanged: (val) {
                           setState(() {
                             _useCustomPreset = val;
@@ -712,14 +749,14 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '暂无已配置的供应商模型，请先前往添加。',
+                                context.l10n.noConfiguredProviderModels,
                                 style: tokens.typography.subheadline.copyWith(
                                   color: tokens.colors.textSecondary,
                                 ),
                               ),
                               const SizedBox(height: 12),
                               KeButton(
-                                label: '前往供应商管理',
+                                label: context.l10n.openProviderManagement,
                                 role: KeButtonRole.secondary,
                                 onPressed: () async {
                                   await Navigator.of(context).push(
@@ -748,7 +785,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '选择供应商模型:',
+                                context.l10n.selectProviderModel,
                                 style: tokens.typography.subheadline,
                               ),
                               const SizedBox(height: 8),
@@ -775,8 +812,10 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                                       final kindLabel =
                                           p.kind ==
                                               ProviderKindView.openAiCompatible
-                                          ? 'OpenAI'
-                                          : 'Gemini';
+                                          ? context.l10n.openAi
+                                          : p.kind == ProviderKindView.claude
+                                          ? context.l10n.claude
+                                          : context.l10n.googleGemini;
                                       return DropdownMenuItem<String>(
                                         value: p.id,
                                         child: Text(
@@ -806,20 +845,22 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                           return Column(
                             children: [
                               KeListRow(
-                                title: '模型名称',
+                                title: context.l10n.modelName,
                                 subtitle: selected.model,
                               ),
                               KeListRow(
-                                title: '协议类型',
+                                title: context.l10n.protocolType,
                                 subtitle:
                                     selected.kind ==
                                         ProviderKindView.openAiCompatible
-                                    ? 'OpenAI Compatible'
-                                    : 'Google Gemini',
+                                    ? context.l10n.openAiCompatible
+                                    : selected.kind == ProviderKindView.claude
+                                    ? context.l10n.claude
+                                    : context.l10n.googleGemini,
                               ),
                               if (selected.baseUrl.isNotEmpty)
                                 KeListRow(
-                                  title: '接口地址',
+                                  title: context.l10n.endpoint,
                                   subtitle: selected.baseUrl,
                                 ),
                             ],
@@ -831,7 +872,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                 ),
                 const SizedBox(height: 16),
                 KeListGroup(
-                  header: '提示词模板 (Prompt Templates)',
+                  header: context.l10n.promptTemplates,
                   children: [
                     Padding(
                       padding: const EdgeInsets.all(16),
@@ -840,36 +881,36 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                           TextField(
                             controller: _postPromptController,
                             maxLines: 4,
-                            decoration: const InputDecoration(
-                              labelText: '发帖提示词 (Post)',
-                              border: OutlineInputBorder(),
+                            decoration: InputDecoration(
+                              labelText: context.l10n.postPromptLabel,
+                              border: const OutlineInputBorder(),
                             ),
                           ),
                           const SizedBox(height: 12),
                           TextField(
                             controller: _commentPromptController,
                             maxLines: 4,
-                            decoration: const InputDecoration(
-                              labelText: '评论提示词 (Comment)',
-                              border: OutlineInputBorder(),
+                            decoration: InputDecoration(
+                              labelText: context.l10n.commentPromptLabel,
+                              border: const OutlineInputBorder(),
                             ),
                           ),
                           const SizedBox(height: 12),
                           TextField(
                             controller: _replyPromptController,
                             maxLines: 4,
-                            decoration: const InputDecoration(
-                              labelText: '回复提示词 (Reply)',
-                              border: OutlineInputBorder(),
+                            decoration: InputDecoration(
+                              labelText: context.l10n.replyPromptLabel,
+                              border: const OutlineInputBorder(),
                             ),
                           ),
                           const SizedBox(height: 12),
                           TextField(
                             controller: _outreachPromptController,
                             maxLines: 4,
-                            decoration: const InputDecoration(
-                              labelText: '私聊搭话提示词 (Outreach)',
-                              border: OutlineInputBorder(),
+                            decoration: InputDecoration(
+                              labelText: context.l10n.outreachPromptLabel,
+                              border: const OutlineInputBorder(),
                             ),
                           ),
                         ],

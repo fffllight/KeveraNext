@@ -111,7 +111,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(AlbumShelfPage), findsOneWidget);
-      expect(find.text('相册'), findsOneWidget);
+      expect(find.text('Gallery'), findsOneWidget);
     });
 
     testWidgets('KeveraShellPage navigates to Discover tab', (tester) async {

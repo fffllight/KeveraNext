@@ -1600,3 +1600,16 @@ conversation
 > Rust Core 负责业务事实。
 > Kotlin 负责 Android / HyperOS。
 > 能删除旧复杂度的重构才是真正有价值的重构。
+
+---
+
+# 63. 国际化
+
+新增用户可见静态文案时：
+
+* Flutter 必须通过 `gen_l10n` 生成的 `AppLocalizations` 取值，并同步更新所有 ARB 语言文件。
+* Android / HyperOS 原生层必须使用 `res/values*/strings.xml`，不得在通知、前台服务或其他界面中直接写文案字面量。
+* Rust Core 只返回稳定结构化 code 和诊断上下文，不返回最终展示文案；由 Flutter 根据 code 本地化。
+* 用户内容、角色名、Prompt、日志正文和模型返回内容保持原文，不得翻译或改写。
+
+提交前运行国际化硬编码检查和 `flutter gen-l10n`。

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_photo_viewer.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
@@ -104,6 +105,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   }
 
   void _showPhotoActionMenu(AlbumPhotoView photo) {
+    final l10n = context.l10n;
     showModalBottomSheet<void>(
       context: context,
       builder: (bottomSheetContext) {
@@ -115,7 +117,11 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                   photo.isFavorite ? Icons.favorite : Icons.favorite_border,
                   color: photo.isFavorite ? Colors.redAccent : null,
                 ),
-                title: Text(photo.isFavorite ? '取消收藏' : '收藏照片'),
+                title: Text(
+                  photo.isFavorite
+                      ? l10n.removeFromFavorites
+                      : l10n.favoritePhoto,
+                ),
                 onTap: () async {
                   Navigator.of(bottomSheetContext).pop();
                   try {
@@ -126,22 +132,27 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text(photo.isFavorite ? '已取消收藏' : '已添加到收藏'),
+                          content: Text(
+                            photo.isFavorite
+                                ? l10n.removedFromFavorites
+                                : l10n.addedToFavorites,
+                          ),
                         ),
                       );
                       _loadPhotos();
                     }
-                  } catch (e) {
+                  } catch (_) {
                     if (mounted) {
-                      ScaffoldMessenger.of(context)
-                          .showSnackBar(SnackBar(content: Text('操作失败: $e')));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(l10n.photoActionFailed)),
+                      );
                     }
                   }
                 },
               ),
               ListTile(
                 leading: const Icon(Icons.download_outlined),
-                title: const Text('保存到相册'),
+                title: Text(l10n.saveToGallery),
                 onTap: () async {
                   Navigator.of(bottomSheetContext).pop();
                   try {
@@ -151,7 +162,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                     if (asset == null) {
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('未找到该图片资源')),
+                          SnackBar(content: Text(l10n.imageAssetNotFound)),
                         );
                       }
                       return;
@@ -174,33 +185,35 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                     if (saved && mounted) {
                       ScaffoldMessenger.of(
                         context,
-                      ).showSnackBar(const SnackBar(content: Text('已保存到相册')));
+                      ).showSnackBar(SnackBar(content: Text(l10n.imageSaved)));
                     }
-                  } catch (e) {
+                  } catch (_) {
                     if (mounted) {
-                      ScaffoldMessenger.of(context)
-                          .showSnackBar(SnackBar(content: Text('保存失败: $e')));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(l10n.saveImageFailed)),
+                      );
                     }
                   }
                 },
               ),
               ListTile(
                 leading: const Icon(Icons.visibility_off_outlined),
-                title: const Text('隐藏照片'),
+                title: Text(l10n.hidePhoto),
                 onTap: () async {
                   Navigator.of(bottomSheetContext).pop();
                   try {
                     await widget.repository.setHidden(photo.assetId, true);
                     if (mounted) {
-                      ScaffoldMessenger.of(context)
-                          .showSnackBar(const SnackBar(content: Text('照片已隐藏')));
+                      ScaffoldMessenger.of(
+                        context,
+                      ).showSnackBar(SnackBar(content: Text(l10n.photoHidden)));
                       _loadPhotos();
                     }
                   } catch (_) {
                     if (mounted) {
-                      ScaffoldMessenger.of(
-                        context,
-                      ).showSnackBar(const SnackBar(content: Text('隐藏失败，请重试')));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(l10n.hidePhotoFailed)),
+                      );
                     }
                   }
                 },
@@ -208,7 +221,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
               if (widget.onNavigateToMessage != null)
                 ListTile(
                   leading: const Icon(Icons.chat_bubble_outline),
-                  title: const Text('跳转至消息'),
+                  title: Text(l10n.goToMessage),
                   onTap: () {
                     Navigator.of(bottomSheetContext).pop();
                     Navigator.of(context).pop();
@@ -230,24 +243,30 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     final tokens = context.keTokens;
 
     return Scaffold(
-      appBar: KeAppBar(title: widget.bucket.characterName),
+      appBar: KeAppBar(
+        title: widget.bucket.characterId == '__favorites__'
+            ? context.l10n.myFavorites
+            : widget.bucket.characterName.isEmpty
+            ? context.l10n.unbound
+            : widget.bucket.characterName,
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _loadFailed
           ? KeEmptyState(
               icon: Icons.error_outline,
-              title: '相册加载失败',
+              title: context.l10n.loadGalleryFailed,
               action: TextButton(
                 onPressed: _loadPhotos,
-                child: const Text('重试'),
+                child: Text(context.l10n.retry),
               ),
             )
           : _photos.isEmpty
           ? Center(
               child: Text(
                 widget.bucket.characterId == '__favorites__'
-                    ? '暂无收藏照片'
-                    : '该相册暂无照片',
+                    ? context.l10n.noFavoritePhotos
+                    : context.l10n.noPhotosInThisGallery,
               ),
             )
           : GridView.builder(

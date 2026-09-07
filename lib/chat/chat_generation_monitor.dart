@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:kevera_next/chat/chat_model_tasks.dart';
 import 'package:kevera_next/chat/generation_presentation.dart';
+import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -15,11 +16,13 @@ class ChatGenerationMonitor extends ChangeNotifier {
     required this.core,
     required this.credentials,
     GenerationPlatformBridge? platformBridge,
+    this.localizations,
   }) : _platform = platformBridge ?? GenerationPlatformBridge.instance;
 
   final KeveraCore core;
   final ProviderProfileCredentialStore credentials;
   final GenerationPlatformBridge _platform;
+  final AppLocalizations Function()? localizations;
   final _projector = const GenerationPresentationProjector();
   final Map<String, ChatModelTasks> _tasks = {};
   final Map<String, String> _titles = {};
@@ -114,6 +117,7 @@ class ChatGenerationMonitor extends ChangeNotifier {
       event: event,
       conversationTitle: _titles[conversationId] ?? 'Kevera Next',
       activeGenerationId: null,
+      l10n: localizations?.call(),
     );
     if (next == null) return;
     _presentation = next;
@@ -137,6 +141,7 @@ class ChatGenerationMonitor extends ChangeNotifier {
           await tasks.run(
             generation.conversationId,
             generation.assistantMessageId,
+            localizations?.call() ?? lookupAppLocalizations(const Locale('en')),
           );
           if (_disposed) return;
           for (final conversation in await core.listConversations()) {

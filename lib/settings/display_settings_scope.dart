@@ -14,6 +14,7 @@ class DisplaySettingsScope
 
   static const _defaultSettings = DisplaySettings(
     themeMode: 'system',
+    locale: 'system',
     markdownUser: true,
     markdownReasoning: false,
     markdownAssistant: true,

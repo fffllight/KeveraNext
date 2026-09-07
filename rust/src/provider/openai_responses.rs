@@ -1182,7 +1182,7 @@ mod tests {
                     err.debug_context
                         .contains("stream ended without response.completed")
                         || err
-                            .user_message
+                            .debug_context
                             .contains("stream ended without response.completed")
                 );
             }

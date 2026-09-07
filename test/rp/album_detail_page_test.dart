@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/rp/album/album_detail_page.dart';
 import 'package:kevera_next/rp/album/album_photo_viewer.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
@@ -79,6 +80,9 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: const [Locale('en'), Locale('zh')],
         theme: KeveraTheme.light(),
         home: AlbumDetailPage(repository: repo, bucket: bucket),
       ),
@@ -95,7 +99,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('隐藏照片'));
     await tester.pumpAndSettle();
-    expect(find.text('隐藏失败，请重试'), findsOneWidget);
+    expect(find.text('隐藏照片失败，请重试。'), findsOneWidget);
     expect(tile, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -140,6 +144,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: AlbumDetailPage(repository: repo, bucket: bucket),
         ),
@@ -176,6 +183,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: AlbumDetailPage(repository: repo, bucket: bucket),
         ),
@@ -214,13 +224,16 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: const [Locale('en'), Locale('zh')],
             theme: KeveraTheme.light(),
             home: AlbumDetailPage(repository: repo, bucket: bucket),
           ),
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('收藏夹'), findsOneWidget);
+        expect(find.text('我的收藏'), findsOneWidget);
         expect(find.byKey(const ValueKey('photo_tile_fav-1')), findsOneWidget);
 
         // Long press on photo tile

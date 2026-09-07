@@ -101,10 +101,7 @@ void main() {
         await tester.tap(find.byTooltip('New chat'));
         await tester.pumpAndSettle();
         expect(core.createCalled, isTrue);
-        expect(
-          find.textContaining('Could not create conversation'),
-          findsOneWidget,
-        );
+        expect(find.text('Something went wrong.'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         core.activeSummaries = [];

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 
 import '../../theme/tokens/ke_tokens.dart';
 
@@ -96,10 +97,10 @@ class _ToolRunCardState extends State<ToolRunCard> {
                   Expanded(
                     child: Text(
                       widget.isLive
-                          ? 'Using ${widget.name}…'
+                          ? context.l10n.usingNamedTool(widget.name)
                           : widget.statusLabel != null
                           ? '${widget.statusLabel}: ${widget.name}'
-                          : 'Tool: ${widget.name}',
+                          : context.l10n.namedTool(widget.name),
                       style: tokens.typography.caption.copyWith(
                         color: colors.textPrimary,
                         fontWeight: FontWeight.w600,
@@ -134,7 +135,7 @@ class _ToolRunCardState extends State<ToolRunCard> {
                 children: [
                   if (widget.parameters != null) ...[
                     Text(
-                      'ARGUMENTS',
+                      context.l10n.toolArguments,
                       style: tokens.typography.caption.copyWith(
                         color: colors.textSecondary,
                         fontSize: 10,
@@ -153,7 +154,7 @@ class _ToolRunCardState extends State<ToolRunCard> {
                   ],
                   if (widget.result != null) ...[
                     Text(
-                      'OUTPUT',
+                      context.l10n.toolOutput,
                       style: tokens.typography.caption.copyWith(
                         color: colors.textSecondary,
                         fontSize: 10,

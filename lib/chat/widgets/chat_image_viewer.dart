@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 
 /// Fullscreen viewer for chat image attachments using InteractiveViewer.
 class ChatImageViewer extends StatelessWidget {
@@ -29,7 +30,7 @@ class ChatImageViewer extends StatelessWidget {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.close, color: Colors.white),
-          tooltip: 'Close',
+          tooltip: context.l10n.closeViewer,
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -42,24 +43,24 @@ class ChatImageViewer extends StatelessWidget {
                   file,
                   fit: BoxFit.contain,
                   errorBuilder: (context, error, stackTrace) =>
-                      _buildUnavailable(),
+                      _buildUnavailable(context),
                 ),
               ),
             )
-          : _buildUnavailable(),
+          : _buildUnavailable(context),
     );
   }
 
-  Widget _buildUnavailable() {
-    return const Center(
+  Widget _buildUnavailable(BuildContext context) {
+    return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(Icons.broken_image_outlined, size: 48, color: Colors.white70),
           SizedBox(height: 12),
           Text(
-            'Image file unavailable or moved',
-            style: TextStyle(color: Colors.white70, fontSize: 14),
+            context.l10n.imageFileUnavailable,
+            style: const TextStyle(color: Colors.white70, fontSize: 14),
           ),
         ],
       ),

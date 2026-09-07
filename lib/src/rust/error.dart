@@ -9,18 +9,19 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 class CoreError implements FrbException {
   final CoreErrorKind kind;
-  final String userMessage;
+
+  /// Stable machine-readable code. Flutter owns the localized presentation.
+  final String code;
   final String debugContext;
 
   const CoreError({
     required this.kind,
-    required this.userMessage,
+    required this.code,
     required this.debugContext,
   });
 
   @override
-  int get hashCode =>
-      kind.hashCode ^ userMessage.hashCode ^ debugContext.hashCode;
+  int get hashCode => kind.hashCode ^ code.hashCode ^ debugContext.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -28,7 +29,7 @@ class CoreError implements FrbException {
       other is CoreError &&
           runtimeType == other.runtimeType &&
           kind == other.kind &&
-          userMessage == other.userMessage &&
+          code == other.code &&
           debugContext == other.debugContext;
 }
 

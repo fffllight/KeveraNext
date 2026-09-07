@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
+import 'package:kevera_next/conversations/conversation_preview.dart';
 import 'package:kevera_next/conversations/format_time.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
 
@@ -59,7 +61,9 @@ class ConversationRow extends StatelessWidget {
                     summary.isPinned ? Icons.push_pin_outlined : Icons.push_pin,
                     color: colors.accent,
                   ),
-                  title: Text(summary.isPinned ? 'Unpin' : 'Pin'),
+                  title: Text(
+                    summary.isPinned ? context.l10n.unpin : context.l10n.pin,
+                  ),
                   onTap: () {
                     Navigator.pop(ctx);
                     onPinToggle();
@@ -67,7 +71,7 @@ class ConversationRow extends StatelessWidget {
                 ),
                 ListTile(
                   leading: const Icon(Icons.edit_outlined),
-                  title: const Text('Rename'),
+                  title: Text(context.l10n.rename),
                   onTap: () {
                     Navigator.pop(ctx);
                     onRename();
@@ -79,7 +83,11 @@ class ConversationRow extends StatelessWidget {
                         ? Icons.unarchive_outlined
                         : Icons.archive_outlined,
                   ),
-                  title: Text(isArchivedPage ? 'Unarchive' : 'Archive'),
+                  title: Text(
+                    isArchivedPage
+                        ? context.l10n.unarchive
+                        : context.l10n.archive,
+                  ),
                   onTap: () {
                     Navigator.pop(ctx);
                     onArchiveToggle();
@@ -87,7 +95,10 @@ class ConversationRow extends StatelessWidget {
                 ),
                 ListTile(
                   leading: Icon(Icons.delete_outline, color: colors.danger),
-                  title: Text('Delete', style: TextStyle(color: colors.danger)),
+                  title: Text(
+                    context.l10n.delete,
+                    style: TextStyle(color: colors.danger),
+                  ),
                   onTap: () {
                     Navigator.pop(ctx);
                     onDelete();
@@ -162,7 +173,7 @@ class ConversationRow extends StatelessWidget {
             ],
             const SizedBox(width: 8),
             Text(
-              formatActivityTime(summary.lastActivityAtMs),
+              formatActivityTime(summary.lastActivityAtMs, context.l10n),
               style: tokens.typography.caption.copyWith(
                 color: colors.textTertiary,
               ),
@@ -172,7 +183,8 @@ class ConversationRow extends StatelessWidget {
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 3),
           child: Text(
-            summary.lastMessagePreview ?? 'No messages yet',
+            localizedConversationPreview(context.l10n, summary) ??
+                context.l10n.noMessagesYet,
             style: tokens.typography.subheadline.copyWith(
               color: colors.textTertiary,
             ),

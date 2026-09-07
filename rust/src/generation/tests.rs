@@ -267,11 +267,7 @@ async fn phase17_core_select_variant_and_busy_guard() {
     let error = core
         .select_variant(&conv_id, &first_variant_id)
         .unwrap_err();
-    assert!(
-        error.user_message.contains("already running"),
-        "expected busy rejection, got: {}",
-        error.user_message
-    );
+    assert_eq!(error.code, "conversation_busy");
 }
 
 async fn next_event(receiver: &mut mpsc::UnboundedReceiver<GenerationEvent>) -> GenerationEvent {
@@ -3713,7 +3709,7 @@ async fn phase11_3_tool_runtime_mutation_and_generation_mutual_exclusion() {
     assert_eq!(busy_err.kind, CoreErrorKind::RuntimeBusy);
     assert!(
         busy_err
-            .user_message
+            .debug_context
             .contains("MCP tools are currently being updated")
     );
 
@@ -3734,7 +3730,7 @@ async fn phase11_3_tool_runtime_mutation_and_generation_mutual_exclusion() {
     assert_eq!(connect_err.kind, CoreErrorKind::InvalidInput);
     assert!(
         connect_err
-            .user_message
+            .debug_context
             .contains("MCP settings cannot change during generation")
     );
 
@@ -3802,7 +3798,7 @@ async fn phase11_3_terminal_persistence_failure_degrades_core_and_blocks_new_gen
     assert_eq!(degraded_err.kind, CoreErrorKind::Storage);
     assert!(
         degraded_err
-            .user_message
+            .debug_context
             .contains("Restart Kevera after resolving the storage problem")
     );
 
@@ -3838,7 +3834,7 @@ fn prompt_preparation_terminal_persistence_failure_degrades_core() {
     assert_eq!(degraded.kind, CoreErrorKind::Storage);
     assert!(
         degraded
-            .user_message
+            .debug_context
             .contains("Restart Kevera after resolving the storage problem")
     );
 }
@@ -4077,7 +4073,7 @@ async fn prompt_budget_configuration_and_truncation_in_generation() {
         } => {
             assert!(*dropped_message_count >= 1);
             assert!(*dropped_estimated_tokens > 0);
-            assert!(truncation_entries[0].content.contains("已截断"));
+            assert!(truncation_entries[0].content.is_empty());
         }
         other => panic!("unexpected source: {other:?}"),
     }
@@ -4110,7 +4106,7 @@ async fn prompt_budget_configuration_and_truncation_in_generation() {
     assert!(err.is_err());
     let err = err.unwrap_err();
     assert_eq!(err.kind, CoreErrorKind::InvalidInput);
-    assert!(err.user_message.contains("超出上下文预算"));
+    assert_eq!(err.code, "prompt_budget_exceeded");
 
     // 5. Unset budget restores full history and drops the truncation marker
     core.configure_prompt_budget(None, None).unwrap();
@@ -4327,12 +4323,11 @@ async fn provider_profile_lifecycle_activation_budget_and_busy_guard() {
     )
     .unwrap();
 
-    let busy_err = core.activate_provider_profile("p1", "test-openai-key");
-    assert!(busy_err.is_err());
-    assert_eq!(
-        busy_err.unwrap_err().user_message,
-        "Cannot switch providers while a generation is active."
-    );
+    let busy_err = core
+        .activate_provider_profile("p1", "test-openai-key")
+        .unwrap_err();
+    assert_eq!(busy_err.kind, CoreErrorKind::ConversationBusy);
+    assert_eq!(busy_err.code, "conversation_busy");
     assert_eq!(
         core.clear_active_provider().unwrap_err().kind,
         CoreErrorKind::ConversationBusy
@@ -4463,7 +4458,7 @@ async fn gemini_provider_profile_custom_base_url_and_insecure_http() {
     assert!(err.is_err());
     assert!(
         err.unwrap_err()
-            .user_message
+            .debug_context
             .contains("uses unencrypted HTTP")
     );
 
@@ -4522,7 +4517,7 @@ async fn openai_provider_profile_with_responses_api_activation() {
     assert!(err.is_err());
     assert!(
         err.unwrap_err()
-            .user_message
+            .debug_context
             .contains("not the responses endpoint")
     );
 
@@ -5382,7 +5377,7 @@ async fn tool_definitions_and_tool_continuations_cannot_bypass_prompt_budget() {
     .unwrap();
     loop {
         if let GenerationEvent::Failed { error, .. } = next_event(&mut receiver).await {
-            assert!(error.user_message.contains("超出上下文预算"));
+            assert_eq!(error.code, "prompt_budget_exceeded");
             break;
         }
     }
@@ -5406,7 +5401,7 @@ async fn tool_definitions_and_tool_continuations_cannot_bypass_prompt_budget() {
                 ..
             } => saw_completed_tool = true,
             GenerationEvent::Failed { error, .. } => {
-                assert!(error.user_message.contains("超出上下文预算"));
+                assert_eq!(error.code, "prompt_budget_exceeded");
                 break;
             }
             GenerationEvent::Completed { .. } => panic!("over-budget tool continuation completed"),

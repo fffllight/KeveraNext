@@ -256,7 +256,7 @@ mod tests {
         assert!(
             result
                 .unwrap_err()
-                .user_message
+                .debug_context
                 .contains("Assistant image parts are not supported")
         );
     }

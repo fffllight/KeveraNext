@@ -286,10 +286,7 @@ impl LogStore {
     }
 
     pub(crate) fn append_core_error(&self, source: &str, error: &CoreError) {
-        let message = format!(
-            "{:?}: {}\n{}",
-            error.kind, error.user_message, error.debug_context
-        );
+        let message = format!("{:?}: {}\n{}", error.kind, error.code, error.debug_context);
         self.append_application_best_effort(
             if error.is_cancelled() {
                 "info"
@@ -844,7 +841,7 @@ impl RequestAttempt {
             },
             "error": error.map(|error| json!({
                 "kind": format!("{:?}", error.kind).to_lowercase(),
-                "message": error.user_message,
+                "code": error.code,
                 "debug_context": error.debug_context,
             })),
         });

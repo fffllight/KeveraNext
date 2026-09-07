@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -9,30 +11,30 @@ Future<ExportFormatView?> showExportFormatDialog(BuildContext context) {
   return showDialog<ExportFormatView>(
     context: context,
     builder: (context) => SimpleDialog(
-      title: const Text('Export conversation'),
+      title: Text(context.l10n.exportConversation),
       children: [
         SimpleDialogOption(
           onPressed: () => Navigator.of(context).pop(ExportFormatView.markdown),
-          child: const Padding(
+          child: Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Row(
               children: [
-                Icon(Icons.description_outlined),
-                SizedBox(width: 12),
-                Text('Markdown (.md)'),
+                const Icon(Icons.description_outlined),
+                const SizedBox(width: 12),
+                Text(context.l10n.exportMarkdown),
               ],
             ),
           ),
         ),
         SimpleDialogOption(
           onPressed: () => Navigator.of(context).pop(ExportFormatView.json),
-          child: const Padding(
+          child: Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Row(
               children: [
-                Icon(Icons.data_object_outlined),
-                SizedBox(width: 12),
-                Text('JSON (.json)'),
+                const Icon(Icons.data_object_outlined),
+                const SizedBox(width: 12),
+                Text(context.l10n.exportJson),
               ],
             ),
           ),
@@ -65,18 +67,18 @@ Future<void> handleConversationExport({
     );
 
     if (saved && context.mounted) {
-      onMessage('Conversation exported');
+      onMessage(context.l10n.conversationExported);
     }
   } on CoreError catch (e) {
     if (!context.mounted) return;
     if (e.kind == CoreErrorKind.conversationBusy) {
-      onMessage('A generation is running. Stop it before exporting.');
+      onMessage(context.l10n.generationMustStopBeforeExport);
     } else {
-      onMessage('Could not export conversation: ${e.userMessage}');
+      onMessage(coreErrorMessage(context.l10n, e));
     }
-  } on Object catch (e) {
+  } on Object {
     if (!context.mounted) return;
-    onMessage('Could not export conversation: $e');
+    onMessage(context.l10n.exportConversationFailed);
   } finally {
     if (prepared != null) {
       unawaited(core.cleanupPreparedFile(localPath: prepared.localPath));

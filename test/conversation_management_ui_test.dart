@@ -514,7 +514,7 @@ void main() {
     expect(find.text('Delete conversation?'), findsOneWidget);
     expect(
       find.textContaining(
-        'Are you sure you want to delete "Doomed Conversation"?',
+        'Are you sure you want to delete “Doomed Conversation”?',
       ),
       findsOneWidget,
     );
@@ -545,7 +545,7 @@ void main() {
         ],
         inspectMutationImpactError: const CoreError(
           kind: CoreErrorKind.storage,
-          userMessage: 'Failed to inspect tool activity in conversation',
+          code: 'storage_operation_failed',
           debugContext: 'storage failure',
         ),
       );
@@ -570,9 +570,7 @@ void main() {
       expect(find.text('Delete conversation?'), findsNothing);
       // Error snackbar must be shown
       expect(
-        find.textContaining(
-          'Could not verify tool activity: Failed to inspect tool activity in conversation',
-        ),
+        find.text('Could not verify external tool activity.'),
         findsOneWidget,
       );
       expect(core.lastDeletedId, isNull);

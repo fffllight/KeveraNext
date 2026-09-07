@@ -22,7 +22,7 @@ use crate::{
 };
 
 pub(crate) const BUSINESS_KEY_MOMENTS: &str = "moments";
-const DELETED_CHARACTER_NAME: &str = "(已删除)";
+const DELETED_CHARACTER_NAME: &str = "";
 
 static REVISION: AtomicU64 = AtomicU64::new(1);
 static WATCH_SENDER: LazyLock<broadcast::Sender<MomentWatchEvent>> = LazyLock::new(|| {

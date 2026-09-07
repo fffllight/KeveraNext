@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/moments/moment_feed_page.dart';
 import 'package:kevera_next/moments/moment_jobs_page.dart';
 import 'package:kevera_next/moments/moment_repository.dart';
@@ -187,6 +188,9 @@ void main() {
     ) async {
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: MomentFeedPage(
             core: fakeCore,
@@ -208,6 +212,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: MomentFeedPage(
             core: fakeCore,
@@ -249,6 +256,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: MomentFeedPage(
             core: fakeCore,
@@ -295,7 +305,14 @@ void main() {
           image.dispose();
           picture.dispose();
         });
-        await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+        await tester.pumpWidget(
+          const MaterialApp(
+            locale: Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: [Locale('en'), Locale('zh')],
+            home: SizedBox(),
+          ),
+        );
         await tester.runAsync(
           () => precacheImage(
             FileImage(file),
@@ -334,6 +351,9 @@ void main() {
             );
           await tester.pumpWidget(
             MaterialApp(
+              locale: const Locale('zh'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: const [Locale('en'), Locale('zh')],
               home: MomentFeedPage(
                 key: ValueKey(count),
                 core: fakeCore,
@@ -364,7 +384,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('1/$count'), findsOneWidget);
           expect(find.byType(InteractiveViewer), findsWidgets);
-          await tester.pageBack();
+          await tester.tap(find.byTooltip('返回'));
           await tester.pumpAndSettle();
         }
       },
@@ -379,6 +399,9 @@ void main() {
           ++calls == 1 ? oldLoad.future : Future.value(const []);
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: MomentJobsPage(repository: repository),
         ),
@@ -393,7 +416,9 @@ void main() {
           payloadJson: '{}',
           createdAtMs: 1000,
           steps: [],
-          progressLabel: 'stale job',
+          completedSteps: 0,
+          totalSteps: 1,
+          failedSteps: 0,
         ),
       ]);
       await tester.pumpAndSettle();
@@ -421,12 +446,17 @@ void main() {
               notBeforeMs: 1000,
             ),
           ],
-          progressLabel: '1/2 步骤完成',
+          completedSteps: 1,
+          totalSteps: 2,
+          failedSteps: 0,
         ),
       );
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: MomentJobsPage(repository: repository),
         ),
@@ -435,8 +465,8 @@ void main() {
 
       expect(find.text('朋友圈任务队列'), findsOneWidget);
       expect(find.text('动态发布'), findsOneWidget);
-      expect(find.text('1/2 步骤完成'), findsOneWidget);
-      expect(find.text('RUNNING'), findsOneWidget);
+      expect(find.text('1/2 步已完成'), findsOneWidget);
+      expect(find.text('运行中'), findsOneWidget);
     });
 
     testWidgets('MomentSettingsPage displays user configuration', (
@@ -444,6 +474,9 @@ void main() {
     ) async {
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: MomentSettingsPage(
             repository: repository,
@@ -455,7 +488,7 @@ void main() {
 
       expect(find.text('朋友圈设置'), findsOneWidget);
       expect(find.text('我的朋友圈昵称'), findsOneWidget);
-      expect(find.text('角色互评活跃度 (Banter Level):'), findsOneWidget);
+      expect(find.text('角色互评活跃度：'), findsOneWidget);
       expect(find.text('自动回复互动'), findsOneWidget);
     });
 
@@ -508,6 +541,9 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: const [Locale('en'), Locale('zh')],
             theme: KeveraTheme.light(),
             home: MomentSettingsPage(
               repository: repository,
@@ -518,7 +554,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Initially custom preset is off
-        expect(find.text('选择供应商模型:'), findsNothing);
+        expect(find.text('选择供应商模型：'), findsNothing);
 
         // Turn on custom preset switch
         final customPresetSwitch = find.descendant(
@@ -534,13 +570,13 @@ void main() {
         await tester.pumpAndSettle();
 
         // Now provider selector should be visible
-        expect(find.text('选择供应商模型:'), findsOneWidget);
+        expect(find.text('选择供应商模型：'), findsOneWidget);
         expect(
           find.text('DeepSeek Chat (OpenAI · deepseek-chat)'),
           findsOneWidget,
         );
         expect(find.text('deepseek-chat'), findsOneWidget);
-        expect(find.text('OpenAI Compatible'), findsOneWidget);
+        expect(find.text('OpenAI 兼容'), findsOneWidget);
 
         // Tap Save
         await tester.tap(find.text('保存'));
@@ -563,6 +599,9 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: const [Locale('en'), Locale('zh')],
             theme: KeveraTheme.light(),
             home: MomentSettingsPage(
               repository: repository,
@@ -613,6 +652,9 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: const [Locale('en'), Locale('zh')],
             theme: KeveraTheme.light(),
             home: MomentSettingsPage(
               repository: repository,
@@ -672,6 +714,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: MomentSettingsPage(
             repository: repository,
@@ -739,6 +784,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
           home: MomentSettingsPage(
             repository: repository,

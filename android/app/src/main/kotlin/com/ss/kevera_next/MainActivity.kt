@@ -15,12 +15,17 @@ class MainActivity : FlutterActivity() {
     private var localNetworkPermissionRequested = false
 
     private var generationPlatformChannel: GenerationPlatformChannel? = null
+    private var appLocalePlatformChannel: AppLocalePlatformChannel? = null
     private var documentPlatformChannel: DocumentPlatformChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         DiagnosticJournal.bind(flutterEngine.dartExecutor.binaryMessenger)
         generationPlatformChannel = GenerationPlatformChannel(
+            this,
+            flutterEngine.dartExecutor.binaryMessenger
+        )
+        appLocalePlatformChannel = AppLocalePlatformChannel(
             this,
             flutterEngine.dartExecutor.binaryMessenger
         )
@@ -34,6 +39,8 @@ class MainActivity : FlutterActivity() {
         GenerationForegroundService.teardown(this)
         generationPlatformChannel?.cleanUp()
         generationPlatformChannel = null
+        appLocalePlatformChannel?.cleanUp()
+        appLocalePlatformChannel = null
         documentPlatformChannel?.cleanUp()
         documentPlatformChannel = null
         DiagnosticJournal.unbind()

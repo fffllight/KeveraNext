@@ -154,7 +154,7 @@ void main() {
         expect(find.text('Scene State'), findsOneWidget);
         expect(find.text('Prompt Preview'), findsOneWidget);
         expect(find.text('Conversation Settings'), findsOneWidget);
-        expect(find.text('Export Conversation'), findsOneWidget);
+        expect(find.text('Export conversation'), findsOneWidget);
         expect(find.text('Provider settings'), findsNothing);
         expect(find.text('MCP tools'), findsNothing);
 

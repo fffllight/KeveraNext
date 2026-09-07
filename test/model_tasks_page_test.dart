@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/settings/model_tasks_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -60,6 +61,9 @@ void main() {
     final core = _Core();
     await tester.pumpWidget(
       MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: const [Locale('en'), Locale('zh')],
         theme: KeveraTheme.light(),
         home: ModelTasksPage(
           core: core,

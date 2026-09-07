@@ -140,11 +140,11 @@ pub(super) fn redact_error(headers: &HeaderMap, mut error: CoreError) -> CoreErr
         if value.is_empty() {
             continue;
         }
-        for target in [&mut error.user_message, &mut error.debug_context] {
-            *target = target.replace(value.as_ref(), "[redacted]");
-            if let Ok(encoded) = serde_json::to_string(value.as_ref()) {
-                *target = target.replace(&encoded[1..encoded.len() - 1], "[redacted]");
-            }
+        error.debug_context = error.debug_context.replace(value.as_ref(), "[redacted]");
+        if let Ok(encoded) = serde_json::to_string(value.as_ref()) {
+            error.debug_context = error
+                .debug_context
+                .replace(&encoded[1..encoded.len() - 1], "[redacted]");
         }
     }
     error
