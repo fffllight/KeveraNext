@@ -92,6 +92,7 @@ pub(super) async fn run_session(
     let mut tool_iterations = 0_usize;
 
     'provider_turn: loop {
+        let previous_usage = usage.clone();
         if cancellation.is_cancelled() {
             return finish_cancelled(
                 &storage,
@@ -180,6 +181,7 @@ pub(super) async fn run_session(
                     });
                 }
                 ProviderEvent::UsageUpdated(update) => {
+                    usage = previous_usage.clone();
                     accumulate_usage(&mut usage, update);
                     sink.add(GenerationEvent::UsageUpdated {
                         generation_id: generation_id.clone(),

@@ -400,8 +400,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> setModelFavorite({required String id, required bool favorite});
 
-  Future<void> setMomentsModelHeaders({
+  Future<void> setMomentsModelCredentials({
     required String id,
+    required String kind,
+    required String baseUrl,
+    required String apiKey,
     required List<RequestHeader> headers,
   });
 

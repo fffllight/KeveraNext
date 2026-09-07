@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 529913133;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2080039544;
 
 // Section: executor
 
@@ -5770,7 +5770,7 @@ fn wire__crate__api__core__KeveraCore_set_model_favorite_impl(
         },
     )
 }
-fn wire__crate__api__core__KeveraCore_set_moments_model_headers_impl(
+fn wire__crate__api__core__KeveraCore_set_moments_model_credentials_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -5778,7 +5778,7 @@ fn wire__crate__api__core__KeveraCore_set_moments_model_headers_impl(
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "KeveraCore_set_moments_model_headers",
+            debug_name: "KeveraCore_set_moments_model_credentials",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
@@ -5796,6 +5796,9 @@ fn wire__crate__api__core__KeveraCore_set_moments_model_headers_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
             >>::sse_decode(&mut deserializer);
             let api_id = <String>::sse_decode(&mut deserializer);
+            let api_kind = <String>::sse_decode(&mut deserializer);
+            let api_base_url = <String>::sse_decode(&mut deserializer);
+            let api_api_key = <String>::sse_decode(&mut deserializer);
             let api_headers =
                 <Vec<crate::api::providers::RequestHeader>>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -5815,9 +5818,12 @@ fn wire__crate__api__core__KeveraCore_set_moments_model_headers_impl(
                         }
                     }
                     let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::api::core::KeveraCore::set_moments_model_headers(
+                    let output_ok = crate::api::core::KeveraCore::set_moments_model_credentials(
                         &*api_that_guard,
                         api_id,
+                        api_kind,
+                        api_base_url,
+                        api_api_key,
                         api_headers,
                     )?;
                     std::result::Result::Ok(output_ok)
@@ -11016,7 +11022,7 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        107 => wire__crate__api__core__KeveraCore_set_moments_model_headers_impl(
+        107 => wire__crate__api__core__KeveraCore_set_moments_model_credentials_impl(
             port,
             ptr,
             rust_vec_len,

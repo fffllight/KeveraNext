@@ -115,33 +115,39 @@ pub(crate) fn resolve_provider(
     preset: Option<&ProviderPreset>,
 ) -> Result<(Arc<dyn Provider>, String), CoreError> {
     if let Some(preset) = preset {
+        if let Some(profile_id) = &preset.profile_id {
+            // Keep the checked credential target stable until the provider is built.
+            let _activity = core.reserve_moment_step()?.ok_or_else(|| {
+                CoreError::runtime_busy("Provider configuration is being updated.")
+            })?;
+            let profile = core
+                .storage
+                .get_provider_profile(profile_id)?
+                .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
+            let credentials = core
+                .moments_model_credentials
+                .lock()
+                .map_err(|_| CoreError::internal("Moments credential lock poisoned."))?
+                .as_ref()
+                .filter(|record| {
+                    record.model_id == profile.id
+                        && record.kind == profile.kind
+                        && record.base_url == profile.base_url
+                })
+                .cloned()
+                .ok_or_else(|| {
+                    CoreError::invalid_input("Moments credentials need to be refreshed.")
+                })?;
+            let (provider, summary) =
+                core.build_saved_model(&profile.id, &credentials.api_key, &credentials.headers)?;
+            return Ok((provider, summary.model));
+        }
+
         let api_key = if !preset.api_key.is_empty() {
             preset.api_key.clone()
         } else {
             core.moments_preset_api_key().unwrap_or_default()
         };
-
-        if let Some(profile_id) = &preset.profile_id {
-            let profile = core
-                .storage
-                .get_provider_profile(profile_id)?
-                .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
-            let (provider, summary) = core.build_saved_model(&profile.id, &api_key, &{
-                let lock = core
-                    .moments_headers
-                    .lock()
-                    .map_err(|_| CoreError::internal("Moments header lock poisoned."))?;
-                lock.as_ref()
-                    .filter(|record| {
-                        record.model_id == profile.id
-                            && record.kind == profile.kind
-                            && record.base_url == profile.base_url
-                    })
-                    .map(|record| record.headers.clone())
-                    .unwrap_or_default()
-            })?;
-            return Ok((provider, summary.model));
-        }
 
         let model = preset.model.trim().to_owned();
         match preset.kind.as_str() {

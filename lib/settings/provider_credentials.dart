@@ -95,7 +95,6 @@ class ProviderProfileCredentialStore {
   Future<void> refreshMomentsCredentials(KeveraCore core) async {
     final preset = (await core.getMomentSettings()).modelPreset;
     if (preset?.profileId == null) return;
-    await core.setMomentsPresetApiKey(apiKey: null);
     final profiles = await core.listProviderProfiles();
     final profile = profiles
         .where((p) => p.id == preset!.profileId)
@@ -105,8 +104,18 @@ class ProviderProfileCredentialStore {
     final target = profileCredentialTarget(profile.kind, profile.baseUrl);
     final key = await readApiKey(providerId, target: target);
     final headers = await modelHeaders(providerId, profile.id, target);
-    await core.setMomentsModelHeaders(id: profile.id, headers: headers);
-    await core.setMomentsPresetApiKey(apiKey: key);
+    await core.setMomentsModelCredentials(
+      id: profile.id,
+      kind: switch (profile.kind) {
+        ProviderKindView.openAiCompatible => 'openai_compatible',
+        ProviderKindView.claude => 'claude',
+        ProviderKindView.gemini => 'gemini',
+        ProviderKindView.unconfigured => 'unconfigured',
+      },
+      baseUrl: profile.baseUrl,
+      apiKey: key ?? '',
+      headers: headers,
+    );
   }
 
   static const _profileApiKeyPrefix = 'profile.';

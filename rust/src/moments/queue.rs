@@ -1482,11 +1482,12 @@ async fn execute_step(
 
             let (post_view, target_reaction) = {
                 let conn = core.storage.lock()?;
-                let feed = super::storage::get_feed(&conn, &settings.user_display_name)?;
-                let pv = feed
-                    .into_iter()
-                    .find(|p| p.id == payload.moment_id)
-                    .ok_or_else(|| CoreError::not_found("Moment not found"))?;
+                let pv = super::storage::get_post_view(
+                    &conn,
+                    &payload.moment_id,
+                    &settings.user_display_name,
+                )?
+                .ok_or_else(|| CoreError::not_found("Moment not found"))?;
                 let target = pv
                     .comments
                     .iter()
@@ -1689,11 +1690,12 @@ async fn execute_step(
 
             let (post_view, post_is_users) = {
                 let conn = core.storage.lock()?;
-                let feed = super::storage::get_feed(&conn, &settings.user_display_name)?;
-                let pv = feed
-                    .into_iter()
-                    .find(|p| p.id == payload.moment_id)
-                    .ok_or_else(|| CoreError::not_found("Moment not found"))?;
+                let pv = super::storage::get_post_view(
+                    &conn,
+                    &payload.moment_id,
+                    &settings.user_display_name,
+                )?
+                .ok_or_else(|| CoreError::not_found("Moment not found"))?;
                 let is_users = matches!(pv.author, MomentAuthorView::User { .. });
                 (pv, is_users)
             };
@@ -2064,5 +2066,99 @@ mod runner_shutdown_tests {
             )
             .unwrap();
         assert_eq!((conversations, messages, state.as_str()), (0, 0, "running"));
+    }
+    #[tokio::test]
+    async fn reply_and_outreach_jobs_resolve_posts_older_than_feed_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Arc::new(CoreInner::new(Storage::open(dir.path()).unwrap()).unwrap());
+        let character = core.storage.create_character("audit", "character").unwrap();
+        let job;
+        {
+            let conn = core.storage.lock().unwrap();
+            for n in 0..201 {
+                super::super::storage::insert_post(
+                    &conn,
+                    &MomentPost {
+                        id: format!("post-{n}"),
+                        author_character_id: Some(character.id.clone()),
+                        created_at_ms: n,
+                        body: "post".into(),
+                        image_prompt: None,
+                        model: None,
+                        prompt_version: "v1".into(),
+                    },
+                )
+                .unwrap();
+            }
+            super::super::storage::insert_reaction(
+                &conn,
+                &MomentReaction {
+                    id: "target".into(),
+                    moment_id: "post-0".into(),
+                    author_character_id: None,
+                    kind: "comment".into(),
+                    body: "hello".into(),
+                    reply_to_id: None,
+                    created_at_ms: 202,
+                },
+            )
+            .unwrap();
+            let mut settings = load_settings(&conn).unwrap();
+            settings.auto_reply = true;
+            job = enqueue_replies_job(&conn, "post-0", "target", None, &settings, "mock")
+                .unwrap()
+                .unwrap();
+            assert!(
+                super::super::storage::get_post_view(&conn, "post-0", "user")
+                    .unwrap()
+                    .is_some()
+            );
+        }
+        assert!(try_claim_step(&core.storage, &job, &character.id).unwrap());
+        let payload = serde_json::to_string(&RepliesJobPayload {
+            moment_id: "post-0".into(),
+            target_reaction_id: "target".into(),
+            audience: vec![character.id.clone()],
+        })
+        .unwrap();
+        let result = execute_step(
+            &core,
+            &job,
+            &character.id,
+            "reply",
+            "replies",
+            &payload,
+            CancellationToken::new(),
+        )
+        .await;
+        assert!(result.is_ok(), "valid old post reply failed: {result:?}");
+        let job = {
+            let conn = core.storage.lock().unwrap();
+            enqueue_outreach_job(
+                &conn,
+                "post-0",
+                &character.id,
+                &load_settings(&conn).unwrap(),
+                "mock",
+            )
+            .unwrap()
+        };
+        assert!(try_claim_step(&core.storage, &job, &character.id).unwrap());
+        let payload = serde_json::to_string(&OutreachJobPayload {
+            moment_id: "post-0".into(),
+            character_id: character.id.clone(),
+        })
+        .unwrap();
+        let result = execute_step(
+            &core,
+            &job,
+            &character.id,
+            "outreach",
+            "outreach",
+            &payload,
+            CancellationToken::new(),
+        )
+        .await;
+        assert!(result.is_ok(), "valid old post outreach failed: {result:?}");
     }
 }

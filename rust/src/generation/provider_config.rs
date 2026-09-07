@@ -26,6 +26,18 @@ pub enum ProviderKind {
     GeminiGenerateContent,
 }
 
+impl ProviderKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Unconfigured => "unconfigured",
+            Self::OpenAiCompatible => "openai_compatible",
+            Self::Gemini => "gemini_interactions",
+            Self::Claude => "claude_messages",
+            Self::GeminiGenerateContent => "gemini_generate_content",
+        }
+    }
+}
+
 pub(crate) struct ActiveProvider {
     pub(crate) instance: Arc<dyn Provider>,
     pub(crate) summary: ProviderSummary,

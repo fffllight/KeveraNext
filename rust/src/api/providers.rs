@@ -255,24 +255,33 @@ impl Drop for TestGuard {
 }
 
 impl KeveraCore {
-    pub fn set_moments_model_headers(
+    pub fn set_moments_model_credentials(
         &self,
         id: String,
+        kind: String,
+        base_url: String,
+        api_key: String,
         headers: Vec<RequestHeader>,
     ) -> Result<(), CoreError> {
         let conn = self.inner.storage.lock()?;
         let m = model(&conn, &id)?;
         let p = supplier(&conn, &m.provider_id)?;
+        if kind != p.config.kind || base_url != p.config.base_url {
+            return Err(CoreError::invalid_input(
+                "Moments credential target changed.",
+            ));
+        }
         options(&p.config, &m.config, &headers)?;
         *self
             .inner
-            .moments_headers
+            .moments_model_credentials
             .lock()
-            .map_err(|_| CoreError::internal("Moments header lock poisoned."))? =
-            Some(crate::generation::MomentsHeaders {
+            .map_err(|_| CoreError::internal("Moments credential lock poisoned."))? =
+            Some(crate::generation::MomentsModelCredentials {
                 model_id: id,
                 kind: p.config.kind,
                 base_url: p.config.base_url,
+                api_key,
                 headers,
             });
         Ok(())
@@ -825,5 +834,60 @@ mod tests {
         );
         assert!(!result.unwrap().ok);
         assert!(core.inner.provider_tests.lock().unwrap().is_empty());
+    }
+    #[test]
+    fn moments_credentials_are_bound_to_their_target_and_refreshed_together() {
+        use crate::moments::{engine::resolve_provider, storage::load_settings};
+        let dir = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
+        let supplier = core.save_supplier(None, provider(), None, vec![]).unwrap();
+        let model = core
+            .save_model(supplier.id.clone(), None, config(), None, vec![])
+            .unwrap();
+        core.update_moment_settings(
+            serde_json::json!({"model_preset": {
+                "profile_id": model.id, "kind": supplier.config.kind,
+                "base_url": supplier.config.base_url, "model": model.config.model,
+                "api_key": "old-placeholder-key", "allow_insecure_http": false,
+            }})
+            .to_string(),
+        )
+        .unwrap();
+        let preset = load_settings(&core.inner.storage.lock().unwrap())
+            .unwrap()
+            .model_preset;
+        assert!(resolve_provider(&core.inner, preset.as_ref()).is_ok());
+        let mut changed = provider();
+        changed.base_url = "https://new.example.com/v1".into();
+        core.save_supplier(Some(supplier.id), changed.clone(), None, vec![])
+            .unwrap();
+        assert!(resolve_provider(&core.inner, preset.as_ref()).is_err());
+        // Even a delayed secure-store read cannot bind the old secret to the new endpoint.
+        assert!(
+            core.set_moments_model_credentials(
+                model.id.clone(),
+                supplier.config.kind,
+                supplier.config.base_url,
+                "old-placeholder-key".into(),
+                vec![],
+            )
+            .is_err()
+        );
+        core.set_moments_model_credentials(
+            model.id.clone(),
+            changed.kind,
+            changed.base_url,
+            "new-placeholder-key".into(),
+            vec![RequestHeader {
+                name: "X-Custom-Auth".into(),
+                value: "new-placeholder-header".into(),
+            }],
+        )
+        .unwrap();
+        assert!(resolve_provider(&core.inner, preset.as_ref()).is_ok());
+        let lock = core.inner.moments_model_credentials.lock().unwrap();
+        let credentials = lock.as_ref().unwrap();
+        assert_eq!(credentials.api_key, "new-placeholder-key");
+        assert_eq!(credentials.headers[0].value, "new-placeholder-header");
     }
 }

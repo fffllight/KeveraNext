@@ -5196,12 +5196,14 @@ async fn native_protocols_complete_image_tool_roundtrips_and_persist_signed_cont
                 json!({"type":"content_block_stop","index":0}),
                 json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call-native","name":"echo","input":{"text":"echoed"}}}),
                 json!({"type":"content_block_stop","index":1}),
+                json!({"type":"message_delta","delta":{},"usage":{"output_tokens":5}}),
                 json!({"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":10}}),
                 json!({"type":"message_stop"}),
             ]
         } else {
             vec![
-                json!({"candidates":[{"content":{"parts":[{"text":"Checking image","thought":true,"thoughtSignature":"signed-thought"},{"functionCall":{"id":"call-native","name":"echo","args":{"text":"echoed"}},"thoughtSignature":"signed-call"}]},"finishReason":"STOP"}]}),
+                json!({"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":15}}),
+                json!({"candidates":[{"content":{"parts":[{"text":"Checking image","thought":true,"thoughtSignature":"signed-thought"},{"functionCall":{"id":"call-native","name":"echo","args":{"text":"echoed"}},"thoughtSignature":"signed-call"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":10,"totalTokenCount":20}}),
             ]
         };
         let final_events = if claude {
@@ -5209,12 +5211,14 @@ async fn native_protocols_complete_image_tool_roundtrips_and_persist_signed_cont
                 json!({"type":"message_start","message":{"usage":{"input_tokens":20}}}),
                 json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":"done"}}),
                 json!({"type":"content_block_stop","index":0}),
+                json!({"type":"message_delta","delta":{},"usage":{"output_tokens":0}}),
                 json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}),
                 json!({"type":"message_stop"}),
             ]
         } else {
             vec![
-                json!({"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}),
+                json!({"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":0,"totalTokenCount":20}}),
+                json!({"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":1,"totalTokenCount":21}}),
             ]
         };
         let responses = [events, final_events]
@@ -5294,13 +5298,26 @@ async fn native_protocols_complete_image_tool_roundtrips_and_persist_signed_cont
                 Arc::new(ChannelSink(sender)),
             )
             .unwrap();
+        let mut usage = None;
         loop {
             match next_event(&mut receiver).await {
+                GenerationEvent::UsageUpdated {
+                    input_tokens,
+                    output_tokens,
+                    total_tokens,
+                    ..
+                } => {
+                    usage = Some((input_tokens, output_tokens, total_tokens));
+                }
                 GenerationEvent::Completed { .. } => break,
                 GenerationEvent::Failed { error, .. } => panic!("{protocol} failed: {error:?}"),
                 _ => (),
             }
         }
+        assert_eq!(
+            usage,
+            Some((Some(30), Some(11), if claude { None } else { Some(41) }))
+        );
         let first = server.requests.recv().await.unwrap();
         assert!(first.contains("x-test: model"));
         let first = request_json(&first);
@@ -5521,4 +5538,17 @@ async fn detached_generation_only_stops_on_explicit_cancel() {
     );
     assert!(core.reserve_conversation(&conversation).is_ok());
     assert!(core.observations.take_completed().is_empty());
+}
+
+#[test]
+fn last_core_reference_can_be_released_on_its_owned_runtime() {
+    assert!(tokio::runtime::Handle::try_current().is_err());
+    let (_directory, core, _) = test_core();
+    let handle = core.async_handle().clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    handle.spawn(async move {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(core)));
+        sender.send(result.is_ok()).unwrap();
+    });
+    assert!(receiver.recv_timeout(Duration::from_secs(3)).unwrap());
 }

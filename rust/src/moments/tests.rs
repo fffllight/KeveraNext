@@ -490,11 +490,19 @@ async fn bound_provider_profile_uses_responses_api_and_reasoning_effort() {
         })
         .unwrap();
     let core = Arc::new(CoreInner::new(storage).unwrap());
+    *core.moments_model_credentials.lock().unwrap() =
+        Some(crate::generation::MomentsModelCredentials {
+            model_id: "moments-profile".into(),
+            kind: "openai_compatible".into(),
+            base_url: format!("http://{address}/v1"),
+            api_key: "test-key".into(),
+            headers: vec![],
+        });
     let preset = ProviderPreset {
         profile_id: Some("moments-profile".to_owned()),
         kind: "gemini".to_owned(),
         base_url: Some("https://stale.invalid".to_owned()),
-        api_key: "test-key".to_owned(),
+        api_key: "stale-key".to_owned(),
         model: "stale-model".to_owned(),
         allow_insecure_http: false,
     };
@@ -508,6 +516,8 @@ async fn bound_provider_profile_uses_responses_api_and_reasoning_effort() {
 
     let request = server.await.unwrap();
     assert!(request.starts_with("POST /v1/responses HTTP/1.1\r\n"));
+    assert!(request.contains("authorization: Bearer test-key"));
+    assert!(!request.contains("stale-key"));
     let (_, request_body) = request.split_once("\r\n\r\n").unwrap();
     let request_json: serde_json::Value = serde_json::from_str(request_body).unwrap();
     assert_eq!(request_json["model"], "gpt-5.1");

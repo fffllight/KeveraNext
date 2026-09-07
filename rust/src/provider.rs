@@ -107,6 +107,7 @@ pub(crate) enum ProviderFinishReason {
 pub(crate) enum ProviderEvent {
     TextDelta(String),
     ReasoningDelta(String),
+    /// Cumulative usage for this provider request, not a delta or a session total.
     UsageUpdated(TokenUsage),
     ToolCallsRequested {
         calls: Vec<ToolCall>,

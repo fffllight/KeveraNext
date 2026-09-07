@@ -49,37 +49,16 @@ Future<void> main() async {
         }
       }
       try {
-        var preset = (await core.getMomentSettings()).modelPreset;
-        if (preset?.profileId != null) {
-          final profile = profiles
-              .where((p) => p.id == preset!.profileId)
-              .firstOrNull;
-          preset = profile == null
-              ? null
-              : ProviderPresetView(
-                  profileId: profile.id,
-                  kind: profile.kind == ProviderKindView.openAiCompatible
-                      ? 'openai_compatible'
-                      : profile.kind == ProviderKindView.claude
-                      ? 'claude'
-                      : 'gemini',
-                  baseUrl: profile.baseUrl.trim().isEmpty
-                      ? null
-                      : profile.baseUrl.trim(),
-                  model: profile.model,
-                  apiKey: '',
-                  allowInsecureHttp: profile.allowInsecureHttp,
-                );
-        }
-        final momentsApiKey = preset == null
-            ? null
-            : await credentialStore.getMomentsApiKey(
-                target: ProviderProfileCredentialStore.momentsCredentialTarget(
-                  preset,
-                ),
-              );
-        if (momentsApiKey != null && momentsApiKey.isNotEmpty) {
-          await core.setMomentsPresetApiKey(apiKey: momentsApiKey);
+        final preset = (await core.getMomentSettings()).modelPreset;
+        if (preset != null && preset.profileId == null) {
+          final momentsApiKey = await credentialStore.getMomentsApiKey(
+            target: ProviderProfileCredentialStore.momentsCredentialTarget(
+              preset,
+            ),
+          );
+          if (momentsApiKey != null && momentsApiKey.isNotEmpty) {
+            await core.setMomentsPresetApiKey(apiKey: momentsApiKey);
+          }
         }
         await credentialStore.refreshMomentsCredentials(core);
       } on Object catch (error, stack) {

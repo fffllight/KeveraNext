@@ -161,8 +161,9 @@ fn build_body(
     model: &ModelInput,
     claude: bool,
     request: &CanonicalGenerationRequest,
-) -> Result<Value, CoreError> {
+) -> Result<(Value, Vec<Value>), CoreError> {
     let mut messages = Vec::new();
+    let mut response_prefix = Vec::new();
     let mut system = Vec::new();
     let mut inline_bytes = 0usize;
     for message in &request.messages {
@@ -187,9 +188,15 @@ fn build_body(
                 && c.provider == model.protocol
                 && c.model == model.model
         });
+        let is_response =
+            message.source_message_id.as_deref() == Some(&request.response_message_id);
+        let mut turns = Vec::new();
         let mut parts = Vec::new();
         if let Some(replay) = replay {
             let turns = replay_turns(message, replay, claude)?;
+            if is_response {
+                response_prefix = turns.clone();
+            }
             messages.extend(turns);
             continue;
         }
@@ -238,17 +245,30 @@ fn build_body(
                     name,
                     result,
                 } => {
-                    push_message(&mut messages, claude, role, std::mem::take(&mut parts));
+                    push_message(&mut turns, claude, role, std::mem::take(&mut parts));
                     let result = if claude {
                         json!({"type":"tool_result","tool_use_id":call_id,"content":result_value(result).to_string(),"is_error":matches!(result,ToolResult::Failure{..})})
                     } else {
                         json!({"functionResponse":{"id":call_id,"name":name,"response":{"result":result_value(result)}}})
                     };
-                    push_message(&mut messages, claude, "user", vec![result]);
+                    push_message(&mut turns, claude, "user", vec![result]);
                 }
             }
         }
-        push_message(&mut messages, claude, role, parts);
+        push_message(&mut turns, claude, role, parts);
+        if is_response {
+            response_prefix = turns.clone();
+        }
+        let key = if claude { "content" } else { "parts" };
+        if let (Some(last), Some(first)) = (messages.last_mut(), turns.first_mut())
+            && last["role"] == first["role"]
+            && let Some(existing) = last[key].as_array_mut()
+            && let Some(parts) = first[key].as_array_mut()
+        {
+            existing.append(parts);
+            turns.remove(0);
+        }
+        messages.extend(turns);
     }
     let mut body = if claude {
         json!({"model":model.model,"messages":messages,"stream":true,"max_tokens":4096})
@@ -332,7 +352,7 @@ fn build_body(
             }
         }
     }
-    Ok(body)
+    Ok((body, response_prefix))
 }
 
 impl Provider for NativeProvider {
@@ -341,35 +361,15 @@ impl Provider for NativeProvider {
             .options
             .validate_request(&request)
             .and_then(|()| build_body(&self.model, self.claude, &request))
-            .and_then(|b| self.options.apply(b));
+            .and_then(|(body, prefix)| self.options.apply(body).map(|body| (body, prefix)));
         let client = self.client.clone();
         let endpoint = self.endpoint.clone();
         let key = self.key.clone();
         let headers = self.options.headers.clone();
         let claude = self.claude;
         let cancellation = request.cancellation.clone();
-        // Only this assistant's prior rounds belong in its durable continuation.
-        let prefix = request
-            .messages
-            .iter()
-            .find(|m| m.source_message_id.as_deref() == Some(&request.response_message_id))
-            .map(|message| {
-                request
-                    .continuations
-                    .iter()
-                    .rev()
-                    .find(|c| {
-                        c.owner_message_id == request.response_message_id
-                            && c.provider == self.model.protocol
-                            && c.model == self.model.model
-                    })
-                    .map(|c| replay_turns(message, c, claude))
-                    .unwrap_or_else(|| Ok(vec![]))
-            })
-            .unwrap_or_else(|| Ok(vec![]));
         Box::pin(async move {
-            let body = prepared?;
-            let prefix = prefix?;
+            let (body, prefix) = prepared?;
             let mut builder = client
                 .post(endpoint)
                 .headers(headers.clone())
@@ -826,5 +826,101 @@ mod tests {
             .unwrap();
         assert!(!broken.terminal);
         assert!(broken.push(r#"{"error":{"message":"failed"}}"#).is_err());
+    }
+    #[test]
+    fn continue_without_matching_model_state_preserves_original_on_replay() {
+        for claude in [true, false] {
+            let model = ModelInput {
+                display_name: "Native".into(),
+                model: "new-model".into(),
+                protocol: if claude {
+                    "claude_messages"
+                } else {
+                    "gemini_generate_content"
+                }
+                .into(),
+                context_window_tokens: None,
+                response_reserve_tokens: None,
+                reasoning_effort: None,
+                custom_body: "{}".into(),
+                vision: None,
+                tools: None,
+                reasoning: None,
+                favorite: false,
+            };
+            let mut request = CanonicalGenerationRequest {
+                messages: vec![
+                    CanonicalMessage {
+                        source_message_id: Some("earlier".into()),
+                        role: CanonicalMessageRole::Assistant,
+                        parts: vec![CanonicalMessagePart::Text("Earlier reply".into())],
+                    },
+                    CanonicalMessage {
+                        source_message_id: Some("response".into()),
+                        role: CanonicalMessageRole::Assistant,
+                        parts: vec![CanonicalMessagePart::Text("Original".into())],
+                    },
+                ],
+                continuations: vec![ProviderContinuation {
+                    owner_message_id: "response".into(),
+                    provider: model.protocol.clone(),
+                    model: "old-model".into(),
+                    schema_version: 1,
+                    payload: "[]".into(),
+                }],
+                tool_definitions: vec![],
+                response_message_id: "response".into(),
+                asset_resolver: None,
+                cancellation: None,
+            };
+            let (_, prefix) = build_body(&model, claude, &request).unwrap();
+            let mut decoder = NativeDecoder::new(claude, prefix);
+            let events = if claude {
+                vec![
+                    json!({"type":"message_start","message":{}}),
+                    json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":" continued"}}),
+                    json!({"type":"content_block_stop","index":0}),
+                    json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}),
+                    json!({"type":"message_stop"}),
+                ]
+            } else {
+                vec![
+                    json!({"candidates":[{"content":{"parts":[{"text":" continued"}]},"finishReason":"STOP"}]}),
+                ]
+            };
+            for event in events {
+                decoder.push(&event.to_string()).unwrap();
+            }
+            let Some(ProviderEvent::Completed {
+                continuation: Some(continuation),
+                ..
+            }) = decoder.events.pop_back()
+            else {
+                panic!("expected completion");
+            };
+            assert!(!continuation.payload.contains("Earlier reply"));
+            request.continuations.push(ProviderContinuation {
+                owner_message_id: "response".into(),
+                provider: model.protocol.clone(),
+                model: model.model.clone(),
+                schema_version: continuation.schema_version,
+                payload: continuation.payload,
+            });
+            request.messages[1].parts =
+                vec![CanonicalMessagePart::Text("Original continued".into())];
+            request.response_message_id = "next-response".into();
+            let (body, prefix) = build_body(&model, claude, &request).unwrap();
+            assert!(prefix.is_empty());
+            let key = if claude { "content" } else { "parts" };
+            let turns = body[if claude { "messages" } else { "contents" }]
+                .as_array()
+                .unwrap();
+            let text: String = turns
+                .iter()
+                .flat_map(|t| t[key].as_array().unwrap())
+                .filter_map(|p| p["text"].as_str())
+                .collect();
+            assert_eq!(text, "Earlier replyOriginal continued");
+        }
     }
 }

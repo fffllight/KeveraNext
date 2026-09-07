@@ -10,32 +10,7 @@ impl Storage {
             "SELECT id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms, origin
              FROM assets WHERE id = ?1",
         )?;
-        let mut rows = statement.query_map([id], |row| {
-            let byte_size: i64 = row.get(2)?;
-            let width: i64 = row.get(3)?;
-            let height: i64 = row.get(4)?;
-            let origin_str: String = row.get(9)?;
-            let origin = match origin_str.as_str() {
-                "generated" => crate::asset::AssetOrigin::Generated,
-                _ => crate::asset::AssetOrigin::Upload,
-            };
-            Ok(Asset {
-                id: row.get(0)?,
-                mime_type: row.get(1)?,
-                byte_size: byte_size as u64,
-                width: width as u32,
-                height: height as u32,
-                sha256: row.get(5)?,
-                relative_path: row.get(6)?,
-                original_file_name: row.get(7)?,
-                created_at_ms: row.get(8)?,
-                origin,
-            })
-        })?;
-        match rows.next() {
-            Some(row) => Ok(Some(row?)),
-            None => Ok(None),
-        }
+        Ok(statement.query_row([id], read_asset_row).optional()?)
     }
 
     pub(crate) fn delete_unpersisted_tool_attachments(
@@ -77,28 +52,7 @@ fn list_all_canonical_assets_in(connection: &Connection) -> Result<Vec<Asset>, C
             "SELECT id, mime_type, byte_size, width, height, sha256, relative_path, original_file_name, created_at_ms, origin
              FROM assets ORDER BY created_at_ms ASC",
         )?;
-    let rows = statement.query_map([], |row| {
-        let byte_size: i64 = row.get(2)?;
-        let width: i64 = row.get(3)?;
-        let height: i64 = row.get(4)?;
-        let origin_str: String = row.get(9)?;
-        let origin = match origin_str.as_str() {
-            "generated" => crate::asset::AssetOrigin::Generated,
-            _ => crate::asset::AssetOrigin::Upload,
-        };
-        Ok(Asset {
-            id: row.get(0)?,
-            mime_type: row.get(1)?,
-            byte_size: byte_size as u64,
-            width: width as u32,
-            height: height as u32,
-            sha256: row.get(5)?,
-            relative_path: row.get(6)?,
-            original_file_name: row.get(7)?,
-            created_at_ms: row.get(8)?,
-            origin,
-        })
-    })?;
+    let rows = statement.query_map([], read_asset_row)?;
     let mut assets = Vec::new();
     for asset in rows {
         assets.push(asset?);
@@ -152,4 +106,27 @@ pub(super) fn prune_unreferenced_assets(
         }
     }
     Ok(unreferenced_paths)
+}
+
+fn read_asset_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Asset> {
+    let byte_size: i64 = row.get(2)?;
+    let width: i64 = row.get(3)?;
+    let height: i64 = row.get(4)?;
+    let origin_str: String = row.get(9)?;
+    let origin = match origin_str.as_str() {
+        "generated" => crate::asset::AssetOrigin::Generated,
+        _ => crate::asset::AssetOrigin::Upload,
+    };
+    Ok(Asset {
+        id: row.get(0)?,
+        mime_type: row.get(1)?,
+        byte_size: byte_size as u64,
+        width: width as u32,
+        height: height as u32,
+        sha256: row.get(5)?,
+        relative_path: row.get(6)?,
+        original_file_name: row.get(7)?,
+        created_at_ms: row.get(8)?,
+        origin,
+    })
 }

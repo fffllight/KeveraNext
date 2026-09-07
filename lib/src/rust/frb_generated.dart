@@ -74,7 +74,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 529913133;
+  int get rustContentHash => -2080039544;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -665,9 +665,12 @@ abstract class RustLibApi extends BaseApi {
     required bool favorite,
   });
 
-  Future<void> crateApiCoreKeveraCoreSetMomentsModelHeaders({
+  Future<void> crateApiCoreKeveraCoreSetMomentsModelCredentials({
     required KeveraCore that,
     required String id,
+    required String kind,
+    required String baseUrl,
+    required String apiKey,
     required List<RequestHeader> headers,
   });
 
@@ -5100,9 +5103,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiCoreKeveraCoreSetMomentsModelHeaders({
+  Future<void> crateApiCoreKeveraCoreSetMomentsModelCredentials({
     required KeveraCore that,
     required String id,
+    required String kind,
+    required String baseUrl,
+    required String apiKey,
     required List<RequestHeader> headers,
   }) {
     return handler.executeNormal(
@@ -5114,6 +5120,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_String(id, serializer);
+          sse_encode_String(kind, serializer);
+          sse_encode_String(baseUrl, serializer);
+          sse_encode_String(apiKey, serializer);
           sse_encode_list_request_header(headers, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -5126,17 +5135,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_core_error,
         ),
-        constMeta: kCrateApiCoreKeveraCoreSetMomentsModelHeadersConstMeta,
-        argValues: [that, id, headers],
+        constMeta: kCrateApiCoreKeveraCoreSetMomentsModelCredentialsConstMeta,
+        argValues: [that, id, kind, baseUrl, apiKey, headers],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiCoreKeveraCoreSetMomentsModelHeadersConstMeta =>
+  TaskConstMeta
+  get kCrateApiCoreKeveraCoreSetMomentsModelCredentialsConstMeta =>
       const TaskConstMeta(
-        debugName: "KeveraCore_set_moments_model_headers",
-        argNames: ["that", "id", "headers"],
+        debugName: "KeveraCore_set_moments_model_credentials",
+        argNames: ["that", "id", "kind", "baseUrl", "apiKey", "headers"],
       );
 
   @override
@@ -14221,12 +14231,18 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
         favorite: favorite,
       );
 
-  Future<void> setMomentsModelHeaders({
+  Future<void> setMomentsModelCredentials({
     required String id,
+    required String kind,
+    required String baseUrl,
+    required String apiKey,
     required List<RequestHeader> headers,
-  }) => RustLib.instance.api.crateApiCoreKeveraCoreSetMomentsModelHeaders(
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreSetMomentsModelCredentials(
     that: this,
     id: id,
+    kind: kind,
+    baseUrl: baseUrl,
+    apiKey: apiKey,
     headers: headers,
   );
 

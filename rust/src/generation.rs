@@ -48,10 +48,45 @@ const CONTINUE_INSTRUCTION: &str = "Continue your last reply exactly where it st
 /// prompt.
 const IMPERSONATE_INSTRUCTION: &str = "Draft the next message the user would send in this conversation, written in their voice. Output only the message text.";
 
-pub(crate) struct MomentsHeaders {
+// Files belong to this batch until the message transaction commits.
+struct ImportedImages<'a> {
+    store: &'a crate::asset::AssetStore,
+    assets: Vec<crate::asset::Asset>,
+}
+
+impl<'a> ImportedImages<'a> {
+    fn new(store: &'a crate::asset::AssetStore, paths: &[String]) -> Result<Self, CoreError> {
+        let mut batch = Self {
+            store,
+            assets: Vec::new(),
+        };
+        for path in paths {
+            batch
+                .assets
+                .push(store.import_file(path, None, crate::asset::AssetOrigin::Upload)?);
+        }
+        Ok(batch)
+    }
+
+    fn persisted(&mut self) {
+        self.assets.clear();
+    }
+}
+
+impl Drop for ImportedImages<'_> {
+    fn drop(&mut self) {
+        for asset in &self.assets {
+            let _ = self.store.delete_file(&asset.relative_path);
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct MomentsModelCredentials {
     pub model_id: String,
     pub kind: String,
     pub base_url: String,
+    pub api_key: String,
     pub headers: Vec<crate::api::providers::RequestHeader>,
 }
 
@@ -69,7 +104,7 @@ pub struct CoreInner {
     pub(crate) provider_tests:
         Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
     pub(crate) model_tasks: Mutex<HashMap<String, CancellationToken>>,
-    pub(crate) moments_headers: Mutex<Option<MomentsHeaders>>,
+    pub(crate) moments_model_credentials: Mutex<Option<MomentsModelCredentials>>,
     pub(crate) logs: Arc<LogStore>,
 }
 
@@ -231,7 +266,7 @@ impl CoreInner {
             moments_preset_api_key: Mutex::new(None),
             provider_tests: Mutex::new(Default::default()),
             model_tasks: Mutex::new(HashMap::new()),
-            moments_headers: Mutex::new(None),
+            moments_model_credentials: Mutex::new(None),
             logs,
         })
     }
@@ -460,57 +495,17 @@ impl CoreInner {
             return Err(CoreError::invalid_input("Message cannot be empty."));
         }
 
-        let mut imported_assets = Vec::new();
-        for path in &image_paths {
-            match self.storage.asset_store().import_file(
-                path,
-                None,
-                crate::asset::AssetOrigin::Upload,
-            ) {
-                Ok(asset) => imported_assets.push(asset),
-                Err(error) => {
-                    for imported in imported_assets {
-                        let _ = self
-                            .storage
-                            .asset_store()
-                            .delete_file(&imported.relative_path);
-                    }
-                    return Err(error);
-                }
-            }
-        }
+        let mut imported = ImportedImages::new(self.storage.asset_store(), &image_paths)?;
 
-        let (provider, provider_summary) = {
-            let active = self
-                .provider
-                .lock()
-                .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
-            (Arc::clone(&active.instance), active.summary.clone())
-        };
-        let provider_name = match provider_summary.kind {
-            ProviderKind::Unconfigured => "unconfigured",
-            ProviderKind::OpenAiCompatible => "openai_compatible",
-            ProviderKind::Gemini => "gemini_interactions",
-            ProviderKind::Claude => "claude_messages",
-            ProviderKind::GeminiGenerateContent => "gemini_generate_content",
-        };
-        let started = match self.storage.start_generation(
+        let (provider, provider_summary) = self.snapshot_active_provider()?;
+        let provider_name = provider_summary.kind.as_str();
+        let started = self.storage.start_generation(
             &conversation_id,
             &user_text,
-            &imported_assets,
+            &imported.assets,
             provider_name,
-        ) {
-            Ok(started) => started,
-            Err(error) => {
-                for imported in imported_assets {
-                    let _ = self
-                        .storage
-                        .asset_store()
-                        .delete_file(&imported.relative_path);
-                }
-                return Err(error);
-            }
-        };
+        )?;
+        imported.persisted();
         self.launch_generation_session(
             conversation_id,
             started,
@@ -533,45 +528,19 @@ impl CoreInner {
         new_image_paths: Vec<String>,
     ) -> Result<(), CoreError> {
         let _reservation = self.reserve_conversation(&conversation_id)?;
-        let mut imported_assets = Vec::new();
-        for path in &new_image_paths {
-            match self.storage.asset_store().import_file(
-                path,
-                None,
-                crate::asset::AssetOrigin::Upload,
-            ) {
-                Ok(asset) => imported_assets.push(asset),
-                Err(error) => {
-                    for imported in imported_assets {
-                        let _ = self
-                            .storage
-                            .asset_store()
-                            .delete_file(&imported.relative_path);
-                    }
-                    return Err(error);
-                }
-            }
-        }
-        let result = self
-            .storage
+        let mut imported = ImportedImages::new(self.storage.asset_store(), &new_image_paths)?;
+        self.storage
             .edit_user_message_stage_a(EditUserMessageParams {
                 conversation_id: &conversation_id,
                 user_message_id: &user_message_id,
                 new_text: &new_text,
                 retained_asset_ids: &retained_asset_ids,
-                new_assets: &imported_assets,
+                new_assets: &imported.assets,
                 regenerate: false,
                 provider: "",
-            });
-        if result.is_err() {
-            for imported in imported_assets {
-                let _ = self
-                    .storage
-                    .asset_store()
-                    .delete_file(&imported.relative_path);
-            }
-        }
-        result.map(|_| ())
+            })?;
+        imported.persisted();
+        Ok(())
     }
 
     pub fn edit_user_message_and_regenerate(
@@ -584,66 +553,24 @@ impl CoreInner {
         sink: Arc<dyn EventSink>,
     ) -> Result<String, CoreError> {
         let reservation = self.reserve_conversation(&conversation_id)?;
-        let mut imported_assets = Vec::new();
-        for path in &new_image_paths {
-            match self.storage.asset_store().import_file(
-                path,
-                None,
-                crate::asset::AssetOrigin::Upload,
-            ) {
-                Ok(asset) => imported_assets.push(asset),
-                Err(error) => {
-                    for imported in imported_assets {
-                        let _ = self
-                            .storage
-                            .asset_store()
-                            .delete_file(&imported.relative_path);
-                    }
-                    return Err(error);
-                }
-            }
-        }
-        let (provider, provider_summary) = {
-            let active = self
-                .provider
-                .lock()
-                .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
-            (Arc::clone(&active.instance), active.summary.clone())
-        };
-        let provider_name = match provider_summary.kind {
-            ProviderKind::Unconfigured => "unconfigured",
-            ProviderKind::OpenAiCompatible => "openai_compatible",
-            ProviderKind::Gemini => "gemini_interactions",
-            ProviderKind::Claude => "claude_messages",
-            ProviderKind::GeminiGenerateContent => "gemini_generate_content",
-        };
-        let started = match self
+        let mut imported = ImportedImages::new(self.storage.asset_store(), &new_image_paths)?;
+        let (provider, provider_summary) = self.snapshot_active_provider()?;
+        let provider_name = provider_summary.kind.as_str();
+        let started = self
             .storage
             .edit_user_message_stage_a(EditUserMessageParams {
                 conversation_id: &conversation_id,
                 user_message_id: &user_message_id,
                 new_text: &new_text,
                 retained_asset_ids: &retained_asset_ids,
-                new_assets: &imported_assets,
+                new_assets: &imported.assets,
                 regenerate: true,
                 provider: provider_name,
-            }) {
-            Ok(Some(started)) => started,
-            Ok(None) => {
-                return Err(CoreError::internal(
-                    "edit_user_message_stage_a did not start generation",
-                ));
-            }
-            Err(error) => {
-                for imported in imported_assets {
-                    let _ = self
-                        .storage
-                        .asset_store()
-                        .delete_file(&imported.relative_path);
-                }
-                return Err(error);
-            }
-        };
+            })?;
+        imported.persisted();
+        let started = started.ok_or_else(|| {
+            CoreError::internal("edit_user_message_stage_a did not start generation")
+        })?;
         self.launch_generation_session(
             conversation_id,
             started,
@@ -664,20 +591,8 @@ impl CoreInner {
         sink: Arc<dyn EventSink>,
     ) -> Result<String, CoreError> {
         let reservation = self.reserve_conversation(&conversation_id)?;
-        let (provider, provider_summary) = {
-            let active = self
-                .provider
-                .lock()
-                .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
-            (Arc::clone(&active.instance), active.summary.clone())
-        };
-        let provider_name = match provider_summary.kind {
-            ProviderKind::Unconfigured => "unconfigured",
-            ProviderKind::OpenAiCompatible => "openai_compatible",
-            ProviderKind::Gemini => "gemini_interactions",
-            ProviderKind::Claude => "claude_messages",
-            ProviderKind::GeminiGenerateContent => "gemini_generate_content",
-        };
+        let (provider, provider_summary) = self.snapshot_active_provider()?;
+        let provider_name = provider_summary.kind.as_str();
         let started = self.storage.prepare_regenerate_assistant_stage_a(
             &conversation_id,
             &assistant_message_id,
@@ -703,20 +618,8 @@ impl CoreInner {
         sink: Arc<dyn EventSink>,
     ) -> Result<String, CoreError> {
         let reservation = self.reserve_conversation(&conversation_id)?;
-        let (provider, provider_summary) = {
-            let active = self
-                .provider
-                .lock()
-                .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
-            (Arc::clone(&active.instance), active.summary.clone())
-        };
-        let provider_name = match provider_summary.kind {
-            ProviderKind::Unconfigured => "unconfigured",
-            ProviderKind::OpenAiCompatible => "openai_compatible",
-            ProviderKind::Gemini => "gemini_interactions",
-            ProviderKind::Claude => "claude_messages",
-            ProviderKind::GeminiGenerateContent => "gemini_generate_content",
-        };
+        let (provider, provider_summary) = self.snapshot_active_provider()?;
+        let provider_name = provider_summary.kind.as_str();
         let started = self.storage.prepare_retry_generation_stage_a(
             &conversation_id,
             &assistant_message_id,
@@ -745,20 +648,8 @@ impl CoreInner {
         sink: Arc<dyn EventSink>,
     ) -> Result<String, CoreError> {
         let reservation = self.reserve_conversation(&conversation_id)?;
-        let (provider, provider_summary) = {
-            let active = self
-                .provider
-                .lock()
-                .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
-            (Arc::clone(&active.instance), active.summary.clone())
-        };
-        let provider_name = match provider_summary.kind {
-            ProviderKind::Unconfigured => "unconfigured",
-            ProviderKind::OpenAiCompatible => "openai_compatible",
-            ProviderKind::Gemini => "gemini_interactions",
-            ProviderKind::Claude => "claude_messages",
-            ProviderKind::GeminiGenerateContent => "gemini_generate_content",
-        };
+        let (provider, provider_summary) = self.snapshot_active_provider()?;
+        let provider_name = provider_summary.kind.as_str();
         let started = self.storage.prepare_continue_assistant_stage_a(
             &conversation_id,
             &assistant_message_id,
@@ -786,20 +677,8 @@ impl CoreInner {
         sink: Arc<dyn EventSink>,
     ) -> Result<String, CoreError> {
         let reservation = self.reserve_conversation(&conversation_id)?;
-        let (provider, provider_summary) = {
-            let active = self
-                .provider
-                .lock()
-                .map_err(|_| CoreError::internal("provider configuration lock was poisoned"))?;
-            (Arc::clone(&active.instance), active.summary.clone())
-        };
-        let provider_name = match provider_summary.kind {
-            ProviderKind::Unconfigured => "unconfigured",
-            ProviderKind::OpenAiCompatible => "openai_compatible",
-            ProviderKind::Gemini => "gemini_interactions",
-            ProviderKind::Claude => "claude_messages",
-            ProviderKind::GeminiGenerateContent => "gemini_generate_content",
-        };
+        let (provider, provider_summary) = self.snapshot_active_provider()?;
+        let provider_name = provider_summary.kind.as_str();
         let started = self
             .storage
             .prepare_impersonate_stage_a(&conversation_id, provider_name)?;
@@ -1578,9 +1457,9 @@ impl CoreInner {
         // including when a later restore finalization step fails.
         self.set_moments_preset_api_key(None);
         *self
-            .moments_headers
+            .moments_model_credentials
             .lock()
-            .map_err(|_| CoreError::internal("Moments header lock poisoned."))? = None;
+            .map_err(|_| CoreError::internal("Moments credential lock poisoned."))? = None;
         self.storage
             .apply_restore_exclusive(reservation.storage()?, &staging_dir, &manifest)?;
         self.observations.clear();
@@ -1622,27 +1501,43 @@ fn core_tool_error(error: ToolError) -> CoreError {
     CoreError::tool(error.message, error.debug_context)
 }
 
-enum GenerationExecutor {
-    Borrowed(tokio::runtime::Handle),
-    Owned(tokio::runtime::Runtime),
+struct GenerationExecutor {
+    handle: tokio::runtime::Handle,
+    owned_runtime: Option<tokio::runtime::Runtime>,
 }
 
 impl GenerationExecutor {
     fn new() -> Result<Self, CoreError> {
         match tokio::runtime::Handle::try_current() {
-            Ok(handle) => Ok(Self::Borrowed(handle)),
-            Err(_) => tokio::runtime::Runtime::new()
-                .map(Self::Owned)
-                .map_err(|error| {
+            Ok(handle) => Ok(Self {
+                handle,
+                owned_runtime: None,
+            }),
+            Err(_) => {
+                let runtime = tokio::runtime::Runtime::new().map_err(|error| {
                     CoreError::internal(format!("could not start async runtime: {error}"))
-                }),
+                })?;
+                Ok(Self {
+                    handle: runtime.handle().clone(),
+                    owned_runtime: Some(runtime),
+                })
+            }
         }
     }
 
     fn handle(&self) -> &tokio::runtime::Handle {
-        match self {
-            Self::Borrowed(handle) => handle,
-            Self::Owned(runtime) => runtime.handle(),
+        &self.handle
+    }
+}
+
+impl Drop for GenerationExecutor {
+    fn drop(&mut self) {
+        // The final Core reference can be released by one of its own tasks.
+        // Tokio cannot wait for runtime shutdown from an async context.
+        if tokio::runtime::Handle::try_current().is_ok()
+            && let Some(runtime) = self.owned_runtime.take()
+        {
+            runtime.shutdown_background();
         }
     }
 }

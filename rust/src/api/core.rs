@@ -2604,6 +2604,7 @@ impl KeveraCore {
         let conn = self.inner.storage.lock()?;
         let mut settings = crate::moments::storage::load_settings(&conn)?;
         if let Some(preset) = &mut settings.model_preset
+            && preset.profile_id.is_none()
             && preset.api_key.is_empty()
             && let Some(key) = self.inner.moments_preset_api_key()
         {
@@ -2755,7 +2756,26 @@ impl KeveraCore {
         }
         crate::moments::storage::save_settings(&conn, &settings)?;
         if let Some(api_key) = next_preset_api_key {
-            self.inner.set_moments_preset_api_key(api_key);
+            let credentials = settings.model_preset.as_ref().and_then(|preset| {
+                preset
+                    .profile_id
+                    .as_ref()
+                    .map(|id| crate::generation::MomentsModelCredentials {
+                        model_id: id.clone(),
+                        kind: preset.kind.clone(),
+                        base_url: preset.base_url.clone().unwrap_or_default(),
+                        api_key: api_key.clone().unwrap_or_default(),
+                        headers: Vec::new(),
+                    })
+            });
+            self.inner
+                .set_moments_preset_api_key(if credentials.is_none() { api_key } else { None });
+            *self
+                .inner
+                .moments_model_credentials
+                .lock()
+                .map_err(|_| CoreError::internal("Moments credential lock poisoned."))? =
+                credentials;
         }
         drop(conn);
         Ok(settings.into())
