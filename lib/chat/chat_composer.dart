@@ -55,256 +55,226 @@ class ChatComposer extends StatelessWidget {
     final tokens = context.keTokens;
     final colors = tokens.colors;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        tokens.spacing.md,
-        tokens.spacing.xs,
-        tokens.spacing.md,
-        MediaQuery.viewPaddingOf(context).bottom + tokens.spacing.xs,
-      ),
-      child: KeGlassSurface(
-        role: KeGlassRole.composer,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (isEditing)
-              Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: tokens.spacing.md,
-                  vertical: tokens.spacing.xs,
-                ),
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.edit_outlined,
-                          size: 16,
-                          color: colors.accent,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Editing message',
-                          style: tokens.typography.caption.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: colors.textPrimary,
-                          ),
-                        ),
-                      ],
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        KeGlassSurface(
+          role: KeGlassRole.shortInteractionControls,
+          borderRadius: BorderRadius.circular(27),
+          child: SizedBox(
+            width: 54,
+            height: 54,
+            child: _ComposerMenu(
+              enabled: !isGenerating && !isLoading,
+              onPickImages: onPickImages,
+              onImpersonate: isEditing ? null : onImpersonate,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: KeGlassSurface(
+            role: KeGlassRole.composer,
+            borderRadius: BorderRadius.circular(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (isEditing)
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: tokens.spacing.md,
+                      vertical: tokens.spacing.xs,
                     ),
-                    Wrap(
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       spacing: 8,
                       runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(48, 48),
-                            tapTargetSize: MaterialTapTargetSize.padded,
-                          ),
-                          onPressed: isGenerating ? null : onCancelEdit,
-                          child: Text(
-                            'Cancel',
-                            style: TextStyle(color: colors.textSecondary),
-                          ),
-                        ),
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(48, 48),
-                            tapTargetSize: MaterialTapTargetSize.padded,
-                          ),
-                          onPressed: isGenerating ? null : onSaveEditOnly,
-                          child: Text(
-                            'Save only',
-                            style: TextStyle(color: colors.accent),
-                          ),
-                        ),
-                        Tooltip(
-                          message: 'Save & Regenerate',
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                              tapTargetSize: MaterialTapTargetSize.padded,
-                              backgroundColor: colors.accent,
-                              foregroundColor: colors.onAccent,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.edit_outlined,
+                              size: 16,
+                              color: colors.accent,
                             ),
-                            onPressed: isGenerating
-                                ? null
-                                : onSaveEditAndRegenerate,
-                            child: const Text('Save & Regenerate'),
-                          ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Editing message',
+                              style: tokens.typography.caption.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: colors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                                tapTargetSize: MaterialTapTargetSize.padded,
+                              ),
+                              onPressed: isGenerating ? null : onCancelEdit,
+                              child: Text(
+                                'Cancel',
+                                style: TextStyle(color: colors.textSecondary),
+                              ),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                                tapTargetSize: MaterialTapTargetSize.padded,
+                              ),
+                              onPressed: isGenerating ? null : onSaveEditOnly,
+                              child: Text(
+                                'Save only',
+                                style: TextStyle(color: colors.accent),
+                              ),
+                            ),
+                            Tooltip(
+                              message: 'Save & Regenerate',
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(48, 48),
+                                  tapTargetSize: MaterialTapTargetSize.padded,
+                                  backgroundColor: colors.accent,
+                                  foregroundColor: colors.onAccent,
+                                ),
+                                onPressed: isGenerating
+                                    ? null
+                                    : onSaveEditAndRegenerate,
+                                child: const Text('Save & Regenerate'),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
-              ),
-            AnimatedSize(
-              duration: tokens.motion.durationFast,
-              curve: Curves.easeOutCubic,
-              child: (retainedAssets.isNotEmpty || pendingImagePaths.isNotEmpty)
-                  ? Container(
-                      height: 76,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: tokens.spacing.md,
-                        vertical: tokens.spacing.xs,
-                      ),
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        children: [
-                          for (int i = 0; i < retainedAssets.length; i++) ...[
-                            _buildThumbnail(
-                              context: context,
-                              file: File(retainedAssets[i].displayPath),
-                              onRemove: () => onRemoveRetainedAsset(i),
-                            ),
-                            SizedBox(width: tokens.spacing.sm),
-                          ],
-                          for (
-                            int i = 0;
-                            i < pendingImagePaths.length;
-                            i++
-                          ) ...[
-                            _buildThumbnail(
-                              context: context,
-                              file: File(pendingImagePaths[i]),
-                              onRemove: () => onRemovePendingImage(i),
-                            ),
-                            SizedBox(width: tokens.spacing.sm),
-                          ],
-                        ],
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                tokens.spacing.sm,
-                tokens.spacing.xs,
-                tokens.spacing.sm,
-                tokens.spacing.sm,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  PopupMenuButton<String>(
-                    tooltip: 'More actions',
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
-                    icon: Icon(
-                      Icons.add,
-                      color: (isGenerating || isLoading)
-                          ? colors.textTertiary
-                          : colors.accent,
-                    ),
-                    enabled: !isGenerating && !isLoading,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(tokens.radii.card),
-                    ),
-                    onSelected: (value) {
-                      switch (value) {
-                        case '__attach_images__':
-                          onPickImages();
-                        case '__impersonate__':
-                          onImpersonate?.call();
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      const PopupMenuItem(
-                        value: '__attach_images__',
-                        child: Row(
-                          children: [
-                            Icon(Icons.add_photo_alternate_outlined, size: 20),
-                            SizedBox(width: 12),
-                            Expanded(child: Text('Attach images')),
-                          ],
-                        ),
-                      ),
-                      if (!isEditing && onImpersonate != null)
-                        const PopupMenuItem(
-                          value: '__impersonate__',
-                          child: Row(
+                  ),
+                AnimatedSize(
+                  duration: tokens.motion.durationFast,
+                  curve: Curves.easeOutCubic,
+                  child:
+                      (retainedAssets.isNotEmpty ||
+                          pendingImagePaths.isNotEmpty)
+                      ? Container(
+                          height: 76,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: tokens.spacing.md,
+                            vertical: tokens.spacing.xs,
+                          ),
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
                             children: [
-                              Icon(Icons.auto_fix_high_outlined, size: 20),
-                              SizedBox(width: 12),
-                              Expanded(child: Text('Draft my next message')),
+                              for (
+                                int i = 0;
+                                i < retainedAssets.length;
+                                i++
+                              ) ...[
+                                _buildThumbnail(
+                                  context: context,
+                                  file: File(retainedAssets[i].displayPath),
+                                  onRemove: () => onRemoveRetainedAsset(i),
+                                ),
+                                SizedBox(width: tokens.spacing.sm),
+                              ],
+                              for (
+                                int i = 0;
+                                i < pendingImagePaths.length;
+                                i++
+                              ) ...[
+                                _buildThumbnail(
+                                  context: context,
+                                  file: File(pendingImagePaths[i]),
+                                  onRemove: () => onRemovePendingImage(i),
+                                ),
+                                SizedBox(width: tokens.spacing.sm),
+                              ],
                             ],
                           ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: tokens.spacing.xs,
+                            vertical: 2,
+                          ),
+                          child: TextField(
+                            controller: composer,
+                            focusNode: composerFocus,
+                            enabled: !isLoading,
+                            minLines: 1,
+                            maxLines: 5,
+                            textInputAction: TextInputAction.newline,
+                            style: tokens.typography.body.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: isEditing ? 'Edit message…' : 'Message',
+                              hintStyle: tokens.typography.body.copyWith(
+                                color: colors.textTertiary,
+                              ),
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 10,
+                              ),
+                            ),
+                          ),
                         ),
+                      ),
+                      if (!isEditing || isGenerating) ...[
+                        IconButton.filled(
+                          tooltip: isGenerating ? 'Stop' : 'Send',
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                            backgroundColor: isGenerating
+                                ? colors.danger
+                                : colors.accent,
+                            foregroundColor: isGenerating
+                                ? colors.onDanger
+                                : colors.onAccent,
+                          ),
+                          onPressed: isGenerating
+                              ? () {
+                                  HapticFeedback.lightImpact();
+                                  onCancelGeneration();
+                                }
+                              : () {
+                                  HapticFeedback.lightImpact();
+                                  onSendMessage();
+                                },
+                          icon: Icon(
+                            isGenerating ? Icons.stop : Icons.arrow_upward,
+                            size: 20,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
-                  Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: tokens.spacing.xs,
-                        vertical: 2,
-                      ),
-                      child: TextField(
-                        controller: composer,
-                        focusNode: composerFocus,
-                        enabled: !isLoading,
-                        minLines: 1,
-                        maxLines: 5,
-                        textInputAction: TextInputAction.newline,
-                        style: tokens.typography.body.copyWith(
-                          color: colors.textPrimary,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: isEditing ? 'Edit message…' : 'Message',
-                          hintStyle: tokens.typography.body.copyWith(
-                            color: colors.textTertiary,
-                          ),
-                          border: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 10,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (!isEditing || isGenerating) ...[
-                    IconButton.filled(
-                      tooltip: isGenerating ? 'Stop' : 'Send',
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size(48, 48),
-                        tapTargetSize: MaterialTapTargetSize.padded,
-                        backgroundColor: isGenerating
-                            ? colors.danger
-                            : colors.accent,
-                        foregroundColor: isGenerating
-                            ? colors.onDanger
-                            : colors.onAccent,
-                      ),
-                      onPressed: isGenerating
-                          ? () {
-                              HapticFeedback.lightImpact();
-                              onCancelGeneration();
-                            }
-                          : () {
-                              HapticFeedback.lightImpact();
-                              onSendMessage();
-                            },
-                      icon: Icon(
-                        isGenerating ? Icons.stop : Icons.arrow_upward,
-                        size: 20,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -355,6 +325,123 @@ class ChatComposer extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ComposerMenu extends StatefulWidget {
+  const _ComposerMenu({
+    required this.enabled,
+    required this.onPickImages,
+    required this.onImpersonate,
+  });
+
+  final bool enabled;
+  final VoidCallback onPickImages;
+  final VoidCallback? onImpersonate;
+
+  @override
+  State<_ComposerMenu> createState() => _ComposerMenuState();
+}
+
+class _ComposerMenuState extends State<_ComposerMenu> {
+  final _menu = MenuController();
+
+  @override
+  void didUpdateWidget(_ComposerMenu oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled && _menu.isOpen) _menu.close();
+  }
+
+  void _run(VoidCallback action) {
+    _menu.close();
+    action();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.keTokens.colors;
+    return PopScope(
+      canPop: !_menu.isOpen,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _menu.close();
+      },
+      child: RawMenuAnchor(
+        onOpen: () => setState(() {}),
+        onClose: () => setState(() {}),
+        controller: _menu,
+        consumeOutsideTaps: true,
+        overlayBuilder: (context, info) => Positioned(
+          left: info.anchorRect.left,
+          bottom: info.overlaySize.height - info.anchorRect.top + 8,
+          child: TapRegion(
+            groupId: info.tapRegionGroupId,
+            onTapOutside: (_) => _menu.close(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: (info.overlaySize.width - info.anchorRect.left - 14)
+                    .clamp(0, 280),
+                maxHeight:
+                    (info.anchorRect.top -
+                            MediaQuery.paddingOf(context).top -
+                            16)
+                        .clamp(0, double.infinity),
+              ),
+              child: KeGlassSurface(
+                role: KeGlassRole.popover,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(8),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextButton(
+                          onPressed: () => _run(widget.onPickImages),
+                          child: const Row(
+                            children: [
+                              Icon(
+                                Icons.add_photo_alternate_outlined,
+                                size: 20,
+                              ),
+                              SizedBox(width: 12),
+                              Expanded(child: Text('Attach images')),
+                            ],
+                          ),
+                        ),
+                        if (widget.onImpersonate case final action?)
+                          TextButton(
+                            onPressed: () => _run(action),
+                            child: const Row(
+                              children: [
+                                Icon(Icons.auto_fix_high_outlined, size: 20),
+                                SizedBox(width: 12),
+                                Expanded(child: Text('Draft my next message')),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        builder: (context, controller, child) => IconButton(
+          tooltip: 'More actions',
+          onPressed: !widget.enabled
+              ? null
+              : () {
+                  controller.isOpen ? controller.close() : controller.open();
+                },
+          icon: Icon(
+            Icons.add,
+            color: widget.enabled ? colors.accent : colors.textTertiary,
+          ),
+        ),
+      ),
     );
   }
 }

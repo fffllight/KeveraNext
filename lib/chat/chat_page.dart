@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -24,7 +25,6 @@ import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
-import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
 
 class _PendingSubmission {
   const _PendingSubmission({
@@ -100,6 +100,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   List<ProviderProfileView> _providerProfiles = const [];
   ProviderProfileView? _activeProfile;
   double _lastBottomInset = 0.0;
+  double _topOverlayHeight = 64;
+  double _bottomOverlayHeight = 80;
+
+  void _overlayResized({double? top, double? bottom}) {
+    if (!mounted) return;
+    final followBottom = _isNearBottom;
+    setState(() {
+      if (top != null) _topOverlayHeight = top;
+      if (bottom != null) _bottomOverlayHeight = bottom;
+    });
+    if (followBottom) _scrollAfterLayout();
+  }
+
   late final ChatModelTasks _modelTasks;
 
   @override
@@ -1424,195 +1437,336 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
-    final conversation = _conversation;
+    final topInset = MediaQuery.viewPaddingOf(context).top;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom > 0
+        ? 0.0
+        : MediaQuery.viewPaddingOf(context).bottom;
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: KeAppBar(
-        title: conversation?.title ?? 'Kevera Next',
-        titleWidget: _buildAppBarTitle(context),
-        actions: [
-          PopupMenuButton<String>(
-            tooltip: 'Conversation options',
-            icon: const Icon(Icons.more_vert),
-            enabled: !_generating && !_loading && _conversation != null,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(tokens.radii.card),
-            ),
-            onSelected: (value) {
-              switch (value) {
-                case 'scene_state':
-                  unawaited(_showSceneState());
-                case 'prompt_preview':
-                  unawaited(_showPromptPreview());
-                case 'settings':
-                  unawaited(_showConversationProfile());
-                case 'export':
-                  unawaited(_exportConversation());
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 'scene_state',
-                child: Row(
-                  children: [
-                    Icon(Icons.wb_twilight_outlined, size: 20),
-                    SizedBox(width: 12),
-                    Expanded(child: Text('Scene State')),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'prompt_preview',
-                child: Row(
-                  children: [
-                    Icon(Icons.preview_outlined, size: 20),
-                    SizedBox(width: 12),
-                    Expanded(child: Text('Prompt Preview')),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'settings',
-                child: Row(
-                  children: [
-                    Icon(Icons.settings_outlined, size: 20),
-                    SizedBox(width: 12),
-                    Expanded(child: Text('Conversation Settings')),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'export',
-                child: Row(
-                  children: [
-                    Icon(Icons.ios_share, size: 20),
-                    SizedBox(width: 12),
-                    Expanded(child: Text('Export Conversation')),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-      body: Column(
+      body: Stack(
         children: [
-          Expanded(
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onTap: () {
-                      if (_composerFocus.hasFocus) {
-                        _composerFocus.unfocus();
-                      }
-                      if (_selectedMessageId != null) {
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () {
+                if (_composerFocus.hasFocus) {
+                  _composerFocus.unfocus();
+                }
+                if (_selectedMessageId != null) {
+                  setState(() {
+                    _selectedMessageId = null;
+                  });
+                }
+              },
+              child: ChatTimeline(
+                scrollController: _scrollController,
+                contentPadding: EdgeInsets.fromLTRB(
+                  16,
+                  topInset + _topOverlayHeight + 8,
+                  16,
+                  _bottomOverlayHeight + 16,
+                ),
+                anchorMessageId: widget.initialMessageId,
+                anchorKey: _messageAnchorKey,
+                messages: _messages,
+                selectedMessageId: _selectedMessageId,
+                onSelectMessage: (id) {
+                  setState(() {
+                    _selectedMessageId = _selectedMessageId == id ? null : id;
+                  });
+                },
+                loading: _loading,
+                generating: _generating,
+                liveAssistantId: _assistantMessageId,
+                liveReasoning: _liveReasoning,
+                liveText: _liveText,
+                liveToolName: _liveToolName,
+                liveToolState: _liveToolState,
+                liveError: _liveError,
+                highlightedMessageId: _highlightedMessageId,
+                core: widget.core,
+                characterName: _characterName,
+                characterAssetId: _characterAssetId,
+                tokenUsageText: _tokenUsageText(),
+                sceneStateRefreshEpoch: _sceneStateRefreshEpoch,
+                onQuote: _quoteMessage,
+                onEdit: _startEditing,
+                onRegenerate: _regenerateAssistant,
+                onRetry: _retryGeneration,
+                onDelete: _deleteMessageAndSubsequent,
+                onContinue: _continueGeneration,
+                variantInfoByMessage: _swipeInfo,
+                onSelectVariant: _selectVariant,
+              ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: topInset + _topOverlayHeight + 24,
+            child: _edgeFade(context, fromTop: true),
+          ),
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: _bottomOverlayHeight + 24,
+            child: _edgeFade(context, fromTop: false),
+          ),
+          Positioned(
+            top: topInset,
+            left: 14,
+            right: 14,
+            child: _OverlaySize(
+              onHeight: (height) => _overlayResized(top: height),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    KeGlassSurface(
+                      role: KeGlassRole.navigation,
+                      borderRadius: BorderRadius.circular(24),
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton(
+                          tooltip: MaterialLocalizations.of(context)
+                              .backButtonTooltip,
+                          onPressed: () => Navigator.maybePop(context),
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: KeGlassSurface(
+                        role: KeGlassRole.navigation,
+                        borderRadius: BorderRadius.circular(25),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            child: _buildAppBarTitle(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    KeGlassSurface(
+                      role: KeGlassRole.navigation,
+                      borderRadius: BorderRadius.circular(24),
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: PopupMenuButton<String>(
+                          tooltip: 'Conversation options',
+                          icon: const Icon(Icons.more_horiz),
+                          enabled:
+                              !_generating &&
+                              !_loading &&
+                              _conversation != null,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              tokens.radii.card,
+                            ),
+                          ),
+                          onSelected: (value) {
+                            switch (value) {
+                              case 'scene_state':
+                                unawaited(_showSceneState());
+                              case 'prompt_preview':
+                                unawaited(_showPromptPreview());
+                              case 'settings':
+                                unawaited(_showConversationProfile());
+                              case 'export':
+                                unawaited(_exportConversation());
+                            }
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(
+                              value: 'scene_state',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.wb_twilight_outlined, size: 20),
+                                  SizedBox(width: 12),
+                                  Expanded(child: Text('Scene State')),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'prompt_preview',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.preview_outlined, size: 20),
+                                  SizedBox(width: 12),
+                                  Expanded(child: Text('Prompt Preview')),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'settings',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.settings_outlined, size: 20),
+                                  SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text('Conversation Settings'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'export',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.ios_share, size: 20),
+                                  SizedBox(width: 12),
+                                  Expanded(child: Text('Export Conversation')),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (!_isNearBottom)
+            Positioned(
+              right: 16,
+              bottom: _bottomOverlayHeight + 12,
+              child: FloatingActionButton.small(
+                heroTag: 'chat_scroll_to_bottom',
+                onPressed: _scrollToBottomManual,
+                tooltip: 'Scroll to bottom',
+                child: const Icon(Icons.arrow_downward, size: 18),
+              ),
+            ),
+          Positioned(
+            bottom: 0,
+            left: 14,
+            right: 14,
+            child: _OverlaySize(
+              onHeight: (height) => _overlayResized(bottom: height),
+              child: Padding(
+                padding: EdgeInsets.only(top: 8, bottom: bottomInset + 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!_generating)
+                      if (_modelTasks.suggestions case final suggestions?)
+                        if (_messages.isNotEmpty &&
+                            _messages.last.id == suggestions.anchorMessageId)
+                          ChatSuggestionChips(
+                            key: ValueKey(suggestions.anchorMessageId),
+                            suggestions: suggestions.suggestions,
+                            composer: _composer,
+                            status: suggestions.status,
+                          ),
+                    if (!_generating && _modelTasks.busy)
+                      const LinearProgressIndicator(minHeight: 2),
+                    if (!_generating && _modelTasks.error != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          _modelTasks.error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    ChatComposer(
+                      composer: _composer,
+                      composerFocus: _composerFocus,
+                      isEditing: _editingMessageId != null,
+                      isGenerating: _generating,
+                      isLoading: _loading,
+                      retainedAssets: _retainedAssets,
+                      pendingImagePaths: _pendingImagePaths,
+                      onPickImages: _pickImages,
+                      onCancelEdit: _cancelEditing,
+                      onSaveEditOnly: () => _submitEdit(regenerate: false),
+                      onSaveEditAndRegenerate: () =>
+                          _submitEdit(regenerate: true),
+                      onSendMessage: _sendMessage,
+                      onCancelGeneration: _cancelGeneration,
+                      onImpersonate: _impersonate,
+                      onRemoveRetainedAsset: (i) {
                         setState(() {
-                          _selectedMessageId = null;
-                        });
-                      }
-                    },
-                    child: ChatTimeline(
-                      scrollController: _scrollController,
-                      anchorMessageId: widget.initialMessageId,
-                      anchorKey: _messageAnchorKey,
-                      messages: _messages,
-                      selectedMessageId: _selectedMessageId,
-                      onSelectMessage: (id) {
-                        setState(() {
-                          _selectedMessageId = _selectedMessageId == id
-                              ? null
-                              : id;
+                          _retainedAssets.removeAt(i);
                         });
                       },
-                      loading: _loading,
-                      generating: _generating,
-                      liveAssistantId: _assistantMessageId,
-                      liveReasoning: _liveReasoning,
-                      liveText: _liveText,
-                      liveToolName: _liveToolName,
-                      liveToolState: _liveToolState,
-                      liveError: _liveError,
-                      highlightedMessageId: _highlightedMessageId,
-                      core: widget.core,
-                      characterName: _characterName,
-                      characterAssetId: _characterAssetId,
-                      tokenUsageText: _tokenUsageText(),
-                      sceneStateRefreshEpoch: _sceneStateRefreshEpoch,
-                      onQuote: _quoteMessage,
-                      onEdit: _startEditing,
-                      onRegenerate: _regenerateAssistant,
-                      onRetry: _retryGeneration,
-                      onDelete: _deleteMessageAndSubsequent,
-                      onContinue: _continueGeneration,
-                      variantInfoByMessage: _swipeInfo,
-                      onSelectVariant: _selectVariant,
+                      onRemovePendingImage: (i) {
+                        setState(() {
+                          _pendingImagePaths.removeAt(i);
+                        });
+                      },
                     ),
-                  ),
+                  ],
                 ),
-                if (!_isNearBottom)
-                  Positioned(
-                    right: 16,
-                    bottom: 12,
-                    child: FloatingActionButton.small(
-                      heroTag: 'chat_scroll_to_bottom',
-                      onPressed: _scrollToBottomManual,
-                      tooltip: 'Scroll to bottom',
-                      child: const Icon(Icons.arrow_downward, size: 18),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (!_generating)
-            if (_modelTasks.suggestions case final suggestions?)
-              if (_messages.isNotEmpty &&
-                  _messages.last.id == suggestions.anchorMessageId)
-                ChatSuggestionChips(
-                  key: ValueKey(suggestions.anchorMessageId),
-                  suggestions: suggestions.suggestions,
-                  composer: _composer,
-                  status: suggestions.status,
-                ),
-          if (!_generating && _modelTasks.busy)
-            const LinearProgressIndicator(minHeight: 2),
-          if (!_generating && _modelTasks.error != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                _modelTasks.error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-          ChatComposer(
-            composer: _composer,
-            composerFocus: _composerFocus,
-            isEditing: _editingMessageId != null,
-            isGenerating: _generating,
-            isLoading: _loading,
-            retainedAssets: _retainedAssets,
-            pendingImagePaths: _pendingImagePaths,
-            onPickImages: _pickImages,
-            onCancelEdit: _cancelEditing,
-            onSaveEditOnly: () => _submitEdit(regenerate: false),
-            onSaveEditAndRegenerate: () => _submitEdit(regenerate: true),
-            onSendMessage: _sendMessage,
-            onCancelGeneration: _cancelGeneration,
-            onImpersonate: _impersonate,
-            onRemoveRetainedAsset: (i) {
-              setState(() {
-                _retainedAssets.removeAt(i);
-              });
-            },
-            onRemovePendingImage: (i) {
-              setState(() {
-                _pendingImagePaths.removeAt(i);
-              });
-            },
           ),
         ],
       ),
     );
+  }
+
+  Widget _edgeFade(BuildContext context, {required bool fromTop}) {
+    final color = context.keTokens.colors.page;
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: fromTop ? Alignment.topCenter : Alignment.bottomCenter,
+            end: fromTop ? Alignment.bottomCenter : Alignment.topCenter,
+            colors: [color.withValues(alpha: 0.9), color.withValues(alpha: 0)],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Report layout changes, including TextField growth, without measuring messages.
+class _OverlaySize extends SingleChildRenderObjectWidget {
+  const _OverlaySize({required this.onHeight, required super.child});
+
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderOverlaySize(onHeight);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderOverlaySize renderObject,
+  ) {
+    renderObject.onHeight = onHeight;
+  }
+}
+
+class _RenderOverlaySize extends RenderProxyBox {
+  _RenderOverlaySize(this.onHeight);
+
+  ValueChanged<double> onHeight;
+  double? _height;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    if (_height == size.height) return;
+    _height = size.height;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (attached) onHeight(size.height);
+    });
   }
 }

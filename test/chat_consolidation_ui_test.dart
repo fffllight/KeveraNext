@@ -94,7 +94,7 @@ void main() {
 
   group('Phase 13 Chat UI Consolidation', () {
     testWidgets(
-      'ChatPage AppBar renders title, character subtitle, and consolidated overflow menu',
+      'ChatPage floating header renders title, character subtitle, and consolidated overflow menu',
       (tester) async {
         final core = FakeConsolidationCore(
           conversations: [
@@ -336,23 +336,26 @@ void main() {
           MaterialApp(
             theme: KeveraTheme.light(),
             home: Scaffold(
-              body: ChatComposer(
-                composer: controller,
-                composerFocus: focusNode,
-                isEditing: false,
-                isGenerating: false,
-                isLoading: false,
-                retainedAssets: const [],
-                pendingImagePaths: const [],
-                onPickImages: () => pickImagesCalled = true,
-                onCancelEdit: () {},
-                onSaveEditOnly: () {},
-                onSaveEditAndRegenerate: () {},
-                onSendMessage: () {},
-                onCancelGeneration: () {},
-                onImpersonate: () => impersonateCalled = true,
-                onRemoveRetainedAsset: (_) {},
-                onRemovePendingImage: (_) {},
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: ChatComposer(
+                  composer: controller,
+                  composerFocus: focusNode,
+                  isEditing: false,
+                  isGenerating: false,
+                  isLoading: false,
+                  retainedAssets: const [],
+                  pendingImagePaths: const [],
+                  onPickImages: () => pickImagesCalled = true,
+                  onCancelEdit: () {},
+                  onSaveEditOnly: () {},
+                  onSaveEditAndRegenerate: () {},
+                  onSendMessage: () {},
+                  onCancelGeneration: () {},
+                  onImpersonate: () => impersonateCalled = true,
+                  onRemoveRetainedAsset: (_) {},
+                  onRemovePendingImage: (_) {},
+                ),
               ),
             ),
           ),

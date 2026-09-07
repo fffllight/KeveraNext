@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/chat/swipe_variant_info.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
-import 'package:kevera_next/theme/kevera_theme.dart';
 
 class ChatTimeline extends StatelessWidget {
   const ChatTimeline({
     required this.scrollController,
+    this.contentPadding = const EdgeInsets.all(16),
     this.anchorMessageId,
     this.anchorKey,
     required this.messages,
@@ -37,6 +37,7 @@ class ChatTimeline extends StatelessWidget {
     super.key,
   });
 
+  final EdgeInsets contentPadding;
   final ScrollController scrollController;
   final String? anchorMessageId;
   final Key? anchorKey;
@@ -77,17 +78,13 @@ class ChatTimeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.keTokens;
-    final topPadding =
-        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 8;
-
     if (loading) {
       return const Center(child: CircularProgressIndicator());
     }
     if (messages.isEmpty && !generating && liveError == null) {
       return Center(
         child: Padding(
-          padding: EdgeInsets.fromLTRB(24, topPadding, 24, 24),
+          padding: contentPadding,
           child: const Text(
             'Send a message to exercise the Rust generation and persistence loop.',
             textAlign: TextAlign.center,
@@ -150,7 +147,7 @@ class ChatTimeline extends StatelessWidget {
     if (anchorIndex < 0 || anchorKey == null) {
       return ListView.builder(
         controller: scrollController,
-        padding: EdgeInsets.fromLTRB(16, topPadding, 16, 16),
+        padding: contentPadding,
         itemCount: messages.length,
         itemBuilder: buildMessage,
       );
@@ -162,7 +159,7 @@ class ChatTimeline extends StatelessWidget {
       center: anchorKey,
       slivers: [
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(16, topPadding, 16, 0),
+          padding: contentPadding.copyWith(bottom: 0),
           sliver: SliverList.builder(
             itemCount: anchorIndex,
             itemBuilder: (context, index) =>
@@ -171,7 +168,7 @@ class ChatTimeline extends StatelessWidget {
         ),
         SliverPadding(
           key: anchorKey,
-          padding: EdgeInsets.fromLTRB(16, topPadding, 16, 16),
+          padding: contentPadding,
           sliver: SliverList.builder(
             itemCount: messages.length - anchorIndex,
             itemBuilder: (context, index) =>
