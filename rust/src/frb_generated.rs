@@ -8647,10 +8647,12 @@ impl SseDecode for crate::api::core::GenerationEvent {
                 let mut var_generationId = <String>::sse_decode(deserializer);
                 let mut var_assistantMessageId = <String>::sse_decode(deserializer);
                 let mut var_error = <crate::error::CoreError>::sse_decode(deserializer);
+                let mut var_terminalPersisted = <bool>::sse_decode(deserializer);
                 return crate::api::core::GenerationEvent::Failed {
                     generation_id: var_generationId,
                     assistant_message_id: var_assistantMessageId,
                     error: var_error,
+                    terminal_persisted: var_terminalPersisted,
                 };
             }
             _ => {
@@ -8663,6 +8665,7 @@ impl SseDecode for crate::api::core::GenerationEvent {
 impl SseDecode for crate::api::core::GenerationSnapshot {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_terminalPersisted = <bool>::sse_decode(deserializer);
         let mut var_revision = <u64>::sse_decode(deserializer);
         let mut var_generationId = <String>::sse_decode(deserializer);
         let mut var_conversationId = <String>::sse_decode(deserializer);
@@ -8680,6 +8683,7 @@ impl SseDecode for crate::api::core::GenerationSnapshot {
         let mut var_toolState = <Option<crate::api::core::ToolStateView>>::sse_decode(deserializer);
         let mut var_error = <Option<crate::error::CoreError>>::sse_decode(deserializer);
         return crate::api::core::GenerationSnapshot {
+            terminal_persisted: var_terminalPersisted,
             revision: var_revision,
             generation_id: var_generationId,
             conversation_id: var_conversationId,
@@ -12040,11 +12044,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::GenerationEvent {
                 generation_id,
                 assistant_message_id,
                 error,
+                terminal_persisted,
             } => [
                 8.into_dart(),
                 generation_id.into_into_dart().into_dart(),
                 assistant_message_id.into_into_dart().into_dart(),
                 error.into_into_dart().into_dart(),
+                terminal_persisted.into_into_dart().into_dart(),
             ]
             .into_dart(),
             _ => {
@@ -12068,6 +12074,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core::GenerationEvent>
 impl flutter_rust_bridge::IntoDart for crate::api::core::GenerationSnapshot {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.terminal_persisted.into_into_dart().into_dart(),
             self.revision.into_into_dart().into_dart(),
             self.generation_id.into_into_dart().into_dart(),
             self.conversation_id.into_into_dart().into_dart(),
@@ -14035,11 +14042,13 @@ impl SseEncode for crate::api::core::GenerationEvent {
                 generation_id,
                 assistant_message_id,
                 error,
+                terminal_persisted,
             } => {
                 <i32>::sse_encode(8, serializer);
                 <String>::sse_encode(generation_id, serializer);
                 <String>::sse_encode(assistant_message_id, serializer);
                 <crate::error::CoreError>::sse_encode(error, serializer);
+                <bool>::sse_encode(terminal_persisted, serializer);
             }
             _ => {
                 unimplemented!("");
@@ -14051,6 +14060,7 @@ impl SseEncode for crate::api::core::GenerationEvent {
 impl SseEncode for crate::api::core::GenerationSnapshot {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.terminal_persisted, serializer);
         <u64>::sse_encode(self.revision, serializer);
         <String>::sse_encode(self.generation_id, serializer);
         <String>::sse_encode(self.conversation_id, serializer);

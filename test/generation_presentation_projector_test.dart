@@ -199,6 +199,7 @@ void main() {
       final failed = projector.project(
         current: null,
         event: const GenerationEvent.failed(
+          terminalPersisted: true,
           generationId: 'gen-1',
           assistantMessageId: 'msg-1',
           error: CoreError(

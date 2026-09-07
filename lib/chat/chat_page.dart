@@ -80,6 +80,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String? _characterName;
   String? _characterAssetId;
   String? _generationId;
+  bool _terminalPersisted = false;
   String? _assistantMessageId;
   String _liveReasoning = '';
   String _liveText = '';
@@ -478,6 +479,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ++_reloadRevision;
           setState(() {
             _generationId = snapshot.generationId;
+            _terminalPersisted = snapshot.terminalPersisted;
             _assistantMessageId = snapshot.assistantMessageId.isEmpty
                 ? null
                 : snapshot.assistantMessageId;
@@ -522,7 +524,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               },
               completed: (id, _) => _finishDraft(id),
               cancelled: (id, _) => _finishDraft(id),
-              failed: (id, _, error) {
+              failed: (id, _, error, _) {
                 _finishDraft(id);
                 _showError(coreErrorMessage(context.l10n, error));
               },
@@ -1191,6 +1193,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           contextSummaryFailed: (_, _) {},
           started: (generationId, assistantMessageId) {
             _generating = true;
+            _terminalPersisted = false;
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _pendingSubmission = null;
@@ -1218,18 +1221,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _liveToolState = status;
           },
           completed: (generationId, assistantMessageId) {
+            _terminalPersisted = true;
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _generating = false;
             shouldReloadMessages = true;
           },
           cancelled: (generationId, assistantMessageId) {
+            _terminalPersisted = true;
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _generating = false;
             shouldReloadMessages = true;
           },
-          failed: (generationId, assistantMessageId, error) {
+          failed: (generationId, assistantMessageId, error, terminalPersisted) {
+            _terminalPersisted = terminalPersisted;
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _generating = false;
@@ -1298,6 +1304,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _messages = messages;
         _swipeInfo = swipeInfo;
         if (!_generating &&
+            _terminalPersisted &&
             generationId == _generationId &&
             messages.any(
               (message) =>
@@ -1305,6 +1312,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   message.status != MessageStatusView.generating,
             )) {
           _generationId = null;
+          _terminalPersisted = false;
           _assistantMessageId = null;
           _liveReasoning = '';
           _liveText = '';
@@ -1320,6 +1328,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _clearLiveProjection() {
+    _terminalPersisted = false;
     _generationId = null;
     _assistantMessageId = null;
     _liveReasoning = '';

@@ -1104,6 +1104,7 @@ class FakeKeveraCore implements KeveraCore {
             revision: BigInt.from(++revision),
             conversationId: conversationId,
             event: GenerationEvent.failed(
+              terminalPersisted: false,
               generationId: generationId!,
               assistantMessageId: messageId,
               error: error as CoreError,

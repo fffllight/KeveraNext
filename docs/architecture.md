@@ -246,15 +246,17 @@ sends an initial snapshot followed by revisioned domain events. Snapshot capture
 receiver registration share a Rust lock. The broadcast channel holds 128 updates;
 a lagging receiver switches to a fresh snapshot and receiver under the same lock.
 Snapshots carry accumulated text/reasoning, operation and message identity, phase,
-usage, tool state and errors. Terminal ordinary text is loaded from durable messages,
-not retained as an additional history cache. `unwatchGenerations` releases the observer
-without cancelling the session, including when a page closes before watch attaches.
+usage, tool state, errors and the generation's `terminal_persisted` result. Ordinary
+text/reasoning is cleared only after successful terminal persistence; a persistence
+failure retains it in the recovery snapshot for resubscription within this Core lifetime.
+`unwatchGenerations` releases the observer without cancelling the session, including when
+a page closes before watch attaches.
 
 `ChatPage` subscribes for rendering and coalesces updates by Flutter frame. Page disposal
 only unsubscribes and releases widgets. Reentry restores the snapshot and follows later
 revisions; asynchronous message reloads use projection/reload identities to reject stale
-results. Terminal projection cleanup uses the generation identity and the loaded message's
-terminal status, so overlapping task refreshes cannot retain duplicate live text. If
+results. Terminal projection cleanup requires this generation's confirmed persistence,
+the same generation identity across the reload, and the loaded message's terminal status. If
 terminal persistence fails, unpersisted live text remains available. Continue snapshots contain only the newly generated suffix, which is displayed
 after the existing persisted message. Page and notification Stop actions target the exact
 generation ID. A Stop pressed before the start command returns is applied to its returned

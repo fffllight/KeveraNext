@@ -217,7 +217,7 @@ class GenerationPresentationProjector {
           terminal: true,
         );
       },
-      failed: (generationId, _, error) {
+      failed: (generationId, _, error, _) {
         final errorDetail = coreErrorMessage(strings, error);
         return GenerationPresentation(
           version: 1,
@@ -244,7 +244,7 @@ class GenerationPresentationProjector {
       toolStateUpdated: (id, _, _, _) => id,
       completed: (id, _) => id,
       cancelled: (id, _) => id,
-      failed: (id, _, _) => id,
+      failed: (id, _, _, _) => id,
     );
   }
 }

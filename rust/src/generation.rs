@@ -851,6 +851,7 @@ impl CoreInner {
                     generation_id: generation_id.clone(),
                     assistant_message_id,
                     error,
+                    terminal_persisted: true,
                 });
                 reservation.disarm();
                 if let Ok(mut state) = self.generation_state.lock() {

@@ -35,6 +35,8 @@ class LifecycleCore extends FakeKeveraCore {
   final closed = <String>[];
   String? status;
   String text = '';
+  String reasoning = '';
+  CoreError? error;
   String operation = 'send';
   bool completionClaimed = false;
   final configuredTasks = <ModelTask>[];
@@ -44,6 +46,7 @@ class LifecycleCore extends FakeKeveraCore {
   final cancelledTasks = <String>[];
 
   GenerationSnapshot get snapshot => GenerationSnapshot(
+    terminalPersisted: status == 'completed' || status == 'cancelled',
     revision: BigInt.from(revision),
     generationId: 'g',
     conversationId: 'c',
@@ -52,7 +55,8 @@ class LifecycleCore extends FakeKeveraCore {
     phase: 'generating',
     status: status!,
     text: text,
-    reasoning: '',
+    reasoning: reasoning,
+    error: error,
   );
 
   @override
@@ -238,6 +242,65 @@ class LifecycleCore extends FakeKeveraCore {
   }
 }
 
+class _PersistenceFailureCore extends LifecycleCore {
+  @override
+  Future<List<MessageView>> loadMessages({
+    required String conversationId,
+  }) async => operation != 'continue'
+      ? super.loadMessages(conversationId: conversationId)
+      : [
+          const MessageView(
+            id: 'm',
+            conversationId: 'c',
+            role: MessageRoleView.assistant,
+            status: MessageStatusView.complete,
+            parts: [
+              MessagePartView(
+                kind: MessagePartKindView.text,
+                text: 'saved reply',
+              ),
+            ],
+            createdAtMs: 0,
+          ),
+        ];
+
+  void failPersistence() {
+    status = 'failed';
+    error = const CoreError(
+      kind: CoreErrorKind.storage,
+      code: 'storage_error',
+      debugContext: 'injected terminal write failure',
+    );
+    updates.add(
+      GenerationWatchUpdate.event(
+        revision: BigInt.from(++revision),
+        conversationId: 'c',
+        event: GenerationEvent.failed(
+          generationId: 'g',
+          assistantMessageId: 'm',
+          error: error!,
+          terminalPersisted: false,
+        ),
+      ),
+    );
+  }
+
+  void reasoningDelta(String delta) {
+    reasoning += delta;
+    updates.add(
+      GenerationWatchUpdate.event(
+        revision: BigInt.from(++revision),
+        conversationId: 'c',
+        event: GenerationEvent.reasoningDelta(
+          generationId: 'g',
+          assistantMessageId: 'm',
+          delta: delta,
+        ),
+      ),
+    );
+  }
+}
+
 class _DelayedReloadCore extends LifecycleCore {
   final terminalReload = Completer<List<MessageView>>();
   List<MessageView>? heldMessages;
@@ -273,6 +336,7 @@ class _BatchFailureCore extends LifecycleCore {
     return [
       ...first,
       GenerationSnapshot(
+        terminalPersisted: true,
         revision: BigInt.from(2),
         generationId: 'g2',
         conversationId: 'c2',
@@ -312,6 +376,50 @@ void main() {
           ),
         ),
       );
+
+  for (final operation in ['send', 'continue']) {
+    testWidgets(
+      '$operation persistence failure retains text across navigation',
+      (tester) async {
+        final core = _PersistenceFailureCore()..operation = operation;
+        await showChat(tester, core);
+        await tester.pumpAndSettle();
+        core.begin(kind: operation);
+        core.delta('unsaved text');
+        core.reasoningDelta('unsaved reasoning');
+        await tester.pump();
+        await tester.pump();
+        core.failPersistence();
+        // Retained live reasoning has an animated indicator.
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+
+        void expectRetained() {
+          final timeline = tester.widget<ChatTimeline>(
+            find.byType(ChatTimeline),
+          );
+          expect(timeline.generating, isFalse);
+          expect(timeline.liveText, 'unsaved text');
+          expect(timeline.liveReasoning, 'unsaved reasoning');
+          expect(timeline.liveAssistantId, 'm');
+          if (operation == 'continue') {
+            expect(timeline.messages.single.status, MessageStatusView.complete);
+            expect(timeline.messages.single.parts.single.text, 'saved reply');
+          }
+        }
+
+        expectRetained();
+        await tester.pumpWidget(const MaterialApp(home: Text('Main menu')));
+        await tester.pumpAndSettle();
+        await showChat(tester, core);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        expectRetained();
+      },
+    );
+  }
 
   testWidgets(
     'later task refresh clears terminal projection while terminal reload waits',

@@ -219,6 +219,7 @@ extension GenerationSnapshotPresentation on GenerationSnapshot {
         generationId: generationId,
         assistantMessageId: assistantMessageId,
         error: error!,
+        terminalPersisted: terminalPersisted,
       );
     }
     if (phase == 'toolRunning' && toolState == ToolStateView.running) {

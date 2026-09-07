@@ -598,6 +598,7 @@ fn finish_failed(
                 generation_id: generation_id.to_owned(),
                 assistant_message_id: assistant_message_id.to_owned(),
                 error,
+                terminal_persisted: true,
             });
             SessionExit::TerminalPersisted
         }

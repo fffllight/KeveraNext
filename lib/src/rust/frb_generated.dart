@@ -7515,6 +7515,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           generationId: dco_decode_String(raw[1]),
           assistantMessageId: dco_decode_String(raw[2]),
           error: dco_decode_box_autoadd_core_error(raw[3]),
+          terminalPersisted: dco_decode_bool(raw[4]),
         );
       default:
         throw Exception("unreachable");
@@ -7525,25 +7526,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   GenerationSnapshot dco_decode_generation_snapshot(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 16)
-      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
+    if (arr.length != 17)
+      throw Exception('unexpected arr length: expect 17 but see ${arr.length}');
     return GenerationSnapshot(
-      revision: dco_decode_u_64(arr[0]),
-      generationId: dco_decode_String(arr[1]),
-      conversationId: dco_decode_String(arr[2]),
-      assistantMessageId: dco_decode_String(arr[3]),
-      operation: dco_decode_String(arr[4]),
-      status: dco_decode_String(arr[5]),
-      phase: dco_decode_String(arr[6]),
-      text: dco_decode_String(arr[7]),
-      reasoning: dco_decode_String(arr[8]),
-      inputTokens: dco_decode_opt_box_autoadd_u_64(arr[9]),
-      outputTokens: dco_decode_opt_box_autoadd_u_64(arr[10]),
-      totalTokens: dco_decode_opt_box_autoadd_u_64(arr[11]),
-      toolRunId: dco_decode_opt_String(arr[12]),
-      toolName: dco_decode_opt_String(arr[13]),
-      toolState: dco_decode_opt_box_autoadd_tool_state_view(arr[14]),
-      error: dco_decode_opt_box_autoadd_core_error(arr[15]),
+      terminalPersisted: dco_decode_bool(arr[0]),
+      revision: dco_decode_u_64(arr[1]),
+      generationId: dco_decode_String(arr[2]),
+      conversationId: dco_decode_String(arr[3]),
+      assistantMessageId: dco_decode_String(arr[4]),
+      operation: dco_decode_String(arr[5]),
+      status: dco_decode_String(arr[6]),
+      phase: dco_decode_String(arr[7]),
+      text: dco_decode_String(arr[8]),
+      reasoning: dco_decode_String(arr[9]),
+      inputTokens: dco_decode_opt_box_autoadd_u_64(arr[10]),
+      outputTokens: dco_decode_opt_box_autoadd_u_64(arr[11]),
+      totalTokens: dco_decode_opt_box_autoadd_u_64(arr[12]),
+      toolRunId: dco_decode_opt_String(arr[13]),
+      toolName: dco_decode_opt_String(arr[14]),
+      toolState: dco_decode_opt_box_autoadd_tool_state_view(arr[15]),
+      error: dco_decode_opt_box_autoadd_core_error(arr[16]),
     );
   }
 
@@ -9554,10 +9556,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_generationId = sse_decode_String(deserializer);
         var var_assistantMessageId = sse_decode_String(deserializer);
         var var_error = sse_decode_box_autoadd_core_error(deserializer);
+        var var_terminalPersisted = sse_decode_bool(deserializer);
         return GenerationEvent_Failed(
           generationId: var_generationId,
           assistantMessageId: var_assistantMessageId,
           error: var_error,
+          terminalPersisted: var_terminalPersisted,
         );
       default:
         throw UnimplementedError('');
@@ -9569,6 +9573,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_terminalPersisted = sse_decode_bool(deserializer);
     var var_revision = sse_decode_u_64(deserializer);
     var var_generationId = sse_decode_String(deserializer);
     var var_conversationId = sse_decode_String(deserializer);
@@ -9588,6 +9593,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
     var var_error = sse_decode_opt_box_autoadd_core_error(deserializer);
     return GenerationSnapshot(
+      terminalPersisted: var_terminalPersisted,
       revision: var_revision,
       generationId: var_generationId,
       conversationId: var_conversationId,
@@ -12126,11 +12132,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         generationId: final generationId,
         assistantMessageId: final assistantMessageId,
         error: final error,
+        terminalPersisted: final terminalPersisted,
       ):
         sse_encode_i_32(8, serializer);
         sse_encode_String(generationId, serializer);
         sse_encode_String(assistantMessageId, serializer);
         sse_encode_box_autoadd_core_error(error, serializer);
+        sse_encode_bool(terminalPersisted, serializer);
     }
   }
 
@@ -12140,6 +12148,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.terminalPersisted, serializer);
     sse_encode_u_64(self.revision, serializer);
     sse_encode_String(self.generationId, serializer);
     sse_encode_String(self.conversationId, serializer);

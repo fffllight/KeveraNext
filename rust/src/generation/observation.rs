@@ -58,6 +58,7 @@ impl GenerationObservations {
         state.generations.insert(
             conversation_id.to_owned(),
             GenerationSnapshot {
+                terminal_persisted: false,
                 revision,
                 generation_id: generation_id.to_owned(),
                 conversation_id: conversation_id.to_owned(),
@@ -129,9 +130,20 @@ impl GenerationObservations {
                 }
                 .into();
             }
-            GenerationEvent::Completed { .. } => snapshot.status = "completed".into(),
-            GenerationEvent::Cancelled { .. } => snapshot.status = "cancelled".into(),
-            GenerationEvent::Failed { error, .. } => {
+            GenerationEvent::Completed { .. } => {
+                snapshot.status = "completed".into();
+                snapshot.terminal_persisted = true;
+            }
+            GenerationEvent::Cancelled { .. } => {
+                snapshot.status = "cancelled".into();
+                snapshot.terminal_persisted = true;
+            }
+            GenerationEvent::Failed {
+                error,
+                terminal_persisted,
+                ..
+            } => {
+                snapshot.terminal_persisted = *terminal_persisted;
                 snapshot.status = "failed".into();
                 snapshot.error = Some(error.clone());
             }
@@ -143,7 +155,8 @@ impl GenerationObservations {
         let Some(snapshot) = state.generations.get_mut(conversation_id) else {
             return;
         };
-        if is_terminal(&event) && snapshot.operation != "impersonate" {
+        if is_terminal(&event) && snapshot.terminal_persisted && snapshot.operation != "impersonate"
+        {
             // Durable messages own terminal content. Retain only the small recovery descriptor.
             snapshot.text.clear();
             snapshot.reasoning.clear();
@@ -351,6 +364,7 @@ impl ObservedSink {
                 generation_id: self.generation_id.clone(),
                 assistant_message_id: self.assistant_message_id.clone(),
                 error,
+                terminal_persisted: false,
             },
         );
     }
@@ -375,6 +389,7 @@ impl ObservedSink {
                         generation_id: self.generation_id.clone(),
                         assistant_message_id: self.assistant_message_id.clone(),
                         error: error.clone(),
+                        terminal_persisted: false,
                     },
                 );
                 self.downstream.add_error(error);
@@ -466,6 +481,71 @@ mod tests {
         };
         assert_eq!(generations[0].status, "completed");
         assert!(generations[0].text.is_empty());
+    }
+
+    #[test]
+    fn failed_snapshot_clears_content_only_after_terminal_persistence() {
+        for terminal_persisted in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let observations = Arc::new(GenerationObservations::default());
+            let sink = ObservedSink::new(
+                Arc::clone(&observations),
+                Arc::new(DiscardSink),
+                "g",
+                "c",
+                "m",
+                "send",
+                Arc::new(crate::logging::LogStore::new(
+                    directory.path(),
+                    Default::default(),
+                )),
+            );
+            sink.add(GenerationEvent::TextDelta {
+                generation_id: "g".into(),
+                assistant_message_id: "m".into(),
+                delta: "unsaved text".into(),
+            });
+            sink.add(GenerationEvent::ReasoningDelta {
+                generation_id: "g".into(),
+                assistant_message_id: "m".into(),
+                delta: "unsaved reasoning".into(),
+            });
+            let error = CoreError::storage("injected failure");
+            if terminal_persisted {
+                sink.add(GenerationEvent::Failed {
+                    generation_id: "g".into(),
+                    assistant_message_id: "m".into(),
+                    error,
+                    terminal_persisted: true,
+                });
+            } else {
+                sink.add_error(error);
+            }
+            sink.finish();
+            let (initial, _) = observations.subscribe();
+            let GenerationWatchUpdate::Snapshot { generations, .. } = initial else {
+                panic!()
+            };
+            assert_eq!(generations[0].status, "failed");
+            assert_eq!(generations[0].terminal_persisted, terminal_persisted);
+            assert_eq!(
+                generations[0].text,
+                if terminal_persisted {
+                    ""
+                } else {
+                    "unsaved text"
+                }
+            );
+            assert_eq!(
+                generations[0].reasoning,
+                if terminal_persisted {
+                    ""
+                } else {
+                    "unsaved reasoning"
+                }
+            );
+            assert!(observations.take_completed().is_empty());
+        }
     }
 
     #[test]

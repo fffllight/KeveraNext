@@ -1214,10 +1214,14 @@ sealed class GenerationEvent with _$GenerationEvent {
     required String generationId,
     required String assistantMessageId,
     required CoreError error,
+
+    /// Whether this generation reached a durably committed terminal state.
+    required bool terminalPersisted,
   }) = GenerationEvent_Failed;
 }
 
 class GenerationSnapshot {
+  final bool terminalPersisted;
   final BigInt revision;
   final String generationId;
   final String conversationId;
@@ -1236,6 +1240,7 @@ class GenerationSnapshot {
   final CoreError? error;
 
   const GenerationSnapshot({
+    required this.terminalPersisted,
     required this.revision,
     required this.generationId,
     required this.conversationId,
@@ -1256,6 +1261,7 @@ class GenerationSnapshot {
 
   @override
   int get hashCode =>
+      terminalPersisted.hashCode ^
       revision.hashCode ^
       generationId.hashCode ^
       conversationId.hashCode ^
@@ -1278,6 +1284,7 @@ class GenerationSnapshot {
       identical(this, other) ||
       other is GenerationSnapshot &&
           runtimeType == other.runtimeType &&
+          terminalPersisted == other.terminalPersisted &&
           revision == other.revision &&
           generationId == other.generationId &&
           conversationId == other.conversationId &&

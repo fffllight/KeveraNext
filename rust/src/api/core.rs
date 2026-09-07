@@ -562,11 +562,14 @@ pub enum GenerationEvent {
         generation_id: String,
         assistant_message_id: String,
         error: CoreError,
+        /// Whether this generation reached a durably committed terminal state.
+        terminal_persisted: bool,
     },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GenerationSnapshot {
+    pub terminal_persisted: bool,
     pub revision: u64,
     pub generation_id: String,
     pub conversation_id: String,

@@ -3768,10 +3768,12 @@ async fn phase11_3_terminal_persistence_failure_degrades_core_and_blocks_new_gen
     // Drain events: should receive Started and TextDelta, but NOT Completed
     let mut saw_started = false;
     let mut saw_completed = false;
+    let mut live_text = String::new();
     while let Some(event) = r1.recv().await {
         match event {
             GenerationEvent::Started { .. } => saw_started = true,
             GenerationEvent::Completed { .. } => saw_completed = true,
+            GenerationEvent::TextDelta { delta, .. } => live_text.push_str(&delta),
             _ => {}
         }
     }
@@ -3782,6 +3784,9 @@ async fn phase11_3_terminal_persistence_failure_degrades_core_and_blocks_new_gen
     let crate::api::GenerationWatchUpdate::Snapshot { generations, .. } = snapshot else {
         panic!()
     };
+    assert!(!live_text.is_empty());
+    assert_eq!(generations[0].text, live_text);
+    assert!(!generations[0].terminal_persisted);
     assert_eq!(generations[0].status, "failed");
     assert!(generations[0].error.is_some());
     assert!(core.observations.take_completed().is_empty());
@@ -3805,6 +3810,57 @@ async fn phase11_3_terminal_persistence_failure_degrades_core_and_blocks_new_gen
     // Busy guard also reports the degraded state
     let busy_check = core.reserve_conversation(&conv_id).err().unwrap();
     assert_eq!(busy_check.kind, CoreErrorKind::Storage);
+}
+
+#[tokio::test]
+async fn continue_terminal_persistence_failure_retains_suffix_on_resubscribe() {
+    let (_dir, core, conv_id) = test_core();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        conv_id.clone(),
+        "Hello".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    core.observations.take_completed();
+    let original = core.storage.load_messages(&conv_id).unwrap();
+    let assistant_id = original[1].id.clone();
+    core.storage.fail_next_terminal_write();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let errors = Arc::new(Mutex::new(Vec::new()));
+    let generation_id = core
+        .continue_generation(
+            conv_id.clone(),
+            assistant_id.clone(),
+            Arc::new(SafeChannelSink {
+                events: sender,
+                errors: Arc::clone(&errors),
+            }),
+        )
+        .unwrap();
+    let mut suffix = String::new();
+    while let Some(event) = receiver.recv().await {
+        match event {
+            GenerationEvent::TextDelta { delta, .. } => suffix.push_str(&delta),
+            GenerationEvent::Completed { .. } => panic!("terminal write failed"),
+            _ => {}
+        }
+    }
+    assert!(!suffix.is_empty());
+    assert_eq!(errors.lock().unwrap().len(), 1);
+    assert_eq!(core.storage.load_messages(&conv_id).unwrap(), original);
+    assert_eq!(original[1].status, MessageStatus::Complete);
+    let (snapshot, _) = core.observations.subscribe();
+    let crate::api::GenerationWatchUpdate::Snapshot { generations, .. } = snapshot else {
+        panic!()
+    };
+    assert_eq!(generations[0].generation_id, generation_id);
+    assert_eq!(generations[0].assistant_message_id, assistant_id);
+    assert_eq!(generations[0].status, "failed");
+    assert!(!generations[0].terminal_persisted);
+    assert_eq!(generations[0].text, suffix);
+    assert!(core.observations.take_completed().is_empty());
 }
 
 #[test]
