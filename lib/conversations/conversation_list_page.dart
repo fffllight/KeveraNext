@@ -81,7 +81,10 @@ class _ConversationListPageState extends State<ConversationListPage> {
   Future<void> _createNewChat() async {
     final l10n = context.l10n;
     try {
-      final conv = await widget.core.createConversation(title: l10n.newChat);
+      final conv = await widget.core.createConversation(
+        title: l10n.newChat,
+        autoTitle: true,
+      );
       if (!mounted) return;
       await _openChat(conv.id);
     } on Object catch (e) {

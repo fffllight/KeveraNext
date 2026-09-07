@@ -191,6 +191,16 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
             [],
         )?;
     }
+    if !cols.contains("auto_title") {
+        let tx = connection.transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE conversations ADD COLUMN auto_title INTEGER NOT NULL DEFAULT 0;
+             UPDATE conversations SET auto_title = 1
+             WHERE title IN ('New chat', '新建聊天')
+                OR title = (SELECT name FROM characters WHERE id = conversations.character_id);",
+        )?;
+        tx.commit()?;
+    }
     connection.execute(
         "UPDATE conversations SET last_activity_at_ms = updated_at_ms WHERE last_activity_at_ms = 0",
         [],

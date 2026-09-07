@@ -1224,6 +1224,7 @@ fn wire__crate__api__core__KeveraCore_create_conversation_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
             >>::sse_decode(&mut deserializer);
             let api_title = <String>::sse_decode(&mut deserializer);
+            let api_auto_title = <Option<bool>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -1244,6 +1245,7 @@ fn wire__crate__api__core__KeveraCore_create_conversation_impl(
                     let output_ok = crate::api::core::KeveraCore::create_conversation(
                         &*api_that_guard,
                         api_title,
+                        api_auto_title,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -1280,6 +1282,7 @@ fn wire__crate__api__core__KeveraCore_create_conversation_with_profile_impl(
             let api_character_id = <Option<String>>::sse_decode(&mut deserializer);
             let api_persona_id = <Option<String>>::sse_decode(&mut deserializer);
             let api_prompt_preset_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_auto_title = <Option<bool>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -1303,6 +1306,7 @@ fn wire__crate__api__core__KeveraCore_create_conversation_with_profile_impl(
                         api_character_id,
                         api_persona_id,
                         api_prompt_preset_id,
+                        api_auto_title,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())

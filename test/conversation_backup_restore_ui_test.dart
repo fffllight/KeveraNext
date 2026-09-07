@@ -45,7 +45,10 @@ class FakeBackupRestoreKeveraCore implements KeveraCore {
   }) async => summaries;
 
   @override
-  Future<ConversationView> createConversation({required String title}) async {
+  Future<ConversationView> createConversation({
+    required String title,
+    bool? autoTitle,
+  }) async {
     createConversationCalled = true;
     return ConversationView(
       id: 'new-conv',

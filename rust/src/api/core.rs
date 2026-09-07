@@ -1067,10 +1067,14 @@ impl KeveraCore {
         self.moment_runner.start();
     }
 
-    pub fn create_conversation(&self, title: String) -> Result<ConversationView, CoreError> {
+    pub fn create_conversation(
+        &self,
+        title: String,
+        auto_title: Option<bool>,
+    ) -> Result<ConversationView, CoreError> {
         self.inner
             .storage
-            .create_conversation(&title)
+            .create_conversation_with_profile(&title, None, None, None, auto_title.unwrap_or(false))
             .map(Into::into)
     }
 
@@ -1080,6 +1084,7 @@ impl KeveraCore {
         character_id: Option<String>,
         persona_id: Option<String>,
         prompt_preset_id: Option<String>,
+        auto_title: Option<bool>,
     ) -> Result<ConversationView, CoreError> {
         self.inner
             .storage
@@ -1088,6 +1093,7 @@ impl KeveraCore {
                 character_id.as_deref(),
                 persona_id.as_deref(),
                 prompt_preset_id.as_deref(),
+                auto_title.unwrap_or(false),
             )
             .map(Into::into)
     }

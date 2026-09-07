@@ -243,7 +243,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     try {
       var conversations = await widget.core.listConversations();
       if (conversations.isEmpty) {
-        await widget.core.createConversation(title: l10n.newChat);
+        await widget.core.createConversation(
+          title: l10n.newChat,
+          autoTitle: true,
+        );
         conversations = await widget.core.listConversations();
       }
       if (!mounted || projectionEpoch != _projectionEpoch) {
@@ -468,7 +471,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _availableDraftId = pendingDraft?.generationId;
           if (pendingDraft != null) {
             if (_composer.text.isEmpty || _composer.text == _draftProjection) {
-              unawaited(_insertDraft());
+              _insertDraft();
             }
           }
           final snapshot = matching.firstOrNull;
@@ -548,11 +551,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _availableDraftId = id;
     });
     if (_composer.text.isEmpty || _composer.text == _draftProjection) {
-      unawaited(_insertDraft());
+      _insertDraft();
     }
   }
 
-  Future<void> _insertDraft() async {
+  void _insertDraft() {
     final id = _availableDraftId;
     final conversation = _conversation;
     if (id == null || conversation == null) return;
@@ -564,10 +567,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!mounted || draft == null) return;
     setState(() {
       _availableDraftId = null;
-      // Preserve edits made while the bridge call was in flight.
-      _composer.text =
-          _composer.text == before &&
-              (before.isEmpty || before == _draftProjection)
+      _composer.text = before.isEmpty || before == _draftProjection
           ? draft
           : '${_composer.text}\n$draft';
       _draftProjection = '';

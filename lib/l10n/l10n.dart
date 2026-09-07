@@ -14,5 +14,6 @@ extension AppLocalizationsBuildContext on BuildContext {
   }
 }
 
-AppLocalizations appLocalizationsFor(Locale locale) =>
-    lookupAppLocalizations(locale);
+AppLocalizations appLocalizationsFor(Locale locale) => lookupAppLocalizations(
+  basicLocaleListResolution([locale], AppLocalizations.supportedLocales),
+);

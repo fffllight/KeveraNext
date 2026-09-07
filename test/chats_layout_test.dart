@@ -32,10 +32,15 @@ class _LayoutCore extends FakeManagementKeveraCore {
       );
 
   bool createCalled = false;
+  bool? lastAutoTitle;
 
   @override
-  Future<ConversationView> createConversation({required String title}) async {
+  Future<ConversationView> createConversation({
+    required String title,
+    bool? autoTitle,
+  }) async {
     createCalled = true;
+    lastAutoTitle = autoTitle;
     throw StateError('Test creation failure');
   }
 }
@@ -101,6 +106,7 @@ void main() {
         await tester.tap(find.byTooltip('New chat'));
         await tester.pumpAndSettle();
         expect(core.createCalled, isTrue);
+        expect(core.lastAutoTitle, isTrue);
         expect(find.text('Something went wrong.'), findsOneWidget);
         expect(tester.takeException(), isNull);
 

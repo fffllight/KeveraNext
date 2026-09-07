@@ -144,9 +144,14 @@ class ChatGenerationMonitor extends ChangeNotifier {
             localizations?.call() ?? lookupAppLocalizations(const Locale('en')),
           );
           if (_disposed) return;
-          for (final conversation in await core.listConversations()) {
-            _titles[conversation.id] = conversation.title;
+          try {
+            for (final conversation in await core.listConversations()) {
+              _titles[conversation.id] = conversation.title;
+            }
+          } on Object catch (error) {
+            debugPrint('Could not refresh generation titles: $error');
           }
+          if (_disposed) return;
           notifyListeners();
         }
       }

@@ -97,13 +97,17 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String definition,
   });
 
-  Future<ConversationView> createConversation({required String title});
+  Future<ConversationView> createConversation({
+    required String title,
+    bool? autoTitle,
+  });
 
   Future<ConversationView> createConversationWithProfile({
     required String title,
     String? characterId,
     String? personaId,
     String? promptPresetId,
+    bool? autoTitle,
   });
 
   Future<String> createGenerationSubscription();

@@ -1566,7 +1566,7 @@ mod regression_prompt_toggle {
             .toggle_layout_entry(&preset.id, LayoutEntryKind::Module, &module.id, false)
             .unwrap();
         let conv = storage
-            .create_conversation_with_profile("test", None, None, Some(&preset.id))
+            .create_conversation_with_profile("test", None, None, Some(&preset.id), false)
             .unwrap();
         let config = storage.resolve_prompt_configuration(&conv.id).unwrap();
         let assembly = crate::prompt::PromptAssembler::assemble(

@@ -127,6 +127,14 @@ pub(super) fn index_metadata(
 
 pub(super) fn migrate(connection: &mut rusqlite::Connection) -> Result<(), CoreError> {
     let tx = connection.transaction()?;
+    let exists: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'generated_image_metadata')",
+        [],
+        |row| row.get(0),
+    )?;
+    if exists {
+        return Ok(());
+    }
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS generated_image_metadata (
            asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
@@ -343,6 +351,14 @@ mod persistence_tests {
         drop(storage);
         let storage = Storage::open(dir.path()).unwrap();
         assert_eq!(storage.album_photos(None).unwrap(), photos);
+        storage
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER reject_metadata_reindex BEFORE INSERT ON generated_image_metadata
+             BEGIN SELECT RAISE(ABORT, 'metadata backfill must not repeat on reopen'); END;",
+            )
+            .unwrap();
         drop(storage);
         let storage = Storage::open(dir.path()).unwrap();
         assert_eq!(storage.album_photos(None).unwrap(), photos);

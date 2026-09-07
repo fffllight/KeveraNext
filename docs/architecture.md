@@ -26,13 +26,17 @@ active model ID and secure activation path. Defaults are defined once in Rust;
 Flutter edits and restores them from Settings → 模型设置. Existing RP prompt
 assembly still owns ordering and context projection.
 
-After a successful reply, the chat page requests bounded, cancellable auxiliary
+After a successful reply, the application monitor requests bounded, cancellable auxiliary
 calls through the saved provider/model runtime. Core supplies recent text and
 character/persona context, validates structured output and requires an explicit
 successful provider terminal event. Each result is checked against its source
-transcript and settings before persistence; a new turn or page disposal cancels
-UI-owned requests. Title generation runs on the first user turn for an initial
-default title and uses a conditional update to preserve user renames.
+transcript and settings before persistence. Title generation runs on the first user
+turn only when the persisted `conversations.auto_title` flag is set. Default chat
+creation explicitly enables it regardless of display language; manual renames and
+successful automatic naming clear it. The conditional title update checks both the
+original title and eligibility, preserving even a manual rename to the same text.
+Existing databases infer eligibility from their previous English/Chinese default
+titles or matching character names once during migration.
 
 Suggestions are three user-voice drafts plus a short character status, persisted
 against the assistant variant with a transcript hash. They disappear when the
@@ -192,6 +196,10 @@ claims them once; reconnecting a page cannot rerun follow-ups. ModelTask prompts
 anchor validation, cancellation tokens and persistence remain in Rust. Failed/cancelled
 generations do not schedule automatic follow-ups; storage finalization failures publish
 an error and preserve the existing degraded-storage guard.
+
+Background localization resolves the requested locale against the same supported
+locales as Flutter UI. Title metadata refresh failures do not interrupt the remaining
+claimed completion descriptors.
 
 Impersonation drafts remain process-local Rust results, with at most one unclaimed draft
 per conversation. A subsequent impersonation replaces that draft; an ordinary reply does

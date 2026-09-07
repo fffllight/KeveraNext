@@ -9,8 +9,9 @@ use crate::{
 };
 
 impl Storage {
+    #[cfg(test)]
     pub fn create_conversation(&self, title: &str) -> Result<Conversation, CoreError> {
-        self.create_conversation_with_profile(title, None, None, None)
+        self.create_conversation_with_profile(title, None, None, None, false)
     }
 
     pub fn create_conversation_with_profile(
@@ -19,6 +20,7 @@ impl Storage {
         character_id: Option<&str>,
         persona_id: Option<&str>,
         prompt_preset_id: Option<&str>,
+        auto_title: bool,
     ) -> Result<Conversation, CoreError> {
         let mut connection = self.lock()?;
         let tx = connection.transaction()?;
@@ -28,6 +30,7 @@ impl Storage {
             character_id,
             persona_id,
             prompt_preset_id,
+            auto_title,
         )?;
         tx.commit()?;
         Ok(conversation)
@@ -102,7 +105,7 @@ impl Storage {
         let mut connection = self.lock()?;
         let tx = connection.transaction()?;
         let updated = tx.execute(
-            "UPDATE conversations SET title = ?2, updated_at_ms = ?3 WHERE id = ?1",
+            "UPDATE conversations SET title = ?2, updated_at_ms = ?3, auto_title = 0 WHERE id = ?1",
             params![conversation_id, title, now],
         )?;
         if updated == 0 {
@@ -111,6 +114,16 @@ impl Storage {
         super::search::index_conversation_title(&tx, conversation_id, title)?;
         tx.commit()?;
         Ok(())
+    }
+
+    pub(crate) fn conversation_auto_title(&self, conversation_id: &str) -> Result<bool, CoreError> {
+        self.lock()?
+            .query_row(
+                "SELECT auto_title FROM conversations WHERE id = ?1",
+                [conversation_id],
+                |row| row.get(0),
+            )
+            .map_err(Into::into)
     }
 
     pub fn set_conversation_pinned(
@@ -522,6 +535,7 @@ pub(crate) fn create_conversation_with_profile_in(
     character_id: Option<&str>,
     persona_id: Option<&str>,
     prompt_preset_id: Option<&str>,
+    auto_title: bool,
 ) -> Result<Conversation, CoreError> {
     let title = title.trim();
     if title.is_empty() {
@@ -581,8 +595,8 @@ pub(crate) fn create_conversation_with_profile_in(
         prompt_preset_id: preset_id,
     };
     connection.execute(
-        "INSERT INTO conversations(id, title, is_pinned, is_archived, created_at_ms, updated_at_ms, last_activity_at_ms, character_id, persona_id, prompt_preset_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO conversations(id, title, is_pinned, is_archived, created_at_ms, updated_at_ms, last_activity_at_ms, character_id, persona_id, prompt_preset_id, auto_title)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             conversation.id,
             conversation.title,
@@ -594,6 +608,7 @@ pub(crate) fn create_conversation_with_profile_in(
             conversation.character_id,
             conversation.persona_id,
             conversation.prompt_preset_id,
+            auto_title,
         ],
     )?;
     super::search::index_conversation_title(connection, &conversation.id, &conversation.title)?;

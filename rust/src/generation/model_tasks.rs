@@ -202,11 +202,7 @@ impl crate::generation::CoreInner {
                 .filter(|m| m.role == MessageRole::User)
                 .count()
                 != 1
-                || (conversation.title != "New chat"
-                    && configuration
-                        .character
-                        .as_ref()
-                        .is_none_or(|c| conversation.title != c.name)))
+                || !self.storage.conversation_auto_title(&conversation_id)?)
         {
             return Ok(());
         }
@@ -328,7 +324,7 @@ impl crate::generation::CoreInner {
                 let mut conn = self.storage.lock()?;
                 let tx = conn.transaction()?;
                 let changed = tx.execute(
-                    "UPDATE conversations SET title=?1,updated_at_ms=?2 WHERE id=?3 AND title=?4",
+                    "UPDATE conversations SET title=?1,updated_at_ms=?2,auto_title=0 WHERE id=?3 AND title=?4 AND auto_title=1",
                     rusqlite::params![
                         title,
                         crate::storage::now_ms()?,
@@ -566,7 +562,9 @@ mod tests {
             prompt: "My edited prompt".into(),
         })
         .unwrap();
-        let conversation = core.create_conversation("New chat".into()).unwrap();
+        let conversation = core
+            .create_conversation("新建聊天".into(), Some(true))
+            .unwrap();
         let generation = core
             .inner
             .storage
@@ -927,6 +925,64 @@ mod tests {
                 .title,
             "公园之约"
         );
+        assert!(
+            !core
+                .inner
+                .storage
+                .conversation_auto_title(&conversation)
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn title_response_preserves_a_manual_rename_to_the_same_placeholder() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
+        let (url, received, release, server) = server("Generated title").await;
+        let (model, conversation, anchor) = setup(&core, url, ModelTask::Title);
+        let target = profile_credential_target(
+            &core
+                .inner
+                .storage
+                .get_provider_profile(&model)
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        let response = async {
+            received.await.unwrap();
+            core.inner
+                .storage
+                .rename_conversation(&conversation, "新建聊天")
+                .unwrap();
+            release.send(()).unwrap();
+        };
+        let (result, ()) = tokio::join!(
+            core.run_model_task(
+                ModelTaskRequest {
+                    task: ModelTask::Title,
+                    conversation_id: conversation.clone(),
+                    anchor_message_id: anchor,
+                    request_id: "title".into(),
+                    model_id: model,
+                    credential_target: target,
+                },
+                "key".into(),
+                vec![],
+            ),
+            response
+        );
+        result.unwrap();
+        server.await.unwrap();
+        assert_eq!(
+            core.inner
+                .storage
+                .get_conversation(&conversation)
+                .unwrap()
+                .unwrap()
+                .title,
+            "新建聊天"
+        );
     }
 
     #[tokio::test]
@@ -950,7 +1006,9 @@ mod tests {
             prompt: "Answer in Chinese.".into(),
         })
         .unwrap();
-        let conversation = core.create_conversation("New chat".into()).unwrap();
+        let conversation = core
+            .create_conversation("新建聊天".into(), Some(true))
+            .unwrap();
         assert!(
             core.inner
                 .inspect_prompt(&conversation.id, "hello")

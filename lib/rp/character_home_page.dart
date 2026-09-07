@@ -91,6 +91,7 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
       final newConv = await widget.core.createConversationWithProfile(
         title: _character.name,
         characterId: _character.id,
+        autoTitle: true,
       );
       if (!mounted) return;
       await _openChat(newConv.id);

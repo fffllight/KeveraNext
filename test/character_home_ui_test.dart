@@ -20,6 +20,7 @@ class _FakeHomeCore implements KeveraCore {
   List<ConversationSummaryView> summaries;
   String? lastCreatedTitle;
   String? lastCreatedCharId;
+  bool? lastAutoTitle;
   String? lastAlbumPhotoCharId;
 
   @override
@@ -46,9 +47,11 @@ class _FakeHomeCore implements KeveraCore {
     String? characterId,
     String? personaId,
     String? promptPresetId,
+    bool? autoTitle,
   }) async {
     lastCreatedTitle = title;
     lastCreatedCharId = characterId;
+    lastAutoTitle = autoTitle;
     return ConversationView(
       id: 'conv-new-1',
       title: title,
@@ -205,6 +208,7 @@ void main() {
 
         expect(core.lastCreatedCharId, equals('char-102'));
         expect(core.lastCreatedTitle, equals('Marcus'));
+        expect(core.lastAutoTitle, isTrue);
       },
     );
 

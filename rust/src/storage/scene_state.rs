@@ -1226,7 +1226,7 @@ mod tests {
         let storage = Storage::open(temp.path()).unwrap();
         let character = storage.create_character("Alice", "Test").unwrap();
         let conversation = storage
-            .create_conversation_with_profile("Test", Some(&character.id), None, None)
+            .create_conversation_with_profile("Test", Some(&character.id), None, None, false)
             .unwrap();
 
         let mut invalid_character = SceneState::default();

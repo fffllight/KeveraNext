@@ -13,6 +13,44 @@ use crate::{
 };
 
 #[test]
+fn automatic_title_eligibility_migrates_once_and_survives_reopen() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let english = storage.create_conversation("New chat").unwrap();
+    let chinese = storage.create_conversation("新建聊天").unwrap();
+    let custom = storage.create_conversation("My title").unwrap();
+    storage
+        .lock()
+        .unwrap()
+        .execute_batch("ALTER TABLE conversations DROP COLUMN auto_title;")
+        .unwrap();
+    drop(storage);
+
+    let storage = Storage::open(directory.path()).unwrap();
+    assert!(storage.conversation_auto_title(&english.id).unwrap());
+    assert!(storage.conversation_auto_title(&chinese.id).unwrap());
+    assert!(!storage.conversation_auto_title(&custom.id).unwrap());
+    // A manual rename to the same default text must still revoke eligibility.
+    storage
+        .rename_conversation(&chinese.id, "新建聊天")
+        .unwrap();
+    let default = storage
+        .create_conversation_with_profile("Localized placeholder", None, None, None, true)
+        .unwrap();
+    let custom_default_text = storage.create_conversation("New chat").unwrap();
+    drop(storage);
+
+    let storage = Storage::open(directory.path()).unwrap();
+    assert!(!storage.conversation_auto_title(&chinese.id).unwrap());
+    assert!(
+        !storage
+            .conversation_auto_title(&custom_default_text.id)
+            .unwrap()
+    );
+    assert!(storage.conversation_auto_title(&default.id).unwrap());
+}
+
+#[test]
 #[ignore = "manual release-mode performance measurement"]
 fn benchmark_load_messages() {
     use std::{hint::black_box, time::Instant};
@@ -1242,7 +1280,7 @@ fn character_crud_and_cascade_null() {
     assert_ne!(dup.id, c.id);
 
     let conv = storage
-        .create_conversation_with_profile("Chat", Some(&c.id), None, None)
+        .create_conversation_with_profile("Chat", Some(&c.id), None, None, false)
         .unwrap();
     assert_eq!(conv.character_id, Some(c.id.clone()));
 
@@ -1491,7 +1529,7 @@ fn persona_crud_and_cascade_null() {
     assert_ne!(dup.id, p.id);
 
     let conv = storage
-        .create_conversation_with_profile("Chat", None, Some(&p.id), None)
+        .create_conversation_with_profile("Chat", None, Some(&p.id), None, false)
         .unwrap();
     assert_eq!(conv.persona_id, Some(p.id.clone()));
 
@@ -1542,7 +1580,7 @@ fn prompt_preset_crud_and_delete_rebinds_to_default() {
 
     // Bind conversation to custom preset
     let conv = storage
-        .create_conversation_with_profile("Game", None, None, Some(&custom.id))
+        .create_conversation_with_profile("Game", None, None, Some(&custom.id), false)
         .unwrap();
     assert_eq!(conv.prompt_preset_id, custom.id);
 
@@ -2534,10 +2572,10 @@ fn phase12b_character_search_and_rename_consistency() {
         .unwrap();
 
     let conv_a = storage
-        .create_conversation_with_profile("Tea Party", Some(&alice.id), None, None)
+        .create_conversation_with_profile("Tea Party", Some(&alice.id), None, None, false)
         .unwrap();
     let conv_b = storage
-        .create_conversation_with_profile("Tech Review", Some(&bob.id), None, None)
+        .create_conversation_with_profile("Tech Review", Some(&bob.id), None, None, false)
         .unwrap();
 
     // Search character names
@@ -3909,6 +3947,7 @@ async fn phase12c1_conversation_export_metadata_and_messages() {
             Some(&char_view.id),
             Some(&persona_view.id),
             Some(&preset_view.id),
+            false,
         )
         .unwrap();
 
@@ -3995,6 +4034,7 @@ async fn phase12c1_conversation_export_strict_privacy_boundary() {
             Some(&char_view.id),
             Some(&persona_view.id),
             Some(&preset_view.id),
+            false,
         )
         .unwrap();
 

@@ -1738,6 +1738,7 @@ async fn execute_step(
                         Some(character_id),
                         None,
                         None,
+                        false,
                     )?;
                 crate::storage::conversation::insert_outreach_message_in(
                     &tx,
@@ -2035,6 +2036,7 @@ mod runner_shutdown_tests {
             Some(&character.id),
             None,
             None,
+            false,
         )
         .unwrap();
         crate::storage::conversation::insert_outreach_message_in(&tx, &conversation.id, "hello", 1)

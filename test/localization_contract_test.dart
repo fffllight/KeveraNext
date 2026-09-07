@@ -8,6 +8,15 @@ import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 
 void main() {
+  test(
+    'background localization uses the same supported-locale fallback as the UI',
+    () {
+      expect(appLocalizationsFor(const Locale('fr', 'FR')).newChat, 'New chat');
+      expect(appLocalizationsFor(const Locale('en', 'GB')).newChat, 'New chat');
+      expect(appLocalizationsFor(const Locale('zh', 'CN')).newChat, '新建聊天');
+    },
+  );
+
   test('English and Simplified Chinese ARB files expose the same messages', () {
     Set<String> messageKeys(String path) {
       final source = File(path).readAsStringSync();

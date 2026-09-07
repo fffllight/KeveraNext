@@ -207,6 +207,7 @@ abstract class RustLibApi extends BaseApi {
   Future<ConversationView> crateApiCoreKeveraCoreCreateConversation({
     required KeveraCore that,
     required String title,
+    bool? autoTitle,
   });
 
   Future<ConversationView> crateApiCoreKeveraCoreCreateConversationWithProfile({
@@ -215,6 +216,7 @@ abstract class RustLibApi extends BaseApi {
     String? characterId,
     String? personaId,
     String? promptPresetId,
+    bool? autoTitle,
   });
 
   Future<String> crateApiCoreKeveraCoreCreateGenerationSubscription({
@@ -1751,6 +1753,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Future<ConversationView> crateApiCoreKeveraCoreCreateConversation({
     required KeveraCore that,
     required String title,
+    bool? autoTitle,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1761,6 +1764,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_String(title, serializer);
+          sse_encode_opt_box_autoadd_bool(autoTitle, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1773,7 +1777,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreCreateConversationConstMeta,
-        argValues: [that, title],
+        argValues: [that, title, autoTitle],
         apiImpl: this,
       ),
     );
@@ -1782,7 +1786,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreCreateConversationConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_create_conversation",
-        argNames: ["that", "title"],
+        argNames: ["that", "title", "autoTitle"],
       );
 
   @override
@@ -1792,6 +1796,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     String? characterId,
     String? personaId,
     String? promptPresetId,
+    bool? autoTitle,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1805,6 +1810,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_opt_String(characterId, serializer);
           sse_encode_opt_String(personaId, serializer);
           sse_encode_opt_String(promptPresetId, serializer);
+          sse_encode_opt_box_autoadd_bool(autoTitle, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1818,7 +1824,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         ),
         constMeta:
             kCrateApiCoreKeveraCoreCreateConversationWithProfileConstMeta,
-        argValues: [that, title, characterId, personaId, promptPresetId],
+        argValues: [
+          that,
+          title,
+          characterId,
+          personaId,
+          promptPresetId,
+          autoTitle,
+        ],
         apiImpl: this,
       ),
     );
@@ -1834,6 +1847,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "characterId",
           "personaId",
           "promptPresetId",
+          "autoTitle",
         ],
       );
 
@@ -13636,17 +13650,21 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     definition: definition,
   );
 
-  Future<ConversationView> createConversation({required String title}) =>
-      RustLib.instance.api.crateApiCoreKeveraCoreCreateConversation(
-        that: this,
-        title: title,
-      );
+  Future<ConversationView> createConversation({
+    required String title,
+    bool? autoTitle,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreCreateConversation(
+    that: this,
+    title: title,
+    autoTitle: autoTitle,
+  );
 
   Future<ConversationView> createConversationWithProfile({
     required String title,
     String? characterId,
     String? personaId,
     String? promptPresetId,
+    bool? autoTitle,
   }) =>
       RustLib.instance.api.crateApiCoreKeveraCoreCreateConversationWithProfile(
         that: this,
@@ -13654,6 +13672,7 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
         characterId: characterId,
         personaId: personaId,
         promptPresetId: promptPresetId,
+        autoTitle: autoTitle,
       );
 
   Future<String> createGenerationSubscription() => RustLib.instance.api

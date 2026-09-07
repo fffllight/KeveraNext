@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/chat/chat_generation_monitor.dart';
 import 'package:kevera_next/chat/chat_page.dart';
+import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/chat/chat_timeline.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
@@ -236,6 +237,36 @@ class LifecycleCore extends FakeKeveraCore {
   }
 }
 
+class _BatchFailureCore extends LifecycleCore {
+  int titleReads = 0;
+
+  @override
+  Future<List<ConversationView>> listConversations() async {
+    if (++titleReads == 2) throw StateError('Transient title refresh failure');
+    return super.listConversations();
+  }
+
+  @override
+  Future<List<GenerationSnapshot>> takeCompletedGenerations() async {
+    final first = await super.takeCompletedGenerations();
+    if (first.isEmpty) return first;
+    return [
+      ...first,
+      GenerationSnapshot(
+        revision: BigInt.from(2),
+        generationId: 'g2',
+        conversationId: 'c2',
+        assistantMessageId: 'm2',
+        operation: 'send',
+        phase: 'generating',
+        status: 'completed',
+        text: '',
+        reasoning: '',
+      ),
+    ];
+  }
+}
+
 void main() {
   final calls = <MethodCall>[];
   setUp(() {
@@ -261,6 +292,61 @@ void main() {
           ),
         ),
       );
+
+  testWidgets(
+    'unsupported system locale preserves notifications and follow-ups',
+    (tester) async {
+      final core = LifecycleCore()..enableFollowUps = true;
+      core.followUpGate.complete();
+      final monitor = ChatGenerationMonitor(
+        core: core,
+        credentials: ProviderCredentialStore(),
+        localizations: () => appLocalizationsFor(const Locale('fr', 'FR')),
+      );
+      await monitor.start();
+      addTearDown(monitor.dispose);
+      core.begin();
+      await tester.pumpAndSettle();
+      expect(
+        calls.where((call) => call.method == 'updatePresentation'),
+        isNotEmpty,
+      );
+      core.complete();
+      await tester.pumpAndSettle();
+      expect(core.executedTasks, [
+        ModelTask.sceneState,
+        ModelTask.suggestions,
+        ModelTask.title,
+      ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('title refresh failure does not drop later claimed completions', (
+    tester,
+  ) async {
+    final core = _BatchFailureCore()
+      ..status = 'completed'
+      ..enableFollowUps = true;
+    core.followUpGate.complete();
+    final monitor = ChatGenerationMonitor(
+      core: core,
+      credentials: ProviderCredentialStore(),
+    );
+    await monitor.start();
+    addTearDown(monitor.dispose);
+    await tester.pumpAndSettle();
+    expect(core.titleReads, 3);
+    expect(core.executedTasks, [
+      ModelTask.sceneState,
+      ModelTask.suggestions,
+      ModelTask.title,
+      ModelTask.sceneState,
+      ModelTask.suggestions,
+      ModelTask.title,
+    ]);
+    expect(monitor.tasksFor('c2')?.busy, isFalse);
+  });
 
   testWidgets(
     'navigation detaches UI while generation and notification continue, then reattaches',
