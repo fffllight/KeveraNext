@@ -381,12 +381,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('1 conversation'), findsOneWidget);
     await tester.longPress(find.text('To Archive'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();
 
+    expect(find.text('0 conversations'), findsOneWidget);
     expect(core.lastArchivedId, 'c-1');
     expect(core.lastArchivedState, isTrue);
     expect(find.text('To Archive'), findsNothing);

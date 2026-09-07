@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/chat_page.dart';
@@ -10,7 +11,6 @@ import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
-import 'package:kevera_next/ui_kit/navigation/ke_app_bar.dart';
 
 class ConversationListPage extends StatefulWidget {
   const ConversationListPage({
@@ -189,99 +189,237 @@ class _ConversationListPageState extends State<ConversationListPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final tokens = context.keTokens;
+    final media = MediaQuery.of(context);
+    final bottomPadding =
+        math.max(
+          media.padding.bottom,
+          tokens.sizes.tabHeight + math.max(24, media.viewPadding.bottom + 6),
+        ) +
+        16;
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: KeAppBar(
-        title: 'Chats',
-        automaticallyImplyLeading: false,
-        actions: [
-          IconButton(
-            tooltip: 'Search',
-            onPressed: _openSearch,
-            icon: const Icon(Icons.search),
+      body: CustomScrollView(
+        key: const PageStorageKey('chats-scroll'),
+        slivers: [
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _ChatsHeader(
+              topInset: media.viewPadding.top,
+              textScaler: media.textScaler,
+              count: !_loading && _error == null ? _summaries.length : null,
+              onSearch: _openSearch,
+              onCreate: _createNewChat,
+            ),
           ),
-          IconButton(
-            tooltip: 'New chat',
-            onPressed: _createNewChat,
-            icon: const Icon(Icons.add),
-          ),
-        ],
-      ),
-      body: _buildBody(theme, tokens),
-    );
-  }
-
-  Widget _buildBody(ThemeData theme, KeTokens tokens) {
-    final topPadding =
-        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 8;
-
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_error != null) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(24, topPadding, 24, 24),
-          child: Text(_error!, textAlign: TextAlign.center),
-        ),
-      );
-    }
-    if (_summaries.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(24, topPadding, 24, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.chat_bubble_outline,
-                size: 64,
-                color: theme.colorScheme.outlineVariant,
+          if (_loading || _error != null || _summaries.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(24, 24, 24, bottomPadding),
+                child: Center(child: _buildStatus(context)),
               ),
-              const SizedBox(height: 16),
-              Text(
-                'No conversations yet.',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: theme.colorScheme.outline,
+            )
+          else ...[
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 16,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      'Recent',
+                      style: tokens.typography.subheadline.copyWith(
+                        color: tokens.colors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'Long-press for actions',
+                      style: tokens.typography.caption.copyWith(
+                        color: tokens.colors.textTertiary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              FilledButton.tonalIcon(
-                onPressed: _createNewChat,
-                icon: const Icon(Icons.add),
-                label: const Text('New chat'),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(4, 0, 4, bottomPadding),
+              sliver: SliverList.separated(
+                itemCount: _summaries.length,
+                separatorBuilder: (_, _) => Divider(
+                  height: 1,
+                  indent: 16,
+                  endIndent: 16,
+                  color: tokens.colors.separator,
+                ),
+                itemBuilder: (context, index) {
+                  final summary = _summaries[index];
+                  return ConversationRow(
+                    summary: summary,
+                    core: widget.core,
+                    isArchivedPage: false,
+                    onTap: () => _openChat(summary.id),
+                    onPinToggle: () => _togglePin(summary),
+                    onRename: () => _renameConversation(summary),
+                    onArchiveToggle: () => _archiveConversation(summary),
+                    onDelete: () => _deleteConversation(summary),
+                  );
+                },
               ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return ListView.separated(
-      padding: EdgeInsets.fromLTRB(
-        0,
-        topPadding,
-        0,
-        tokens.sizes.tabHeight + 36,
+            ),
+          ],
+        ],
       ),
-      itemCount: _summaries.length,
-      separatorBuilder: (_, _) => const Divider(height: 1, indent: 72),
-      itemBuilder: (context, index) {
-        final summary = _summaries[index];
-        return ConversationRow(
-          summary: summary,
-          core: widget.core,
-          isArchivedPage: false,
-          onTap: () => _openChat(summary.id),
-          onPinToggle: () => _togglePin(summary),
-          onRename: () => _renameConversation(summary),
-          onArchiveToggle: () => _archiveConversation(summary),
-          onDelete: () => _deleteConversation(summary),
-        );
-      },
     );
   }
+
+  Widget _buildStatus(BuildContext context) {
+    final theme = Theme.of(context);
+    if (_loading) return const CircularProgressIndicator();
+    if (_error != null) return Text(_error!, textAlign: TextAlign.center);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Icons.chat_bubble_outline,
+          size: 64,
+          color: theme.colorScheme.outlineVariant,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'No conversations yet.',
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: theme.colorScheme.outline,
+          ),
+        ),
+        const SizedBox(height: 8),
+        FilledButton.tonalIcon(
+          onPressed: _createNewChat,
+          icon: const Icon(Icons.add),
+          label: const Text('New chat'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ChatsHeader extends SliverPersistentHeaderDelegate {
+  _ChatsHeader({
+    required this.topInset,
+    required this.textScaler,
+    required this.count,
+    required this.onSearch,
+    required this.onCreate,
+  });
+
+  final double topInset;
+  final TextScaler textScaler;
+  final int? count;
+  final VoidCallback onSearch;
+  final VoidCallback onCreate;
+
+  @override
+  double get minExtent =>
+      topInset + math.max(64, textScaler.scale(18) * 1.3 + 16);
+
+  @override
+  double get maxExtent =>
+      minExtent + textScaler.scale(31) * 1.2 + textScaler.scale(11) * 1.3;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final tokens = context.keTokens;
+    final progress = (shrinkOffset / (maxExtent - minExtent)).clamp(0.0, 1.0);
+    return ColoredBox(
+      color: tokens.colors.page,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, topInset + 8, 16, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Chats',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tokens.typography.title.copyWith(
+                      fontSize: 31 - 13 * progress,
+                      height: 1.2,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.colors.textPrimary,
+                    ),
+                  ),
+                  if (count != null)
+                    ClipRect(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        heightFactor: 1 - progress,
+                        child: Opacity(
+                          opacity: 1 - progress,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 7),
+                            child: Text(
+                              '$count ${count == 1 ? 'conversation' : 'conversations'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.typography.caption.copyWith(
+                                fontSize: 11,
+                                height: 1.3,
+                                color: tokens.colors.textTertiary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            _action(context, Icons.search, 'Search', onSearch),
+            const SizedBox(width: 8),
+            _action(context, Icons.add, 'New chat', onCreate),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _action(
+    BuildContext context,
+    IconData icon,
+    String label,
+    VoidCallback onPressed,
+  ) {
+    return KeGlassSurface(
+      role: KeGlassRole.shortInteractionControls,
+      borderRadius: BorderRadius.circular(24),
+      child: IconButton(
+        tooltip: label,
+        onPressed: onPressed,
+        icon: Icon(icon, size: 20),
+        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _ChatsHeader oldDelegate) =>
+      topInset != oldDelegate.topInset ||
+      textScaler != oldDelegate.textScaler ||
+      count != oldDelegate.count ||
+      onSearch != oldDelegate.onSearch ||
+      onCreate != oldDelegate.onCreate;
 }
