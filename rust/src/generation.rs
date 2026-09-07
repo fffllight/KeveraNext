@@ -39,8 +39,7 @@ struct SessionControl {
     abort: AbortHandle,
 }
 
-/// Phase 17 continue prompt: delivered as the synthetic current user turn so
-/// layout ordering, trigger matching, and budget accounting all apply.
+/// Synthetic continuation instruction; budgeted separately from user text and never used for triggers.
 const CONTINUE_INSTRUCTION: &str = "Continue your last reply exactly where it stopped. Output only the continuation text; do not repeat earlier text and do not add commentary.";
 
 /// Phase 17 impersonate prompt: asks the model to draft the user's next
@@ -517,7 +516,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
-            "",
+            None,
         )
     }
 
@@ -649,7 +648,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
-            "",
+            None,
         )
     }
 
@@ -687,7 +686,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
-            "",
+            None,
         )
     }
 
@@ -725,7 +724,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
-            "",
+            None,
         )
     }
 
@@ -766,7 +765,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
-            CONTINUE_INSTRUCTION,
+            Some(CONTINUE_INSTRUCTION),
         )
     }
 
@@ -808,7 +807,7 @@ impl CoreInner {
             provider_summary.model,
             sink,
             reservation,
-            IMPERSONATE_INSTRUCTION,
+            Some(IMPERSONATE_INSTRUCTION),
         )
     }
 
@@ -853,7 +852,7 @@ impl CoreInner {
         provider_model: String,
         sink: Arc<dyn EventSink>,
         reservation: ConversationReservation,
-        current_user_input: &str,
+        control_instruction: Option<&str>,
     ) -> Result<String, CoreError> {
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
@@ -862,13 +861,16 @@ impl CoreInner {
             let continuations = self
                 .storage
                 .load_provider_continuations(&conversation_id, provider_name)?;
-            let mandatory_history_message_id = (current_user_input == CONTINUE_INSTRUCTION)
+            let mandatory_history_message_id = (control_instruction == Some(CONTINUE_INSTRUCTION))
                 .then_some(assistant_message_id.as_str());
+            let tool_definitions = self.chat_tool_definitions(&conversation_id)?;
             let prompt = self.assemble_prompt_with_mandatory_history(
                 &conversation_id,
-                current_user_input,
+                "",
                 user_message_id.as_deref(),
                 mandatory_history_message_id,
+                control_instruction,
+                &tool_definitions,
             )?;
             let scene_settings = self.storage.get_scene_state_settings()?;
             let (base_scene_state, parent_snapshot_id) =
@@ -877,41 +879,12 @@ impl CoreInner {
                     &generation_id,
                     &assistant_message_id,
                 )?;
-            let mut scene_characters = Vec::new();
-            if let Some(conv) = self.storage.get_conversation(&conversation_id)?
-                && let Some(character_id) = conv.character_id
-            {
-                let character_name = self
-                    .storage
-                    .get_character(&character_id)?
-                    .map(|character| character.name)
-                    .unwrap_or_else(|| character_id.clone());
-                scene_characters.push((character_id, character_name));
-            }
-            let allowed_character_ids = scene_characters
-                .iter()
-                .map(|(id, _)| id.clone())
-                .collect::<Vec<_>>();
-            let mut tool_definitions = self.tool_runtime.definitions();
-            let task_settings = model_tasks::load(
-                &*self.storage.lock()?,
-                crate::api::model_tasks::ModelTask::SceneState,
-            )?;
-            if !scene_settings.enabled
-                || !scene_settings.allow_model_updates
-                || task_settings.model_id.is_some()
-            {
-                tool_definitions.retain(|t| t.name != "update_scene_state");
-            } else if let Some(definition) = tool_definitions
-                .iter_mut()
-                .find(|definition| definition.name == "update_scene_state")
-            {
-                *definition = self
-                    .scene_state_tool
-                    .definition_for_characters(&scene_characters);
-                definition.description =
-                    format!("{}\n{}", task_settings.prompt, definition.description);
-            }
+            let allowed_character_ids = self
+                .storage
+                .get_conversation(&conversation_id)?
+                .and_then(|conv| conv.character_id)
+                .into_iter()
+                .collect();
             Ok::<_, CoreError>((
                 continuations,
                 prompt,
@@ -962,6 +935,7 @@ impl CoreInner {
                 return Ok(generation_id);
             }
         };
+        let prompt_budget = self.get_prompt_budget()?;
         let cancellation = CancellationToken::new();
         let task_cancellation = cancellation.clone();
         let request = CanonicalGenerationRequest {
@@ -1007,6 +981,7 @@ impl CoreInner {
                             None
                         },
                         scene_state_enabled: scene_settings.enabled,
+                        prompt_budget,
                     },
                     task_cancellation,
                     sink,
@@ -1049,6 +1024,45 @@ impl CoreInner {
         Ok(generation_id)
     }
 
+    fn chat_tool_definitions(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Vec<crate::tool::ToolDefinition>, CoreError> {
+        let scene_settings = self.storage.get_scene_state_settings()?;
+        let mut scene_characters = Vec::new();
+        if let Some(conv) = self.storage.get_conversation(conversation_id)?
+            && let Some(character_id) = conv.character_id
+        {
+            let character_name = self
+                .storage
+                .get_character(&character_id)?
+                .map(|character| character.name)
+                .unwrap_or_else(|| character_id.clone());
+            scene_characters.push((character_id, character_name));
+        }
+        let mut tool_definitions = self.tool_runtime.definitions();
+        let task_settings = model_tasks::load(
+            &*self.storage.lock()?,
+            crate::api::model_tasks::ModelTask::SceneState,
+        )?;
+        if !scene_settings.enabled
+            || !scene_settings.allow_model_updates
+            || task_settings.model_id.is_some()
+        {
+            tool_definitions.retain(|t| t.name != "update_scene_state");
+        } else if let Some(definition) = tool_definitions
+            .iter_mut()
+            .find(|definition| definition.name == "update_scene_state")
+        {
+            *definition = self
+                .scene_state_tool
+                .definition_for_characters(&scene_characters);
+            definition.description =
+                format!("{}\n{}", task_settings.prompt, definition.description);
+        }
+        Ok(tool_definitions)
+    }
+
     pub(crate) fn inspect_prompt(
         &self,
         conversation_id: &str,
@@ -1074,11 +1088,14 @@ impl CoreInner {
         current_user_input: &str,
         current_user_message_id: Option<&str>,
     ) -> Result<PromptAssembly, CoreError> {
+        let tools = self.chat_tool_definitions(conversation_id)?;
         self.assemble_prompt_with_mandatory_history(
             conversation_id,
             current_user_input,
             current_user_message_id,
             None,
+            None,
+            &tools,
         )
     }
 
@@ -1088,6 +1105,8 @@ impl CoreInner {
         current_user_input: &str,
         current_user_message_id: Option<&str>,
         mandatory_history_message_id: Option<&str>,
+        control_instruction: Option<&str>,
+        tools: &[crate::tool::ToolDefinition],
     ) -> Result<PromptAssembly, CoreError> {
         let mut configuration = self.storage.resolve_prompt_configuration(conversation_id)?;
         let global = model_tasks::load(
@@ -1134,6 +1153,8 @@ impl CoreInner {
                 "mandatory continuation message was absent from projected context",
             ));
         }
+        let trigger_text = crate::prompt::trigger_text(&projected, current_user_input);
+        let tool_tokens = crate::prompt::estimator::estimate_tool_definitions_tokens(tools);
         let budget = self.get_prompt_budget()?;
 
         match budget {
@@ -1141,6 +1162,8 @@ impl CoreInner {
                 &configuration,
                 projected,
                 current_user_input,
+                Some(&trigger_text),
+                control_instruction,
             )),
             Some(spec) => {
                 let (mandatory_tokens, history_messages, current_turn_msg) =
@@ -1150,14 +1173,20 @@ impl CoreInner {
                         current_user_input,
                         current_user_message_id,
                         mandatory_history_message_id,
+                        &trigger_text,
+                        control_instruction,
                     );
                 let total_needed = spec
                     .response_reserve_tokens
-                    .saturating_add(mandatory_tokens);
+                    .saturating_add(mandatory_tokens)
+                    .saturating_add(tool_tokens);
                 if spec.context_window_tokens < total_needed {
                     return Err(CoreError::prompt_budget_exceeded(format!(
-                        "Context window {} < mandatory {} + reserve {}",
-                        spec.context_window_tokens, mandatory_tokens, spec.response_reserve_tokens
+                        "Context window {} < mandatory {} + tools {} + reserve {}",
+                        spec.context_window_tokens,
+                        mandatory_tokens,
+                        tool_tokens,
+                        spec.response_reserve_tokens
                     )));
                 }
                 let remaining = spec.context_window_tokens - total_needed;
@@ -1181,12 +1210,15 @@ impl CoreInner {
                             messages: final_messages,
                         },
                         current_user_input,
+                        Some(&trigger_text),
+                        control_instruction,
                     );
                     let candidate_tokens = candidate
                         .messages
                         .iter()
                         .map(crate::prompt::estimator::estimate_canonical_message_tokens)
-                        .sum::<u64>();
+                        .sum::<u64>()
+                        .saturating_add(tool_tokens);
                     if candidate_tokens.saturating_add(spec.response_reserve_tokens)
                         <= spec.context_window_tokens
                     {
@@ -1247,6 +1279,8 @@ fn calculate_mandatory_and_split_history(
     current_user_input: &str,
     current_user_message_id: Option<&str>,
     mandatory_history_message_id: Option<&str>,
+    trigger_text: &str,
+    control_instruction: Option<&str>,
 ) -> (
     u64,
     Vec<crate::provider::CanonicalMessage>,
@@ -1291,8 +1325,13 @@ fn calculate_mandatory_and_split_history(
     let mandatory_projection = crate::context_projection::ProjectedConversation {
         messages: current_msg.iter().cloned().collect(),
     };
-    let mandatory_assembly =
-        PromptAssembler::assemble(configuration, mandatory_projection, current_user_input);
+    let mandatory_assembly = PromptAssembler::assemble(
+        configuration,
+        mandatory_projection,
+        current_user_input,
+        Some(trigger_text),
+        control_instruction,
+    );
     let mandatory = mandatory_assembly
         .messages
         .iter()

@@ -976,7 +976,7 @@ async fn openai_request_and_streaming_protocol_reach_canonical_events() {
     assert_eq!(json["messages"][0]["role"], "system");
     assert_eq!(
         json["messages"][0]["content"],
-        "[System]\nYou are a helpful assistant."
+        "You are a helpful assistant."
     );
     assert_eq!(json["messages"][1]["role"], "user");
     assert_eq!(json["messages"][1]["content"], "hello");
@@ -2876,7 +2876,7 @@ async fn regenerate_assistant_replaces_response_and_uses_latest_prompt_config() 
     assert!(
         inspection
             .iter()
-            .any(|entry| entry.content.contains("Captain"))
+            .any(|entry| entry.content == "You are a pirate captain.")
     );
 }
 
@@ -4024,9 +4024,20 @@ async fn prompt_budget_configuration_and_truncation_in_generation() {
     let projected =
         ContextProjection::project(core.storage.load_messages(&conversation_id).unwrap(), None)
             .unwrap();
-    let (mandatory, _, _) =
-        calculate_mandatory_and_split_history(&configuration, projected.messages, "", None, None);
+    let (mandatory, _, _) = calculate_mandatory_and_split_history(
+        &configuration,
+        projected.messages,
+        "",
+        None,
+        None,
+        "",
+        None,
+    );
 
+    let mandatory = mandatory
+        + crate::prompt::estimator::estimate_tool_definitions_tokens(
+            &core.chat_tool_definitions(&conversation_id).unwrap(),
+        );
     let context_window = mandatory + 10 + 2;
     core.configure_prompt_budget(Some(context_window), Some(10))
         .unwrap();
@@ -4136,6 +4147,8 @@ fn mandatory_budget_uses_the_exact_triggered_prompt_projection() {
         "",
         Some("user-current"),
         None,
+        "clear sky",
+        None,
     );
     assert!(history.is_empty());
     let exact = PromptAssembler::assemble(
@@ -4144,6 +4157,8 @@ fn mandatory_budget_uses_the_exact_triggered_prompt_projection() {
             messages: vec![current.unwrap()],
         },
         "",
+        None,
+        None,
     )
     .messages
     .iter()
@@ -4175,9 +4190,11 @@ fn continue_budget_keeps_the_target_assistant_as_mandatory_context() {
     let (_, history, mandatory) = calculate_mandatory_and_split_history(
         &configuration,
         vec![old.clone(), target.clone()],
-        CONTINUE_INSTRUCTION,
+        "",
         None,
         Some("assistant-target"),
+        "old history",
+        Some(CONTINUE_INSTRUCTION),
     );
 
     assert_eq!(history, vec![old]);
@@ -5308,4 +5325,96 @@ async fn native_protocols_complete_image_tool_roundtrips_and_persist_signed_cont
         assert!(continuations[0].payload.contains("signed-thought"));
         assert!(continuations[0].payload.contains("done"));
     }
+}
+
+struct BudgetToolProvider(AtomicUsize);
+
+impl Provider for BudgetToolProvider {
+    fn generate(&self, _request: CanonicalGenerationRequest) -> ProviderFuture {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {
+            Ok(Box::pin(futures_util::stream::iter(vec![
+                ProviderEvent::ToolCallsRequested {
+                    calls: vec![crate::tool::ToolCall {
+                        id: "large-echo".into(),
+                        name: "echo".into(),
+                        arguments: serde_json::json!({"text": "x".repeat(16000)}),
+                    }],
+                    continuation: None,
+                },
+            ])) as ProviderStream)
+        })
+    }
+}
+
+#[tokio::test]
+async fn tool_definitions_and_tool_continuations_cannot_bypass_prompt_budget() {
+    let (_directory, core, conversation_id) = test_core();
+    let provider = Arc::new(BudgetToolProvider(AtomicUsize::new(0)));
+    core.provider.lock().unwrap().instance = provider.clone();
+    let prompt_tokens = core
+        .assemble_prompt(&conversation_id, "hello", None)
+        .unwrap()
+        .messages
+        .iter()
+        .map(crate::prompt::estimator::estimate_canonical_message_tokens)
+        .sum::<u64>();
+    let tool_tokens = crate::prompt::estimator::estimate_tool_definitions_tokens(
+        &core.chat_tool_definitions(&conversation_id).unwrap(),
+    );
+    assert!(tool_tokens > 0);
+    core.configure_prompt_budget(Some(prompt_tokens + 64), Some(64))
+        .unwrap();
+    assert!(core.inspect_prompt(&conversation_id, "hello").is_err());
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        conversation_id.clone(),
+        "hello".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    loop {
+        if let GenerationEvent::Failed { error, .. } = next_event(&mut receiver).await {
+            assert!(error.user_message.contains("超出上下文预算"));
+            break;
+        }
+    }
+    assert_eq!(provider.0.load(Ordering::SeqCst), 0);
+
+    // Enough for a complete first request, but not the later tool transcript.
+    core.configure_prompt_budget(Some(prompt_tokens + tool_tokens + 128), Some(64))
+        .unwrap();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        conversation_id.clone(),
+        "hello".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    let mut saw_completed_tool = false;
+    loop {
+        match next_event(&mut receiver).await {
+            GenerationEvent::ToolStateUpdated {
+                status: ToolStateView::Completed,
+                ..
+            } => saw_completed_tool = true,
+            GenerationEvent::Failed { error, .. } => {
+                assert!(error.user_message.contains("超出上下文预算"));
+                break;
+            }
+            GenerationEvent::Completed { .. } => panic!("over-budget tool continuation completed"),
+            _ => {}
+        }
+    }
+    assert!(saw_completed_tool);
+    assert_eq!(provider.0.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        core.storage
+            .load_messages(&conversation_id)
+            .unwrap()
+            .last()
+            .unwrap()
+            .status,
+        MessageStatus::Failed
+    );
 }

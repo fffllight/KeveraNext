@@ -1,7 +1,6 @@
 use crate::provider::{CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole};
 
-/// Conservative constant for a single image attachment in tokens.
-/// Chosen at the upper bound of mainstream vision models (Gemini ~258, OpenAI high ~850, Claude ~1150).
+/// Flat image heuristic; actual provider tokenization can exceed this estimate.
 pub(crate) const IMAGE_TOKEN_ESTIMATE: u64 = 1024;
 
 /// Conservative framing overhead per canonical message (role, delimiters, name wraps).
@@ -22,7 +21,7 @@ pub(crate) fn is_cjk(c: char) -> bool {
     )
 }
 
-/// Provider-independent, upper-biased token estimation:
+/// Provider-independent token heuristic, not an upper bound on provider usage:
 /// - 1 token per CJK character
 /// - 1 token per 4 ASCII characters, rounded up
 /// - 1 token per UTF-8 byte for other Unicode characters
@@ -73,7 +72,13 @@ pub(crate) fn estimate_message_tokens(
             }
             CanonicalMessagePart::ToolResult { name, result, .. } => {
                 let result_str = match result {
-                    crate::tool::ToolResult::Success { output, .. } => output.to_string(),
+                    crate::tool::ToolResult::Success {
+                        output,
+                        attachments,
+                    } => {
+                        tokens += attachments.len() as u64 * IMAGE_TOKEN_ESTIMATE;
+                        output.to_string()
+                    }
                     crate::tool::ToolResult::Failure { error } => error.message.clone(),
                 };
                 tokens += estimate_text_tokens(name)
@@ -88,6 +93,18 @@ pub(crate) fn estimate_message_tokens(
 /// Helper to estimate tokens for a `CanonicalMessage`.
 pub(crate) fn estimate_canonical_message_tokens(message: &CanonicalMessage) -> u64 {
     estimate_message_tokens(message.role, &message.parts)
+}
+
+pub(crate) fn estimate_tool_definitions_tokens(tools: &[crate::tool::ToolDefinition]) -> u64 {
+    tools
+        .iter()
+        .map(|tool| {
+            MESSAGE_OVERHEAD_TOKENS
+                + estimate_text_tokens(&tool.name)
+                + estimate_text_tokens(&tool.description)
+                + estimate_text_tokens(&tool.input_schema.to_string())
+        })
+        .sum()
 }
 
 #[cfg(test)]

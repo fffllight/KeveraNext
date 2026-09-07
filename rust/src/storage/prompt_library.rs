@@ -1573,6 +1573,8 @@ mod regression_prompt_toggle {
             &config,
             crate::context_projection::ProjectedConversation { messages: vec![] },
             "hello",
+            None,
+            None,
         );
         assert!(
             !assembly

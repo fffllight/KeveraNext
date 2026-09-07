@@ -347,10 +347,11 @@ The milestone is accepted when:
 - PNG cards prioritize `ccv3` over `chara` chunk on import and dual-write both chunks on export;
 - Character greetings domain extension (`first_message`, `alternate_greetings`) is persisted in SQLite and synchronized on export;
 - Unknown card fields, extensions, and metadata round-trip verbatim without leaking private runtime state (`chat`, `avatar`, `fav`);
-- Token budget estimator calculates message tokens heuristically with conservative 1024-token image estimates;
-- History truncation selects maximal recent messages within budget without dropping mandatory current turn or prompt blocks;
-- Prompt preset layout seamlessly combines anchors and custom modules with deterministic serialization and in-chat depth injection;
-- Custom modules filter dynamically against current turn user input when trigger keywords are configured;
+- Token budget estimator accounts for canonical messages, tool definitions, and tool-result images (1024 tokens per image); estimates are heuristic, not provider-token upper bounds;
+- History truncation reserves budget for prompt blocks, the current turn, control instructions, and selected tools; each tool continuation is rechecked before dispatch and fails explicitly if over budget;
+- Prompt preset layout combines anchors and custom modules; in-chat depths count only retained chat messages, including draft/current input, so previews and sends have the same positions;
+- Prompt block contents are sent without automatically added titles; display names remain metadata and user-authored formatting is preserved;
+- Custom modules match keywords against real user text captured before history truncation, excluding image metadata and synthetic control instructions;
 - Flutter Prompt Preset Editor provides smooth drag-and-drop reordering with compact card views and dialog-based editing.
 - Moments image-tool configuration binds a specific MCP server/tool and rejects argument templates without `{{prompt}}`;
 - character post image failure never rolls back an otherwise valid text post and remains inspectable as a step warning;
@@ -371,7 +372,7 @@ Phase 17 (generation interactions) additionally requires:
 - new swipe generations truncate downstream messages (causal consistency with every other mutation);
 - continue appends text to the tail message on success and rolls back to the untouched original on failure or interrupted recovery;
 - impersonate drafts never persist message rows (headless generations) and stream into the composer draft only;
-- synthetic instruction turns participate in prompt layout ordering, trigger matching, and budget accounting exactly like user-authored current turns;
+- synthetic continue/impersonate instructions are appended separately and counted in the budget, but never participate in keyword matching or authored-chat depth counting;
 - startup and backup-restore recovery handle all three generation kinds without clobbering continue target text;
 - swipe browsing and mutations are blocked while a generation is active (`ConversationBusy`).
 
@@ -407,6 +408,12 @@ flutter test
 Android/platform changes additionally need the applicable Kotlin tests and APK
 build. Ignored endpoint tests and manual performance measurements require explicit
 execution; their presence in a passing suite is not evidence that they ran.
+
+2026-09-07 prompt assembly fixes: removed automatic block titles, aligned draft/send placement,
+made injection depths independent, isolated control instructions from keyword triggers,
+and included tools in initial and continuation budget checks. Rust: 454 passed, 3 ignored;
+fmt and Clippy passed. Prompt preview/settings Flutter tests: 4 passed. Details and
+scope are recorded in [the prompt manager audit, §21](sillytavern_prompt_manager_audit.md#21-keveranext-复核与修复2026-09-07).
 
 Historical Phase 15 validation:
 - Rust regression gates: `cargo fmt --check`, `cargo test -p kevera_core`, `cargo clippy -p kevera_core --all-targets --all-features -- -D warnings` (225 passed, 0 failed, 1 ignored);

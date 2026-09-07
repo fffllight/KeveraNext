@@ -956,7 +956,7 @@ mod tests {
                 .inspect_prompt(&conversation.id, "hello")
                 .unwrap()
                 .iter()
-                .any(|p| p.content == "[System]\nAnswer in Chinese.")
+                .any(|p| p.content == "Answer in Chinese.")
         );
         drop(core);
         let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();

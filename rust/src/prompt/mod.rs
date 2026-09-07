@@ -222,19 +222,16 @@ impl PromptAssembler {
         configuration: &PromptConfiguration,
         projected: ProjectedConversation,
         current_user_input: &str,
+        trigger_context: Option<&str>,
+        control_instruction: Option<&str>,
     ) -> PromptAssembly {
         let mut messages = Vec::new();
         let mut inspection = Vec::new();
 
-        let trigger_context = if !current_user_input.trim().is_empty() {
-            current_user_input.trim().to_lowercase()
-        } else if let Some(last) = projected.messages.last()
-            && last.role == CanonicalMessageRole::User
-        {
-            render_parts(&last.parts).to_lowercase()
-        } else {
-            String::new()
-        };
+        let trigger_context = trigger_context
+            .map(str::to_owned)
+            .unwrap_or_else(|| trigger_text(&projected, current_user_input))
+            .to_lowercase();
 
         let is_triggered = |m: &CustomPromptModule| -> bool {
             if m.triggers.is_empty() {
@@ -252,6 +249,7 @@ impl PromptAssembler {
             .iter()
             .filter(|m| {
                 m.enabled
+                    && !m.content.trim().is_empty()
                     && m.placement == PromptModulePlacement::InChat
                     && !configuration.layout.iter().any(|entry| {
                         entry.entry_kind == LayoutEntryKind::Module
@@ -277,8 +275,32 @@ impl PromptAssembler {
                 .map(|(rank, entry)| (entry.entry_id.as_str(), rank))
                 .collect()
         };
+        let mut chat_messages: Vec<(CanonicalMessage, PromptSource)> = projected
+            .messages
+            .into_iter()
+            .map(|m| {
+                let source = PromptSource::Conversation {
+                    message_id: m.source_message_id.clone().unwrap_or_default(),
+                };
+                (m, source)
+            })
+            .collect();
+        if !current_user_input.trim().is_empty() {
+            chat_messages.push((
+                CanonicalMessage {
+                    source_message_id: None,
+                    role: CanonicalMessageRole::User,
+                    parts: vec![CanonicalMessagePart::Text(current_user_input.to_owned())],
+                },
+                PromptSource::CurrentUser,
+            ));
+        }
+        // Depth counts only original chat messages, including the current user turn.
+        // Process insertion slots from oldest to newest; layout breaks ties.
+        let chat_len = chat_messages.len();
         in_chat_modules.sort_by_key(|m| {
             (
+                chat_len.saturating_sub(m.injection_depth as usize),
                 layout_module_rank
                     .get(m.id.as_str())
                     .copied()
@@ -288,29 +310,27 @@ impl PromptAssembler {
             )
         });
 
-        let mut chat_messages: Vec<(CanonicalMessage, Option<String>)> =
-            projected.messages.into_iter().map(|m| (m, None)).collect();
-
-        for module in in_chat_modules {
+        for (inserted, module) in in_chat_modules.into_iter().enumerate() {
             let role = match module.role {
                 PromptModuleRole::System => CanonicalMessageRole::System,
                 PromptModuleRole::User => CanonicalMessageRole::User,
                 PromptModuleRole::Assistant => CanonicalMessageRole::Assistant,
             };
-            let content = format!(
-                "[Custom Prompt: {}]\n{}",
-                module.name.trim(),
-                module.content
-            );
             let injected_msg = CanonicalMessage {
                 source_message_id: None,
                 role,
-                parts: vec![CanonicalMessagePart::Text(content)],
+                parts: vec![CanonicalMessagePart::Text(module.content.clone())],
             };
-            let n = chat_messages.len();
-            let d = module.injection_depth as usize;
-            let insert_idx = n.saturating_sub(d);
-            chat_messages.insert(insert_idx, (injected_msg, Some(module.name.clone())));
+            let insert_idx = chat_len.saturating_sub(module.injection_depth as usize) + inserted;
+            chat_messages.insert(
+                insert_idx,
+                (
+                    injected_msg,
+                    PromptSource::Custom {
+                        name: module.name.clone(),
+                    },
+                ),
+            );
         }
 
         if configuration.layout.is_empty() {
@@ -318,34 +338,21 @@ impl PromptAssembler {
                 &mut messages,
                 &mut inspection,
                 PromptSource::System,
-                "System",
                 &configuration.system_prompt,
             );
             if let Some(character) = &configuration.character {
-                let label = if character.name.trim().is_empty() {
-                    "Character".to_owned()
-                } else {
-                    format!("Character: {}", character.name.trim())
-                };
                 push_system_block(
                     &mut messages,
                     &mut inspection,
                     PromptSource::Character,
-                    &label,
                     &character.definition,
                 );
             }
             if let Some(persona) = &configuration.persona {
-                let label = if persona.name.trim().is_empty() {
-                    "Persona".to_owned()
-                } else {
-                    format!("Persona: {}", persona.name.trim())
-                };
                 push_system_block(
                     &mut messages,
                     &mut inspection,
                     PromptSource::Persona,
-                    &label,
                     &persona.content,
                 );
             }
@@ -353,7 +360,6 @@ impl PromptAssembler {
                 &mut messages,
                 &mut inspection,
                 PromptSource::Scenario,
-                "Scenario",
                 &configuration.scenario,
             );
             if let Some(scene_state) = &configuration.scene_state {
@@ -364,7 +370,6 @@ impl PromptAssembler {
                         snapshot_id: configuration.scene_state_snapshot_id.clone(),
                         anchor_message_id: configuration.scene_state_anchor_id.clone(),
                     },
-                    "Current Scene State",
                     scene_state,
                 );
             }
@@ -381,38 +386,22 @@ impl PromptAssembler {
                 let source = PromptSource::Custom {
                     name: module.name.clone(),
                 };
-                let label = format!("Custom Prompt: {}", module.name.trim());
-                match module.role {
-                    PromptModuleRole::System => {
-                        push_system_block(
-                            &mut messages,
-                            &mut inspection,
-                            source,
-                            &label,
-                            &module.content,
-                        );
-                    }
-                    PromptModuleRole::User => {
-                        push_text_message(
-                            &mut messages,
-                            &mut inspection,
-                            CanonicalMessageRole::User,
-                            source,
-                            None,
-                            format!("[{label}]\n{}", module.content),
-                        );
-                    }
-                    PromptModuleRole::Assistant => {
-                        push_text_message(
-                            &mut messages,
-                            &mut inspection,
-                            CanonicalMessageRole::Assistant,
-                            source,
-                            None,
-                            format!("[{label}]\n{}", module.content),
-                        );
-                    }
+                let role = match module.role {
+                    PromptModuleRole::System => CanonicalMessageRole::System,
+                    PromptModuleRole::User => CanonicalMessageRole::User,
+                    PromptModuleRole::Assistant => CanonicalMessageRole::Assistant,
+                };
+                if module.content.trim().is_empty() {
+                    continue;
                 }
+                push_text_message(
+                    &mut messages,
+                    &mut inspection,
+                    role,
+                    source,
+                    None,
+                    module.content.clone(),
+                );
             }
 
             for turn in &configuration.example_dialogue {
@@ -433,14 +422,7 @@ impl PromptAssembler {
                 );
             }
 
-            for (msg, custom_name) in chat_messages.drain(..) {
-                let source = if let Some(name) = custom_name {
-                    PromptSource::Custom { name }
-                } else {
-                    PromptSource::Conversation {
-                        message_id: msg.source_message_id.clone().unwrap_or_default(),
-                    }
-                };
+            for (msg, source) in chat_messages.drain(..) {
                 inspection.push(PromptInspectionEntry {
                     role: msg.role,
                     source,
@@ -462,7 +444,6 @@ impl PromptAssembler {
                             &mut messages,
                             &mut inspection,
                             PromptSource::Scenario,
-                            "Scenario",
                             &configuration.scenario,
                         );
                     }
@@ -476,7 +457,6 @@ impl PromptAssembler {
                                 snapshot_id: configuration.scene_state_snapshot_id.clone(),
                                 anchor_message_id: configuration.scene_state_anchor_id.clone(),
                             },
-                            "Current Scene State",
                             scene_state,
                         );
                     }
@@ -492,38 +472,25 @@ impl PromptAssembler {
                                 &mut messages,
                                 &mut inspection,
                                 PromptSource::System,
-                                "System",
                                 &configuration.system_prompt,
                             );
                         }
                         "character" => {
                             if let Some(character) = &configuration.character {
-                                let label = if character.name.trim().is_empty() {
-                                    "Character".to_owned()
-                                } else {
-                                    format!("Character: {}", character.name.trim())
-                                };
                                 push_system_block(
                                     &mut messages,
                                     &mut inspection,
                                     PromptSource::Character,
-                                    &label,
                                     &character.definition,
                                 );
                             }
                         }
                         "persona" => {
                             if let Some(persona) = &configuration.persona {
-                                let label = if persona.name.trim().is_empty() {
-                                    "Persona".to_owned()
-                                } else {
-                                    format!("Persona: {}", persona.name.trim())
-                                };
                                 push_system_block(
                                     &mut messages,
                                     &mut inspection,
                                     PromptSource::Persona,
-                                    &label,
                                     &persona.content,
                                 );
                             }
@@ -539,7 +506,6 @@ impl PromptAssembler {
                                             .scene_state_anchor_id
                                             .clone(),
                                     },
-                                    "Current Scene State",
                                     scene_state,
                                 );
                             }
@@ -566,17 +532,7 @@ impl PromptAssembler {
                             }
                         }
                         "chat_history" => {
-                            for (msg, custom_name) in chat_messages.drain(..) {
-                                let source = if let Some(name) = custom_name {
-                                    PromptSource::Custom { name }
-                                } else {
-                                    PromptSource::Conversation {
-                                        message_id: msg
-                                            .source_message_id
-                                            .clone()
-                                            .unwrap_or_default(),
-                                    }
-                                };
+                            for (msg, source) in chat_messages.drain(..) {
                                 inspection.push(PromptInspectionEntry {
                                     role: msg.role,
                                     source,
@@ -603,52 +559,26 @@ impl PromptAssembler {
                             let source = PromptSource::Custom {
                                 name: module.name.clone(),
                             };
-                            let label = format!("Custom Prompt: {}", module.name.trim());
-                            match module.role {
-                                PromptModuleRole::System => {
-                                    push_system_block(
-                                        &mut messages,
-                                        &mut inspection,
-                                        source,
-                                        &label,
-                                        &module.content,
-                                    );
-                                }
-                                PromptModuleRole::User => {
-                                    push_text_message(
-                                        &mut messages,
-                                        &mut inspection,
-                                        CanonicalMessageRole::User,
-                                        source,
-                                        None,
-                                        format!("[{label}]\n{}", module.content),
-                                    );
-                                }
-                                PromptModuleRole::Assistant => {
-                                    push_text_message(
-                                        &mut messages,
-                                        &mut inspection,
-                                        CanonicalMessageRole::Assistant,
-                                        source,
-                                        None,
-                                        format!("[{label}]\n{}", module.content),
-                                    );
-                                }
-                            }
+                            let role = match module.role {
+                                PromptModuleRole::System => CanonicalMessageRole::System,
+                                PromptModuleRole::User => CanonicalMessageRole::User,
+                                PromptModuleRole::Assistant => CanonicalMessageRole::Assistant,
+                            };
+                            push_text_message(
+                                &mut messages,
+                                &mut inspection,
+                                role,
+                                source,
+                                None,
+                                module.content.clone(),
+                            );
                         }
                     }
                 }
             }
         }
 
-        for (msg, custom_name) in chat_messages {
-            let source = if let Some(name) = custom_name {
-                PromptSource::Custom { name }
-            } else {
-                PromptSource::Conversation {
-                    message_id: msg.source_message_id.clone().unwrap_or_default(),
-                }
-            };
+        for (msg, source) in chat_messages {
             inspection.push(PromptInspectionEntry {
                 role: msg.role,
                 source,
@@ -657,14 +587,14 @@ impl PromptAssembler {
             messages.push(msg);
         }
 
-        if !current_user_input.trim().is_empty() {
+        if let Some(instruction) = control_instruction {
             push_text_message(
                 &mut messages,
                 &mut inspection,
                 CanonicalMessageRole::User,
                 PromptSource::CurrentUser,
                 None,
-                current_user_input.to_owned(),
+                instruction.to_owned(),
             );
         }
 
@@ -675,11 +605,32 @@ impl PromptAssembler {
     }
 }
 
+pub(crate) fn trigger_text(projected: &ProjectedConversation, draft: &str) -> String {
+    if !draft.trim().is_empty() {
+        return draft.to_owned();
+    }
+    projected
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.role == CanonicalMessageRole::User)
+        .map(|m| {
+            m.parts
+                .iter()
+                .filter_map(|part| match part {
+                    CanonicalMessagePart::Text(text) => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
+}
+
 fn push_system_block(
     messages: &mut Vec<CanonicalMessage>,
     inspection: &mut Vec<PromptInspectionEntry>,
     source: PromptSource,
-    label: &str,
     content: &str,
 ) {
     if content.trim().is_empty() {
@@ -691,7 +642,7 @@ fn push_system_block(
         CanonicalMessageRole::System,
         source,
         None,
-        format!("[{label}]\n{content}"),
+        content.to_owned(),
     );
 }
 
@@ -765,11 +716,11 @@ mod tests {
         let configuration = PromptConfiguration {
             system_prompt: "S".to_owned(),
             character: Some(CharacterPrompt {
-                name: String::new(),
+                name: "Character title".to_owned(),
                 definition: "C".to_owned(),
             }),
             persona: Some(PersonaPrompt {
-                name: String::new(),
+                name: "Persona title".to_owned(),
                 content: "P".to_owned(),
             }),
             scenario: "X".to_owned(),
@@ -819,7 +770,8 @@ mod tests {
             ],
         };
 
-        let assembly = PromptAssembler::assemble(&configuration, projected, "Current user");
+        let assembly =
+            PromptAssembler::assemble(&configuration, projected, "Current user", None, None);
         let contents = assembly
             .messages
             .iter()
@@ -828,12 +780,12 @@ mod tests {
         assert_eq!(
             contents,
             vec![
-                "[System]\nS",
-                "[Character]\nC",
-                "[Persona]\nP",
-                "[Scenario]\nX",
-                "[Custom Prompt: A]\nCustom A",
-                "[Custom Prompt: B]\nCustom B",
+                "S",
+                "C",
+                "P",
+                "X",
+                "Custom A",
+                "Custom B",
                 "Example user",
                 "Example assistant",
                 "History user",
@@ -875,6 +827,8 @@ mod tests {
             &configuration,
             ProjectedConversation { messages: vec![] },
             "你好 👋\n日本語",
+            None,
+            None,
         );
         assert_eq!(assembly.messages.len(), 1);
         assert_eq!(
@@ -901,7 +855,7 @@ mod tests {
                 ],
             }],
         };
-        let assembly = PromptAssembler::assemble(&configuration, projected, "");
+        let assembly = PromptAssembler::assemble(&configuration, projected, "", None, None);
         let user_entry = assembly
             .inspection
             .iter()
@@ -966,6 +920,8 @@ mod tests {
             &configuration,
             ProjectedConversation { messages: vec![] },
             "input",
+            None,
+            None,
         );
         let contents = assembly
             .messages
@@ -973,15 +929,7 @@ mod tests {
             .map(|m| render_parts(&m.parts))
             .collect::<Vec<_>>();
 
-        assert_eq!(
-            contents,
-            vec![
-                "[Scenario]\nScen",
-                "[Custom Prompt: Note]\nImportant note",
-                "[System]\nSys",
-                "input",
-            ]
-        );
+        assert_eq!(contents, vec!["Scen", "Important note", "Sys", "input",]);
     }
 
     #[test]
@@ -1014,6 +962,8 @@ mod tests {
                 messages: vec![text(CanonicalMessageRole::User, "History")],
             },
             "",
+            None,
+            None,
         );
 
         assert!(
@@ -1034,13 +984,13 @@ mod tests {
                 .iter()
                 .map(|message| render_parts(&message.parts))
                 .collect::<Vec<_>>(),
-            vec!["[Current Scene State]\nLocation: Library", "History"]
+            vec!["Location: Library", "History"]
         );
     }
 
     #[test]
     fn module_roles_render_as_correct_canonical_roles() {
-        let configuration = PromptConfiguration {
+        let mut configuration = PromptConfiguration {
             system_prompt: String::new(),
             character: None,
             persona: None,
@@ -1089,14 +1039,32 @@ mod tests {
             ],
         };
 
-        let assembly = PromptAssembler::assemble(
-            &configuration,
-            ProjectedConversation { messages: vec![] },
-            "",
-        );
-        assert_eq!(assembly.messages.len(), 2);
-        assert_eq!(assembly.messages[0].role, CanonicalMessageRole::User);
-        assert_eq!(assembly.messages[1].role, CanonicalMessageRole::Assistant);
+        for _ in 0..2 {
+            let assembly = PromptAssembler::assemble(
+                &configuration,
+                ProjectedConversation { messages: vec![] },
+                "",
+                None,
+                None,
+            );
+            assert_eq!(assembly.messages.len(), 2);
+            assert_eq!(assembly.messages[0].role, CanonicalMessageRole::User);
+            assert_eq!(assembly.messages[1].role, CanonicalMessageRole::Assistant);
+            for (index, module) in configuration.custom_modules.iter().enumerate() {
+                assert_eq!(
+                    render_parts(&assembly.messages[index].parts),
+                    module.content
+                );
+                assert_eq!(assembly.inspection[index].content, module.content);
+                assert_eq!(
+                    assembly.inspection[index].source,
+                    PromptSource::Custom {
+                        name: module.name.clone(),
+                    }
+                );
+            }
+            configuration.layout.clear();
+        }
     }
 
     #[test]
@@ -1154,6 +1122,8 @@ mod tests {
             &configuration,
             ProjectedConversation { messages: vec![] },
             "Draw your sword!",
+            None,
+            None,
         );
         let contents1 = a1
             .messages
@@ -1167,6 +1137,8 @@ mod tests {
             &configuration,
             ProjectedConversation { messages: vec![] },
             "Hello there",
+            None,
+            None,
         );
         let contents2 = a2
             .messages
@@ -1215,7 +1187,7 @@ mod tests {
             ],
         };
 
-        let assembly = PromptAssembler::assemble(&configuration, projected, "msg4");
+        let assembly = PromptAssembler::assemble(&configuration, projected, "msg4", None, None);
         let contents = assembly
             .messages
             .iter()
@@ -1224,13 +1196,7 @@ mod tests {
 
         assert_eq!(
             contents,
-            vec![
-                "msg1",
-                "msg2",
-                "[Custom Prompt: Reminder]\nStay in character",
-                "msg3",
-                "msg4",
-            ]
+            vec!["msg1", "msg2", "msg3", "Stay in character", "msg4"]
         );
     }
 
@@ -1300,7 +1266,7 @@ mod tests {
             ],
         };
 
-        let assembly = PromptAssembler::assemble(&configuration, projected, "");
+        let assembly = PromptAssembler::assemble(&configuration, projected, "", None, None);
         let contents = assembly
             .messages
             .iter()
@@ -1350,6 +1316,8 @@ mod tests {
             &configuration,
             ProjectedConversation { messages: vec![] },
             "Draw your sWoRd!",
+            None,
+            None,
         );
         let contents = assembly
             .messages
@@ -1359,6 +1327,155 @@ mod tests {
         assert!(
             contents.iter().any(|c| c.contains("Legendary blade")),
             "uppercase trigger must match mixed-case input"
+        );
+    }
+
+    fn injection(id: &str, depth: u32, order: u32) -> CustomPromptModule {
+        CustomPromptModule {
+            id: id.into(),
+            name: format!("Title {id}"),
+            content: id.into(),
+            enabled: true,
+            order,
+            role: PromptModuleRole::System,
+            placement: PromptModulePlacement::InChat,
+            injection_depth: depth,
+            triggers: vec![],
+        }
+    }
+
+    #[test]
+    fn injection_depth_is_independent_of_other_modules_and_layout_order() {
+        let mut configuration = PromptConfiguration {
+            system_prompt: String::new(),
+            custom_modules: vec![injection("A", 0, 0), injection("B", 2, 1)],
+            ..Default::default()
+        };
+        for _ in 0..2 {
+            let assembly = PromptAssembler::assemble(
+                &configuration,
+                ProjectedConversation {
+                    messages: vec![
+                        text(CanonicalMessageRole::User, "u1"),
+                        text(CanonicalMessageRole::Assistant, "a1"),
+                        text(CanonicalMessageRole::User, "u2"),
+                        text(CanonicalMessageRole::Assistant, "a2"),
+                    ],
+                },
+                "",
+                None,
+                None,
+            );
+            assert_eq!(
+                assembly
+                    .messages
+                    .iter()
+                    .map(|m| render_parts(&m.parts))
+                    .collect::<Vec<_>>(),
+                vec!["u1", "a1", "B", "u2", "a2", "A"]
+            );
+            configuration.custom_modules[0].order = 2;
+        }
+    }
+
+    #[test]
+    fn draft_and_persisted_input_have_identical_layout_and_injection_positions() {
+        let mut post = injection("POST", 0, 0);
+        post.placement = PromptModulePlacement::Relative;
+        let configuration = PromptConfiguration {
+            system_prompt: String::new(),
+            custom_modules: vec![post, injection("DEPTH0", 0, 1)],
+            layout: vec![
+                PromptLayoutEntry {
+                    entry_kind: LayoutEntryKind::Anchor,
+                    entry_id: "chat_history".into(),
+                    position: 0,
+                    enabled: true,
+                },
+                PromptLayoutEntry {
+                    entry_kind: LayoutEntryKind::Module,
+                    entry_id: "POST".into(),
+                    position: 1,
+                    enabled: true,
+                },
+            ],
+            ..Default::default()
+        };
+        let preview = PromptAssembler::assemble(
+            &configuration,
+            ProjectedConversation {
+                messages: vec![text(CanonicalMessageRole::User, "old")],
+            },
+            "new",
+            None,
+            None,
+        );
+        let sent = PromptAssembler::assemble(
+            &configuration,
+            ProjectedConversation {
+                messages: vec![
+                    text(CanonicalMessageRole::User, "old"),
+                    text(CanonicalMessageRole::User, "new"),
+                ],
+            },
+            "",
+            None,
+            None,
+        );
+        let actual = |a: &PromptAssembly| {
+            a.messages
+                .iter()
+                .map(|m| (m.role, render_parts(&m.parts)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(actual(&preview), actual(&sent));
+        assert_eq!(
+            preview
+                .messages
+                .iter()
+                .map(|m| render_parts(&m.parts))
+                .collect::<Vec<_>>(),
+            vec!["old", "new", "DEPTH0", "POST"]
+        );
+    }
+
+    #[test]
+    fn keyword_context_ignores_control_instructions_and_image_metadata_after_truncation() {
+        let mut user_module = injection("USER_RULE", 0, 0);
+        user_module.triggers = vec!["sword".into()];
+        let mut control_module = injection("CONTROL_RULE", 0, 1);
+        control_module.triggers = vec!["commentary".into(), "image".into()];
+        let configuration = PromptConfiguration {
+            system_prompt: String::new(),
+            custom_modules: vec![user_module, control_module],
+            ..Default::default()
+        };
+        let mut user = text(CanonicalMessageRole::User, "Sword");
+        user.parts.push(CanonicalMessagePart::Image {
+            asset_id: "image".into(),
+            mime_type: "image/png".into(),
+            width: None,
+            height: None,
+        });
+        let projected = ProjectedConversation {
+            messages: vec![user, text(CanonicalMessageRole::Assistant, "Reply")],
+        };
+        let trigger = trigger_text(&projected, "");
+        assert_eq!(trigger, "Sword");
+        let assembly = PromptAssembler::assemble(
+            &configuration,
+            ProjectedConversation { messages: vec![] },
+            "",
+            Some(&trigger),
+            Some("Do not add commentary."),
+        );
+        assert_eq!(
+            assembly
+                .messages
+                .iter()
+                .map(|m| render_parts(&m.parts))
+                .collect::<Vec<_>>(),
+            vec!["USER_RULE", "Do not add commentary."]
         );
     }
 }

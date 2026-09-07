@@ -3,7 +3,7 @@
 > **Research date: 2026-09-03**
 > 项目：KeveraNext（`https://github.com/fffllight/KeveraNext`）
 > 研究对象：SillyTavern（`https://github.com/SillyTavern/SillyTavern`）当前 Chat Completion Prompt Manager
-> 本报告为**纯研究与设计分析**，未修改任何 KeveraNext 代码。
+> 原始报告为**纯研究与设计分析**；§0–20 保留 2026-09-03 研究基线。2026-09-07 当前实现的复核与修复见 §21，不能把 §15 的旧缺口当作当前状态。
 
 ---
 
@@ -690,3 +690,31 @@ tracked files: 无修改（git diff 为空）
 ```
 
 上游研究克隆位于 `/tmp/kevera-research/`（SillyTavern @ 8172dcd，SillyTavern-Docs @ 70e5e4d），未 vendor，未修改。
+
+
+## 21. KeveraNext 复核与修复（2026-09-07）
+
+复核基线：`main @ a0a47a47b646a9cfd1defc04a73144f04574e7e9`，包含工作区已有的自定义模块标题修复。本节记录当前实现变化，不重写上游历史研究结论。
+
+| 问题 | 修复后的行为 | 验证依据 |
+|---|---|---|
+| 模块标题混入正文，固定块也自动加标题 | 固定块、自定义模块均只发送非空正文；名称/来源仅供管理与检查。正文自己写的标题保留 | 既有精确正文与顺序测试覆盖 System、Character、Persona、Scenario、Scene State 和自定义模块 |
+| 注入深度受此前插入模块影响 | 按原始聊天序列计算插入槽位；从前到后插入并补偿偏移，同槽位以 layout 排序；注入不计入其他模块的深度 | `injection_depth_is_independent_of_other_modules_and_layout_order` |
+| Preview 与发送的当前输入位置不同 | 草稿先作为聊天序列最后一条用户消息参与组装；后置模块、depth=0/1 与发送一致 | `draft_and_persisted_input_have_identical_layout_and_injection_positions` |
+| Continue/impersonate 指令意外匹配触发词 | 控制指令独立追加；触发文本只取草稿或最新真实用户消息的 Text parts，并在裁剪前固定 | `keyword_context_ignores_control_instructions_and_image_metadata_after_truncation` |
+| 工具定义与工具续轮绕过预算 | 工具名称、描述、Schema 先占用强制预算；每次 Provider 调用前检查消息、工具定义和响应预留；超限明确失败，不静默删除工具结果 | `tool_definitions_and_tool_continuations_cannot_bypass_prompt_budget`，验证首次超限不调用 Provider、续轮超限仅调用一次 Provider 且落库 Failed |
+
+### 21.1 保留的设计边界
+
+- §15 的“无预算、无布局、无深度注入”已被 Phase 15 实现取代。
+- 关键词触发与逐模块独立消息是实施后明确记录的选择，并非遗漏 ST 生成类型过滤或同桶合并。
+- 注入作用于裁剪后聊天窗口；depth=0 在最新聊天消息之后，depth=1 在其之前，过深时夹到窗口开头。控制指令位于组装结果末尾，不计入聊天深度。
+- 预算仍使用本地启发式估算，不宣称是各模型真实 token 数上界。Provider 包装与不透明续接元数据可能有额外成本；预览消息行不单列工具定义的估算值。
+- 聊天组装与预算仍归 Rust；本轮没有改变 Flutter/Rust 公共接口、数据库格式或 Provider 协议。
+
+### 21.2 本轮验证
+
+- Rust：`cargo fmt --all -- --check`、`cargo clippy -p kevera_core --all-targets --all-features -- -D warnings` 通过。
+- Rust 全量：`cargo test -p kevera_core`，454 passed、0 failed、3 ignored；忽略项未执行。
+- Flutter 定向：`flutter test --no-pub test/prompt_preview_ui_test.dart test/prompt_settings_ui_test.dart`，4 项通过。
+- 未运行 APK 构建或 HyperOS 真机验收；本轮修改为 Rust 提示词行为与文档，公共 Bridge/数据库格式未变。

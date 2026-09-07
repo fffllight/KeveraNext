@@ -186,7 +186,15 @@ In Phase 11, RP configuration is factored into three independent library entitie
 - `prompt_preset_id`: non-null foreign key. If a custom preset is deleted, all bound conversations are atomically rebound to the `Default` preset.
 
 `PromptConfiguration` is resolved dynamically at generation start:
-`resolve_prompt_configuration(conversation_id)` fetches the conversation's bound Character, Persona, and PromptPreset (with its owned custom modules), constructing an immutable snapshot for that generation session. `ContextProjection` and `PromptAssembler` remain unchanged, ensuring 100% provider neutrality and deterministic prompt ordering: System, Character, Persona, Scenario, Custom modules in order, Example dialogue, projected history, and current user turn.
+`resolve_prompt_configuration(conversation_id)` fetches the conversation's bound Character, Persona, and PromptPreset (with its owned custom modules). Rust assembles that configuration using the preset layout; without a layout, the order is System, Character, Persona, Scenario, Scene State, custom modules, examples, and chat. The current authored user turn belongs to the chat sequence, including in draft previews. Relative modules after `chat_history` therefore follow the current user turn in both preview and generation.
+
+Prompt display names and source labels are metadata. The assembler sends nonempty block content verbatim without adding `[System]`, `[Character: name]`, `[Persona: name]`, `[Scenario]`, `[Current Scene State]`, or custom module headings. User-authored headings in the content are preserved. Scene State still uses its existing compact domain projection.
+
+In-chat depth counts only the retained chat messages, including the current authored turn. Depth 0 follows the newest message; depth 1 precedes it. Insertions do not contribute to other modules' depths. Modules resolving to the same insertion slot retain layout order and remain separate messages. Empty modules are skipped.
+
+Keyword triggers read only the draft text or the latest real user message's text parts. The trigger context is captured before budget trimming and remains fixed during assembly. Image metadata and synthetic continue/impersonate instructions never activate keywords.
+
+When a budget is configured, selected tool names, descriptions, and JSON Schemas consume mandatory budget before history selection. Preview and generation use the same tool-definition resolver. Every provider round checks the estimated complete canonical messages plus tool definitions and response reserve, including appended tool calls/results and generated-image estimates. If a tool continuation exceeds the budget, generation fails explicitly before the next provider call; tool results are not silently truncated. Estimates remain heuristic: model tokenization, provider framing, and opaque continuation metadata can differ, so this is not an exact provider-token guarantee. Preview message rows do not separately display tool-schema costs.
 
 Modifying a library Character or Preset while a generation is active only affects subsequent generations on that conversation; the active session retains its resolved snapshot. However, switching conversation bindings while a generation is active is rejected with `CoreErrorKind::ConversationBusy`.
 
@@ -568,7 +576,7 @@ Key invariants:
 - **Headless group healing**: any truncation that deletes the active member of a partially surviving group re-activates the highest-position remaining variant and restores its search document, inside the same transaction.
 - **Continue appends, failure rolls back**: completion appends text parts after the original ones (search re-indexed over the merged parts); failed/interrupted continuations leave the original text and `complete` status untouched — error state lives on the generation row.
 - **Impersonate owns no message rows**: `kind='impersonate'` generations have nullable user/assistant references; the draft streams into the composer via events carrying no message id and is never persisted (dropped on restart by design).
-- **Synthetic current-turn instructions**: continue/impersonate prompts are delivered through the same current-user-turn pipeline as authored input — layout ordering, module trigger matching, and token budget accounting apply unchanged.
+- **Synthetic control instructions**: continue/impersonate instructions are appended after the assembled prompt and included in mandatory token accounting. They are separate from the authored chat sequence and never supply keyword-trigger text.
 - **Recovery is kind-aware**: startup and backup-restore recovery mark nonterminal generations interrupted without clobbering continue target text or expecting message rows for impersonate drafts.
 
 ## Scene State snapshots (Phase 25)

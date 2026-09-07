@@ -10,6 +10,27 @@ pub(crate) struct PromptBudgetSpec {
 }
 
 impl PromptBudgetSpec {
+    pub(crate) fn check_request(
+        &self,
+        request: &crate::provider::CanonicalGenerationRequest,
+    ) -> Result<(), CoreError> {
+        let tokens = request
+            .messages
+            .iter()
+            .map(estimate_canonical_message_tokens)
+            .sum::<u64>()
+            .saturating_add(super::estimator::estimate_tool_definitions_tokens(
+                &request.tool_definitions,
+            ));
+        if tokens.saturating_add(self.response_reserve_tokens) > self.context_window_tokens {
+            return Err(CoreError::prompt_budget_exceeded(format!(
+                "Request {tokens} + reserve {} exceeds context window {}",
+                self.response_reserve_tokens, self.context_window_tokens
+            )));
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<(), CoreError> {
         if self.context_window_tokens == 0 || self.response_reserve_tokens == 0 {
             return Err(CoreError::invalid_input(

@@ -29,6 +29,7 @@ pub(super) struct SessionContext {
     pub(super) allowed_character_ids: Vec<String>,
     pub(super) scene_state_tool: Option<Arc<crate::scene_state::UpdateSceneStateTool>>,
     pub(super) scene_state_enabled: bool,
+    pub(super) prompt_budget: Option<crate::prompt::budget::PromptBudgetSpec>,
 }
 
 #[derive(Debug)]
@@ -57,6 +58,7 @@ pub(super) async fn run_session(
         allowed_character_ids,
         scene_state_tool,
         scene_state_enabled,
+        prompt_budget,
     } = context;
     sink.add(GenerationEvent::Started {
         generation_id: generation_id.clone(),
@@ -90,6 +92,27 @@ pub(super) async fn run_session(
     let mut tool_iterations = 0_usize;
 
     'provider_turn: loop {
+        if cancellation.is_cancelled() {
+            return finish_cancelled(
+                &storage,
+                &generation_id,
+                &assistant_message_id,
+                &parts,
+                &sink,
+            );
+        }
+        if let Some(budget) = prompt_budget
+            && let Err(error) = budget.check_request(&request)
+        {
+            return finish_failed(
+                &storage,
+                &generation_id,
+                &assistant_message_id,
+                &mut parts,
+                error,
+                &sink,
+            );
+        }
         let mut stream = tokio::select! {
             biased;
             () = cancellation.cancelled() => {
