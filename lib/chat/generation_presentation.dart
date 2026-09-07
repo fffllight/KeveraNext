@@ -111,6 +111,7 @@ class GenerationPresentationProjector {
         : strings.appTitle;
 
     return event.when(
+      contextSummaryFailed: (_, _) => current,
       started: (generationId, _) {
         return GenerationPresentation(
           version: 1,
@@ -235,6 +236,7 @@ class GenerationPresentationProjector {
 
   String _extractGenerationId(GenerationEvent event) {
     return event.when(
+      contextSummaryFailed: (id, _) => id,
       started: (id, _) => id,
       textDelta: (id, _, _) => id,
       reasoningDelta: (id, _, _) => id,

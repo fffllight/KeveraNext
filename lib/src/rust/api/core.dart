@@ -64,6 +64,13 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> applyRestore({required String backupPath});
 
+  Future<void> bindContextSummaryModel({
+    required String modelId,
+    required String credentialTarget,
+    required String apiKey,
+    required List<RequestHeader> headers,
+  });
+
   Future<bool> cancelConversationGeneration({required String conversationId});
 
   Future<bool> cancelGeneration({required String generationId});
@@ -199,6 +206,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<AssetView?> getAsset({required String id});
 
   Future<CharacterView?> getCharacter({required String id});
+
+  Future<bool> getContextSummaryEnabled();
 
   Future<DisplaySettings> getDisplaySettings();
 
@@ -385,6 +394,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
   });
 
   Future<void> setCharacterImageAssetId({required String id, String? assetId});
+
+  Future<void> setContextSummaryEnabled({required bool enabled});
 
   Future<void> setConversationArchived({
     required String conversationId,
@@ -1160,6 +1171,10 @@ enum ExportFormatView { markdown, json }
 sealed class GenerationEvent with _$GenerationEvent {
   const GenerationEvent._();
 
+  const factory GenerationEvent.contextSummaryFailed({
+    required String generationId,
+    required CoreError error,
+  }) = GenerationEvent_ContextSummaryFailed;
   const factory GenerationEvent.started({
     required String generationId,
     required String assistantMessageId,

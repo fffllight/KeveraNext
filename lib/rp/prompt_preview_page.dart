@@ -72,6 +72,9 @@ class PromptPreviewEntriesView extends StatelessWidget {
       separatorBuilder: (context, index) => SizedBox(height: tokens.spacing.sm),
       itemBuilder: (context, index) {
         final entry = entries[index];
+        if (entry.source == 'context_summary_pending') {
+          return Text(context.l10n.contextSummaryPending);
+        }
         if (entry.source == 'history_truncation') {
           return _buildTruncationBanner(context, entry);
         }
@@ -163,6 +166,7 @@ class PromptPreviewEntriesView extends StatelessWidget {
       'example_dialogue' => l10n.sourceExampleDialogue,
       'conversation' => l10n.sourceConversation,
       'current_user' => l10n.sourceCurrentUser,
+      'context_summary' => l10n.contextSummary,
       'history_truncation' => l10n.sourceHistoryTruncation,
       _ => entry.source,
     };

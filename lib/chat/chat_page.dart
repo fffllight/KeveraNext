@@ -516,6 +516,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           if (revision <= _watchRevision) return;
           _watchRevision = revision;
           if (conversationId != _conversation?.id) return;
+          if (event case GenerationEvent_ContextSummaryFailed(:final error)) {
+            _showError(coreErrorMessage(context.l10n, error));
+            return;
+          }
           if (_impersonating) {
             event.whenOrNull(
               textDelta: (_, _, delta) {
@@ -618,6 +622,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<String> _startWithSummaryCredentials(
+    Future<String> Function() start,
+  ) async {
+    try {
+      await widget.credentialStore.refreshContextSummaryCredentials(
+        widget.core,
+      );
+    } on Object {
+      // Core reports a missing/stale binding only if compaction is needed,
+      // and owns the fallback to the original budget strategy.
+    }
+    return start();
+  }
+
   void _sendMessage() {
     if (_editingMessageId != null) {
       unawaited(_submitEdit(regenerate: true));
@@ -649,10 +667,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _generating = true;
       _clearLiveProjection();
     });
-    final events = widget.core.sendMessage(
-      conversationId: conversation.id,
-      text: text,
-      imagePaths: imagePaths,
+    final events = _startWithSummaryCredentials(
+      () => widget.core.sendMessage(
+        conversationId: conversation.id,
+        text: text,
+        imagePaths: imagePaths,
+      ),
     );
     _subscribeToGeneration(events, projectionEpoch);
   }
@@ -682,12 +702,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (regenerate) {
       final Future<String> events;
       try {
-        events = widget.core.editUserMessageAndRegenerate(
-          conversationId: conversation.id,
-          userMessageId: editingId,
-          text: text,
-          retainedAssetIds: retainedIds,
-          newImagePaths: newImagePaths,
+        events = _startWithSummaryCredentials(
+          () => widget.core.editUserMessageAndRegenerate(
+            conversationId: conversation.id,
+            userMessageId: editingId,
+            text: text,
+            retainedAssetIds: retainedIds,
+            newImagePaths: newImagePaths,
+          ),
         );
       } on Object catch (error) {
         _showError(
@@ -766,9 +788,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _generating = true;
       _clearLiveProjection();
     });
-    final events = widget.core.regenerateAssistant(
-      conversationId: conversation.id,
-      assistantMessageId: message.id,
+    final events = _startWithSummaryCredentials(
+      () => widget.core.regenerateAssistant(
+        conversationId: conversation.id,
+        assistantMessageId: message.id,
+      ),
     );
     _subscribeToGeneration(events, projectionEpoch);
   }
@@ -801,9 +825,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _generating = true;
       _clearLiveProjection();
     });
-    final events = widget.core.retryGeneration(
-      conversationId: conversation.id,
-      assistantMessageId: message.id,
+    final events = _startWithSummaryCredentials(
+      () => widget.core.retryGeneration(
+        conversationId: conversation.id,
+        assistantMessageId: message.id,
+      ),
     );
     _subscribeToGeneration(events, projectionEpoch);
   }
@@ -832,9 +858,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _generating = true;
       _clearLiveProjection();
     });
-    final events = widget.core.continueGeneration(
-      conversationId: conversation.id,
-      assistantMessageId: message.id,
+    final events = _startWithSummaryCredentials(
+      () => widget.core.continueGeneration(
+        conversationId: conversation.id,
+        assistantMessageId: message.id,
+      ),
     );
     _subscribeToGeneration(events, projectionEpoch);
   }
@@ -854,7 +882,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _impersonating = true;
     });
     _subscribeToGeneration(
-      widget.core.impersonateNextUserMessage(conversationId: conversation.id),
+      _startWithSummaryCredentials(
+        () => widget.core.impersonateNextUserMessage(
+          conversationId: conversation.id,
+        ),
+      ),
       epoch,
     );
   }
@@ -1177,6 +1209,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {
       for (final event in events) {
         event.when(
+          contextSummaryFailed: (_, _) {},
           started: (generationId, assistantMessageId) {
             _generating = true;
             _generationId = generationId;

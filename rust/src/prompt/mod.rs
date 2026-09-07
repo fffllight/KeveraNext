@@ -154,6 +154,7 @@ pub struct PromptConfiguration {
     pub persona: Option<PersonaPrompt>,
     pub scenario: String,
     pub scene_state: Option<String>,
+    pub(crate) context_summary: Option<crate::storage::context_summary::ContextSummary>,
     pub scene_state_snapshot_id: Option<String>,
     pub scene_state_anchor_id: Option<String>,
     pub example_dialogue: Vec<ExampleDialogueTurn>,
@@ -169,6 +170,7 @@ impl Default for PromptConfiguration {
             persona: None,
             scenario: String::new(),
             scene_state: None,
+            context_summary: None,
             scene_state_snapshot_id: None,
             scene_state_anchor_id: None,
             example_dialogue: Vec::new(),
@@ -196,6 +198,12 @@ pub(crate) enum PromptSource {
         message_id: String,
     },
     CurrentUser,
+    ContextSummaryPending,
+    ContextSummary {
+        through_message_id: String,
+        covered_message_count: usize,
+        fingerprint: String,
+    },
     HistoryTruncation {
         dropped_message_count: u32,
         dropped_estimated_tokens: u64,
@@ -333,6 +341,23 @@ impl PromptAssembler {
             );
         }
 
+        if let Some(summary) = &configuration.context_summary {
+            chat_messages.insert(
+                0,
+                (
+                    CanonicalMessage {
+                        source_message_id: None,
+                        role: CanonicalMessageRole::System,
+                        parts: vec![CanonicalMessagePart::Text(summary.text.clone())],
+                    },
+                    PromptSource::ContextSummary {
+                        through_message_id: summary.through_message_id.clone(),
+                        covered_message_count: summary.covered_message_count,
+                        fingerprint: summary.fingerprint.clone(),
+                    },
+                ),
+            );
+        }
         if configuration.layout.is_empty() {
             push_system_block(
                 &mut messages,
@@ -725,6 +750,7 @@ mod tests {
             }),
             scenario: "X".to_owned(),
             scene_state: None,
+            context_summary: None,
             scene_state_snapshot_id: None,
             scene_state_anchor_id: None,
             example_dialogue: vec![
@@ -803,6 +829,7 @@ mod tests {
             persona: None,
             scenario: "  ".to_owned(),
             scene_state: None,
+            context_summary: None,
             scene_state_snapshot_id: None,
             scene_state_anchor_id: None,
             example_dialogue: vec![ExampleDialogueTurn {
@@ -880,6 +907,7 @@ mod tests {
             persona: None,
             scenario: "Scen".to_owned(),
             scene_state: None,
+            context_summary: None,
             scene_state_snapshot_id: None,
             scene_state_anchor_id: None,
             example_dialogue: vec![],
@@ -996,6 +1024,7 @@ mod tests {
             persona: None,
             scenario: String::new(),
             scene_state: None,
+            context_summary: None,
             scene_state_snapshot_id: None,
             scene_state_anchor_id: None,
             example_dialogue: vec![],
@@ -1075,6 +1104,7 @@ mod tests {
             persona: None,
             scenario: String::new(),
             scene_state: None,
+            context_summary: None,
             scene_state_snapshot_id: None,
             scene_state_anchor_id: None,
             example_dialogue: vec![],
@@ -1157,6 +1187,7 @@ mod tests {
             persona: None,
             scenario: String::new(),
             scene_state: None,
+            context_summary: None,
             scene_state_snapshot_id: None,
             scene_state_anchor_id: None,
             example_dialogue: vec![],
@@ -1210,6 +1241,7 @@ mod tests {
             persona: None,
             scenario: String::new(),
             scene_state: None,
+            context_summary: None,
             scene_state_snapshot_id: None,
             scene_state_anchor_id: None,
             example_dialogue: vec![],
@@ -1295,6 +1327,7 @@ mod tests {
             persona: None,
             scenario: String::new(),
             scene_state: None,
+            context_summary: None,
             scene_state_snapshot_id: None,
             scene_state_anchor_id: None,
             example_dialogue: vec![],

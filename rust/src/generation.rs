@@ -24,6 +24,7 @@ pub(crate) use self::provider_config::ActiveProvider;
 pub use self::provider_config::{ProviderKind, ProviderSummary};
 use self::session::{SessionContext, SessionExit, run_session};
 
+mod context_summary;
 pub(crate) mod model_tasks;
 pub(crate) mod observation;
 mod provider_config;
@@ -104,6 +105,7 @@ pub struct CoreInner {
     pub(crate) provider_tests:
         Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
     pub(crate) model_tasks: Mutex<HashMap<String, CancellationToken>>,
+    summary_model: Mutex<Option<context_summary::BoundSummaryModel>>,
     pub(crate) moments_model_credentials: Mutex<Option<MomentsModelCredentials>>,
     pub(crate) logs: Arc<LogStore>,
 }
@@ -266,6 +268,7 @@ impl CoreInner {
             moments_preset_api_key: Mutex::new(None),
             provider_tests: Mutex::new(Default::default()),
             model_tasks: Mutex::new(HashMap::new()),
+            summary_model: Mutex::new(None),
             moments_model_credentials: Mutex::new(None),
             logs,
         })
@@ -859,7 +862,7 @@ impl CoreInner {
             }
         };
         let task_cancellation = cancellation.clone();
-        let request = CanonicalGenerationRequest {
+        let mut request = CanonicalGenerationRequest {
             messages: prompt.messages,
             continuations,
             tool_definitions,
@@ -875,10 +878,43 @@ impl CoreInner {
         let weak_inner = Arc::downgrade(self);
         let task_generation_id = generation_id.clone();
         let task_conversation_id = conversation_id.clone();
+        let task_control_instruction = control_instruction.map(str::to_owned);
+        let summary_needed = prompt.inspection.iter().any(|e| {
+            matches!(
+                e.source,
+                crate::prompt::PromptSource::HistoryTruncation { .. }
+            )
+        });
         let task = self.executor.handle().spawn(
             async move {
                 if start_receiver.await.is_err() {
                     return;
+                }
+                if summary_needed && let Some(inner) = weak_inner.upgrade() {
+                    let mandatory_id = (task_control_instruction.as_deref()
+                        == Some(CONTINUE_INSTRUCTION))
+                    .then_some(assistant_message_id.as_str());
+                    match inner
+                        .prepare_context_summary(
+                            &task_conversation_id,
+                            user_message_id.as_deref(),
+                            mandatory_id,
+                            task_control_instruction.as_deref(),
+                            &request.tool_definitions,
+                            &task_cancellation,
+                        )
+                        .await
+                    {
+                        Ok(Some(prompt)) => request.messages = prompt.messages,
+                        Ok(None) => {}
+                        Err(error) if !task_cancellation.is_cancelled() => {
+                            sink.add(GenerationEvent::ContextSummaryFailed {
+                                generation_id: task_generation_id.clone(),
+                                error: CoreError::context_summary_failed(&error),
+                            });
+                        }
+                        Err(_) => {}
+                    }
                 }
                 let exit = run_session(
                     storage,
@@ -1030,6 +1066,28 @@ impl CoreInner {
         control_instruction: Option<&str>,
         tools: &[crate::tool::ToolDefinition],
     ) -> Result<PromptAssembly, CoreError> {
+        self.assemble_prompt_with_summary(
+            conversation_id,
+            current_user_input,
+            current_user_message_id,
+            mandatory_history_message_id,
+            control_instruction,
+            tools,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn assemble_prompt_with_summary(
+        &self,
+        conversation_id: &str,
+        current_user_input: &str,
+        current_user_message_id: Option<&str>,
+        mandatory_history_message_id: Option<&str>,
+        control_instruction: Option<&str>,
+        tools: &[crate::tool::ToolDefinition],
+        summary_override: Option<&crate::storage::context_summary::ContextSummary>,
+    ) -> Result<PromptAssembly, CoreError> {
         let mut configuration = self.storage.resolve_prompt_configuration(conversation_id)?;
         let global = model_tasks::load(
             &*self.storage.lock()?,
@@ -1063,7 +1121,36 @@ impl CoreInner {
                 configuration.scene_state_anchor_id = snapshot.anchor_message_id;
             }
         }
-        let messages = self.storage.load_messages(conversation_id)?;
+        let summary_enabled = self.storage.context_summary_enabled()?;
+        let (messages, stored_summary) = if summary_enabled {
+            match self.storage.summary_transcript(conversation_id) {
+                Ok(transcript) => transcript,
+                // Metadata errors must not break the original chat path. If the
+                // budget needs compaction, preparation reports the error explicitly.
+                Err(_) => (self.storage.load_messages(conversation_id)?, None),
+            }
+        } else {
+            (self.storage.load_messages(conversation_id)?, None)
+        };
+        let summary_projection = if summary_enabled
+            && let Some(summary) = summary_override.or(stored_summary.as_ref())
+            && summary.validates(&messages)?
+            && summary.covered_message_count
+                <= context_summary::coverage_end(
+                    &messages,
+                    current_user_message_id,
+                    mandatory_history_message_id,
+                ) {
+            Some((
+                summary,
+                ContextProjection::project(
+                    messages[summary.covered_message_count..].to_vec(),
+                    None,
+                )?,
+            ))
+        } else {
+            None
+        };
         let projected = ContextProjection::project(messages, None)?;
         if mandatory_history_message_id.is_some_and(|target_id| {
             !projected
@@ -1078,6 +1165,30 @@ impl CoreInner {
         let trigger_text = crate::prompt::trigger_text(&projected, current_user_input);
         let tool_tokens = crate::prompt::estimator::estimate_tool_definitions_tokens(tools);
         let budget = self.get_prompt_budget()?;
+        if let Some((summary, live)) = summary_projection {
+            configuration.context_summary = Some(summary.clone());
+            let candidate = PromptAssembler::assemble(
+                &configuration,
+                live,
+                current_user_input,
+                Some(&trigger_text),
+                control_instruction,
+            );
+            let tokens = candidate
+                .messages
+                .iter()
+                .map(crate::prompt::estimator::estimate_canonical_message_tokens)
+                .sum::<u64>()
+                .saturating_add(tool_tokens);
+            if budget.is_none_or(|spec| {
+                tokens.saturating_add(spec.response_reserve_tokens) <= spec.context_window_tokens
+            }) {
+                return Ok(candidate);
+            }
+            // A summary is used only with the entire uncovered suffix. Otherwise
+            // compaction gets a chance before falling back to the original budget policy.
+            configuration.context_summary = None;
+        }
 
         match budget {
             None => Ok(PromptAssembler::assemble(
@@ -1186,6 +1297,16 @@ impl CoreInner {
                         })
                         .unwrap_or(assembly.inspection.len());
                     assembly.inspection.insert(insert_at, entry);
+                    if summary_enabled {
+                        assembly.inspection.insert(
+                            insert_at,
+                            PromptInspectionEntry {
+                                role: crate::provider::CanonicalMessageRole::System,
+                                source: crate::prompt::PromptSource::ContextSummaryPending,
+                                content: String::new(),
+                            },
+                        );
+                    }
                 }
                 Ok(assembly)
             }

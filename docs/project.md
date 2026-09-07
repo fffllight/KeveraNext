@@ -434,6 +434,33 @@ Android/platform changes additionally need the applicable Kotlin tests and APK
 build. Ignored endpoint tests and manual performance measurements require explicit
 execution; their presence in a passing suite is not evidence that they ran.
 
+2026-09-07 non-destructive context summaries (working tree based on `main@4f03b54`):
+Core now attempts budget-triggered relay summarization inside the existing generation
+session. The feature is off by default under Model settings; its model/prompt use
+existing task settings. Summary input contains only the newly covered projected
+prefix and a valid previous summary, with sequential batches constrained by the
+summary model's budget. Three recent complete turns, the current turn, images and
+continuation targets are protected. Persisted summaries bind ordered message
+identity/content; transactional commit and read-time validation reject stale
+coverage without editing or deleting transcript messages. Inspector shows summary
+content/coverage/fingerprint and labels the pre-summary fallback preview. Failure
+reports a localized nonterminal warning and retains the original budget policy;
+cancellation and the 120-second summary timeout do not leave partial summaries.
+See [architecture.md](architecture.md#non-destructive-context-summaries).
+
+Review fixes release the Core owner before summary network waits, keep summary
+warnings out of generation error snapshots, show the warning during impersonation,
+and reuse one UTF-8 boundary index across relay batches.
+
+Final validation after review: Rust full suite **491 passed, 3 ignored**, including
+13 new summary regressions; Cargo fmt and Clippy (all targets/features, warnings
+as errors) passed. Flutter full suite **254 passed**, including settings/Inspector,
+chat/impersonation warnings and localization hardcoding contracts; Dart format and
+Flutter analyze passed. `flutter gen-l10n` completed; the feature includes regenerated
+FRB bindings. No new dependency or second runtime
+was introduced. This records deterministic Core/widget validation, not live-model
+summary quality, an APK delivery or HyperOS device acceptance.
+
 2026-09-07 prompt assembly fixes: removed automatic block titles, aligned draft/send placement,
 made injection depths independent, isolated control instructions from keyword triggers,
 and included tools in initial and continuation budget checks. Rust: 454 passed, 3 ignored;

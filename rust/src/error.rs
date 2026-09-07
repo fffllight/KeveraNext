@@ -71,6 +71,14 @@ impl CoreError {
         )
     }
 
+    pub(crate) fn context_summary_failed(error: &CoreError) -> Self {
+        Self::new(
+            CoreErrorKind::Internal,
+            "context_summary_failed",
+            format!("{}: {}", error.code, error.debug_context),
+        )
+    }
+
     pub fn prompt_budget_exceeded(context: impl Into<String>) -> Self {
         Self::new(
             CoreErrorKind::InvalidInput,

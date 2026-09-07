@@ -93,6 +93,7 @@ impl GenerationObservations {
         };
         snapshot.revision = revision;
         match &event {
+            GenerationEvent::ContextSummaryFailed { .. } => {}
             GenerationEvent::Started { .. } => snapshot.status = "running".into(),
             GenerationEvent::TextDelta { delta, .. } => {
                 snapshot.text.push_str(delta);
@@ -385,7 +386,9 @@ impl ObservedSink {
 
 impl EventSink for ObservedSink {
     fn add(&self, event: GenerationEvent) {
-        if let GenerationEvent::Failed { error, .. } = &event {
+        if let GenerationEvent::Failed { error, .. }
+        | GenerationEvent::ContextSummaryFailed { error, .. } = &event
+        {
             self.record_error(error);
         }
         if is_terminal(&event) {

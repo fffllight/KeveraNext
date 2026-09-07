@@ -46,6 +46,10 @@ pub fn init_database(connection: &mut Connection) -> Result<(), CoreError> {
                variant_active INTEGER NOT NULL DEFAULT 1,
                UNIQUE(conversation_id, position)
              );
+             CREATE TABLE IF NOT EXISTS context_summaries (
+               conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+               summary_json TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS chat_suggestions (
                message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
                transcript TEXT NOT NULL,

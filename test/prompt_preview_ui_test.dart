@@ -10,6 +10,12 @@ void main() {
       final entries = [
         PromptInspectionEntryView(
           role: PromptMessageRoleView.system,
+          source: 'context_summary_pending',
+          content: '',
+          estimatedTokens: BigInt.zero,
+        ),
+        PromptInspectionEntryView(
+          role: PromptMessageRoleView.system,
           source: 'system',
           sourceName: null,
           content: 'You are a helpful assistant.',
@@ -46,6 +52,13 @@ void main() {
           content: 'scene payload',
           estimatedTokens: BigInt.from(3),
         ),
+        PromptInspectionEntryView(
+          role: PromptMessageRoleView.system,
+          source: 'context_summary',
+          sourceName: '6 · message-6 · sha256',
+          content: 'relay summary',
+          estimatedTokens: BigInt.from(3),
+        ),
       ];
 
       await tester.pumpWidget(
@@ -54,6 +67,12 @@ void main() {
         ),
       );
 
+      expect(
+        find.text(
+          'Context summarization will be attempted before generation. This preview shows the fallback budget view.',
+        ),
+        findsOneWidget,
+      );
       // 截断条目渲染为琥珀横幅，位于普通卡片之间
       expect(
         find.byKey(const ValueKey('history_truncation_banner')),
@@ -74,6 +93,13 @@ void main() {
         find.text(
           'Scene State · snapshot: snapshot-1 (anchor variant: message-2)',
         ),
+        findsOneWidget,
+      );
+      await tester.drag(find.byType(ListView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(find.text('relay summary'), findsOneWidget);
+      expect(
+        find.text('Context summary · 6 · message-6 · sha256'),
         findsOneWidget,
       );
     },

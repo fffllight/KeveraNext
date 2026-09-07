@@ -2969,4 +2969,19 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get contextSummary => 'Context summary';
+
+  @override
+  String get contextSummaryExplanation =>
+      'Summarize older text before the context budget drops history. Keeps the latest 3 complete turns and protects images. Original messages remain unchanged.';
+
+  @override
+  String get contextSummaryFailed =>
+      'Context summarization failed or protected context did not fit. Using the original history budget policy. Check the summary model and its token budget.';
+
+  @override
+  String get contextSummaryPending =>
+      'Context summarization will be attempted before generation. This preview shows the fallback budget view.';
 }

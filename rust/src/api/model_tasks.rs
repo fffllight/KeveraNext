@@ -8,6 +8,7 @@ pub enum ModelTask {
     Title,
     Suggestions,
     SceneState,
+    ContextSummary,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelTaskSettings {
@@ -37,6 +38,24 @@ pub fn default_task_prompt(task: ModelTask) -> String {
 }
 
 impl KeveraCore {
+    pub fn get_context_summary_enabled(&self) -> Result<bool, CoreError> {
+        self.inner.storage.context_summary_enabled()
+    }
+    pub fn set_context_summary_enabled(&self, enabled: bool) -> Result<(), CoreError> {
+        let _reservation = self.inner.reserve_provider_mutation()?;
+        self.inner.storage.set_context_summary_enabled(enabled)
+    }
+    pub fn bind_context_summary_model(
+        &self,
+        model_id: String,
+        credential_target: String,
+        api_key: String,
+        headers: Vec<RequestHeader>,
+    ) -> Result<(), CoreError> {
+        self.inner
+            .bind_context_summary_model(&model_id, &credential_target, &api_key, &headers)
+    }
+
     pub fn get_model_task_settings(&self, task: ModelTask) -> Result<ModelTaskSettings, CoreError> {
         self.inner.get_model_task_settings(task)
     }

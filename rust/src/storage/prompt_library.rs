@@ -267,6 +267,7 @@ impl Storage {
             persona,
             scenario,
             scene_state: None,
+            context_summary: None,
             scene_state_snapshot_id: None,
             scene_state_anchor_id: None,
             example_dialogue,

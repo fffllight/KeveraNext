@@ -23,12 +23,14 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
   final Map<ModelTask, ModelTaskSettings> _settings = {};
   List<ProviderProfileView> _profiles = [];
   bool _busy = true;
+  bool _summaryEnabled = false;
   String? _error;
   String _label(ModelTask task) => switch (task) {
     ModelTask.chat => context.l10n.modelTaskChat,
     ModelTask.title => context.l10n.modelTaskTitle,
     ModelTask.suggestions => context.l10n.modelTaskSuggestions,
     ModelTask.sceneState => context.l10n.modelTaskSceneState,
+    ModelTask.contextSummary => context.l10n.contextSummary,
   };
   @override
   void initState() {
@@ -38,6 +40,7 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
 
   Future<void> _load() async {
     try {
+      final enabled = await widget.core.getContextSummaryEnabled();
       final profiles = await widget.core.listProviderProfiles();
       final settings = <ModelTask, ModelTaskSettings>{};
       for (final task in ModelTask.values) {
@@ -45,6 +48,7 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
       }
       if (!mounted) return;
       setState(() {
+        _summaryEnabled = enabled;
         _profiles = profiles;
         _settings.addAll(settings);
         _busy = false;
@@ -76,7 +80,7 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
         selected: current.modelId,
         emptyLabel: task == ModelTask.chat
             ? null
-            : task == ModelTask.sceneState
+            : (task == ModelTask.sceneState || task == ModelTask.contextSummary)
             ? context.l10n.followChatModel
             : context.l10n.off,
       ),
@@ -161,6 +165,29 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
                   KeListGroup(
                     header: _label(task),
                     children: [
+                      if (task == ModelTask.contextSummary)
+                        KeListRow(
+                          title: context.l10n.contextSummary,
+                          subtitle: context.l10n.contextSummaryExplanation,
+                          trailing: KeSwitch(
+                            semanticLabel: context.l10n.contextSummary,
+                            value: _summaryEnabled,
+                            onChanged: _busy
+                                ? null
+                                : (enabled) async {
+                                    setState(() => _busy = true);
+                                    try {
+                                      await widget.core
+                                          .setContextSummaryEnabled(
+                                            enabled: enabled,
+                                          );
+                                      await _load();
+                                    } on Object catch (e) {
+                                      _failed(e);
+                                    }
+                                  },
+                          ),
+                        ),
                       KeListRow(
                         title: context.l10n.selectModel,
                         subtitle:
@@ -173,7 +200,8 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
                                 .firstOrNull ??
                             (settings.modelId != null
                                 ? context.l10n.modelUnavailable
-                                : task == ModelTask.sceneState
+                                : (task == ModelTask.sceneState ||
+                                      task == ModelTask.contextSummary)
                                 ? context.l10n.followChatModel
                                 : task == ModelTask.chat
                                 ? context.l10n.modelNotSelected

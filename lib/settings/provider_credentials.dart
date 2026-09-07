@@ -1,3 +1,4 @@
+import 'package:kevera_next/src/rust/api/model_tasks.dart';
 import 'package:kevera_next/logging/application_log_capture.dart';
 
 import 'dart:convert';
@@ -87,6 +88,33 @@ class ProviderProfileCredentialStore {
     final key = await readApiKey(providerId, target: target);
     await core.activateModel(
       id: profile.id,
+      apiKey: key ?? '',
+      headers: await modelHeaders(providerId, profile.id, target),
+    );
+  }
+
+  Future<void> refreshContextSummaryCredentials(KeveraCore core) async {
+    await core.bindContextSummaryModel(
+      modelId: '',
+      credentialTarget: '',
+      apiKey: '',
+      headers: [],
+    );
+    if (!await core.getContextSummaryEnabled()) return;
+    final settings = await core.getModelTaskSettings(
+      task: ModelTask.contextSummary,
+    );
+    if (settings.modelId == null) return;
+    final profile = (await core.listProviderProfiles())
+        .where((p) => p.id == settings.modelId)
+        .firstOrNull;
+    if (profile == null) return;
+    final providerId = profile.providerId ?? profile.id;
+    final target = profileCredentialTarget(profile.kind, profile.baseUrl);
+    final key = await readApiKey(providerId, target: target);
+    await core.bindContextSummaryModel(
+      modelId: profile.id,
+      credentialTarget: target,
       apiKey: key ?? '',
       headers: await modelHeaders(providerId, profile.id, target),
     );

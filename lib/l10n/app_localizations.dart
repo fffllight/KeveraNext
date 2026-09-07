@@ -5317,6 +5317,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{[Image]} other{[{count} images]}}'**
   String conversationPreviewImageCount(int count);
+
+  /// No description provided for @contextSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Context summary'**
+  String get contextSummary;
+
+  /// No description provided for @contextSummaryExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'Summarize older text before the context budget drops history. Keeps the latest 3 complete turns and protects images. Original messages remain unchanged.'**
+  String get contextSummaryExplanation;
+
+  /// No description provided for @contextSummaryFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Context summarization failed or protected context did not fit. Using the original history budget policy. Check the summary model and its token budget.'**
+  String get contextSummaryFailed;
+
+  /// No description provided for @contextSummaryPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Context summarization will be attempted before generation. This preview shows the fallback budget view.'**
+  String get contextSummaryPending;
 }
 
 class _AppLocalizationsDelegate

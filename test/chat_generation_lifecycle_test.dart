@@ -13,6 +13,7 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/model_tasks.dart';
 import 'package:kevera_next/src/rust/api/providers.dart';
+import 'package:kevera_next/src/rust/error.dart';
 
 import 'conversation_mutation_ui_test.dart' show FakeKeveraCore;
 
@@ -292,6 +293,39 @@ void main() {
           ),
         ),
       );
+
+  for (final operation in ['send', 'impersonate']) {
+    testWidgets('summary failure warns without stopping $operation', (
+      tester,
+    ) async {
+      final core = LifecycleCore();
+      core.begin(kind: operation);
+      core.delta('partial');
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      core.updates.add(
+        GenerationWatchUpdate.event(
+          revision: BigInt.from(++core.revision),
+          conversationId: 'c',
+          event: GenerationEvent.contextSummaryFailed(
+            generationId: 'g',
+            error: const CoreError(
+              kind: CoreErrorKind.internal,
+              code: 'context_summary_failed',
+              debugContext: 'Summary unavailable',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(appLocalizationsFor(const Locale('en')).contextSummaryFailed),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Stop'), findsOneWidget);
+      expect(core.cancelled, isEmpty);
+    });
+  }
 
   testWidgets(
     'unsupported system locale preserves notifications and follow-ups',

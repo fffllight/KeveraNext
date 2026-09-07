@@ -520,6 +520,10 @@ pub enum ToolStateView {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GenerationEvent {
+    ContextSummaryFailed {
+        generation_id: String,
+        error: CoreError,
+    },
     Started {
         generation_id: String,
         assistant_message_id: String,
@@ -3188,6 +3192,23 @@ impl From<PromptInspectionEntry> for PromptInspectionEntryView {
             PromptSource::Conversation { message_id } => {
                 ("conversation", Some(message_id), None, None, None, None)
             }
+            PromptSource::ContextSummaryPending => {
+                ("context_summary_pending", None, None, None, None, None)
+            }
+            PromptSource::ContextSummary {
+                through_message_id,
+                covered_message_count,
+                fingerprint,
+            } => (
+                "context_summary",
+                Some(format!(
+                    "{covered_message_count} · {through_message_id} · {fingerprint}"
+                )),
+                None,
+                None,
+                None,
+                None,
+            ),
             PromptSource::CurrentUser => ("current_user", None, None, None, None, None),
             PromptSource::HistoryTruncation {
                 dropped_message_count,

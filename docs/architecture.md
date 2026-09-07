@@ -18,10 +18,80 @@ Kevera Next has three deliberately narrow owners:
 There is no local HTTP server, compatibility layer, legacy importer, or second
 Flutter business model.
 
+## Non-destructive context summaries
+
+Settings → Model settings → Context summary enables this feature (off by default).
+The summary task has its own editable prompt and optional saved model selection;
+no selection follows the active chat model. Explicitly selected models require
+both a context window and response reserve. Flutter supplies target-bound secure
+credentials before a generation; Core reuses `build_saved_model` and the existing
+model-task text collector. Credentials and provider instances are never persisted.
+
+`generation/context_summary.rs` runs inside the existing generation task and uses
+its cancellation token. Before a budgeted request that would truncate history is
+sent, Core plans a prefix ending at a user-turn boundary. It retains the latest
+three complete user/assistant turns and the current turn. An image, unsupported
+attachment or incomplete message stops the prefix; continuation targets are also
+protected. This is deliberately conservative: history after an old image cannot
+be absorbed into a prefix summary. Current tool-loop messages and opaque provider
+continuations remain owned by the existing session; no compaction runs inside the
+tool loop.
+
+Summary input is only the newly covered interval from `ContextProjection` plus a
+validated previous summary. It excludes the current input, retained turns, RP
+configuration, Scene State, examples, native reasoning and historical tool parts.
+Text parts are preserved without regex cleaning or tool-position heuristics.
+Oversized input is split at UTF-8 boundaries into sequential relay calls, each
+checked with `PromptBudgetSpec` and the summary model's response reserve. Every
+character is consumed; an oversized single message is split, never truncated.
+The existing heuristic estimator is not a provider-tokenization guarantee.
+Empty, incomplete or over-reserve output fails the operation. The entire batch
+sequence has a 120-second timeout and shares chat cancellation; no database lock
+is held while awaiting providers, and intermediate summaries stay in memory.
+The await holds no strong Core reference, so dropping Core cancels summary work
+through the existing generation lifecycle.
+
+`context_summaries` stores one derived record per conversation, separate from
+messages. The record binds a prefix count, last message ID and SHA-256 fingerprint
+of length-framed ordered message IDs, conversation/generation identity, role,
+status and all message parts. The visible transcript loader is shared by normal
+reads and transactions. Commit re-reads the prefix and compares the previous
+valid summary inside one transaction. Every use checks the prefix again, including
+whether the retained-turn boundary still permits it. Edits, continuation,
+regeneration, variant changes, ordering changes and truncation within the prefix
+invalidate the record. Appends outside coverage do not invalidate it; shortening
+the suffix can prevent reuse to preserve recent turns.
+
+Only `PromptAssembler` inserts the summary and only the covered prefix disappears
+from the model view. Summary insertion does not count as a chat turn for in-chat
+prompt depths or replace the original trigger text. A summary is accepted only
+when the exact assembled request, all uncovered history, tools and response
+reserve fit; there is no second truncation of retained turns on the successful
+summary path. Prompt Inspector exposes the actual text, coverage count, boundary
+ID and fingerprint under `context_summary`. Before a needed summary exists,
+`context_summary_pending` explicitly identifies the preview as the fallback budget
+view; Inspector never invokes a model. Original messages, variants and
+attachments remain unchanged and available for display/search/export.
+
+Cancellation discards unfinished summary work and cancels the existing generation.
+Other failures emit nonterminal `ContextSummaryFailed` with stable code
+`context_summary_failed`, record a diagnostic and use the original budgeted request.
+The UI localizes the warning for both chat and impersonation. Warnings remain
+nonterminal events and diagnostics, separate from the generation error snapshot.
+The usual truncation marker still explains fallback in Inspector. Disabling the
+feature restores the original projection/budget path.
+
+Mechanism reference: Liyuan at `fcb653ffc6d9b45a49db4c590e617df9991d4659`,
+[`src/stage/assemble.ts`](https://github.com/weidu12123/Liyuan/blob/fcb653ffc6d9b45a49db4c590e617df9991d4659/src/stage/assemble.ts)
+and [`src/stage/compact.ts`](https://github.com/weidu12123/Liyuan/blob/fcb653ffc6d9b45a49db4c590e617df9991d4659/src/stage/compact.ts).
+Only prefix replacement, retained turns, relay summaries and post-call identity
+validation inform this implementation. No runtime, branch tree, body-cleaning
+rules, archival memory, world book, vector store or scribe system is imported.
+
 ## Model tasks and editable prompts
 
-`generation/model_tasks.rs` owns global chat instructions and title, suggestion and scene
-model selections in `business_settings`. The global chat selection reuses the
+`generation/model_tasks.rs` owns global chat instructions and title, suggestion, scene
+and context-summary model selections in `business_settings`. The global chat selection reuses the
 active model ID and secure activation path. Defaults are defined once in Rust;
 Flutter edits and restores them from Settings → 模型设置. Existing RP prompt
 assembly still owns ordering and context projection.

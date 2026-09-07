@@ -11,53 +11,57 @@ impl Storage {
     /// filtered out (`variant_group_id IS NULL OR variant_active = 1`).
     pub fn load_messages(&self, conversation_id: &str) -> Result<Vec<Message>, CoreError> {
         let connection = self.lock()?;
-        let mut statement = connection.prepare(
-            "SELECT m.id, m.generation_id, m.role, m.status, m.created_at_ms, p.part_json
+        load_messages(&connection, conversation_id)
+    }
+}
+
+pub(crate) fn load_messages(
+    connection: &Connection,
+    conversation_id: &str,
+) -> Result<Vec<Message>, CoreError> {
+    let mut statement = connection.prepare(
+        "SELECT m.id, m.generation_id, m.role, m.status, m.created_at_ms, p.part_json
              FROM messages m
              LEFT JOIN message_parts p ON p.message_id = m.id
              WHERE m.conversation_id = ?1
                AND (m.variant_group_id IS NULL OR m.variant_active = 1)
              ORDER BY m.position ASC, p.part_index ASC",
-        )?;
-        let mut rows = statement.query([conversation_id])?;
-        let mut messages: Vec<Message> = Vec::new();
-        while let Some(row) = rows.next()? {
-            let id = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
-            if messages.last().is_none_or(|message| message.id != id) {
-                let role =
-                    MessageRole::parse(row.get_ref(2)?.as_str().map_err(rusqlite::Error::from)?)
-                        .ok_or_else(|| {
-                            CoreError::storage(format!("unknown message role for {id}"))
-                        })?;
-                let status =
-                    MessageStatus::parse(row.get_ref(3)?.as_str().map_err(rusqlite::Error::from)?)
-                        .ok_or_else(|| {
-                            CoreError::storage(format!("unknown message status for {id}"))
-                        })?;
-                messages.push(Message {
-                    parts: Vec::new(),
-                    id: id.to_owned(),
-                    conversation_id: conversation_id.to_owned(),
-                    generation_id: row.get(1)?,
-                    role,
-                    status,
-                    created_at_ms: row.get(4)?,
-                });
-            }
-            if let Some(json) = row
-                .get_ref(5)?
-                .as_str_or_null()
-                .map_err(rusqlite::Error::from)?
-            {
-                let part = serde_json::from_str(json)
-                    .map_err(|error| CoreError::storage(error.to_string()))?;
-                if let Some(message) = messages.last_mut() {
-                    message.parts.push(part);
-                }
+    )?;
+    let mut rows = statement.query([conversation_id])?;
+    let mut messages: Vec<Message> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+        if messages.last().is_none_or(|message| message.id != id) {
+            let role = MessageRole::parse(row.get_ref(2)?.as_str().map_err(rusqlite::Error::from)?)
+                .ok_or_else(|| CoreError::storage(format!("unknown message role for {id}")))?;
+            let status =
+                MessageStatus::parse(row.get_ref(3)?.as_str().map_err(rusqlite::Error::from)?)
+                    .ok_or_else(|| {
+                        CoreError::storage(format!("unknown message status for {id}"))
+                    })?;
+            messages.push(Message {
+                parts: Vec::new(),
+                id: id.to_owned(),
+                conversation_id: conversation_id.to_owned(),
+                generation_id: row.get(1)?,
+                role,
+                status,
+                created_at_ms: row.get(4)?,
+            });
+        }
+        if let Some(json) = row
+            .get_ref(5)?
+            .as_str_or_null()
+            .map_err(rusqlite::Error::from)?
+        {
+            let part = serde_json::from_str(json)
+                .map_err(|error| CoreError::storage(error.to_string()))?;
+            if let Some(message) = messages.last_mut() {
+                message.parts.push(part);
             }
         }
-        Ok(messages)
     }
+    Ok(messages)
 }
 
 pub(super) fn load_parts(

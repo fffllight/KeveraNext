@@ -7,6 +7,7 @@ import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/model_tasks.dart';
 import 'package:kevera_next/src/rust/frb_generated.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class _Api implements RustLibApi {
   @override
@@ -18,6 +19,14 @@ class _Api implements RustLibApi {
 }
 
 class _Core implements KeveraCore {
+  bool summaryEnabled = false;
+  @override
+  Future<bool> getContextSummaryEnabled() async => summaryEnabled;
+  @override
+  Future<void> setContextSummaryEnabled({required bool enabled}) async {
+    summaryEnabled = enabled;
+  }
+
   final settings = {
     for (final task in ModelTask.values)
       task: ModelTaskSettings(task: task, prompt: 'Custom ${task.name}'),
@@ -95,5 +104,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(core.settings[ModelTask.suggestions]!.modelId, 'model');
     expect(core.settings[ModelTask.suggestions]!.prompt, 'Custom suggestions');
+    final toggle = find.byType(KeSwitch);
+    await tester.ensureVisible(toggle);
+    expect(core.summaryEnabled, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(core.summaryEnabled, isTrue);
+    final summaryModel = find.text('选择模型').last;
+    await tester.ensureVisible(summaryModel);
+    await tester.tap(summaryModel);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Test Model'));
+    await tester.pumpAndSettle();
+    expect(core.settings[ModelTask.contextSummary]!.modelId, 'model');
   });
 }

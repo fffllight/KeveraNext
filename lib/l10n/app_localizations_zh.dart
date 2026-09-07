@@ -2797,4 +2797,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String conversationPreviewImageCount(int count) {
     return '[$count 张图片]';
   }
+
+  @override
+  String get contextSummary => '上下文摘要';
+
+  @override
+  String get contextSummaryExplanation =>
+      '在预算裁掉历史前摘要较早正文，保留最近 3 个完整轮次并保护图片。原消息保持不变。';
+
+  @override
+  String get contextSummaryFailed =>
+      '上下文摘要失败或受保护上下文仍超出预算，已回退原历史预算策略。请检查摘要模型及其 Token 预算。';
+
+  @override
+  String get contextSummaryPending => '生成前将尝试生成接力摘要。当前预览展示原预算策略的回退视图。';
 }

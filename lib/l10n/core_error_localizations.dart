@@ -3,6 +3,7 @@ import 'package:kevera_next/src/rust/error.dart';
 
 String coreErrorMessage(AppLocalizations l10n, Object error) {
   if (error case CoreError(:final code, :final kind)) {
+    if (code == 'context_summary_failed') return l10n.contextSummaryFailed;
     if (code == 'prompt_budget_exceeded') {
       return l10n.errorPromptBudgetExceeded;
     }

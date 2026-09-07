@@ -37,7 +37,7 @@ class ChatSuggestions {
           status == other.status;
 }
 
-enum ModelTask { chat, title, suggestions, sceneState }
+enum ModelTask { chat, title, suggestions, sceneState, contextSummary }
 
 class ModelTaskRequest {
   final ModelTask task;
