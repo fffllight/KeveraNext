@@ -119,6 +119,15 @@ class KeveraTheme {
         thickness: 0.5,
         space: 0.5,
       ),
+      scrollbarTheme: ScrollbarThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.dragged)) return colors.accent;
+          if (states.contains(WidgetState.hovered)) return colors.textSecondary;
+          return colors.textTertiary;
+        }),
+        thickness: WidgetStatePropertyAll(tokens.spacing.xs),
+        radius: Radius.circular(tokens.radii.full),
+      ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: colors.surfaceTransient,

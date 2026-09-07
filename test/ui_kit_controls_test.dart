@@ -21,6 +21,74 @@ Widget host(Widget child, {bool dark = false}) => MaterialApp(
 
 void main() {
   testWidgets(
+    'overflowing Android menus paint token scrollbars and retain selection',
+    (tester) async {
+      tester.view.physicalSize = const Size(852, 393);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      for (final dark in [false, true]) {
+        int? selected;
+        await tester.pumpWidget(
+          host(
+            KeSelect<int>(
+              value: 0,
+              items: List.generate(
+                6,
+                (index) => KeSelectItem(value: index, label: 'Option $index'),
+              ),
+              onChanged: (value) => selected = value,
+            ),
+            dark: dark,
+          ),
+        );
+        await tester.tap(find.byType(KeButton));
+        await tester.pumpAndSettle();
+
+        final scrollbar = find.byType(Scrollbar);
+        final tokens = tester.element(scrollbar).keTokens;
+        final painter =
+            tester
+                    .widget<CustomPaint>(
+                      find.descendant(
+                        of: scrollbar,
+                        matching: find.byWidgetPredicate(
+                          (widget) =>
+                              widget is CustomPaint &&
+                              widget.foregroundPainter is ScrollbarPainter,
+                        ),
+                      ),
+                    )
+                    .foregroundPainter!
+                as ScrollbarPainter;
+        final scrollView = find.descendant(
+          of: scrollbar,
+          matching: find.byType(SingleChildScrollView),
+        );
+        final controller = tester
+            .widget<SingleChildScrollView>(scrollView)
+            .controller!;
+        expect(controller.position.maxScrollExtent, greaterThan(0));
+        expect(tester.widget<Scrollbar>(scrollbar).thumbVisibility, isTrue);
+        expect(painter.color, tokens.colors.textTertiary);
+        expect(painter.thickness, tokens.spacing.xs);
+        expect(painter.radius, Radius.circular(tokens.radii.full));
+
+        await tester.drag(scrollView, const Offset(0, -160));
+        await tester.pumpAndSettle();
+        expect(controller.offset, greaterThan(0));
+        await tester.tap(find.text('Option 5'));
+        await tester.pumpAndSettle();
+        expect(selected, 5);
+        expect(find.byType(MenuItemButton), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'Android editor shows a Cupertino magnifier while selecting text',
     (tester) async {
       final controller = TextEditingController(text: 'Select this text');

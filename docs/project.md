@@ -422,6 +422,8 @@ default Material blue. Task markers use token-styled circles and the existing ch
 their owned card appearance while dragging, without a default Material elevation
 wrapper. Application scrolling disables the Android Material overscroll stretch.
 Menu item geometry and icon styling are explicitly supplied by the shared tokens.
+Overflowing menus also inherit token-colored, rounded scrollbars from the shared
+theme, including the scrollbars created internally by Flutter's `MenuAnchor`.
 
 This changes Flutter presentation only, including secondary settings, RP/Prompt,
 Scene State, Moments, search/logging and residual overlays on the reference pages.
