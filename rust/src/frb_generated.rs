@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1028075890;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 529913133;
 
 // Section: executor
 
@@ -7287,16 +7287,15 @@ fn wire__crate__api__core__affect_state_view_default_impl(
     )
 }
 fn wire__crate__api__logging__append_application_log_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
             debug_name: "append_application_log",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
         move || {
             let message = unsafe {
@@ -7315,31 +7314,29 @@ fn wire__crate__api__logging__append_application_log_impl(
             let api_source = <String>::sse_decode(&mut deserializer);
             let api_message = <String>::sse_decode(&mut deserializer);
             deserializer.end();
-            move |context| {
-                transform_result_sse::<_, crate::error::CoreError>((move || {
-                    let mut api_core_guard = None;
-                    let decode_indices_ =
-                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
-                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_core, 0, false,
-                            ),
-                        ]);
-                    for i in decode_indices_ {
-                        match i {
-                            0 => api_core_guard = Some(api_core.lockable_decode_sync_ref()),
-                            _ => unreachable!(),
-                        }
+            transform_result_sse::<_, crate::error::CoreError>((move || {
+                let mut api_core_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_core, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_core_guard = Some(api_core.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
                     }
-                    let api_core_guard = api_core_guard.unwrap();
-                    let output_ok = crate::api::logging::append_application_log(
-                        &*api_core_guard,
-                        api_level,
-                        api_source,
-                        api_message,
-                    )?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
+                }
+                let api_core_guard = api_core_guard.unwrap();
+                let output_ok = crate::api::logging::append_application_log(
+                    &*api_core_guard,
+                    api_level,
+                    api_source,
+                    api_message,
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
         },
     )
 }
@@ -7543,6 +7540,57 @@ fn wire__crate__api__logging__get_logging_settings_impl(
         },
     )
 }
+fn wire__crate__api__logging__import_native_logs_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "import_native_logs",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_core = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            let api_directory = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::error::CoreError>((move || {
+                    let mut api_core_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_core, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_core_guard = Some(api_core.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_core_guard = api_core_guard.unwrap();
+                    let output_ok =
+                        crate::api::logging::import_native_logs(&*api_core_guard, api_directory)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__core__init_app_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -7577,6 +7625,52 @@ fn wire__crate__api__core__init_app_impl(
         },
     )
 }
+fn wire__crate__api__logging__install_rust_diagnostics_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "install_rust_diagnostics",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_core = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::error::CoreError>((move || {
+                let mut api_core_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_core, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_core_guard = Some(api_core.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_core_guard = api_core_guard.unwrap();
+                let output_ok = crate::api::logging::install_rust_diagnostics(&*api_core_guard)?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__logging__list_log_entries_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -7605,6 +7699,7 @@ fn wire__crate__api__logging__list_log_entries_impl(
             let api_category =
                 <crate::api::logging::LogCategoryView>::sse_decode(&mut deserializer);
             let api_limit = <Option<u32>>::sse_decode(&mut deserializer);
+            let api_cursor = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -7626,6 +7721,7 @@ fn wire__crate__api__logging__list_log_entries_impl(
                         &*api_core_guard,
                         api_category,
                         api_limit,
+                        api_cursor,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -9026,6 +9122,20 @@ impl SseDecode for crate::api::logging::LogEntryView {
             title: var_title,
             summary: var_summary,
             details: var_details,
+        };
+    }
+}
+
+impl SseDecode for crate::api::logging::LogPageView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_entries = <Vec<crate::api::logging::LogEntryView>>::sse_decode(deserializer);
+        let mut var_nextCursor = <Option<String>>::sse_decode(deserializer);
+        let mut var_warnings = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::logging::LogPageView {
+            entries: var_entries,
+            next_cursor: var_nextCursor,
+            warnings: var_warnings,
         };
     }
 }
@@ -11034,12 +11144,6 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        134 => wire__crate__api__logging__append_application_log_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
         135 => wire__crate__api__logging__clear_logs_impl(port, ptr, rust_vec_len, data_len),
         136 => wire__crate__api__model_tasks__default_task_prompt_impl(
             port,
@@ -11059,21 +11163,24 @@ fn pde_ffi_dispatcher_primary_impl(
         139 => {
             wire__crate__api__logging__get_logging_settings_impl(port, ptr, rust_vec_len, data_len)
         }
-        140 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
-        141 => wire__crate__api__logging__list_log_entries_impl(port, ptr, rust_vec_len, data_len),
-        142 => {
+        140 => {
+            wire__crate__api__logging__import_native_logs_impl(port, ptr, rust_vec_len, data_len)
+        }
+        141 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
+        143 => wire__crate__api__logging__list_log_entries_impl(port, ptr, rust_vec_len, data_len),
+        144 => {
             wire__crate__api__logging__prepare_log_export_impl(port, ptr, rust_vec_len, data_len)
         }
-        143 => wire__crate__api__core__scene_state_input_default_impl(
+        145 => wire__crate__api__core__scene_state_input_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        144 => {
+        146 => {
             wire__crate__api__core__scene_state_view_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        145 => {
+        147 => {
             wire__crate__api__logging__set_logging_settings_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -11093,6 +11200,10 @@ fn pde_ffi_dispatcher_sync_impl(
             rust_vec_len,
             data_len,
         ),
+        134 => wire__crate__api__logging__append_application_log_impl(ptr, rust_vec_len, data_len),
+        142 => {
+            wire__crate__api__logging__install_rust_diagnostics_impl(ptr, rust_vec_len, data_len)
+        }
         _ => unreachable!(),
     }
 }
@@ -11881,6 +11992,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::logging::LogEntryView>
     for crate::api::logging::LogEntryView
 {
     fn into_into_dart(self) -> crate::api::logging::LogEntryView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::logging::LogPageView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.entries.into_into_dart().into_dart(),
+            self.next_cursor.into_into_dart().into_dart(),
+            self.warnings.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::logging::LogPageView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::logging::LogPageView>
+    for crate::api::logging::LogPageView
+{
+    fn into_into_dart(self) -> crate::api::logging::LogPageView {
         self
     }
 }
@@ -14158,6 +14291,15 @@ impl SseEncode for crate::api::logging::LogEntryView {
         <String>::sse_encode(self.title, serializer);
         <String>::sse_encode(self.summary, serializer);
         <Option<String>>::sse_encode(self.details, serializer);
+    }
+}
+
+impl SseEncode for crate::api::logging::LogPageView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::logging::LogEntryView>>::sse_encode(self.entries, serializer);
+        <Option<String>>::sse_encode(self.next_cursor, serializer);
+        <Vec<String>>::sse_encode(self.warnings, serializer);
     }
 }
 

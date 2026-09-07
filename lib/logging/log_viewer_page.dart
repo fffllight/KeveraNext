@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/logging.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
@@ -13,7 +14,7 @@ abstract interface class LoggingDataSource {
 
   Future<void> setSettings(LoggingSettingsView settings);
 
-  Future<List<LogEntryView>> listEntries(LogCategoryView category);
+  Future<LogPageView> listEntries(LogCategoryView category, {String? cursor});
 
   Future<void> clear(LogCategoryView? category);
 
@@ -32,23 +33,41 @@ class RustLoggingDataSource implements LoggingDataSource {
       core.cleanupPreparedFile(localPath: path);
 
   @override
-  Future<void> clear(LogCategoryView? category) =>
-      clearLogs(core: core, category: category);
+  Future<void> clear(LogCategoryView? category) async {
+    if (category == null || category == LogCategoryView.application) {
+      await ApplicationLogCapture.clearNative();
+    }
+    await clearLogs(core: core, category: category);
+  }
 
   @override
   Future<LoggingSettingsView> getSettings() => getLoggingSettings(core: core);
 
   @override
-  Future<List<LogEntryView>> listEntries(LogCategoryView category) =>
-      listLogEntries(core: core, category: category, limit: 300);
+  Future<LogPageView> listEntries(
+    LogCategoryView category, {
+    String? cursor,
+  }) async {
+    await ApplicationLogCapture.instance.drainNative();
+    return listLogEntries(
+      core: core,
+      category: category,
+      limit: 100,
+      cursor: cursor,
+    );
+  }
 
   @override
-  Future<PreparedExportView> prepareExport(LogCategoryView? category) =>
-      prepareLogExport(core: core, category: category);
+  Future<PreparedExportView> prepareExport(LogCategoryView? category) async {
+    await ApplicationLogCapture.instance.drainNative();
+    return prepareLogExport(core: core, category: category);
+  }
 
   @override
-  Future<void> setSettings(LoggingSettingsView settings) =>
-      setLoggingSettings(core: core, settings: settings);
+  Future<void> setSettings(LoggingSettingsView settings) async {
+    await setLoggingSettings(core: core, settings: settings);
+    await ApplicationLogCapture.syncNativeSettings(settings);
+  }
 }
 
 class LogViewerPage extends StatefulWidget {
@@ -72,6 +91,9 @@ class _LogViewerPageState extends State<LogViewerPage> {
   LogCategoryView _category = LogCategoryView.request;
   List<LogEntryView> _entries = const [];
   bool _loading = true;
+  bool _loadingMore = false;
+  String? _nextCursor;
+  List<String> _warnings = const [];
   String? _error;
 
   @override
@@ -84,13 +106,18 @@ class _LogViewerPageState extends State<LogViewerPage> {
     final epoch = ++_loadEpoch;
     setState(() {
       _loading = true;
+      _loadingMore = false;
+      _nextCursor = null;
+      _warnings = const [];
       _error = null;
     });
     try {
-      final entries = await widget.dataSource.listEntries(_category);
+      final page = await widget.dataSource.listEntries(_category);
       if (!mounted || epoch != _loadEpoch) return;
       setState(() {
-        _entries = entries;
+        _entries = page.entries;
+        _nextCursor = page.nextCursor;
+        _warnings = page.warnings;
         _loading = false;
       });
     } on Object catch (error) {
@@ -100,6 +127,31 @@ class _LogViewerPageState extends State<LogViewerPage> {
         _error = '$error';
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final cursor = _nextCursor;
+    if (_loading || _loadingMore || cursor == null) return;
+    final epoch = _loadEpoch;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await widget.dataSource.listEntries(
+        _category,
+        cursor: cursor,
+      );
+      if (!mounted || epoch != _loadEpoch) return;
+      setState(() {
+        _entries = [..._entries, ...page.entries];
+        _nextCursor = page.nextCursor;
+        _warnings = {..._warnings, ...page.warnings}.toList();
+      });
+    } on Object catch (error) {
+      if (mounted && epoch == _loadEpoch) {
+        _showMessage('Could not load older logs: $error');
+      }
+    } finally {
+      if (mounted && epoch == _loadEpoch) setState(() => _loadingMore = false);
     }
   }
 
@@ -134,7 +186,13 @@ class _LogViewerPageState extends State<LogViewerPage> {
       if (mounted) _showMessage('Could not export log: $error');
     } finally {
       if (prepared != null) {
-        unawaited(widget.dataSource.cleanupPreparedFile(prepared.localPath));
+        try {
+          await widget.dataSource.cleanupPreparedFile(prepared.localPath);
+        } on Object catch (error) {
+          if (mounted) {
+            _showMessage('Could not remove temporary export: $error');
+          }
+        }
       }
     }
   }
@@ -237,6 +295,27 @@ class _LogViewerPageState extends State<LogViewerPage> {
                 onChanged: _selectCategory,
               ),
             ),
+            ValueListenableBuilder<String?>(
+              valueListenable: ApplicationLogCapture.warning,
+              builder: (context, warning, _) {
+                final messages = [..._warnings, ?warning];
+                if (messages.isEmpty) return const SizedBox.shrink();
+                return ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 100),
+                  child: SingleChildScrollView(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        messages.join('\n'),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
             Expanded(child: _buildContent()),
           ],
         ),
@@ -286,8 +365,14 @@ class _LogViewerPageState extends State<LogViewerPage> {
         tokens.spacing.lg,
         MediaQuery.viewPaddingOf(context).bottom + tokens.spacing.xxxl,
       ),
-      itemCount: _entries.length,
+      itemCount: _entries.length + (_nextCursor == null ? 0 : 1),
       itemBuilder: (context, index) {
+        if (index == _entries.length) {
+          return TextButton(
+            onPressed: _loadingMore ? null : _loadMore,
+            child: Text(_loadingMore ? 'Loading…' : 'Load older logs'),
+          );
+        }
         final entry = _entries[index];
         return _LogEntryCard(
           entry: entry,
@@ -552,13 +637,13 @@ class _LoggingSettingsPageState extends State<LoggingSettingsPage> {
                     children: [
                       _switchRow(
                         'Application Logs',
-                        'Flutter errors and core lifecycle diagnostics',
+                        'Flutter, Rust and Android errors with diagnostic details',
                         _settings!.applicationEnabled,
                         (value) => _update(_copy(applicationEnabled: value)),
                       ),
                       _switchRow(
                         'Request Logs',
-                        'Provider, duration, outcome, usage and request shape',
+                        'Request start, outcome, duration, usage and error details',
                         _settings!.requestEnabled,
                         (value) => _update(_copy(requestEnabled: value)),
                       ),
@@ -572,7 +657,7 @@ class _LoggingSettingsPageState extends State<LoggingSettingsPage> {
                   ),
                   KeListGroup(
                     header: 'Storage',
-                    footer: '0 means no automatic limit. Logs are excluded from Kevera backups.',
+                    footer: '0 means no automatic limit. Limits delete older log files. Full details are kept until deletion. Logs are excluded from Kevera backups.',
                     children: [
                       _optionRow(
                         title: 'Retention',

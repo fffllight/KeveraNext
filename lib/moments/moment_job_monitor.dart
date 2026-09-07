@@ -1,3 +1,5 @@
+import 'package:kevera_next/logging/application_log_capture.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -35,7 +37,12 @@ class MomentJobMonitor {
     try {
       _watchSubscription = core.watchMoments().listen(
         (_) => unawaited(_refresh()),
-        onError: (Object error) {
+        onError: (Object error, StackTrace stack) {
+          ApplicationLogCapture.capture(
+            'moments/moment_job_monitor stream',
+            error,
+            stack,
+          );
           debugPrint('Moments job watch failed: $error');
         },
       );

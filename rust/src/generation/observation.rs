@@ -302,6 +302,7 @@ pub(super) struct ObservedSink {
     conversation_id: String,
     assistant_message_id: String,
     terminal: Mutex<Option<Result<GenerationEvent, CoreError>>>,
+    logs: Arc<crate::logging::LogStore>,
 }
 
 impl ObservedSink {
@@ -312,6 +313,7 @@ impl ObservedSink {
         conversation_id: &str,
         assistant_message_id: &str,
         operation: &str,
+        logs: Arc<crate::logging::LogStore>,
     ) -> Self {
         observations.begin(
             generation_id,
@@ -326,10 +328,22 @@ impl ObservedSink {
             conversation_id: conversation_id.into(),
             assistant_message_id: assistant_message_id.into(),
             terminal: Mutex::new(None),
+            logs,
         }
     }
 
+    fn record_error(&self, error: &CoreError) {
+        self.logs.append_core_error(
+            &format!(
+                "Generation {} · conversation {}",
+                self.generation_id, self.conversation_id
+            ),
+            error,
+        );
+    }
+
     pub(super) fn fail_start(&self, error: CoreError) {
+        self.record_error(&error);
         self.observations.publish(
             &self.conversation_id,
             GenerationEvent::Failed {
@@ -371,6 +385,9 @@ impl ObservedSink {
 
 impl EventSink for ObservedSink {
     fn add(&self, event: GenerationEvent) {
+        if let GenerationEvent::Failed { error, .. } = &event {
+            self.record_error(error);
+        }
         if is_terminal(&event) {
             if let Ok(mut terminal) = self.terminal.lock() {
                 *terminal = Some(Ok(event));
@@ -382,6 +399,7 @@ impl EventSink for ObservedSink {
         }
     }
     fn add_error(&self, error: CoreError) {
+        self.record_error(&error);
         if let Ok(mut terminal) = self.terminal.lock() {
             *terminal = Some(Err(error));
         }

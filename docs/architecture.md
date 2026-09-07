@@ -745,8 +745,10 @@ the Kotlin document bridge and displays progress/results.
 Logging keeps the same ownership boundary as generation:
 
 ```text
-Flutter error / Provider request / CanonicalGenerationRequest
+Flutter errors / Rust diagnostics / Provider requests / Canonical context
         -> Rust LogStore
+Android errors / bootstrap failures
+        -> native recovery journal -> Rust LogStore
         -> bounded JSONL files under <dataDir>/logs
         -> thin FRB read/settings/export API
         -> Flutter Logs viewer
@@ -755,15 +757,19 @@ Flutter error / Provider request / CanonicalGenerationRequest
 
 - **One write owner**: Rust owns files, rotation, retention, size limits, request
   metadata, and canonical context snapshots. Flutter only projects entries and
-  forwards global Flutter errors; Kotlin only copies an explicitly prepared
-  export to the user-selected document.
+  forwards errors. Kotlin owns a small, app-private, no-backup recovery journal
+  for Android exceptions and failures before Core is available. Rust imports
+  records by stable ID into atomic files and only then removes journal records.
+  Kotlin also copies explicitly prepared exports to the user-selected document.
 - **Provider-wide coverage**: `LoggedProvider` wraps OpenAI-compatible,
   OpenAI Responses, and Gemini providers at construction, including providers
   used by Moments. Each tool continuation is recorded as its own provider
-  request with duration, outcome, request shape, and usage.
+  request with duration, outcome, request shape, and usage. Start and terminal
+  records share a request ID; a process exit cannot erase the fact that a request
+  started. Terminal errors include both the user message and redacted debug context.
 - **Private content is opt-in**: application and request metadata logging are on
   by default. Context logging is off by default because it stores the canonical
-  canonical prompt text. Provider response chunks and wire-format base64 never
+  prompt text. Provider response chunks and wire-format base64 never
   enter logs; continuation payloads are represented by an opaque placeholder,
   and secret-shaped tool fields and known API-key prefixes are redacted.
 - **Bounded and separate from business data**: active files rotate at 4 MiB;
@@ -772,6 +778,27 @@ Flutter error / Provider request / CanonicalGenerationRequest
   Logging settings are business data and are reapplied to the live log store after restore.
   Clearing requires an explicit UI confirmation, while exported JSONL uses the
   existing prepared-file cleanup boundary.
+- **Error coverage**: Flutter installs global capture before bootstrap and formats
+  exception fields and unfiltered stacks without relying on debug-only diagnostic
+  trees. A custom FRB handler records returned API errors before callers simplify
+  them, with a whitelist of IDs rather than arbitrary arguments. Generation and
+  Moments failures are recorded in Rust even when no page is listening. The Rust
+  tracing subscriber records this crate's events and span identity; panic records
+  use an atomic file without taking the normal writer lock. Android captures Java
+  exception causes/stacks and recovers OS-provided crash/ANR/low-memory metadata
+  on the next launch (ANR text traces when available). Native tombstone binaries,
+  arbitrary request headers, and attachment bytes are not logged.
+- **Completeness and recovery**: detail bodies have no character truncation;
+  summaries remain bounded. The viewer pages through all retained records using
+  timestamp/ID cursors. Normal writes flush and sync before returning; the error
+  FRB call is synchronous. Export holds the writer lock and streams every retained
+  file, returning I/O failures instead of silently skipping files. Damaged records
+  produce visible warnings while valid records remain readable; raw export retains
+  the damaged bytes. A write failure is surfaced and Dart attempts native recovery.
+  The bootstrap failure page can export diagnostics without opening Core. Retention
+  and size settings still delete old files: this is diagnostic storage, not a
+  guarantee of capture under disk exhaustion or an immediate OS kill. OS history
+  availability and HyperOS crash behavior require device verification.
 
 ## Application Shell & Chat UI Structure
 

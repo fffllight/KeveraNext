@@ -98,15 +98,29 @@ pub fn set_logging_settings(
     core.core_inner().logs.apply_settings(settings)
 }
 
+#[derive(Clone, Debug)]
+pub struct LogPageView {
+    pub entries: Vec<LogEntryView>,
+    pub next_cursor: Option<String>,
+    pub warnings: Vec<String>,
+}
+
 pub fn list_log_entries(
     core: &KeveraCore,
     category: LogCategoryView,
     limit: Option<u32>,
-) -> Result<Vec<LogEntryView>, CoreError> {
-    core.core_inner()
-        .logs
-        .list(category.into(), limit.unwrap_or(200) as usize)
-        .map(|entries| entries.into_iter().map(Into::into).collect())
+    cursor: Option<String>,
+) -> Result<LogPageView, CoreError> {
+    let page = core.core_inner().logs.list_page(
+        category.into(),
+        limit.unwrap_or(100) as usize,
+        cursor.as_deref(),
+    )?;
+    Ok(LogPageView {
+        entries: page.entries.into_iter().map(Into::into).collect(),
+        next_cursor: page.next_cursor,
+        warnings: page.warnings,
+    })
 }
 
 pub fn clear_logs(core: &KeveraCore, category: Option<LogCategoryView>) -> Result<(), CoreError> {
@@ -128,6 +142,7 @@ pub fn prepare_log_export(
     })
 }
 
+#[flutter_rust_bridge::frb(sync)]
 pub fn append_application_log(
     core: &KeveraCore,
     level: String,
@@ -137,6 +152,17 @@ pub fn append_application_log(
     core.core_inner()
         .logs
         .append_application(&level, &source, &message)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn install_rust_diagnostics(core: &KeveraCore) -> Result<(), CoreError> {
+    core.core_inner().logs.install_diagnostics()
+}
+
+pub fn import_native_logs(core: &KeveraCore, directory: String) -> Result<(), CoreError> {
+    core.core_inner()
+        .logs
+        .import_native_logs(std::path::Path::new(&directory))
 }
 
 #[cfg(test)]
@@ -187,8 +213,9 @@ mod tests {
 
         clear_logs(&core, Some(LogCategoryView::Application)).unwrap();
         assert!(
-            list_log_entries(&core, LogCategoryView::Application, None)
+            list_log_entries(&core, LogCategoryView::Application, None, None)
                 .unwrap()
+                .entries
                 .is_empty()
         );
     }

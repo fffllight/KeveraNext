@@ -887,6 +887,7 @@ impl CoreInner {
             &conversation_id,
             &assistant_message_id,
             operation,
+            Arc::clone(&self.logs),
         ));
         let prepared = (|| {
             let continuations = self

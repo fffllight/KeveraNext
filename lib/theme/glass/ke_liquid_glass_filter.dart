@@ -1,3 +1,5 @@
+import 'package:kevera_next/logging/application_log_capture.dart';
+
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -142,6 +144,11 @@ class _KeveraLiquidGlassFilterState extends State<KeveraLiquidGlassFilter> {
         fallbackActive: widget.forceFallback,
       );
     } catch (error, stackTrace) {
+      ApplicationLogCapture.captureHandled(
+        'theme/glass/ke_liquid_glass_filter',
+        error,
+        stackTrace,
+      );
       if (kDebugMode) {
         debugPrint('Kevera Liquid Glass shader unavailable: $error');
         debugPrintStack(stackTrace: stackTrace);

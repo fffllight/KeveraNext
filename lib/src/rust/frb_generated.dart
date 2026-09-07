@@ -74,7 +74,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1028075890;
+  int get rustContentHash => 529913133;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -835,7 +835,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<AffectStateView> crateApiCoreAffectStateViewDefault();
 
-  Future<void> crateApiLoggingAppendApplicationLog({
+  void crateApiLoggingAppendApplicationLog({
     required KeveraCore core,
     required String level,
     required String source,
@@ -857,12 +857,20 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore core,
   });
 
+  Future<void> crateApiLoggingImportNativeLogs({
+    required KeveraCore core,
+    required String directory,
+  });
+
   Future<void> crateApiCoreInitApp();
 
-  Future<List<LogEntryView>> crateApiLoggingListLogEntries({
+  void crateApiLoggingInstallRustDiagnostics({required KeveraCore core});
+
+  Future<LogPageView> crateApiLoggingListLogEntries({
     required KeveraCore core,
     required LogCategoryView category,
     int? limit,
+    String? cursor,
   });
 
   Future<PreparedExportView> crateApiLoggingPrepareLogExport({
@@ -6268,15 +6276,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "affect_state_view_default", argNames: []);
 
   @override
-  Future<void> crateApiLoggingAppendApplicationLog({
+  void crateApiLoggingAppendApplicationLog({
     required KeveraCore core,
     required String level,
     required String source,
     required String message,
   }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
             core,
@@ -6285,12 +6293,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(level, serializer);
           sse_encode_String(source, serializer);
           sse_encode_String(message, serializer);
-          pdeCallFfi(
+          return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
             funcId: 134,
-            port: port_,
-          );
+          )!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -6470,6 +6477,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiLoggingImportNativeLogs({
+    required KeveraCore core,
+    required String directory,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            core,
+            serializer,
+          );
+          sse_encode_String(directory, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 140,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiLoggingImportNativeLogsConstMeta,
+        argValues: [core, directory],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLoggingImportNativeLogsConstMeta =>
+      const TaskConstMeta(
+        debugName: "import_native_logs",
+        argNames: ["core", "directory"],
+      );
+
+  @override
   Future<void> crateApiCoreInitApp() {
     return handler.executeNormal(
       NormalTask(
@@ -6478,7 +6523,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 140,
+            funcId: 141,
             port: port_,
           );
         },
@@ -6497,10 +6542,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "init_app", argNames: []);
 
   @override
-  Future<List<LogEntryView>> crateApiLoggingListLogEntries({
+  void crateApiLoggingInstallRustDiagnostics({required KeveraCore core}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            core,
+            serializer,
+          );
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 142,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiLoggingInstallRustDiagnosticsConstMeta,
+        argValues: [core],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLoggingInstallRustDiagnosticsConstMeta =>
+      const TaskConstMeta(
+        debugName: "install_rust_diagnostics",
+        argNames: ["core"],
+      );
+
+  @override
+  Future<LogPageView> crateApiLoggingListLogEntries({
     required KeveraCore core,
     required LogCategoryView category,
     int? limit,
+    String? cursor,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -6512,19 +6591,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_log_category_view(category, serializer);
           sse_encode_opt_box_autoadd_u_32(limit, serializer);
+          sse_encode_opt_String(cursor, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 141,
+            funcId: 143,
             port: port_,
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_log_entry_view,
+          decodeSuccessData: sse_decode_log_page_view,
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiLoggingListLogEntriesConstMeta,
-        argValues: [core, category, limit],
+        argValues: [core, category, limit, cursor],
         apiImpl: this,
       ),
     );
@@ -6533,7 +6613,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiLoggingListLogEntriesConstMeta =>
       const TaskConstMeta(
         debugName: "list_log_entries",
-        argNames: ["core", "category", "limit"],
+        argNames: ["core", "category", "limit", "cursor"],
       );
 
   @override
@@ -6553,7 +6633,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 142,
+            funcId: 144,
             port: port_,
           );
         },
@@ -6583,7 +6663,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 143,
+            funcId: 145,
             port: port_,
           );
         },
@@ -6610,7 +6690,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 144,
+            funcId: 146,
             port: port_,
           );
         },
@@ -6645,7 +6725,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 145,
+            funcId: 147,
             port: port_,
           );
         },
@@ -7639,6 +7719,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       title: dco_decode_String(arr[3]),
       summary: dco_decode_String(arr[4]),
       details: dco_decode_opt_String(arr[5]),
+    );
+  }
+
+  @protected
+  LogPageView dco_decode_log_page_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return LogPageView(
+      entries: dco_decode_list_log_entry_view(arr[0]),
+      nextCursor: dco_decode_opt_String(arr[1]),
+      warnings: dco_decode_list_String(arr[2]),
     );
   }
 
@@ -9933,6 +10026,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       title: var_title,
       summary: var_summary,
       details: var_details,
+    );
+  }
+
+  @protected
+  LogPageView sse_decode_log_page_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_entries = sse_decode_list_log_entry_view(deserializer);
+    var var_nextCursor = sse_decode_opt_String(deserializer);
+    var var_warnings = sse_decode_list_String(deserializer);
+    return LogPageView(
+      entries: var_entries,
+      nextCursor: var_nextCursor,
+      warnings: var_warnings,
     );
   }
 
@@ -12373,6 +12479,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.title, serializer);
     sse_encode_String(self.summary, serializer);
     sse_encode_opt_String(self.details, serializer);
+  }
+
+  @protected
+  void sse_encode_log_page_view(LogPageView self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_log_entry_view(self.entries, serializer);
+    sse_encode_opt_String(self.nextCursor, serializer);
+    sse_encode_list_String(self.warnings, serializer);
   }
 
   @protected

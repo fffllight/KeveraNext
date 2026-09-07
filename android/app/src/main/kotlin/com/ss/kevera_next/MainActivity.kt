@@ -19,6 +19,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        DiagnosticJournal.bind(flutterEngine.dartExecutor.binaryMessenger)
         generationPlatformChannel = GenerationPlatformChannel(
             this,
             flutterEngine.dartExecutor.binaryMessenger
@@ -35,6 +36,7 @@ class MainActivity : FlutterActivity() {
         generationPlatformChannel = null
         documentPlatformChannel?.cleanUp()
         documentPlatformChannel = null
+        DiagnosticJournal.unbind()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

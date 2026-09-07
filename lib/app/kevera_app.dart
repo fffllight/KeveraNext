@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:kevera_next/logging/application_log_capture.dart';
+import 'package:kevera_next/platform/document_platform_bridge.dart';
+
 import 'package:kevera_next/chat/chat_generation_monitor.dart';
 
 import 'package:flutter/material.dart';
@@ -82,17 +85,64 @@ class _KeveraAppState extends State<KeveraApp> {
 class KeveraBootstrapFailure extends StatelessWidget {
   const KeveraBootstrapFailure({super.key});
 
+  Future<void> _export(BuildContext context) async {
+    PreparedExportView? prepared;
+    try {
+      prepared = await ApplicationLogCapture.prepareStartupExport();
+      await DocumentPlatformBridge.instance.saveDocument(
+        sourcePath: prepared.localPath,
+        suggestedName: prepared.suggestedFilename,
+        mimeType: prepared.mimeType,
+      );
+    } on Object {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not export diagnostics. Check available storage.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (prepared != null) {
+        try {
+          await ApplicationLogCapture.cleanupStartupExport(prepared.localPath);
+        } on Object catch (error, stack) {
+          await ApplicationLogCapture.capture(
+            'Startup export cleanup',
+            error,
+            stack,
+          );
+        }
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
+    return MaterialApp(
       home: Scaffold(
         body: SafeArea(
           child: Center(
             child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text(
-                'Kevera could not open local storage. Restart the app to try again.',
-                textAlign: TextAlign.center,
+              padding: const EdgeInsets.all(24),
+              child: Builder(
+                builder: (context) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Kevera could not open local storage. Restart the app to try again.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    TextButton.icon(
+                      onPressed: () => _export(context),
+                      icon: const Icon(Icons.ios_share),
+                      label: const Text('Export diagnostics'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

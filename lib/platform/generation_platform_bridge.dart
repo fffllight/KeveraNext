@@ -1,3 +1,5 @@
+import 'package:kevera_next/logging/application_log_capture.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -134,7 +136,12 @@ class GenerationPlatformBridge {
         presentation.toMap(),
       );
       return true;
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      ApplicationLogCapture.captureHandled(
+        'platform/generation_platform_bridge',
+        error,
+        stack,
+      );
       debugPrint(
         'GenerationPlatformBridge: updatePresentation failed: $error, retrying once',
       );
@@ -147,7 +154,12 @@ class GenerationPlatformBridge {
           presentation.toMap(),
         );
         return true;
-      } on Object catch (retryError) {
+      } on Object catch (retryError, stack) {
+        ApplicationLogCapture.captureHandled(
+          'platform/generation_platform_bridge',
+          retryError,
+          stack,
+        );
         debugPrint(
           'GenerationPlatformBridge: updatePresentation retry failed: $retryError',
         );
@@ -162,7 +174,12 @@ class GenerationPlatformBridge {
         'generationId': generationId,
       });
       return true;
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      ApplicationLogCapture.captureHandled(
+        'platform/generation_platform_bridge',
+        error,
+        stack,
+      );
       debugPrint('GenerationPlatformBridge: clearPresentation failed: $error');
       return false;
     }
@@ -197,7 +214,12 @@ class GenerationPlatformBridge {
         'requestNotificationPermission',
       );
       return granted ?? false;
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      ApplicationLogCapture.captureHandled(
+        'platform/generation_platform_bridge',
+        error,
+        stack,
+      );
       debugPrint(
         'GenerationPlatformBridge: requestNotificationPermission failed: $error',
       );

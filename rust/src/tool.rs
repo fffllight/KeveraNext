@@ -180,6 +180,16 @@ pub(crate) struct ToolRuntime {
     registry: RwLock<ToolRegistry>,
 }
 
+fn log_tool_result(
+    call: &ToolCall,
+    result: Result<ToolExecution, ToolError>,
+) -> Result<ToolExecution, ToolError> {
+    if let Err(error) | Ok(ToolExecution::Result(ToolResult::Failure { error })) = &result {
+        tracing::warn!(tool_call_id = %call.id, tool_name = %call.name, ?error, "tool execution failed");
+    }
+    result
+}
+
 impl ToolRuntime {
     pub(crate) fn empty() -> Self {
         Self::default()
@@ -296,9 +306,12 @@ impl ToolRuntime {
                 .cloned()
         };
         let Some(tool) = tool else {
-            return Err(ToolError::not_found(&call.name));
+            return log_tool_result(call, Err(ToolError::not_found(&call.name)));
         };
-        tool.execute(call.arguments.clone(), cancellation).await
+        log_tool_result(
+            call,
+            tool.execute(call.arguments.clone(), cancellation).await,
+        )
     }
 
     pub(crate) async fn execute_from(
@@ -325,9 +338,12 @@ impl ToolRuntime {
             }
         };
         let Some(tool) = tool else {
-            return Err(ToolError::not_found(&call.name));
+            return log_tool_result(call, Err(ToolError::not_found(&call.name)));
         };
-        tool.execute(call.arguments.clone(), cancellation).await
+        log_tool_result(
+            call,
+            tool.execute(call.arguments.clone(), cancellation).await,
+        )
     }
 }
 

@@ -71,7 +71,7 @@ impl Drop for ToolAttachmentPersistenceGuard<'_> {
         {
             tracing::warn!(
                 attachment_count = self.attachments.len(),
-                %error,
+                ?error,
                 "failed to remove unpersisted tool attachments"
             );
         }

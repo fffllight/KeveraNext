@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/app/kevera_app.dart';
 import 'package:kevera_next/logging/application_log_capture.dart';
+import 'package:kevera_next/logging/logging_rust_handler.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -12,14 +13,15 @@ import 'package:path_provider/path_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ApplicationLogCapture.install();
   try {
-    await RustLib.init();
+    await RustLib.init(handler: LoggingRustHandler());
     final dataDirectory = await getApplicationSupportDirectory();
     final core = await KeveraCore.open(
       dataDirectory: dataDirectory.path,
       enableDebugTools: kDebugMode,
     );
-    ApplicationLogCapture.install(core);
+    await ApplicationLogCapture.attach(core);
     final displaySettings = DisplaySettingsController(core);
     await displaySettings.load();
     final credentialStore = ProviderProfileCredentialStore();
@@ -38,7 +40,8 @@ Future<void> main() async {
         if (key != null && key.isNotEmpty) {
           try {
             await credentialStore.activate(core, active);
-          } on Object {
+          } on Object catch (error, stack) {
+            await ApplicationLogCapture.capture('Startup', error, stack);
             await core.clearActiveProvider();
           }
         } else {
@@ -79,14 +82,17 @@ Future<void> main() async {
           await core.setMomentsPresetApiKey(apiKey: momentsApiKey);
         }
         await credentialStore.refreshMomentsCredentials(core);
-      } on Object {
+      } on Object catch (error, stack) {
+        await ApplicationLogCapture.capture('Startup', error, stack);
         // Non-fatal
       }
-    } on Object {
+    } on Object catch (error, stack) {
+      await ApplicationLogCapture.capture('Startup', error, stack);
       // Keep the persisted selection consistent with the default runtime.
       try {
         await core.clearActiveProvider();
-      } on Object {
+      } on Object catch (error, stack) {
+        await ApplicationLogCapture.capture('Startup', error, stack);
         // Storage failure must not prevent access to local conversations.
       }
     }
@@ -97,7 +103,8 @@ Future<void> main() async {
         displaySettings: displaySettings,
       ),
     );
-  } on Object {
+  } on Object catch (error, stack) {
+    await ApplicationLogCapture.capture('Startup', error, stack);
     runApp(const KeveraBootstrapFailure());
   }
 }

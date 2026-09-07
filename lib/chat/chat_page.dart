@@ -1,3 +1,5 @@
+import 'package:kevera_next/logging/application_log_capture.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -326,7 +328,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           }
         });
       }
-    } on Object catch (e) {
+    } on Object catch (e, stack) {
+      ApplicationLogCapture.captureHandled('Image selection', e, stack);
       _showError('Could not select images: $e');
     }
   }

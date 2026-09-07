@@ -1129,7 +1129,7 @@ impl MomentRunner {
                         job_id = %step.job_id,
                         character_id = %step.character_id,
                         operation = "moment_step_claim",
-                        %error,
+                        ?error,
                         "failed to claim Moment step"
                     );
                     continue;
@@ -1179,7 +1179,7 @@ impl MomentRunner {
                         job_id,
                         character_id,
                         action,
-                        error = %error,
+                        ?error,
                         "failed to persist moment step result"
                     );
                 }
@@ -1788,7 +1788,13 @@ fn finish_step(
     let (step_state, outcome_json, step_error) = match result {
         Ok(out) => ("answered", Some(out), None),
         Err(err) if err.is_cancelled() => ("cancelled", None, Some(err.to_string())),
-        Err(err) => ("failed", None, Some(err.to_string())),
+        Err(err) => {
+            core.logs.append_core_error(
+                &format!("Moments job {job_id} · character {character_id} · {action}"),
+                &err,
+            );
+            ("failed", None, Some(err.to_string()))
+        }
     };
 
     let tx = conn.unchecked_transaction()?;

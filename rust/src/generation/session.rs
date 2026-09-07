@@ -538,7 +538,7 @@ fn cleanup_tool_result_attachments(storage: &Storage, result: &ToolResult) {
     if let Err(error) = storage.delete_unpersisted_tool_attachments(attachments) {
         tracing::warn!(
             attachment_count = attachments.len(),
-            %error,
+            ?error,
             "failed to remove tool attachments after tool-run persistence failure"
         );
     }

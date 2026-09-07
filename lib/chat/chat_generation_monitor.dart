@@ -1,3 +1,5 @@
+import 'package:kevera_next/logging/application_log_capture.dart';
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -60,8 +62,14 @@ class ChatGenerationMonitor extends ChangeNotifier {
           .watchGenerations(subscriptionId: id)
           .listen(
             _update,
-            onError: (Object error) =>
-                debugPrint('Generation observation failed: $error'),
+            onError: (Object error, StackTrace stack) {
+              ApplicationLogCapture.capture(
+                'Generation observation',
+                error,
+                stack,
+              );
+              debugPrint('Generation observation failed: $error');
+            },
           );
       // Titles are presentation metadata; a read failure must not detach generation observation.
       try {

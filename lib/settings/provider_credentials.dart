@@ -1,3 +1,5 @@
+import 'package:kevera_next/logging/application_log_capture.dart';
+
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -7,6 +9,15 @@ import 'package:kevera_next/src/rust/api/providers.dart';
 class ProviderProfileCredentialStore {
   ProviderProfileCredentialStore({FlutterSecureStorage? storage})
     : _storage = storage ?? const FlutterSecureStorage();
+
+  Future<T> _secure<T>(Future<T> operation) async {
+    try {
+      return await operation;
+    } on Object catch (error, stack) {
+      ApplicationLogCapture.captureHandled('Secure storage', error, stack);
+      rethrow;
+    }
+  }
 
   static ProviderKindView supplierKind(String kind) => switch (kind) {
     'gemini' => ProviderKindView.gemini,
@@ -18,7 +29,7 @@ class ProviderProfileCredentialStore {
       profileCredentialTarget(supplierKind(input.kind), input.baseUrl);
 
   Future<String> readHeaders(String id, String target) async {
-    final raw = await _storage.read(key: 'request.$id.headers');
+    final raw = await _secure(_storage.read(key: 'request.$id.headers'));
     if (raw == null) return '{}';
     final record = jsonDecode(raw) as Map<String, dynamic>;
     return record['target'] == target ? record['headers'] as String : '{}';
@@ -26,9 +37,11 @@ class ProviderProfileCredentialStore {
 
   Future<void> writeHeaders(String id, String target, String headers) async {
     parseHeaders(headers);
-    await _storage.write(
-      key: 'request.$id.headers',
-      value: jsonEncode({'target': target, 'headers': headers}),
+    await _secure(
+      _storage.write(
+        key: 'request.$id.headers',
+        value: jsonEncode({'target': target, 'headers': headers}),
+      ),
     );
   }
 
@@ -50,14 +63,14 @@ class ProviderProfileCredentialStore {
 
   Future<Future<void> Function()> captureHeadersRollback(String id) async {
     final key = 'request.$id.headers';
-    final previous = await _storage.read(key: key);
+    final previous = await _secure(_storage.read(key: key));
     return () => previous == null
-        ? _storage.delete(key: key)
-        : _storage.write(key: key, value: previous);
+        ? _secure(_storage.delete(key: key))
+        : _secure(_storage.write(key: key, value: previous));
   }
 
   Future<void> deleteHeaders(String id) =>
-      _storage.delete(key: 'request.$id.headers');
+      _secure(_storage.delete(key: 'request.$id.headers'));
 
   Future<List<RequestHeader>> modelHeaders(
     String providerId,
@@ -129,7 +142,7 @@ class ProviderProfileCredentialStore {
   ) => jsonEncode([kind.name, baseUrl.trim().replaceFirst(RegExp(r'/+$'), '')]);
 
   Future<String?> readApiKey(String profileId, {required String target}) async {
-    final value = await _storage.read(key: _apiKeyKey(profileId));
+    final value = await _secure(_storage.read(key: _apiKeyKey(profileId)));
     if (value == null) return null;
     try {
       final record = jsonDecode(value);
@@ -150,11 +163,13 @@ class ProviderProfileCredentialStore {
     final key = _apiKeyKey(profileId);
     final trimmed = apiKey.trim();
     if (trimmed.isEmpty) {
-      await _storage.delete(key: key);
+      await _secure(_storage.delete(key: key));
     } else {
-      await _storage.write(
-        key: key,
-        value: jsonEncode({'api_key': trimmed, 'target': target}),
+      await _secure(
+        _storage.write(
+          key: key,
+          value: jsonEncode({'api_key': trimmed, 'target': target}),
+        ),
       );
     }
   }
@@ -164,15 +179,15 @@ class ProviderProfileCredentialStore {
     String profileId,
   ) async {
     final key = _apiKeyKey(profileId);
-    final previous = await _storage.read(key: key);
+    final previous = await _secure(_storage.read(key: key));
     return () => previous == null
-        ? _storage.delete(key: key)
-        : _storage.write(key: key, value: previous);
+        ? _secure(_storage.delete(key: key))
+        : _secure(_storage.write(key: key, value: previous));
   }
 
   Future<void> deleteApiKey(String profileId) async {
     final key = _apiKeyKey(profileId);
-    await _storage.delete(key: key);
+    await _secure(_storage.delete(key: key));
   }
 
   static String momentsCredentialTarget(ProviderPresetView preset) =>
@@ -186,16 +201,18 @@ class ProviderProfileCredentialStore {
 
   Future<void> saveMomentsApiKey(String apiKey, {String? target}) {
     if (apiKey.trim().isEmpty) {
-      return _storage.delete(key: _momentsApiKeyKey);
+      return _secure(_storage.delete(key: _momentsApiKeyKey));
     }
-    return _storage.write(
-      key: _momentsApiKeyKey,
-      value: jsonEncode({'api_key': apiKey.trim(), 'target': target}),
+    return _secure(
+      _storage.write(
+        key: _momentsApiKeyKey,
+        value: jsonEncode({'api_key': apiKey.trim(), 'target': target}),
+      ),
     );
   }
 
   Future<String?> getMomentsApiKeyTarget() async {
-    final value = await _storage.read(key: _momentsApiKeyKey);
+    final value = await _secure(_storage.read(key: _momentsApiKeyKey));
     if (value == null) return null;
     try {
       final record = jsonDecode(value);
@@ -206,12 +223,14 @@ class ProviderProfileCredentialStore {
   }
 
   Future<String?> getMomentsApiKey({String? target}) async {
-    var val = await _storage.read(key: _momentsApiKeyKey);
+    var val = await _secure(_storage.read(key: _momentsApiKeyKey));
     if (val == null || val.trim().isEmpty) {
-      val = await _storage.read(key: _legacyMomentsApiKeyKey);
+      val = await _secure(_storage.read(key: _legacyMomentsApiKeyKey));
       if (val != null && val.trim().isNotEmpty) {
-        await _storage.write(key: _momentsApiKeyKey, value: val.trim());
-        await _storage.delete(key: _legacyMomentsApiKeyKey);
+        await _secure(
+          _storage.write(key: _momentsApiKeyKey, value: val.trim()),
+        );
+        await _secure(_storage.delete(key: _legacyMomentsApiKeyKey));
       }
     }
     if (val != null) {
@@ -253,12 +272,12 @@ class ProviderProfileCredentialStore {
   }
 
   Future<void> migrateLegacyCredentialsIfPresent(KeveraCore core) async {
-    final migrationDone = await _storage.read(key: _migrationDoneKey);
+    final migrationDone = await _secure(_storage.read(key: _migrationDoneKey));
     if (migrationDone == 'true') {
       return;
     }
 
-    final all = await _storage.readAll();
+    final all = await _secure(_storage.readAll());
     final profiles = [...await core.listProviderProfiles()];
 
     final openAiKey = all[_legacyOpenAiApiKeyKey]?.trim();
@@ -367,24 +386,26 @@ class ProviderProfileCredentialStore {
     // Migrate moments key if present
     final legacyMomentsKey = all[_legacyMomentsApiKeyKey]?.trim();
     if (legacyMomentsKey != null && legacyMomentsKey.isNotEmpty) {
-      await _storage.write(key: _momentsApiKeyKey, value: legacyMomentsKey);
+      await _secure(
+        _storage.write(key: _momentsApiKeyKey, value: legacyMomentsKey),
+      );
     }
 
     // Clean up legacy keys
-    await _storage.delete(key: _legacySelectedKindKey);
-    await _storage.delete(key: _legacyOpenAiBaseUrlKey);
-    await _storage.delete(key: _legacyOpenAiApiKeyKey);
-    await _storage.delete(key: _legacyOpenAiModelKey);
-    await _storage.delete(key: _legacyOpenAiAllowInsecureHttpKey);
-    await _storage.delete(key: _legacyOpenAiContextWindowKey);
-    await _storage.delete(key: _legacyOpenAiResponseReserveKey);
-    await _storage.delete(key: _legacyGeminiApiKeyKey);
-    await _storage.delete(key: _legacyGeminiModelKey);
-    await _storage.delete(key: _legacyGeminiContextWindowKey);
-    await _storage.delete(key: _legacyGeminiResponseReserveKey);
-    await _storage.delete(key: _legacyMomentsApiKeyKey);
+    await _secure(_storage.delete(key: _legacySelectedKindKey));
+    await _secure(_storage.delete(key: _legacyOpenAiBaseUrlKey));
+    await _secure(_storage.delete(key: _legacyOpenAiApiKeyKey));
+    await _secure(_storage.delete(key: _legacyOpenAiModelKey));
+    await _secure(_storage.delete(key: _legacyOpenAiAllowInsecureHttpKey));
+    await _secure(_storage.delete(key: _legacyOpenAiContextWindowKey));
+    await _secure(_storage.delete(key: _legacyOpenAiResponseReserveKey));
+    await _secure(_storage.delete(key: _legacyGeminiApiKeyKey));
+    await _secure(_storage.delete(key: _legacyGeminiModelKey));
+    await _secure(_storage.delete(key: _legacyGeminiContextWindowKey));
+    await _secure(_storage.delete(key: _legacyGeminiResponseReserveKey));
+    await _secure(_storage.delete(key: _legacyMomentsApiKeyKey));
 
-    await _storage.write(key: _migrationDoneKey, value: 'true');
+    await _secure(_storage.write(key: _migrationDoneKey, value: 'true'));
   }
 }
 

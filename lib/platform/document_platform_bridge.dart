@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:kevera_next/logging/application_log_capture.dart';
+
 import 'package:flutter/services.dart';
 
 class DocumentPlatformBridge {
@@ -10,12 +12,21 @@ class DocumentPlatformBridge {
 
   final MethodChannel _channel;
 
+  Future<T?> _invoke<T>(String method, Object? arguments) async {
+    try {
+      return await _channel.invokeMethod<T>(method, arguments);
+    } on Object catch (error, stack) {
+      ApplicationLogCapture.captureHandled('Document $method', error, stack);
+      rethrow;
+    }
+  }
+
   Future<bool> saveDocument({
     required String sourcePath,
     required String suggestedName,
     required String mimeType,
   }) async {
-    final result = await _channel.invokeMethod<bool>('saveDocument', {
+    final result = await _invoke<bool>('saveDocument', {
       'sourcePath': sourcePath,
       'suggestedName': suggestedName,
       'mimeType': mimeType,
@@ -28,7 +39,7 @@ class DocumentPlatformBridge {
     required String filename,
     required String mimeType,
   }) async {
-    final result = await _channel.invokeMethod<bool>('saveImageToGallery', {
+    final result = await _invoke<bool>('saveImageToGallery', {
       'sourcePath': sourcePath,
       'filename': filename,
       'mimeType': mimeType,
@@ -37,7 +48,7 @@ class DocumentPlatformBridge {
   }
 
   Future<String?> openDocument({List<String>? mimeTypes}) async {
-    final result = await _channel.invokeMethod<String>('openDocument', {
+    final result = await _invoke<String>('openDocument', {
       'mimeTypes': ?mimeTypes,
     });
     return result;
@@ -57,7 +68,12 @@ class DocumentPlatformBridge {
       // Defensive guard: only ever remove files produced by the SAF import.
       if (!path.contains('/imports/import_')) return;
       await file.delete();
-    } on Object {
+    } on Object catch (error, stack) {
+      ApplicationLogCapture.captureHandled(
+        'Imported document cleanup',
+        error,
+        stack,
+      );
       // Best effort: Android reclaims cache files under storage pressure.
     }
   }

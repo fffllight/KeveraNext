@@ -42,6 +42,7 @@ class GenerationPlatformChannel(
                         ContextCompat.startForegroundService(activity, intent)
                         result.success(null)
                     } catch (e: Exception) {
+                        DiagnosticJournal.error("GenerationPlatformChannel", "Platform operation failed", e)
                         result.error("SERVICE_START_FAILED", e.message, null)
                     }
                 } else {
@@ -61,6 +62,7 @@ class GenerationPlatformChannel(
                     activity.startService(intent)
                     result.success(null)
                 } catch (e: Exception) {
+                        DiagnosticJournal.error("GenerationPlatformChannel", "Platform operation failed", e)
                     result.error("SERVICE_STOP_FAILED", e.message, null)
                 }
             }

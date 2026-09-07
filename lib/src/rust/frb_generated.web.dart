@@ -388,6 +388,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LogEntryView dco_decode_log_entry_view(dynamic raw);
 
   @protected
+  LogPageView dco_decode_log_page_view(dynamic raw);
+
+  @protected
   LoggingSettingsView dco_decode_logging_settings_view(dynamic raw);
 
   @protected
@@ -1083,6 +1086,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LogEntryView sse_decode_log_entry_view(SseDeserializer deserializer);
+
+  @protected
+  LogPageView sse_decode_log_page_view(SseDeserializer deserializer);
 
   @protected
   LoggingSettingsView sse_decode_logging_settings_view(
@@ -1980,6 +1986,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_log_entry_view(LogEntryView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_log_page_view(LogPageView self, SseSerializer serializer);
 
   @protected
   void sse_encode_logging_settings_view(

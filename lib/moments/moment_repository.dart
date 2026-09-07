@@ -1,3 +1,5 @@
+import 'package:kevera_next/logging/application_log_capture.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -24,7 +26,12 @@ class MomentRepository {
             _revisionController.add(event.revision.toInt());
           }
         },
-        onError: (e) {
+        onError: (Object e, StackTrace stack) {
+          ApplicationLogCapture.capture(
+            'moments/moment_repository stream',
+            e,
+            stack,
+          );
           debugPrint('Moments watch stream error: $e');
         },
       );

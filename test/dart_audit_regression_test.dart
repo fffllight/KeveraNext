@@ -246,8 +246,13 @@ void main() {
 class SlowLogs implements LoggingDataSource {
   final request = Completer<List<LogEntryView>>();
   @override
-  Future<List<LogEntryView>> listEntries(LogCategoryView category) =>
-      category == LogCategoryView.request ? request.future : Future.value([]);
+  Future<LogPageView> listEntries(
+    LogCategoryView category, {
+    String? cursor,
+  }) async => LogPageView(
+    entries: category == LogCategoryView.request ? await request.future : [],
+    warnings: const [],
+  );
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

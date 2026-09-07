@@ -84,7 +84,7 @@ class GenerationForegroundService : Service() {
                         )
                         isForeground = true
                     } catch (e: Exception) {
-                        Log.e(TAG, "Could not promote to foreground service: ${e.message}", e)
+                        DiagnosticJournal.error(TAG, "Could not promote to foreground service", e)
                         stopSelf()
                         return START_NOT_STICKY
                     }
@@ -112,7 +112,7 @@ class GenerationForegroundService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        Log.w(TAG, "dataSync Foreground Service reached system timeout (startId=$startId, fgsType=$fgsType)")
+        DiagnosticJournal.error(TAG, "dataSync Foreground Service reached system timeout (startId=$startId, fgsType=$fgsType)", level = "warning")
         val generationId = activeGenerationId
         if (generationId != null) {
             GenerationPlatformChannel.instance?.dispatchCancel(generationId)

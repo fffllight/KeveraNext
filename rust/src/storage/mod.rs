@@ -189,7 +189,7 @@ impl Storage {
             if let Err(cleanup_error) = self.asset_store.delete_file(&asset.relative_path) {
                 tracing::warn!(
                     asset_id = %asset.id,
-                    %cleanup_error,
+                    ?cleanup_error,
                     "failed to remove unpersisted asset file"
                 );
             }

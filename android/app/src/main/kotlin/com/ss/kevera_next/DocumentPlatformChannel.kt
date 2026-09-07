@@ -98,6 +98,7 @@ class DocumentPlatformChannel(
                 try {
                     activity.startActivityForResult(intent, REQUEST_CODE_CREATE_DOCUMENT)
                 } catch (e: Exception) {
+                        DiagnosticJournal.error("DocumentPlatformChannel", "Platform operation failed", e)
                     pendingSaveSourceFile = null
                     pendingSaveResult = null
                     result.error("INTENT_LAUNCH_FAILED", e.message, null)
@@ -146,9 +147,11 @@ class DocumentPlatformChannel(
                             throw IOException("Failed to publish MediaStore entry")
                         }
                     } catch (error: Exception) {
+                        DiagnosticJournal.error("DocumentPlatformChannel", "Platform operation failed", error)
                         try {
                             resolver.delete(uri, null, null)
                         } catch (cleanupError: Exception) {
+                        DiagnosticJournal.error("DocumentPlatformChannel", "Platform operation failed", cleanupError)
                             error.addSuppressed(cleanupError)
                         }
                         throw error
@@ -177,6 +180,7 @@ class DocumentPlatformChannel(
                 try {
                     activity.startActivityForResult(intent, REQUEST_CODE_OPEN_DOCUMENT)
                 } catch (e: Exception) {
+                        DiagnosticJournal.error("DocumentPlatformChannel", "Platform operation failed", e)
                     pendingOpenResult = null
                     result.error("INTENT_LAUNCH_FAILED", e.message, null)
                 }
@@ -228,6 +232,7 @@ class DocumentPlatformChannel(
                             )
                             tempFile.absolutePath
                         } catch (error: Exception) {
+                        DiagnosticJournal.error("DocumentPlatformChannel", "Platform operation failed", error)
                             tempFile.delete()
                             throw error
                         }

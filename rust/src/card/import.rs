@@ -129,7 +129,7 @@ pub fn import_character_card(
             Err(error) if error.kind == CoreErrorKind::InvalidInput => {
                 tracing::warn!(
                     target: "card::import",
-                    error = %error,
+                    ?error,
                     "card image could not be stored as an asset"
                 );
                 None
@@ -157,7 +157,7 @@ pub fn import_character_card(
                 tracing::warn!(
                     asset_id = %asset.id,
                     operation = "card_import_rollback",
-                    %cleanup_error,
+                    ?cleanup_error,
                     "failed to remove rolled-back card image"
                 );
             }

@@ -74,7 +74,7 @@ class DisplayFrameRateController(private val context: Context) {
                 appliedFrameRate = 0f
                 logDebug("onPause: frame rate hint reset to 0 (system choice)")
             } catch (e: Exception) {
-                logWarning("Failed to reset frame rate on pause: ${e.message}")
+                logWarning("Failed to reset frame rate on pause: ${e.message}", e)
             }
         }
     }
@@ -90,7 +90,7 @@ class DisplayFrameRateController(private val context: Context) {
             try {
                 view.holder.removeCallback(surfaceCallback)
             } catch (e: Exception) {
-                logWarning("Failed to remove SurfaceHolder callback: ${e.message}")
+                logWarning("Failed to remove SurfaceHolder callback: ${e.message}", e)
             }
         }
         surfaceView = null
@@ -129,7 +129,7 @@ class DisplayFrameRateController(private val context: Context) {
         val hasArr = try {
             display.hasArrSupport()
         } catch (e: Exception) {
-            logWarning("Failed to query hasArrSupport: ${e.message}")
+            logWarning("Failed to query hasArrSupport: ${e.message}", e)
             false
         }
 
@@ -137,14 +137,14 @@ class DisplayFrameRateController(private val context: Context) {
             val rate = display.getSuggestedFrameRate(Display.FRAME_RATE_CATEGORY_HIGH)
             if (rate > 0f && rate.isFinite()) rate else null
         } catch (e: Exception) {
-            logWarning("Failed to query getSuggestedFrameRate: ${e.message}")
+            logWarning("Failed to query getSuggestedFrameRate: ${e.message}", e)
             null
         }
 
         val supportedRates = try {
             display.supportedRefreshRates.toList()
         } catch (e: Exception) {
-            logWarning("Failed to query supportedRefreshRates: ${e.message}")
+            logWarning("Failed to query supportedRefreshRates: ${e.message}", e)
             emptyList()
         }
 
@@ -190,15 +190,15 @@ class DisplayFrameRateController(private val context: Context) {
                     "(current panel: ${display.refreshRate} Hz, reason: ${decision.reason})"
             )
         } catch (e: IllegalArgumentException) {
-            logWarning("setFrameRate failed with IllegalArgumentException: ${e.message}")
+            logWarning("setFrameRate failed with IllegalArgumentException: ${e.message}", e)
         } catch (e: IllegalStateException) {
-            logWarning("setFrameRate failed with IllegalStateException: ${e.message}")
+            logWarning("setFrameRate failed with IllegalStateException: ${e.message}", e)
         } catch (e: SecurityException) {
-            logWarning("setFrameRate failed with SecurityException: ${e.message}")
+            logWarning("setFrameRate failed with SecurityException: ${e.message}", e)
         } catch (e: UnsupportedOperationException) {
-            logWarning("setFrameRate failed with UnsupportedOperationException: ${e.message}")
+            logWarning("setFrameRate failed with UnsupportedOperationException: ${e.message}", e)
         } catch (e: Exception) {
-            logWarning("setFrameRate failed with unexpected exception: ${e.message}")
+            logWarning("setFrameRate failed with unexpected exception: ${e.message}", e)
         }
 
         lastApplySuccessful = success
@@ -214,7 +214,7 @@ class DisplayFrameRateController(private val context: Context) {
         }
     }
 
-    private fun logWarning(message: String) {
-        Log.w(TAG, message)
+    private fun logWarning(message: String, error: Throwable? = null) {
+        DiagnosticJournal.error(TAG, message, error, "warning")
     }
 }

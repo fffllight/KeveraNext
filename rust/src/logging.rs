@@ -1,6 +1,8 @@
+mod diagnostics;
+
 use std::{
     fs::{self, OpenOptions},
-    io::{BufWriter, Write},
+    io::{BufRead, BufReader, BufWriter, Write},
     path::{Path, PathBuf},
     pin::Pin,
     sync::{Arc, Mutex, RwLock},
@@ -25,7 +27,6 @@ use crate::{
 pub(crate) const BUSINESS_KEY_LOGGING: &str = "diagnostics.logging";
 
 const MAX_ACTIVE_FILE_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_DETAILS_CHARS: usize = 512 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -113,18 +114,116 @@ pub(crate) struct LogEntry {
     pub details: Option<String>,
 }
 
+pub(crate) struct LogPage {
+    pub entries: Vec<LogEntry>,
+    pub next_cursor: Option<String>,
+    pub warnings: Vec<String>,
+}
+
 pub(crate) struct LogStore {
     logs_dir: PathBuf,
     settings: RwLock<LoggingSettings>,
     write_lock: Mutex<()>,
+    last_write_error: RwLock<Option<String>>,
 }
 
 impl LogStore {
+    pub(crate) fn install_diagnostics(self: &Arc<Self>) -> Result<(), CoreError> {
+        diagnostics::install(self)
+    }
+
+    pub(crate) fn append_emergency(&self, source: &str, message: &str) -> Result<(), CoreError> {
+        if self
+            .settings
+            .try_read()
+            .map(|s| !s.application_enabled)
+            .unwrap_or(false)
+        {
+            return Ok(());
+        }
+        self.commit_external_entry(LogEntry {
+            id: Uuid::new_v4().to_string(),
+            category: LogCategory::Application,
+            timestamp_ms: now_ms(),
+            level: "error".into(),
+            title: source.into(),
+            summary: message.lines().next().unwrap_or_default().into(),
+            details: Some(message.into()),
+        })
+    }
+
+    // Atomic files also permit replaying the native crash journal idempotently.
+    fn commit_external_entry(&self, mut entry: LogEntry) -> Result<(), CoreError> {
+        Uuid::parse_str(&entry.id)
+            .map_err(|_| CoreError::invalid_input("Invalid native log ID."))?;
+        entry.category = LogCategory::Application;
+        entry.level = normalize_level(&entry.level);
+        entry.title = cap_text(redact_text(&entry.title), 256);
+        entry.summary = cap_text(redact_text(&entry.summary), 4096);
+        entry.details = entry.details.map(|text| redact_text(&text));
+        fs::create_dir_all(&self.logs_dir)?;
+        let path = self
+            .logs_dir
+            .join(format!("application_logs_external_{}.jsonl", entry.id));
+        if path.exists() {
+            return Ok(());
+        }
+        let temp = self.logs_dir.join(format!(".pending_{}", entry.id));
+        let result = (|| -> Result<(), CoreError> {
+            let mut file = fs::File::create(&temp)?;
+            serde_json::to_writer(&mut file, &entry).map_err(|error| {
+                CoreError::internal(format!("could not encode external log: {error}"))
+            })?;
+            file.write_all(b"\n")?;
+            file.sync_all()?;
+            fs::rename(&temp, path)?;
+            fs::File::open(&self.logs_dir)?.sync_all()?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(temp);
+        }
+        result
+    }
+
+    pub(crate) fn import_native_logs(&self, directory: &Path) -> Result<(), CoreError> {
+        let _write = self
+            .write_lock
+            .lock()
+            .map_err(|_| CoreError::internal("log writer lock poisoned"))?;
+        for file in fs::read_dir(directory)? {
+            let file = file?;
+            if !file.file_type()?.is_file() {
+                continue;
+            }
+            let path = file.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let entry: LogEntry =
+                serde_json::from_reader(fs::File::open(&path)?).map_err(|error| {
+                    CoreError::storage(format!("could not read native diagnostic record: {error}"))
+                })?;
+            if path.file_stem().and_then(|s| s.to_str()) != Some(entry.id.as_str()) {
+                return Err(CoreError::invalid_input(
+                    "Native log filename does not match its ID.",
+                ));
+            }
+            // Capture was enabled when the native record was created. Disabling
+            // capture must not erase already recorded history waiting for import.
+            self.commit_external_entry(entry)?;
+            fs::remove_file(path)?;
+        }
+        drop(_write);
+        self.cleanup()
+    }
+
     pub(crate) fn new(root_dir: &Path, settings: LoggingSettings) -> Self {
         let store = Self {
             logs_dir: root_dir.join("logs"),
             settings: RwLock::new(settings),
             write_lock: Mutex::new(()),
+            last_write_error: RwLock::new(None),
         };
         let _ = store.cleanup();
         store
@@ -173,21 +272,66 @@ impl LogStore {
         let _ = self.append_application(level, source, message);
     }
 
-    fn append(&self, mut entry: LogEntry) -> Result<(), CoreError> {
+    fn append(&self, entry: LogEntry) -> Result<(), CoreError> {
+        let result = self.append_inner(entry);
+        if let Err(error) = &result {
+            let detail = redact_text(&error.debug_context);
+            if let Ok(mut last) = self.last_write_error.write() {
+                *last = Some(detail.clone());
+            }
+            // Do not recurse through tracing when the log device itself failed.
+            eprintln!("Kevera log write failed: {detail}");
+        }
+        result
+    }
+
+    pub(crate) fn append_core_error(&self, source: &str, error: &CoreError) {
+        let message = format!(
+            "{:?}: {}\n{}",
+            error.kind, error.user_message, error.debug_context
+        );
+        self.append_application_best_effort(
+            if error.is_cancelled() {
+                "info"
+            } else {
+                "error"
+            },
+            source,
+            &message,
+        );
+    }
+
+    fn append_inner(&self, mut entry: LogEntry) -> Result<(), CoreError> {
         if !self.settings().enabled(entry.category) {
             return Ok(());
         }
         entry.title = cap_text(redact_text(&entry.title), 256);
         entry.summary = cap_text(redact_text(&entry.summary), 4 * 1024);
         if let Some(details) = entry.details.take() {
-            entry.details = Some(cap_text(redact_text(&details), MAX_DETAILS_CHARS));
+            entry.details = Some(redact_text(&details));
         }
         let encoded = serde_json::to_string(&entry)
             .map_err(|error| CoreError::internal(format!("could not encode log entry: {error}")))?;
-        let rotated = {
-            let _write = self.write_lock.lock().map_err(|error| {
-                CoreError::internal(format!("log writer lock poisoned: {error}"))
-            })?;
+        {
+            let _write = if entry.category == LogCategory::Application {
+                match self.write_lock.try_lock() {
+                    Ok(guard) => guard,
+                    // Synchronous Flutter error capture must not wait for a large
+                    // history scan/export. A separate atomic record is safe here.
+                    Err(std::sync::TryLockError::WouldBlock) => {
+                        return self.commit_external_entry(entry);
+                    }
+                    Err(error) => {
+                        return Err(CoreError::internal(format!(
+                            "log writer lock poisoned: {error}"
+                        )));
+                    }
+                }
+            } else {
+                self.write_lock.lock().map_err(|error| {
+                    CoreError::internal(format!("log writer lock poisoned: {error}"))
+                })?
+            };
             fs::create_dir_all(&self.logs_dir)?;
             let active_path = self.active_path(entry.category);
             let rotated = active_path
@@ -206,48 +350,121 @@ impl LogStore {
             let file = OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open(active_path)?;
+                .open(&active_path)?;
+            let needs_separator = active_path.metadata()?.len() > 0 && {
+                use std::io::{Read, Seek, SeekFrom};
+                let mut tail = fs::File::open(&active_path)?;
+                tail.seek(SeekFrom::End(-1))?;
+                let mut byte = [0];
+                tail.read_exact(&mut byte)?;
+                byte[0] != b'\n'
+            };
             let mut writer = BufWriter::new(file);
+            if needs_separator {
+                writer.write_all(b"\n")?;
+            }
             writer.write_all(encoded.as_bytes())?;
             writer.write_all(b"\n")?;
             writer.flush()?;
-            rotated
-        };
-        if rotated {
+            writer.get_ref().sync_data()?;
+            fs::File::open(&self.logs_dir)?.sync_all()?;
+        }
+        if entry.category == LogCategory::Application {
+            if let Ok(_write) = self.write_lock.try_lock() {
+                self.cleanup_locked()?;
+            }
+        } else {
             self.cleanup()?;
         }
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn list(
         &self,
         category: LogCategory,
         limit: usize,
     ) -> Result<Vec<LogEntry>, CoreError> {
+        self.list_page(category, limit, None)
+            .map(|page| page.entries)
+    }
+
+    pub(crate) fn list_page(
+        &self,
+        category: LogCategory,
+        limit: usize,
+        cursor: Option<&str>,
+    ) -> Result<LogPage, CoreError> {
+        let before: Option<(i64, String)> = cursor
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|_| CoreError::invalid_input("Invalid log page cursor."))?;
         let limit = limit.clamp(1, 1000);
-        let mut entries = Vec::with_capacity(limit.min(100));
-        for path in self.log_files(Some(category), true)? {
-            let content = match fs::read_to_string(path) {
-                Ok(content) => content,
-                Err(_) => continue,
-            };
-            for line in content.lines().rev() {
-                let Ok(entry) = serde_json::from_str::<LogEntry>(line) else {
+        let _write = self
+            .write_lock
+            .lock()
+            .map_err(|error| CoreError::internal(format!("log writer lock poisoned: {error}")))?;
+        // Bound memory to one page even when retention is unlimited.
+        let mut entries = std::collections::BTreeMap::new();
+        let mut warnings = Vec::new();
+        if let Some(error) = self
+            .last_write_error
+            .read()
+            .ok()
+            .and_then(|last| last.clone())
+        {
+            warnings.push(format!("Some logs could not be saved: {error}"));
+        }
+        for path in self.log_files(Some(category))? {
+            let reader = BufReader::new(fs::File::open(&path)?);
+            for (index, line) in reader.split(b'\n').enumerate() {
+                let line = line?;
+                if line.is_empty() {
                     continue;
-                };
-                if entry.category == category {
-                    entries.push(entry);
-                    if entries.len() == limit {
-                        break;
+                }
+                let entry: LogEntry = match serde_json::from_slice(&line) {
+                    Ok(entry) => entry,
+                    Err(_) => {
+                        warnings.push(format!(
+                            "Damaged record in {} at line {}. Export retains the raw record.",
+                            path.file_name().unwrap_or_default().to_string_lossy(),
+                            index + 1
+                        ));
+                        continue;
                     }
+                };
+                let key = (entry.timestamp_ms, entry.id.clone());
+                if entry.category != category
+                    || before.as_ref().is_some_and(|before| &key >= before)
+                {
+                    continue;
+                }
+                entries.insert(key, entry);
+                if entries.len() > limit + 1 {
+                    entries.pop_first();
                 }
             }
-            if entries.len() == limit {
-                break;
-            }
         }
-        entries.sort_by(|left, right| right.timestamp_ms.cmp(&left.timestamp_ms));
-        Ok(entries)
+        let has_more = entries.len() > limit;
+        if has_more {
+            entries.pop_first();
+        }
+        let next_cursor = if has_more {
+            entries
+                .first_key_value()
+                .map(|(key, _)| serde_json::to_string(key))
+                .transpose()
+                .map_err(|error| {
+                    CoreError::internal(format!("could not encode log cursor: {error}"))
+                })?
+        } else {
+            None
+        };
+        Ok(LogPage {
+            entries: entries.into_values().rev().collect(),
+            next_cursor,
+            warnings,
+        })
     }
 
     pub(crate) fn clear(&self, category: Option<LogCategory>) -> Result<(), CoreError> {
@@ -255,7 +472,7 @@ impl LogStore {
             .write_lock
             .lock()
             .map_err(|error| CoreError::internal(format!("log writer lock poisoned: {error}")))?;
-        for path in self.log_files(category, false)? {
+        for path in self.log_files(category)? {
             match fs::remove_file(path) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -269,6 +486,10 @@ impl LogStore {
         &self,
         category: Option<LogCategory>,
     ) -> Result<(String, String), CoreError> {
+        let _write = self
+            .write_lock
+            .lock()
+            .map_err(|error| CoreError::internal(format!("log writer lock poisoned: {error}")))?;
         let tmp_dir = self
             .logs_dir
             .parent()
@@ -282,18 +503,29 @@ impl LogStore {
             .create_new(true)
             .write(true)
             .open(&output_path)?;
-        let mut writer = BufWriter::new(file);
-        for path in self.log_files(category, false)? {
-            let content = match fs::read(path) {
-                Ok(content) => content,
-                Err(_) => continue,
-            };
-            writer.write_all(&content)?;
-            if !content.ends_with(b"\n") {
-                writer.write_all(b"\n")?;
+        let result = (|| -> Result<(), CoreError> {
+            let mut writer = BufWriter::new(file);
+            for path in self.log_files(category)? {
+                use std::io::{Read, Seek, SeekFrom};
+                let mut source = fs::File::open(path)?;
+                let bytes = std::io::copy(&mut source, &mut writer)?;
+                if bytes > 0 {
+                    source.seek(SeekFrom::End(-1))?;
+                    let mut byte = [0];
+                    source.read_exact(&mut byte)?;
+                    if byte[0] != b'\n' {
+                        writer.write_all(b"\n")?;
+                    }
+                }
             }
+            writer.flush()?;
+            writer.get_ref().sync_data()?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            let _ = fs::remove_file(&output_path);
+            return Err(error);
         }
-        writer.flush()?;
         Ok((
             output_path.to_string_lossy().into_owned(),
             suggested_filename,
@@ -305,11 +537,7 @@ impl LogStore {
             .join(format!("{}.jsonl", category.file_stem()))
     }
 
-    fn log_files(
-        &self,
-        category: Option<LogCategory>,
-        newest_first: bool,
-    ) -> Result<Vec<PathBuf>, CoreError> {
+    fn log_files(&self, category: Option<LogCategory>) -> Result<Vec<PathBuf>, CoreError> {
         if !self.logs_dir.exists() {
             return Ok(Vec::new());
         }
@@ -341,22 +569,22 @@ impl LogStore {
                 .metadata()
                 .and_then(|metadata| metadata.modified())
                 .unwrap_or(UNIX_EPOCH);
-            if newest_first {
-                right_time.cmp(&left_time)
-            } else {
-                left_time.cmp(&right_time)
-            }
+            left_time.cmp(&right_time)
         });
         Ok(files)
     }
 
     fn cleanup(&self) -> Result<(), CoreError> {
-        let settings = self.settings();
         let _write = self
             .write_lock
             .lock()
             .map_err(|error| CoreError::internal(format!("log writer lock poisoned: {error}")))?;
-        let mut files = self.log_files(None, false)?;
+        self.cleanup_locked()
+    }
+
+    fn cleanup_locked(&self) -> Result<(), CoreError> {
+        let settings = self.settings();
+        let mut files = self.log_files(None)?;
         if settings.retention_days > 0 {
             let cutoff = SystemTime::now()
                 .checked_sub(Duration::from_secs(
@@ -408,6 +636,29 @@ impl LogStore {
         request: &CanonicalGenerationRequest,
     ) -> RequestAttempt {
         let request_id = Uuid::new_v4().to_string();
+        let _ = self.append(LogEntry {
+            id: format!("{request_id}-started"),
+            category: LogCategory::Request,
+            timestamp_ms: now_ms(),
+            level: "info".to_owned(),
+            title: format!("{provider} request started"),
+            summary: format!(
+                "started · {model} · {} messages · {} tools",
+                request.messages.len(),
+                request.tool_definitions.len()
+            ),
+            details: Some(
+                json!({
+                    "request_id": request_id,
+                    "response_message_id": request.response_message_id,
+                    "provider": provider,
+                    "model": model,
+                    "endpoint_root": endpoint_root.map(redact_text),
+                    "outcome": "started",
+                })
+                .to_string(),
+            ),
+        });
         if self.settings().context_enabled {
             let details = canonical_request_details(&request_id, provider, model, request);
             let _ = self.append(LogEntry {
@@ -558,6 +809,17 @@ impl RequestAttempt {
     }
 
     fn finish(&mut self, outcome: &str, error: Option<&CoreError>) {
+        let outcome = if error.is_some_and(CoreError::is_cancelled)
+            || (outcome == "interrupted"
+                && self
+                    .cancellation
+                    .as_ref()
+                    .is_some_and(CancellationToken::is_cancelled))
+        {
+            "cancelled"
+        } else {
+            outcome
+        };
         if self.finished {
             return;
         }
@@ -583,9 +845,10 @@ impl RequestAttempt {
             "error": error.map(|error| json!({
                 "kind": format!("{:?}", error.kind).to_lowercase(),
                 "message": error.user_message,
+                "debug_context": error.debug_context,
             })),
         });
-        let level = if error.is_some() || outcome == "interrupted" {
+        let level = if outcome != "cancelled" && (error.is_some() || outcome == "interrupted") {
             "error"
         } else {
             "info"
@@ -645,7 +908,7 @@ fn canonical_request_details(
                 .map(|part| match part {
                     CanonicalMessagePart::Text(text) => json!({
                         "type": "text",
-                        "text": cap_text(redact_text(text), MAX_DETAILS_CHARS),
+                        "text": redact_text(text),
                     }),
                     CanonicalMessagePart::Image {
                         asset_id,
@@ -748,11 +1011,24 @@ fn is_sensitive_name(name: &str) -> bool {
         || normalized == "refresh_token"
         || normalized == "password"
         || normalized == "secret"
+        || normalized == "token"
+        || normalized == "x_api_key"
+        || normalized == "b64_json"
+        || normalized == "data_base64"
+        || normalized == "image_base64"
         || normalized.ends_with("_secret")
         || normalized.ends_with("_token")
 }
 
 fn redact_text(input: &str) -> String {
+    if let Ok(mut value @ (Value::Object(_) | Value::Array(_))) =
+        serde_json::from_str::<Value>(input)
+    {
+        redact_json(&mut value, None);
+        if let Ok(encoded) = serde_json::to_string_pretty(&value) {
+            return encoded;
+        }
+    }
     let mut output = input.to_owned();
     redact_url_userinfo(&mut output);
     redact_url_query_values(&mut output);
@@ -772,7 +1048,38 @@ fn redact_text(input: &str) -> String {
             start = secret_start + "<redacted>".len();
         }
     }
-    output
+    static AUTH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+").expect("static auth regex")
+    });
+    static SECRET: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)(\b(?:authorization|cookie|set[-_]cookie|(?:x[-_])?api[-_]?key|access[-_]token|refresh[-_]token|password|secret|token|[a-z0-9_-]+[-_](?:token|secret))["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}&<>]+)"#).expect("static secret regex")
+    });
+    static COOKIE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?im)^([ \t]*(?:cookie|set-cookie)[ \t]*:[ \t]*)[^\r\n]*")
+            .expect("static cookie regex")
+    });
+    static DATA_URL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)(data:[^;,\s]+;base64,)[a-z0-9+/=]+")
+            .expect("static data URL regex")
+    });
+    output = COOKIE.replace_all(&output, "$1<redacted>").into_owned();
+    output = DATA_URL
+        .replace_all(&output, "$1<binary omitted>")
+        .into_owned();
+    output = AUTH.replace_all(&output, "$1 <redacted>").into_owned();
+    SECRET
+        .replace_all(&output, |captures: &regex::Captures<'_>| {
+            let value = &captures[2];
+            let replacement = if value.starts_with('"') {
+                "\"<redacted>\""
+            } else if value.starts_with('\'') {
+                "'<redacted>'"
+            } else {
+                "<redacted>"
+            };
+            format!("{}{replacement}", &captures[1])
+        })
+        .into_owned()
 }
 
 fn redact_url_userinfo(text: &mut String) {
@@ -953,7 +1260,7 @@ mod tests {
         assert!(details.contains("hello"));
         assert!(details.contains("<redacted>"));
         assert!(!details.contains("should-not-survive"));
-        assert_eq!(store.list(LogCategory::Request, 10).unwrap().len(), 1);
+        assert_eq!(store.list(LogCategory::Request, 10).unwrap().len(), 2);
     }
 
     #[tokio::test]
@@ -984,14 +1291,356 @@ mod tests {
         while stream.next().await.is_some() {}
 
         let entries = store.list(LogCategory::Request, 10).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry.summary.starts_with("started"))
+        );
+        let entries: Vec<_> = entries
+            .iter()
+            .filter(|entry| entry.summary.starts_with("completed"))
+            .collect();
         assert_eq!(entries.len(), 1);
-        assert!(entries[0].summary.starts_with("completed"));
         assert!(
             entries[0]
                 .details
                 .as_deref()
                 .unwrap()
                 .contains("\"outcome\": \"completed\"")
+        );
+    }
+
+    fn diagnostic_request() -> CanonicalGenerationRequest {
+        CanonicalGenerationRequest {
+            messages: vec![],
+            continuations: vec![],
+            tool_definitions: vec![],
+            response_message_id: "response-test".into(),
+            asset_resolver: None,
+            cancellation: None,
+        }
+    }
+
+    #[test]
+    fn preserves_large_application_and_context_details_after_reopen_and_export() {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = LoggingSettings {
+            context_enabled: true,
+            ..LoggingSettings::default()
+        };
+        let store = Arc::new(LogStore::new(directory.path(), settings.clone()));
+        let body = format!("{}\nLAST FRAME", "诊断".repeat(300_000));
+        store
+            .append_application("error", "FlutterError", &body)
+            .unwrap();
+        let mut request = diagnostic_request();
+        request.messages.push(CanonicalMessage {
+            source_message_id: None,
+            role: CanonicalMessageRole::User,
+            parts: vec![CanonicalMessagePart::Text(body.clone())],
+        });
+        store
+            .begin_request("test", "model", None, &request)
+            .finish("completed", None);
+        drop(store);
+        let reopened = LogStore::new(directory.path(), settings);
+        assert_eq!(
+            reopened.list(LogCategory::Application, 10).unwrap()[0]
+                .details
+                .as_deref(),
+            Some(body.as_str())
+        );
+        let context = reopened.list(LogCategory::Context, 10).unwrap().remove(0);
+        let parsed: Value = serde_json::from_str(context.details.as_ref().unwrap()).unwrap();
+        assert_eq!(parsed["messages"][0]["parts"][0]["text"], body);
+        let (path, _) = reopened.prepare_export(None).unwrap();
+        let exported = fs::read_to_string(path).unwrap();
+        let records: Vec<LogEntry> = exported
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(records.len(), 4);
+        assert!(records.iter().all(|entry| {
+            entry
+                .details
+                .as_ref()
+                .is_none_or(|details| !details.contains("<truncated"))
+        }));
+        assert!(
+            records
+                .iter()
+                .any(|entry| entry.details.as_deref() == Some(body.as_str()))
+        );
+    }
+
+    #[test]
+    fn pages_past_300_entries_without_duplicates_when_new_records_arrive() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = LogStore::new(directory.path(), LoggingSettings::default());
+        // Identical timestamps exercise the ID tie-breaker rather than wall clock luck.
+        for index in 0..305 {
+            store
+                .append(LogEntry {
+                    id: format!("entry-{index:04}"),
+                    category: LogCategory::Application,
+                    timestamp_ms: 100,
+                    level: "info".into(),
+                    title: "test".into(),
+                    summary: index.to_string(),
+                    details: None,
+                })
+                .unwrap();
+        }
+        let LogPage {
+            entries: first,
+            next_cursor: mut cursor,
+            warnings,
+        } = store
+            .list_page(LogCategory::Application, 100, None)
+            .unwrap();
+        assert_eq!(first.len(), 100);
+        assert!(warnings.is_empty());
+        store
+            .append_application("error", "new", "new entry")
+            .unwrap();
+        let mut ids: Vec<_> = first.into_iter().map(|entry| entry.id).collect();
+        while let Some(current) = cursor {
+            let LogPage {
+                entries: page,
+                next_cursor: next,
+                ..
+            } = store
+                .list_page(LogCategory::Application, 100, Some(&current))
+                .unwrap();
+            ids.extend(page.into_iter().map(|entry| entry.id));
+            cursor = next;
+        }
+        assert_eq!(ids.len(), 305);
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 305);
+        assert_eq!(ids[0], "entry-0000");
+        assert!(
+            store
+                .list_page(LogCategory::Application, 100, Some("broken cursor"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn failed_and_cancelled_requests_keep_causes_and_correct_outcomes() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Arc::new(LogStore::new(directory.path(), LoggingSettings::default()));
+        let mut attempt = store.begin_request("test", "model", None, &diagnostic_request());
+        assert_eq!(store.list(LogCategory::Request, 10).unwrap().len(), 1);
+        let error = CoreError::network(
+            "connection reset by peer; Authorization: Bearer arbitraryCredential",
+        );
+        attempt.finish("failed", Some(&error));
+        let entries = store.list(LogCategory::Request, 10).unwrap();
+        let failure = entries
+            .iter()
+            .find(|entry| entry.summary.starts_with("failed"))
+            .unwrap();
+        let details: Value = serde_json::from_str(failure.details.as_ref().unwrap()).unwrap();
+        assert!(
+            details["error"]["debug_context"]
+                .as_str()
+                .unwrap()
+                .contains("connection reset by peer")
+        );
+        assert!(
+            !failure
+                .details
+                .as_ref()
+                .unwrap()
+                .contains("arbitraryCredential")
+        );
+        store
+            .begin_request("test", "model", None, &diagnostic_request())
+            .finish("failed", Some(&CoreError::cancelled()));
+        let entries = store.list(LogCategory::Request, 10).unwrap();
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry.level == "info" && entry.summary.starts_with("cancelled"))
+        );
+    }
+
+    #[test]
+    fn interrupted_tail_is_reported_without_hiding_good_records() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = LogStore::new(directory.path(), LoggingSettings::default());
+        store
+            .append_application("error", "before", "before crash")
+            .unwrap();
+        let path = store.active_path(LogCategory::Application);
+        OpenOptions::new()
+            .append(true)
+            .open(path)
+            .unwrap()
+            .write_all(b"{\"incomplete\":")
+            .unwrap();
+        store
+            .append_application("error", "after", "after restart")
+            .unwrap();
+        let LogPage {
+            entries, warnings, ..
+        } = store
+            .list_page(LogCategory::Application, 100, None)
+            .unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(warnings.len(), 1);
+        let (path, _) = store.prepare_export(None).unwrap();
+        let raw = fs::read_to_string(path).unwrap();
+        assert!(raw.contains("incomplete"));
+        assert!(raw.contains("after restart"));
+    }
+
+    #[test]
+    fn native_recovery_is_durable_idempotent_and_keeps_pending_on_failure() {
+        let directory = tempfile::tempdir().unwrap();
+        let native = directory.path().join("native");
+        fs::create_dir(&native).unwrap();
+        let id = Uuid::new_v4().to_string();
+        let pending = native.join(format!("{id}.json"));
+        let entry = LogEntry {
+            id,
+            category: LogCategory::Application,
+            timestamp_ms: now_ms(),
+            level: "error".into(),
+            title: "Android crash".into(),
+            summary: "fatal".into(),
+            details: Some("java failure\nCaused by: sk-secret\nFINAL STACK FRAME".into()),
+        };
+        let bytes = serde_json::to_vec(&entry).unwrap();
+        fs::write(&pending, &bytes).unwrap();
+        let store = LogStore::new(directory.path(), LoggingSettings::default());
+        fs::write(directory.path().join("logs"), "blocked directory").unwrap();
+        assert!(store.import_native_logs(&native).is_err());
+        assert!(pending.exists());
+        fs::remove_file(directory.path().join("logs")).unwrap();
+        store
+            .apply_settings(LoggingSettings {
+                application_enabled: false,
+                ..LoggingSettings::default()
+            })
+            .unwrap();
+        store.import_native_logs(&native).unwrap();
+        store
+            .append_application("error", "disabled", "must not be captured")
+            .unwrap();
+        assert!(!pending.exists());
+        fs::write(&pending, &bytes).unwrap(); // Simulate a crash after commit but before deletion.
+        store.import_native_logs(&native).unwrap();
+        drop(store);
+        let reopened = LogStore::new(directory.path(), LoggingSettings::default());
+        let entries = reopened.list(LogCategory::Application, 10).unwrap();
+        assert_eq!(entries.len(), 1);
+        let text = entries[0].details.as_ref().unwrap();
+        assert!(text.contains("FINAL STACK FRAME"));
+        assert!(!text.contains("sk-secret"));
+    }
+
+    #[test]
+    fn write_failures_remain_visible_and_emergency_record_avoids_writer_deadlock() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = LogStore::new(directory.path(), LoggingSettings::default());
+        fs::write(directory.path().join("logs"), "blocked directory").unwrap();
+        assert!(
+            store
+                .append_application("error", "test", "cannot write")
+                .is_err()
+        );
+        fs::remove_file(directory.path().join("logs")).unwrap();
+        {
+            let _held = store.write_lock.lock().unwrap();
+            store
+                .append_emergency("Rust panic", "panic source\nLAST STACK FRAME")
+                .unwrap();
+            store
+                .append_application(
+                    "error",
+                    "FlutterError",
+                    "captured while export holds the writer",
+                )
+                .unwrap();
+        }
+        let LogPage {
+            entries, warnings, ..
+        } = store
+            .list_page(LogCategory::Application, 100, None)
+            .unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn redacts_plain_credentials_and_structured_error_context_without_losing_other_fields() {
+        let raw = "password=plainPassword Authorization: Bearer unknownCredential\napi_key='quotedCredential'\nCookie: first=sessionOne; second=sessionTwo\nX-API-Key: customHeaderSecret\ndata:image/png;base64,cHJpdmF0ZQ==";
+        let text = redact_text(raw);
+        for secret in [
+            "plainPassword",
+            "unknownCredential",
+            "quotedCredential",
+            "sessionOne",
+            "sessionTwo",
+            "customHeaderSecret",
+            "cHJpdmF0ZQ==",
+        ] {
+            assert!(!text.contains(secret));
+        }
+        let structured =
+            json!({"error": {"debug_context": raw}, "request_id": "r-1", "api_key": "privateKey"})
+                .to_string();
+        let redacted = redact_text(&structured);
+        let decoded: Value = serde_json::from_str(&redacted).unwrap();
+        assert_eq!(decoded["request_id"], "r-1");
+        assert_eq!(decoded["api_key"], "<redacted>");
+        assert!(!redacted.contains("unknownCredential"));
+        assert_eq!(redact_text(&redacted), redacted);
+    }
+
+    #[test]
+    fn concurrent_export_never_contains_partial_records_and_final_export_is_complete() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Arc::new(LogStore::new(directory.path(), LoggingSettings::default()));
+        store
+            .append_application("info", "initial", "first")
+            .unwrap();
+        let writer_store = Arc::clone(&store);
+        let writer = std::thread::spawn(move || {
+            let body = "frame\n".repeat(100_000);
+            for index in 0..12 {
+                writer_store
+                    .append_application("error", &format!("error-{index}"), &body)
+                    .unwrap();
+            }
+        });
+        for _ in 0..3 {
+            let (path, _) = store
+                .prepare_export(Some(LogCategory::Application))
+                .unwrap();
+            for line in BufReader::new(fs::File::open(path).unwrap()).lines() {
+                let entry: LogEntry = serde_json::from_str(&line.unwrap()).unwrap();
+                assert!(
+                    entry
+                        .details
+                        .as_ref()
+                        .is_some_and(|body| body == "first" || body.ends_with("frame\n"))
+                );
+            }
+        }
+        writer.join().unwrap();
+        let (path, _) = store
+            .prepare_export(Some(LogCategory::Application))
+            .unwrap();
+        assert_eq!(
+            BufReader::new(fs::File::open(path).unwrap())
+                .lines()
+                .count(),
+            13
         );
     }
 }

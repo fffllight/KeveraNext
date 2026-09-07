@@ -9,7 +9,7 @@ import 'core.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
 Future<LoggingSettingsView> getLoggingSettings({required KeveraCore core}) =>
     RustLib.instance.api.crateApiLoggingGetLoggingSettings(core: core);
@@ -22,14 +22,16 @@ Future<void> setLoggingSettings({
   settings: settings,
 );
 
-Future<List<LogEntryView>> listLogEntries({
+Future<LogPageView> listLogEntries({
   required KeveraCore core,
   required LogCategoryView category,
   int? limit,
+  String? cursor,
 }) => RustLib.instance.api.crateApiLoggingListLogEntries(
   core: core,
   category: category,
   limit: limit,
+  cursor: cursor,
 );
 
 Future<void> clearLogs({required KeveraCore core, LogCategoryView? category}) =>
@@ -46,7 +48,7 @@ Future<PreparedExportView> prepareLogExport({
   category: category,
 );
 
-Future<void> appendApplicationLog({
+void appendApplicationLog({
   required KeveraCore core,
   required String level,
   required String source,
@@ -56,6 +58,17 @@ Future<void> appendApplicationLog({
   level: level,
   source: source,
   message: message,
+);
+
+void installRustDiagnostics({required KeveraCore core}) =>
+    RustLib.instance.api.crateApiLoggingInstallRustDiagnostics(core: core);
+
+Future<void> importNativeLogs({
+  required KeveraCore core,
+  required String directory,
+}) => RustLib.instance.api.crateApiLoggingImportNativeLogs(
+  core: core,
+  directory: directory,
 );
 
 enum LogCategoryView { application, request, context }
@@ -97,6 +110,31 @@ class LogEntryView {
           title == other.title &&
           summary == other.summary &&
           details == other.details;
+}
+
+class LogPageView {
+  final List<LogEntryView> entries;
+  final String? nextCursor;
+  final List<String> warnings;
+
+  const LogPageView({
+    required this.entries,
+    this.nextCursor,
+    required this.warnings,
+  });
+
+  @override
+  int get hashCode =>
+      entries.hashCode ^ nextCursor.hashCode ^ warnings.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LogPageView &&
+          runtimeType == other.runtimeType &&
+          entries == other.entries &&
+          nextCursor == other.nextCursor &&
+          warnings == other.warnings;
 }
 
 class LoggingSettingsView {

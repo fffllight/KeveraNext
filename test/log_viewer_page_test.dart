@@ -30,18 +30,26 @@ class _FakeLoggingDataSource implements LoggingDataSource {
   Future<LoggingSettingsView> getSettings() async => settings;
 
   @override
-  Future<List<LogEntryView>> listEntries(LogCategoryView category) async {
-    if (category != LogCategoryView.request) return const [];
-    return const [
-      LogEntryView(
-        id: 'request-1',
-        timestampMs: 1,
-        level: 'info',
-        title: 'openai_responses request',
-        summary: 'completed · 42 ms · 3 messages · 1 tools',
-        details: '{"outcome":"completed","total_tokens":12}',
-      ),
-    ];
+  Future<LogPageView> listEntries(
+    LogCategoryView category, {
+    String? cursor,
+  }) async {
+    if (category != LogCategoryView.request) {
+      return const LogPageView(entries: [], warnings: []);
+    }
+    return const LogPageView(
+      entries: [
+        LogEntryView(
+          id: 'request-1',
+          timestampMs: 1,
+          level: 'info',
+          title: 'openai_responses request',
+          summary: 'completed · 42 ms · 3 messages · 1 tools',
+          details: '{"outcome":"completed","total_tokens":12}',
+        ),
+      ],
+      warnings: [],
+    );
   }
 
   @override
@@ -56,6 +64,31 @@ class _FakeLoggingDataSource implements LoggingDataSource {
   @override
   Future<void> setSettings(LoggingSettingsView settings) async {
     this.settings = settings;
+  }
+}
+
+class _PagedLogs extends _FakeLoggingDataSource {
+  final cursors = <String?>[];
+  @override
+  Future<LogPageView> listEntries(
+    LogCategoryView category, {
+    String? cursor,
+  }) async {
+    cursors.add(cursor);
+    return LogPageView(
+      entries: [
+        LogEntryView(
+          id: cursor ?? 'first',
+          timestampMs: 1,
+          level: 'error',
+          title: cursor == null ? 'Newest error' : 'Older error',
+          summary: 'Failure summary',
+          details: 'Full stack tail',
+        ),
+      ],
+      nextCursor: cursor == null ? 'older' : null,
+      warnings: const ['A damaged record was retained in the export.'],
+    );
   }
 }
 
@@ -81,6 +114,26 @@ void main() {
     expect(find.textContaining('Level: info'), findsOneWidget);
     expect(find.textContaining('"total_tokens":12'), findsOneWidget);
     expect(find.byTooltip('Copy all visible details'), findsOneWidget);
+  });
+
+  testWidgets('loads older pages and shows incomplete-log warnings', (
+    tester,
+  ) async {
+    final source = _PagedLogs();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KeveraTheme.light(),
+        home: LogViewerPage(core: _FakeCore(), dataSource: source),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('damaged record'), findsOneWidget);
+    await tester.tap(find.text('Load older logs'));
+    await tester.pumpAndSettle();
+    expect(source.cursors, [null, 'older']);
+    expect(find.text('Older error'), findsOneWidget);
+    expect(find.text('Newest error'), findsOneWidget);
+    expect(find.text('Load older logs'), findsNothing);
   });
 
   testWidgets('context tab explains the private-text opt-in', (tester) async {

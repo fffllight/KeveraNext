@@ -1,3 +1,5 @@
+import 'package:kevera_next/logging/application_log_capture.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -102,6 +104,7 @@ Future<void> handleRestoreDialog({
     if (backupPath == null || !context.mounted) return;
 
     await core.applyRestore(backupPath: backupPath);
+    await ApplicationLogCapture.instance.refreshNativeSettings();
     await onRestored();
     onMessage('Backup restored. Reconfigure provider credentials if needed.');
   } on CoreError catch (e) {

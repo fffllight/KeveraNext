@@ -7,7 +7,7 @@
     <application
         android:allowBackup="false"
         android:label="Kevera Next"
-        android:name="${applicationName}"
+        android:name=".KeveraApplication"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
         <activity

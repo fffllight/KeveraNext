@@ -288,6 +288,7 @@ unassigned.
     - One `LoggedProvider` wrapper covers OpenAI-compatible, OpenAI Responses, Gemini Interactions, and the independent Moments provider lane. Tool continuations remain separate request attempts with duration, terminal outcome, request shape, and usage.
     - Context logging is off by default because it contains private prompt text. Request logs omit response chunks and wire payloads; image bytes/base64 and opaque continuation payloads never enter logs, while secret-shaped JSON fields and known key prefixes are redacted.
     - The Settings diagnostics entry opens a three-category viewer with full visible-detail copy, per-category raw JSONL export through the existing SAF bridge, confirmed clearing, capture switches, seven-day retention, and a 50 MB default cap. Logs remain outside SQLite, assets, and full backups.
+    - Diagnostic hardening removes detail-body truncation, adds cursor paging beyond the former 300-row view, preserves request start records and redacted debug causes, serializes export with writes, and surfaces damaged records/write failures. Application errors use release-safe exception/stack formatting, a common FRB error handler, Rust background-error/tracing/panic capture, and an Android crash/bootstrap recovery journal. The bootstrap failure screen can export its diagnostics before Core opens. See the diagnostics section of `docs/architecture.md` for privacy and OS-capture limits.
 
 ### Subsequent mainline hardening
 
