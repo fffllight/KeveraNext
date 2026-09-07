@@ -97,7 +97,8 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
   late final AnimationController _wobbleController;
 
   double _lensTargetIndex = 0;
-  double _dragTargetIndex = 0;
+  VelocityTracker? _dragVelocityTracker;
+  double _dragVelocity = 0;
   bool _isDragging = false;
   int? _previewIndex;
   Offset _interactionPosition = Offset.zero;
@@ -110,7 +111,6 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _lensTargetIndex = widget.currentIndex.toDouble();
-    _dragTargetIndex = _lensTargetIndex;
     _lensController = AnimationController.unbounded(
       vsync: this,
       value: _lensTargetIndex,
@@ -285,51 +285,70 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
     }
   }
 
-  void _onHorizontalDragStart(DragStartDetails details) {
+  void _onHorizontalDragStart(
+    DragStartDetails details,
+    double barWidth,
+    TextDirection direction,
+  ) {
     _interactionEpoch++;
     _lensController.stop();
     setState(() {
       _isDragging = true;
-      _dragTargetIndex = _lensIndex;
+      _dragVelocityTracker = VelocityTracker.withKind(
+        details.kind ?? PointerDeviceKind.touch,
+      );
+      _dragVelocity = 0;
       _previewIndex = widget.currentIndex;
       _interactionPosition = details.localPosition;
     });
+    _updateDragPosition(
+      details.localPosition,
+      details.sourceTimeStamp,
+      barWidth,
+      direction,
+    );
     _animatePressTo(1);
   }
 
-  void _onHorizontalDragUpdate(
-    DragUpdateDetails details,
+  void _updateDragPosition(
+    Offset position,
+    Duration? timeStamp,
     double barWidth,
     TextDirection direction,
   ) {
     final tabWidth = _tabWidthFor(barWidth);
     final directionSign = direction == TextDirection.rtl ? -1.0 : 1.0;
-    _dragTargetIndex =
-        (_dragTargetIndex +
-                (details.primaryDelta ?? 0) / tabWidth * directionSign)
+    if (timeStamp != null) {
+      _dragVelocityTracker!.addPosition(timeStamp, position);
+      _dragVelocity =
+          _dragVelocityTracker!.getVelocity().pixelsPerSecond.dx /
+          tabWidth *
+          directionSign;
+    }
+    final visualIndex =
+        (position.dx - _KeTabBarGeometry.contentInset) / tabWidth - 0.5;
+    final targetIndex =
+        (direction == TextDirection.rtl
+                ? widget.items.length - 1 - visualIndex
+                : visualIndex)
             .clamp(0.0, (widget.items.length - 1).toDouble());
-    final nextPreview = _dragTargetIndex.round().clamp(
-      0,
-      widget.items.length - 1,
-    );
+    final nextPreview = targetIndex.round();
     if (nextPreview != _previewIndex) {
       HapticFeedback.selectionClick();
     }
     setState(() {
       _previewIndex = nextPreview;
-      _interactionPosition = details.localPosition;
+      _interactionPosition = position;
+      _lensTargetIndex = targetIndex;
+      _lensController.value = targetIndex;
     });
-    _startLensSpring(_dragTargetIndex);
   }
 
   void _onHorizontalDragEnd(DragEndDetails details) {
     if (!_isDragging) {
       return;
     }
-    final targetIndex = _dragTargetIndex.round().clamp(
-      0,
-      widget.items.length - 1,
-    );
+    final targetIndex = _lensIndex.round().clamp(0, widget.items.length - 1);
     setState(() {
       _isDragging = false;
       _previewIndex = null;
@@ -423,7 +442,7 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
         );
 
         final normalizedVelocity =
-            _lensController.velocity / math.max(1, widget.items.length - 1);
+            _dragVelocity / math.max(1, widget.items.length - 1);
         final velocityDeformation = _isDragging
             ? (normalizedVelocity.abs() / 10).clamp(0.0, 0.10) * _pressProgress
             : 0.0;
@@ -474,9 +493,14 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
                 onTapUp: (details) =>
                     _onTapUp(details, currentWidth, touchHeight, textDirection),
                 onTapCancel: _onTapCancel,
-                onHorizontalDragStart: _onHorizontalDragStart,
-                onHorizontalDragUpdate: (details) => _onHorizontalDragUpdate(
+                onHorizontalDragStart: (details) => _onHorizontalDragStart(
                   details,
+                  currentWidth,
+                  textDirection,
+                ),
+                onHorizontalDragUpdate: (details) => _updateDragPosition(
+                  details.localPosition,
+                  details.sourceTimeStamp,
                   currentWidth,
                   textDirection,
                 ),

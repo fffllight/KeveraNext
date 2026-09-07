@@ -346,54 +346,115 @@ void main() {
     expect(isMinimized, isFalse);
   });
 
-  testWidgets('drag uses damped following, previews Wine, and snaps nearest', (
-    tester,
-  ) async {
-    int selectedIndex = 0;
+  testWidgets(
+    'drag follows the pointer immediately, stretches, and springs on release',
+    (tester) async {
+      int selectedIndex = 0;
 
-    await tester.pumpWidget(
-      StatefulBuilder(
-        builder: (context, setState) => buildTestTabBar(
-          currentIndex: selectedIndex,
-          onSelected: (index) => setState(() => selectedIndex = index),
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) => buildTestTabBar(
+            currentIndex: selectedIndex,
+            onSelected: (index) => setState(() => selectedIndex = index),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    final initialLensX = tester.getCenter(lens()).dx;
-    final targetX = tester.getCenter(item(2)).dx;
-    final gesture = await tester.startGesture(tester.getCenter(item(0)));
-    await tester.pump(const Duration(milliseconds: 40));
-    await gesture.moveBy(const Offset(30, 0));
-    await tester.pump(const Duration(milliseconds: 16));
-    await gesture.moveBy(const Offset(270, 0));
-    await tester.pump(const Duration(milliseconds: 24));
-    await tester.pump(const Duration(milliseconds: 24));
+      final initialLensX = tester.getCenter(lens()).dx;
+      final targetX = tester.getCenter(item(2)).dx;
+      final start = tester.getCenter(item(0)) + const Offset(20, 0);
+      final gesture = await tester.startGesture(start);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      await gesture.moveTo(
+        start + const Offset(30, 0),
+        timeStamp: const Duration(milliseconds: 80),
+      );
+      await tester.pump();
+      expect(tester.getCenter(lens()).dx, closeTo(start.dx + 30, 0.1));
+      await gesture.moveTo(
+        start + const Offset(150, 0),
+        timeStamp: const Duration(milliseconds: 96),
+      );
+      await tester.pump();
+      expect(tester.getCenter(lens()).dx, closeTo(start.dx + 150, 0.1));
+      await gesture.moveTo(
+        start + const Offset(280, 0),
+        timeStamp: const Duration(milliseconds: 112),
+      );
+      await tester.pump();
+      expect(tester.getCenter(lens()).dx, closeTo(initialLensX + 300, 0.1));
+      final movingTransform = tester.widget<Transform>(lens()).transform;
+      expect(
+        movingTransform.storage[0],
+        greaterThan(movingTransform.storage[5]),
+      );
+      expect(
+        find.descendant(of: wineLayer(), matching: find.byIcon(Icons.explore)),
+        findsOneWidget,
+      );
 
-    final followingX = tester.getCenter(lens()).dx;
-    expect(followingX, greaterThan(initialLensX));
-    expect(followingX, lessThan(targetX));
-    final movingTransform = tester.widget<Transform>(lens()).transform;
-    expect(movingTransform.storage[0], greaterThan(movingTransform.storage[5]));
-    expect(
-      find.descendant(of: wineLayer(), matching: find.byIcon(Icons.explore)),
-      findsOneWidget,
-    );
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(lens()).dx, closeTo(initialLensX + 300, 0.1));
+      expect(selectedIndex, 0);
 
-    await tester.pumpAndSettle();
-    expect(tester.getCenter(lens()).dx, closeTo(initialLensX + 300, 0.1));
-    expect(selectedIndex, 0);
+      await gesture.up();
+      await tester.pump();
+      expect(tester.getCenter(lens()).dx, closeTo(initialLensX + 300, 0.1));
+      await tester.pumpAndSettle();
 
-    await gesture.up();
-    await tester.pumpAndSettle();
+      expect(selectedIndex, 2);
+      expect(tester.getCenter(lens()).dx, closeTo(targetX, 0.1));
+      final restTransform = tester.widget<Transform>(lens()).transform;
+      expect(restTransform.storage[0], closeTo(1, 0.001));
+      expect(restTransform.storage[5], closeTo(1, 0.001));
+    },
+  );
 
-    expect(selectedIndex, 2);
-    expect(tester.getCenter(lens()).dx, closeTo(targetX, 0.1));
-    final restTransform = tester.widget<Transform>(lens()).transform;
-    expect(restTransform.storage[0], closeTo(1, 0.001));
-    expect(restTransform.storage[5], closeTo(1, 0.001));
-  });
+  testWidgets(
+    'minimized drag follows coordinates and cancellation restores selection',
+    (tester) async {
+      final selections = <int>[];
+      await tester.pumpWidget(
+        buildTestTabBar(
+          currentIndex: 0,
+          isMinimized: true,
+          onSelected: selections.add,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final start = tester.getCenter(item(1));
+      final destination = start + const Offset(35, 0);
+      final gesture = await tester.startGesture(start);
+      await gesture.moveTo(destination);
+      await tester.pump();
+      expect(tester.getCenter(lens()).dx, closeTo(destination.dx, 0.1));
+      // An accepted Flutter drag may report pointer cancellation as drag end.
+      // Exercise the tab bar's cancellation callback explicitly.
+      final detector = tester.widget<GestureDetector>(
+        find.descendant(
+          of: find.byType(KeTabBar),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is GestureDetector &&
+                widget.onHorizontalDragStart != null,
+          ),
+        ),
+      );
+      detector.onHorizontalDragCancel!();
+      await gesture.cancel();
+      await tester.pump();
+      expect(tester.getCenter(lens()).dx, closeTo(destination.dx, 0.1));
+      await tester.pumpAndSettle();
+      expect(selections, isEmpty);
+      expect(
+        tester.getCenter(lens()).dx,
+        closeTo(tester.getCenter(item(0)).dx, 0.1),
+      );
+    },
+  );
 
   testWidgets('drag target remains constrained at both tab-bar edges', (
     tester,
@@ -487,6 +548,11 @@ void main() {
     await gesture.moveBy(const Offset(-30, 0));
     await tester.pump(const Duration(milliseconds: 16));
     await gesture.moveBy(const Offset(-270, 0));
+    await tester.pump();
+    expect(
+      tester.getCenter(lens()).dx,
+      closeTo(tester.getCenter(item(0)).dx - 300, 0.1),
+    );
     await gesture.up();
     await tester.pumpAndSettle();
 
