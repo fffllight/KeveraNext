@@ -537,10 +537,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // Tap message actions and tap "Delete from here"
-      final bubbleFinder = find.byType(AnimatedContainer).first;
+      final bubbleFinder = find
+          .descendant(
+            of: find.byKey(const ValueKey('msg-u1')),
+            matching: find.byType(AnimatedContainer),
+          )
+          .first;
       await tester.tapAt(tester.getTopLeft(bubbleFinder) + const Offset(8, 8));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Message actions').first);
+      await tester.tap(find.byTooltip('Message actions'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete from here'));
       await tester.pumpAndSettle();
@@ -618,10 +623,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // Tap message actions and tap "Delete from here"
-      final bubbleFinder = find.byType(AnimatedContainer).first;
+      final bubbleFinder = find
+          .descendant(
+            of: find.byKey(const ValueKey('msg-u1')),
+            matching: find.byType(AnimatedContainer),
+          )
+          .first;
       await tester.tapAt(tester.getTopLeft(bubbleFinder) + const Offset(8, 8));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Message actions').first);
+      await tester.tap(find.byTooltip('Message actions'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete from here'));
       await tester.pumpAndSettle();

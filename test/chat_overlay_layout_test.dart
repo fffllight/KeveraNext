@@ -41,7 +41,12 @@ void main() {
           status: MessageStatusView.complete,
           createdAtMs: i,
           parts: [
-            MessagePartView(kind: MessagePartKindView.text, text: 'Message $i'),
+            MessagePartView(
+              kind: MessagePartKindView.text,
+              text: i == 15
+                  ? List.filled(100, 'Long checklist item').join('\n')
+                  : 'Message $i',
+            ),
           ],
         ),
       ),
@@ -53,6 +58,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Message 29'), findsOneWidget);
     final field = find.descendant(
       of: find.byType(ChatComposer),
       matching: find.byType(EditableText),
@@ -69,15 +75,16 @@ void main() {
     final scroll = tester
         .widget<ChatTimeline>(find.byType(ChatTimeline))
         .scrollController;
-    scroll.jumpTo(scroll.position.maxScrollExtent - 400);
+    scroll.jumpTo(400);
     await tester.pumpAndSettle();
     expect(find.byTooltip('Scroll to bottom'), findsOneWidget);
     expect(tester.state<EditableTextState>(field), same(original));
     expect(original.widget.focusNode.hasFocus, isTrue);
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     await tester.pumpAndSettle();
-    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.tap(find.byTooltip('Scroll to bottom'));
     await tester.pumpAndSettle();
+    expect(find.text('Message 29'), findsOneWidget);
     expect(tester.state<EditableTextState>(field), same(original));
     expect(original.widget.focusNode.hasFocus, isTrue);
     expect(tester.testTextInput.isVisible, isTrue);
@@ -141,7 +148,10 @@ void main() {
           tester.getBottomLeft(find.text('Message 29')).dy,
           lessThan(tester.getTopLeft(find.byType(ChatComposer)).dy),
         );
-        expect(timeline().scrollController.position.extentAfter, closeTo(0, 1));
+        expect(
+          timeline().scrollController.position.extentBefore,
+          closeTo(0, 1),
+        );
         expect(tester.takeException(), isNull);
       }
 
@@ -190,7 +200,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final scroll = timeline().scrollController;
-      scroll.jumpTo(scroll.position.maxScrollExtent - 400);
+      scroll.jumpTo(400);
       await tester.pumpAndSettle();
       final readingOffset = scroll.offset;
       await tester.enterText(find.byType(TextField), 'short');
@@ -229,7 +239,7 @@ void main() {
       tester.view.viewInsets = FakeViewPadding.zero;
       await tester.pumpAndSettle();
       expectLastVisible();
-      scroll.jumpTo(0);
+      scroll.jumpTo(scroll.position.maxScrollExtent);
       await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(find.text('Message 0')).dy,
@@ -267,7 +277,12 @@ void main() {
           status: MessageStatusView.complete,
           createdAtMs: i,
           parts: [
-            MessagePartView(kind: MessagePartKindView.text, text: 'History $i'),
+            MessagePartView(
+              kind: MessagePartKindView.text,
+              text: i == 30
+                  ? List.filled(100, 'Long checklist item').join('\n')
+                  : 'History $i',
+            ),
           ],
         ),
       ),

@@ -429,11 +429,14 @@ void main() {
     testWidgets('MomentJobsPage renders job list and step status', (
       tester,
     ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(393, 852);
+      addTearDown(tester.view.reset);
       fakeCore.jobs.add(
         const MomentJobView(
           id: 'job-1',
           kind: 'post',
-          state: 'running',
+          state: 'cancelled',
           payloadJson: '{}',
           createdAtMs: 1000,
           steps: [
@@ -448,13 +451,13 @@ void main() {
           ],
           completedSteps: 1,
           totalSteps: 2,
-          failedSteps: 0,
+          failedSteps: 1,
         ),
       );
 
       await tester.pumpWidget(
         MaterialApp(
-          locale: const Locale('zh'),
+          locale: const Locale('en'),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
@@ -463,18 +466,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('朋友圈任务队列'), findsOneWidget);
-      expect(find.text('动态发布'), findsOneWidget);
-      expect(find.text('1/2 步已完成'), findsOneWidget);
-      expect(find.text('运行中'), findsOneWidget);
+      expect(find.text('Moment Job Queue'), findsOneWidget);
+      expect(find.text('Publish post'), findsOneWidget);
+      expect(find.text('1/2 completed · 1 failed'), findsOneWidget);
+      expect(find.text('CANCELLED'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('MomentSettingsPage displays user configuration', (
       tester,
     ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(393, 852);
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
-          locale: const Locale('zh'),
+          locale: const Locale('en'),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: const [Locale('en'), Locale('zh')],
           theme: KeveraTheme.light(),
@@ -486,10 +493,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('朋友圈设置'), findsOneWidget);
-      expect(find.text('我的朋友圈昵称'), findsOneWidget);
-      expect(find.text('角色互评活跃度：'), findsOneWidget);
-      expect(find.text('自动回复互动'), findsOneWidget);
+      expect(find.text('Moment Settings'), findsOneWidget);
+      expect(find.text('My Moment display name'), findsOneWidget);
+      await tester.ensureVisible(find.byType(DropdownButton<String>).last);
+      await tester.pumpAndSettle();
+      expect(find.text('Character banter level:'), findsOneWidget);
+      expect(find.text('Automatic replies'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets(

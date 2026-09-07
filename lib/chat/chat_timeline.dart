@@ -144,10 +144,20 @@ class ChatTimeline extends StatelessWidget {
         : messages.indexWhere((message) => message.id == anchorMessageId);
     if (anchorIndex < 0 || anchorKey == null) {
       return ListView.builder(
+        // The newest message starts at offset zero even when older heights
+        // are only estimates from the lazy sliver.
+        reverse: true,
         controller: scrollController,
         padding: contentPadding,
         itemCount: messages.length,
-        itemBuilder: buildMessage,
+        findChildIndexCallback: (key) {
+          final index = messages.indexWhere(
+            (message) => ValueKey(message.id) == key,
+          );
+          return index < 0 ? null : messages.length - index - 1;
+        },
+        itemBuilder: (context, index) =>
+            buildMessage(context, messages.length - index - 1),
       );
     }
     // Slivers before the center grow upwards, so offset zero opens the target

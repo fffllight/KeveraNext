@@ -209,7 +209,10 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                       tilePadding: EdgeInsets.zero,
                       shape: const Border(),
                       collapsedShape: const Border(),
-                      title: Row(
+                      title: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Container(
                             width: 8,
@@ -219,12 +222,10 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                               color: _stateColor(job.state, context),
                             ),
                           ),
-                          const SizedBox(width: 8),
                           Text(
                             _kindLabel(job.kind),
                             style: tokens.typography.headline,
                           ),
-                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 6,
@@ -245,7 +246,6 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
                               ),
                             ),
                           ),
-                          const Spacer(),
                           Text(
                             _progressLabel(job),
                             style: tokens.typography.subheadline.copyWith(

@@ -92,6 +92,9 @@ void main() {
   });
 
   testWidgets('KeSegmentedControl switches segment', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(345, 852);
+    addTearDown(tester.view.reset);
     String selected = 'one';
     await tester.pumpWidget(
       MaterialApp(
@@ -102,7 +105,8 @@ void main() {
               return KeSegmentedControl<String>(
                 selected: selected,
                 segments: const [
-                  KeSegment(value: 'one', label: 'One'),
+                  KeSegment(value: 'one', label: 'System'),
+                  KeSegment(value: 'zh', label: 'Simplified Chinese'),
                   KeSegment(value: 'two', label: 'Two'),
                 ],
                 onChanged: (val) => setState(() => selected = val),

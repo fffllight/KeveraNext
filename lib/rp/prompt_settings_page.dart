@@ -612,7 +612,12 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
               ),
         title: Row(
           children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+            Flexible(
+              child: Text(
+                title,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
             const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

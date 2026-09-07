@@ -96,15 +96,19 @@ class KeSegmentedControl<T> extends StatelessWidget {
                                 ),
                                 SizedBox(width: tokens.spacing.xs),
                               ],
-                              Text(
-                                segment.label,
-                                style: tokens.typography.subheadline.copyWith(
-                                  color: segment.value == selected
-                                      ? colors.textPrimary
-                                      : colors.textSecondary,
-                                  fontWeight: segment.value == selected
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
+                              Flexible(
+                                child: Text(
+                                  segment.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tokens.typography.subheadline.copyWith(
+                                    color: segment.value == selected
+                                        ? colors.textPrimary
+                                        : colors.textSecondary,
+                                    fontWeight: segment.value == selected
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
                                 ),
                               ),
                             ],

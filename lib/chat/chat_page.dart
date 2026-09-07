@@ -103,6 +103,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   int _reloadRevision = 0;
   int _sceneStateRefreshEpoch = 0;
   final _messageAnchorKey = GlobalKey();
+  bool _showInitialMessage = true;
+
+  bool get _hasMessageAnchor =>
+      _showInitialMessage &&
+      widget.initialMessageId != null &&
+      _messages.any((message) => message.id == widget.initialMessageId);
   String? _highlightedMessageId;
   String? _selectedMessageId;
   List<ProviderProfileView> _providerProfiles = const [];
@@ -194,15 +200,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (views.isNotEmpty) {
       final bottomInset = views.first.viewInsets.bottom;
       if (bottomInset > _lastBottomInset && _isNearBottom) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _scrollController.hasClients) {
-            _scrollController.animateTo(
-              _scrollController.position.maxScrollExtent,
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOutCubic,
-            );
-          }
-        });
+        _scrollAfterLayout();
       }
       _lastBottomInset = bottomInset;
     }
@@ -210,9 +208,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
-    final maxScroll = _scrollController.position.maxScrollExtent;
-    final current = _scrollController.offset;
-    final isNear = (maxScroll - current) <= 100.0;
+    final position = _scrollController.position;
+    final distance = _hasMessageAnchor
+        ? position.extentAfter
+        : position.extentBefore;
+    final isNear = distance <= 100.0;
     if (isNear != _isNearBottom) {
       setState(() {
         _isNearBottom = isNear;
@@ -1374,12 +1374,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _scrollAfterLayout() {
+    if (_isNearBottom && _hasMessageAnchor) {
+      setState(() => _showInitialMessage = false);
+    }
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollController.hasClients || !_isNearBottom) {
+      if (!mounted || !_scrollController.hasClients || !_isNearBottom) {
         return;
       }
       _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
+        _scrollController.position.minScrollExtent,
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOut,
       );
@@ -1388,12 +1391,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _scrollToBottomManual() {
     if (!_scrollController.hasClients) return;
-    setState(() => _isNearBottom = true);
-    _scrollController.animateTo(
-      _scrollController.position.maxScrollExtent,
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOut,
-    );
+    setState(() {
+      _isNearBottom = true;
+      _showInitialMessage = false;
+    });
+    _scrollAfterLayout();
     HapticFeedback.selectionClick();
   }
 
@@ -1564,7 +1566,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   16,
                   _bottomOverlayHeight + 16,
                 ),
-                anchorMessageId: widget.initialMessageId,
+                anchorMessageId: _hasMessageAnchor
+                    ? widget.initialMessageId
+                    : null,
                 anchorKey: _messageAnchorKey,
                 messages: _messages,
                 selectedMessageId: _selectedMessageId,

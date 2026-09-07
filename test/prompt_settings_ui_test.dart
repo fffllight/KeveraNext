@@ -68,6 +68,9 @@ void main() {
   testWidgets(
     'PromptPresetEditorPage renders layout cards and opens edit dialog on tap',
     (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(393, 852);
+      addTearDown(tester.view.reset);
       final samplePreset = PromptPresetView(
         id: 'preset-1',
         name: 'Fantasy RP',

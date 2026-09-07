@@ -653,6 +653,7 @@ class _MomentSettingsPageState extends State<MomentSettingsPage> {
                               child: DropdownButton<String>(
                                 value: _banterLevel,
                                 isDense: true,
+                                isExpanded: true,
                                 items: [
                                   DropdownMenuItem(
                                     value: 'off',
