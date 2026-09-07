@@ -1,10 +1,28 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('document picker forwards the caller byte limit', () async {
+    const channel = MethodChannel('test/document_limit');
+    MethodCall? received;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          received = call;
+          return null;
+        });
+    await DocumentPlatformBridge(channel: channel)
+        .openDocument(maxBytes: 1024, mimeTypes: ['image/png']);
+    expect(received!.arguments, {
+      'maxBytes': 1024,
+      'mimeTypes': ['image/png'],
+    });
+  });
 
   group('DocumentPlatformBridge.deleteImportedDocument', () {
     late Directory tempRoot;

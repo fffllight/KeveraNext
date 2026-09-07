@@ -6827,3 +6827,76 @@ fn corrupt_prompt_triggers_fail_both_preset_and_generation_reads() {
             .contains("invalid prompt module triggers")
     );
 }
+
+#[test]
+fn chinese_substrings_use_only_searchable_text_and_respect_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation = storage.create_conversation("测试聊天").unwrap();
+    storage
+        .start_generation(
+            &conversation.id,
+            "今天天气很好，我们去公园散步吧。百分号%下划线_",
+            &[],
+            "mock",
+        )
+        .unwrap();
+    for query in ["天气", "公园", "%", "_"] {
+        let results = storage.search(query, Some(1)).unwrap();
+        assert_eq!(results.len(), 1, "query: {query}");
+        assert_eq!(results[0].source, SearchResultSource::UserMessage);
+    }
+    assert!(storage.search("不存在", None).unwrap().is_empty());
+}
+
+#[test]
+fn attachment_backfill_runs_once_and_survives_reopen() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation = storage.create_conversation("old database").unwrap();
+    let started = storage
+        .start_generation(&conversation.id, "hello", &[], "mock")
+        .unwrap();
+    {
+        let conn = storage.lock().unwrap();
+        conn.execute(
+            "UPDATE message_parts SET part_json=?1 WHERE message_id=?2",
+            params![
+                serde_json::to_string(&MessagePart::Image {
+                    attachment_id: "old-image".into(),
+                    reference: "asset://old-image".into(),
+                    mime_type: "image/png".into(),
+                    width: None,
+                    height: None
+                })
+                .unwrap(),
+                started.user_message_id
+            ],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 0).unwrap();
+    }
+    drop(storage);
+    let storage = Storage::open(directory.path()).unwrap();
+    {
+        let conn = storage.lock().unwrap();
+        assert_eq!(
+            conn.query_row("SELECT attachment_id FROM message_attachments", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap(),
+            "old-image"
+        );
+        conn.execute_batch("DELETE FROM message_attachments;")
+            .unwrap();
+    }
+    drop(storage);
+    let storage = Storage::open(directory.path()).unwrap();
+    let conn = storage.lock().unwrap();
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM message_attachments", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}

@@ -1180,6 +1180,48 @@ mod tests {
     use futures_util::StreamExt;
 
     #[test]
+    fn committed_restore_reports_reinitialization_and_blocks_generation_on_log_lock_failure() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = crate::generation::CoreInner::new(
+            crate::storage::Storage::open(directory.path()).unwrap(),
+        )
+        .unwrap();
+        core.storage.create_conversation("restored").unwrap();
+        let backup = core.prepare_full_backup().unwrap();
+        core.storage.create_conversation("discarded").unwrap();
+        let logs = Arc::clone(&core.logs);
+        assert!(
+            std::thread::spawn(move || {
+                let _settings = logs.settings.write().unwrap();
+                panic!("injected logging lock failure");
+            })
+            .join()
+            .is_err()
+        );
+        let error = core.apply_restore(&backup.local_path).unwrap_err();
+        assert_eq!(error.code, "restore_committed_reinitialize");
+        assert_eq!(core.storage.list_conversations().unwrap().len(), 1);
+        assert_eq!(
+            core.provider_summary().unwrap().kind,
+            crate::generation::ProviderKind::Unconfigured
+        );
+        assert_eq!(
+            core.clear_active_provider().unwrap_err().code,
+            "restore_committed_reinitialize"
+        );
+        drop(core);
+        let reopened = crate::generation::CoreInner::new(
+            crate::storage::Storage::open(directory.path()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            reopened.storage.list_conversations().unwrap()[0].title,
+            "restored"
+        );
+        reopened.clear_active_provider().unwrap();
+    }
+
+    #[test]
     fn defaults_keep_private_context_off() {
         let settings = LoggingSettings::default();
         assert!(settings.application_enabled);

@@ -153,8 +153,10 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
 
   Future<void> _importCharacterCard() async {
     final l10n = context.l10n;
+    const maxCardBytes = 10 * 1024 * 1024;
     try {
       final path = await widget.documentBridge.openDocument(
+        maxBytes: maxCardBytes,
         mimeTypes: ['application/json', 'image/png'],
       );
       if (path == null) {
@@ -164,7 +166,6 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         if (!mounted) return;
         final file = File(path);
         // Match the Core payload cap before allocating bytes across the bridge.
-        const maxCardBytes = 10 * 1024 * 1024;
         final input = await file.open();
         final Uint8List bytes;
         try {

@@ -96,26 +96,51 @@ Future<void> handleRestoreDialog({
   if (confirmed != true || !context.mounted) return;
 
   String? backupPath;
+  var committed = false;
   try {
     backupPath = await bridge.openDocument(
       mimeTypes: const ['application/octet-stream', 'application/zip', '*/*'],
     );
     if (backupPath == null || !context.mounted) return;
 
-    await core.applyRestore(backupPath: backupPath);
-    await ApplicationLogCapture.instance.refreshNativeSettings();
+    var needsRestart = false;
+    try {
+      await core.applyRestore(backupPath: backupPath);
+    } on CoreError catch (error) {
+      if (error.code != 'restore_committed_reinitialize') rethrow;
+      needsRestart = true;
+    }
+    committed = true;
+    if (!needsRestart) {
+      try {
+        await ApplicationLogCapture.instance.refreshNativeSettings();
+      } on Object catch (error, stack) {
+        ApplicationLogCapture.captureHandled(
+          'Restore native settings',
+          error,
+          stack,
+        );
+        needsRestart = true;
+      }
+    }
     await onRestored();
-    onMessage(l10n.backupRestored);
+    onMessage(
+      needsRestart ? l10n.restoreCommittedReinitialize : l10n.backupRestored,
+    );
   } on CoreError catch (e) {
     if (!context.mounted) return;
-    if (e.kind == CoreErrorKind.conversationBusy) {
+    if (committed) {
+      onMessage(l10n.restoreCommittedReinitialize);
+    } else if (e.kind == CoreErrorKind.conversationBusy) {
       onMessage(l10n.generationMustStopBeforeRestore);
     } else {
       onMessage(coreErrorMessage(l10n, e));
     }
   } on Object {
     if (!context.mounted) return;
-    onMessage(l10n.restoreFailed);
+    onMessage(
+      committed ? l10n.restoreCommittedReinitialize : l10n.restoreFailed,
+    );
   } finally {
     if (backupPath != null) {
       // The SAF import copy lives in the Android cache directory, not under

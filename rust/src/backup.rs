@@ -217,6 +217,8 @@ pub fn create_sqlite_snapshot(
         )?;
     }
     transaction.commit()?;
+    // Rebuild pages so historical credentials in free space cannot enter the archive.
+    dest_conn.execute_batch("VACUUM;")?;
     Ok(())
 }
 
@@ -821,6 +823,9 @@ pub fn validate_staged_database(
     //    archives).
     crate::storage::schema::init_database(&mut conn)?;
 
+    load_staged_logging_settings(&conn)?;
+    crate::storage::mcp_servers::list_mcp_servers(&conn)?;
+
     // 6. Interrupted generation cleanup on the restored database.
     //    A restored archive must never leave generations, messages, or tool
     //    runs in nonterminal states, otherwise the conversation stays busy
@@ -836,6 +841,21 @@ pub fn validate_staged_database(
     crate::storage::provider_profiles::clear_active_provider_profile_id(&conn)?;
 
     Ok(())
+}
+
+pub(crate) fn load_staged_logging_settings(
+    conn: &rusqlite::Connection,
+) -> Result<crate::logging::LoggingSettings, CoreError> {
+    let settings =
+        crate::moments::storage::load_business_setting(conn, crate::logging::BUSINESS_KEY_LOGGING)?
+            .map(|raw| {
+                serde_json::from_str::<crate::logging::LoggingSettings>(&raw)
+                    .map_err(|_| CoreError::invalid_input("Invalid logging settings in backup."))
+            })
+            .transpose()?
+            .unwrap_or_default();
+    settings.validate()?;
+    Ok(settings)
 }
 
 #[cfg(test)]
@@ -1097,6 +1117,18 @@ mod tests {
         {
             let connection = storage.lock().unwrap();
             connection
+                .execute_batch("PRAGMA secure_delete=OFF; CREATE TABLE removed_secret(value TEXT);")
+                .unwrap();
+            connection
+                .execute(
+                    "INSERT INTO removed_secret VALUES (?1)",
+                    ["historical-test-secret".repeat(500)],
+                )
+                .unwrap();
+            connection
+                .execute_batch("DROP TABLE removed_secret;")
+                .unwrap();
+            connection
                 .execute(
                     "INSERT INTO providers(
                        id, display_name, kind, base_url, allow_insecure_http,
@@ -1156,7 +1188,7 @@ mod tests {
             assert_eq!(still_live_moments, live_moment_settings);
         }
 
-        let snapshot_connection = rusqlite::Connection::open(snapshot).unwrap();
+        let snapshot_connection = rusqlite::Connection::open(&snapshot).unwrap();
         let sanitized_provider: String = snapshot_connection
             .query_row(
                 "SELECT base_url FROM providers WHERE id = 'legacy'",
@@ -1186,6 +1218,29 @@ mod tests {
             "https://example.com/v1"
         );
         assert_eq!(sanitized_moments["model_preset"]["api_key"], "");
+        let archive_path = temp.path().join("sanitized.zip");
+        create_backup_archive(&snapshot, &[], storage.root_dir(), &archive_path, 1, 1).unwrap();
+        let mut archive = zip::ZipArchive::new(File::open(archive_path).unwrap()).unwrap();
+        let mut database_bytes = Vec::new();
+        archive
+            .by_name("database.sqlite")
+            .unwrap()
+            .read_to_end(&mut database_bytes)
+            .unwrap();
+        for secret in [
+            "historical-test-secret",
+            "moment-secret",
+            "mcp-pass",
+            "moment-pass",
+            "user:secret",
+        ] {
+            assert!(
+                !database_bytes
+                    .windows(secret.len())
+                    .any(|window| window == secret.as_bytes()),
+                "Secret remains in archived database pages: {secret}"
+            );
+        }
     }
 
     #[test]

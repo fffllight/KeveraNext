@@ -5552,3 +5552,28 @@ fn last_core_reference_can_be_released_on_its_owned_runtime() {
     });
     assert!(receiver.recv_timeout(Duration::from_secs(3)).unwrap());
 }
+
+#[test]
+fn restore_rejects_invalid_logging_before_replacing_live_data() {
+    let (_directory, core, conversation) = test_core();
+    {
+        let conn = core.storage.lock().unwrap();
+        crate::moments::storage::save_business_setting(
+            &conn,
+            crate::logging::BUSINESS_KEY_LOGGING,
+            r#"{"retention_days":366}"#,
+        )
+        .unwrap();
+    }
+    let backup = core.prepare_full_backup().unwrap();
+    core.storage
+        .rename_conversation(&conversation, "still live")
+        .unwrap();
+    let error = core.apply_restore(&backup.local_path).unwrap_err();
+    assert_eq!(error.kind, CoreErrorKind::InvalidInput);
+    assert_eq!(
+        core.storage.list_conversations().unwrap()[0].title,
+        "still live"
+    );
+    assert!(core.reserve_provider_mutation().is_ok());
+}

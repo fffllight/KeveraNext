@@ -238,6 +238,25 @@ class LifecycleCore extends FakeKeveraCore {
   }
 }
 
+class _DelayedReloadCore extends LifecycleCore {
+  final terminalReload = Completer<List<MessageView>>();
+  List<MessageView>? heldMessages;
+  bool holdNextReload = false;
+
+  @override
+  Future<List<MessageView>> loadMessages({
+    required String conversationId,
+  }) async {
+    final messages = await super.loadMessages(conversationId: conversationId);
+    if (holdNextReload) {
+      holdNextReload = false;
+      heldMessages = messages;
+      return terminalReload.future;
+    }
+    return messages;
+  }
+}
+
 class _BatchFailureCore extends LifecycleCore {
   int titleReads = 0;
 
@@ -293,6 +312,56 @@ void main() {
           ),
         ),
       );
+
+  testWidgets(
+    'later task refresh clears terminal projection while terminal reload waits',
+    (tester) async {
+      final core = _DelayedReloadCore()..enableFollowUps = true;
+      final monitor = ChatGenerationMonitor(
+        core: core,
+        credentials: ProviderCredentialStore(),
+      );
+      await monitor.start();
+      addTearDown(monitor.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatGenerationScope(
+            monitor: monitor,
+            child: ChatPage(
+              core: core,
+              credentialStore: ProviderCredentialStore(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      core.begin();
+      core.delta('persisted once');
+      await tester.pumpAndSettle();
+      core.holdNextReload = true;
+      core.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(core.heldMessages, isNotNull);
+      expect(
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).liveText,
+        'persisted once',
+      );
+      core.followUpGate.complete();
+      await tester.pumpAndSettle();
+      final timeline = tester.widget<ChatTimeline>(find.byType(ChatTimeline));
+      expect(timeline.liveText, isEmpty);
+      expect(timeline.liveAssistantId, isNull);
+      core.terminalReload.complete(core.heldMessages!);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).liveText,
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   for (final operation in ['send', 'impersonate']) {
     testWidgets('summary failure warns without stopping $operation', (

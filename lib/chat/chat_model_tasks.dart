@@ -9,7 +9,7 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/model_tasks.dart';
 
-/// The application monitor owns execution; pages may load display-only results.
+/// One application-owned task state per conversation; pages request reloads.
 /// Core owns prompts, validation, results and persistence.
 class ChatModelTasks extends ChangeNotifier {
   ChatModelTasks(this.core, this.credentials);
@@ -19,10 +19,12 @@ class ChatModelTasks extends ChangeNotifier {
   String? error;
   bool busy = false;
   int _epoch = 0;
+  int _loadRevision = 0;
   String? _request;
 
   void cancel() {
     ++_epoch;
+    ++_loadRevision;
     final id = _request;
     _request = null;
     if (id != null) {
@@ -31,10 +33,12 @@ class ChatModelTasks extends ChangeNotifier {
     busy = false;
     suggestions = null;
     error = null;
+    notifyListeners();
   }
 
   Future<void> load(String conversationId) async {
     final epoch = _epoch;
+    final revision = ++_loadRevision;
     try {
       final settings = await core.getModelTaskSettings(
         task: ModelTask.suggestions,
@@ -42,11 +46,13 @@ class ChatModelTasks extends ChangeNotifier {
       final result = settings.modelId == null
           ? null
           : await core.loadChatSuggestions(conversationId: conversationId);
-      if (epoch != _epoch) return;
+      if (epoch != _epoch || revision != _loadRevision) return;
       suggestions = result;
       notifyListeners();
     } on Object {
-      /* Optional results must not prevent loading the conversation. */
+      if (epoch != _epoch || revision != _loadRevision) return;
+      suggestions = null;
+      notifyListeners();
     }
   }
 

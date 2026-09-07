@@ -98,6 +98,12 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @restoreCommittedReinitialize.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup restored, but runtime initialization failed. Restart the app before generating again.'**
+  String get restoreCommittedReinitialize;
+
   /// No description provided for @appTitle.
   ///
   /// In en, this message translates to:

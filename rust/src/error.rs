@@ -100,6 +100,17 @@ impl CoreError {
         )
     }
 
+    pub(crate) fn restore_committed(error: &CoreError) -> Self {
+        Self::new(
+            CoreErrorKind::Storage,
+            "restore_committed_reinitialize",
+            format!(
+                "Restore committed; runtime reinitialization required: {}",
+                error.debug_context
+            ),
+        )
+    }
+
     pub fn internal(context: impl Into<String>) -> Self {
         Self::new(CoreErrorKind::Internal, "internal_error", context)
     }

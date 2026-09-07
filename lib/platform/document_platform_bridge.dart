@@ -47,9 +47,10 @@ class DocumentPlatformBridge {
     return result ?? false;
   }
 
-  Future<String?> openDocument({List<String>? mimeTypes}) async {
+  Future<String?> openDocument({List<String>? mimeTypes, int? maxBytes}) async {
     final result = await _invoke<String>('openDocument', {
       'mimeTypes': ?mimeTypes,
+      'maxBytes': ?maxBytes,
     });
     return result;
   }

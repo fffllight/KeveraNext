@@ -253,14 +253,19 @@ without cancelling the session, including when a page closes before watch attach
 `ChatPage` subscribes for rendering and coalesces updates by Flutter frame. Page disposal
 only unsubscribes and releases widgets. Reentry restores the snapshot and follows later
 revisions; asynchronous message reloads use projection/reload identities to reject stale
-results. Continue snapshots contain only the newly generated suffix, which is displayed
+results. Terminal projection cleanup uses the generation identity and the loaded message's
+terminal status, so overlapping task refreshes cannot retain duplicate live text. If
+terminal persistence fails, unpersisted live text remains available. Continue snapshots contain only the newly generated suffix, which is displayed
 after the existing persisted message. Page and notification Stop actions target the exact
 generation ID. A Stop pressed before the start command returns is applied to its returned
 ID, even if the page has since closed.
 
 `ChatGenerationMonitor`, mounted by `KeveraApp`, observes independently of pages and owns
 notification projection and credential orchestration for automatic Scene State, suggestions
-and title tasks. After successful terminal persistence, Core releases the generation slot
+and title tasks. It holds the single `ChatModelTasks` object for each conversation;
+pages send cancellation/reload requests to that object and subscribe to its results.
+Suggestion reloads reject out-of-order responses; only a completed task batch triggers
+transcript/title refreshes. After successful terminal persistence, Core releases the generation slot
 before publishing completion. Core keeps completion descriptors until the application
 claims them once; reconnecting a page cannot rerun follow-ups. ModelTask prompts, stale
 anchor validation, cancellation tokens and persistence remain in Rust. Failed/cancelled
@@ -762,6 +767,10 @@ Deduplicated SearchResults with UTF-8 safe snippets
 Flutter LocalSearchPage (results list, badges, time, navigation)
 ```
 
+Non-ASCII queries and keywords shorter than three characters also use an escaped
+substring query over the same privacy-filtered search documents. FTS hits come first;
+the fallback excludes those hits and fills only the remaining result limit.
+
 Key invariants:
 - **Strict Privacy Isolation**: Native Reasoning, Tagged Drafts, Tool Calls, Tool Results, ProviderContinuation, Error kinds/messages, image bytes/metadata, persona definitions, preset definitions, and incomplete assistant turns (Generating, Failed, Cancelled, Interrupted) are strictly excluded from the search index and unsearchable.
 - **Synchronous Transactional Consistency**: All index mutations (insert, update, delete) occur inside the exact same SQLite transaction as the canonical operation (create conversation, rename conversation, delete conversation, start generation, finish generation, edit user message, truncate, regenerate, retry).
@@ -808,15 +817,25 @@ the Kotlin document bridge and displays progress/results.
 
 - Backup sanitization runs on the copied SQLite database. It removes legacy URL
   credentials/query/fragment data and legacy Moments API keys without mutating
-  live settings. Diagnostic log files and Android secure credentials are outside
+  live settings. The sanitized snapshot is physically rewritten with SQLite `VACUUM`
+  before hashing and archiving, removing free-page remnants. Diagnostic log files and Android secure credentials are outside
   the archive.
 - Restore validates the archive and managed asset identities in staging, migrates
   the staged schema, recovers nonterminal generations/tool runs, and clears the
   active provider profile pointer. The runtime returns to an unconfigured provider;
-  profile activation is required before further generation.
+  profile activation is required before further generation. Logging settings are parsed
+  and validated, and MCP rows decoded, before the swap. All credential-bearing runtimes
+  are cleared before replacement. A post-commit initialization error returns
+  `restore_committed_reinitialize`, refreshes the UI and blocks generation until restart.
 - The restore archive does not overwrite Android secure credentials. Imported SAF
   cache copies are cleaned through `DocumentPlatformBridge`, while Rust owns its
-  own temporary exports and managed data paths.
+  own temporary exports and managed data paths. Character-card imports pass a 10 MiB
+  cap to Kotlin, which enforces it while copying the stream and removes failed copies.
+- Main-chat model activation carries the same kind/normalized-URL credential target
+  used by model tasks. Rust checks it under the provider mutation reservation before
+  binding either an API key or custom headers.
+- SQLite `user_version = 1` records the atomic historical attachment-index backfill;
+  subsequent opens rely on the normal message write/edit paths to maintain the index.
 
 ## Diagnostics logging
 

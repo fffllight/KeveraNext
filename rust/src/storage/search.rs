@@ -32,7 +32,18 @@ impl Storage {
         let connection = self.lock()?;
 
         // 1. FTS search on search_documents
-        let fts_results = search_fts_documents(&connection, trimmed_query, effective_limit)?;
+        let mut fts_results =
+            search_fts_documents(&connection, trimmed_query, effective_limit, false)?;
+        if fts_results.len() < effective_limit
+            && (!trimmed_query.is_ascii() || trimmed_query.chars().count() < 3)
+        {
+            fts_results.extend(search_fts_documents(
+                &connection,
+                trimmed_query,
+                effective_limit - fts_results.len(),
+                true,
+            )?);
+        }
 
         // 2. Character search on canonical characters + conversations
         let character_results =
@@ -101,6 +112,7 @@ fn search_fts_documents(
     connection: &Connection,
     raw_query: &str,
     limit: usize,
+    substring: bool,
 ) -> Result<Vec<SearchResult>, CoreError> {
     let Some(fts_query) = escape_fts5_query(raw_query) else {
         return Ok(Vec::new());
@@ -125,8 +137,21 @@ fn search_fts_documents(
          ORDER BY bm25(search_documents) ASC, sd.rowid DESC
          LIMIT ?2";
 
-    let mut stmt = connection.prepare(sql)?;
-    let rows = stmt.query_map(params![fts_query, limit as i64], |row| {
+    let sql = if substring {
+        sql.replace("WHERE search_documents MATCH ?1", "WHERE sd.rowid NOT IN (SELECT rowid FROM search_documents WHERE search_documents MATCH ?1) AND sd.content LIKE ?3 ESCAPE '\\'")
+            .replace("bm25(search_documents) ASC, ", "")
+    } else {
+        sql.to_owned()
+    };
+    let pattern = format!("%{}%", escape_like_pattern(raw_query));
+    let mut stmt = connection.prepare(&sql)?;
+    let limit = limit as i64;
+    let parameters: &[&dyn rusqlite::ToSql] = if substring {
+        &[&fts_query, &limit, &pattern]
+    } else {
+        &[&fts_query, &limit]
+    };
+    let rows = stmt.query_map(parameters, |row| {
         let message_id: Option<String> = row.get(2)?;
         let source_str: String = row.get(3)?;
         let content: String = row.get(4)?;

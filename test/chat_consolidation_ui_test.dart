@@ -1,9 +1,12 @@
+import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/chat/chat_composer.dart';
 import 'package:kevera_next/chat/chat_page.dart';
-import 'package:kevera_next/chat/message_bubble.dart';
+
+import 'helpers/message_bubble_for_testing.dart';
+
 import 'package:kevera_next/rp/prompt_preview_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';

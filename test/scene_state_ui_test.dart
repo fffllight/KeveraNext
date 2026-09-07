@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kevera_next/chat/message_bubble.dart';
+
+import 'helpers/message_bubble_for_testing.dart';
+
 import 'package:kevera_next/scene_state/scene_state_diff_sheet.dart';
 import 'package:kevera_next/scene_state/scene_state_page.dart';
 import 'package:kevera_next/scene_state/scene_state_settings_dialog.dart';

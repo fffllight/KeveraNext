@@ -10,6 +10,9 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get restoreCommittedReinitialize => '备份数据已恢复，但运行时初始化失败。请重启应用后再生成。';
+
+  @override
   String get appTitle => 'Kevera Next';
 
   @override

@@ -239,7 +239,9 @@ impl Storage {
 
             sync_directory(root_dir)?;
             fs::remove_file(root_dir.join(RESTORE_MARKER))?;
-            sync_directory(root_dir)?;
+            if let Err(error) = sync_directory(root_dir) {
+                tracing::warn!(%error, "could not sync committed restore marker removal");
+            }
 
             Ok(new_conn)
         };

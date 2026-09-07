@@ -1,3 +1,5 @@
+import 'package:kevera_next/chat/chat_timeline.dart';
+
 import 'dart:async';
 
 import 'package:kevera_next/chat/chat_generation_monitor.dart';
@@ -11,7 +13,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/chat/chat_page.dart';
-import 'package:kevera_next/chat/message_bubble.dart';
+
+import 'helpers/message_bubble_for_testing.dart';
+
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -846,6 +850,13 @@ void main() {
         assistantMessageId: 'asst-1',
       ),
     );
+    controller.add(
+      const GenerationEvent.textDelta(
+        generationId: 'gen-error-1',
+        assistantMessageId: 'asst-1',
+        delta: 'recoverable text',
+      ),
+    );
     // Emit the error before the next frame flushes the Started event.
     controller.addError(
       const CoreError(
@@ -858,7 +869,14 @@ void main() {
     await tester.pump();
 
     // Should show error in UI
-    expect(find.text('Could not access local app data.'), findsOneWidget);
+    expect(
+      find.widgetWithText(SnackBar, 'Could not access local app data.'),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<ChatTimeline>(find.byType(ChatTimeline)).liveText,
+      'recoverable text',
+    );
 
     final terminalCalls = channelCalls
         .where(

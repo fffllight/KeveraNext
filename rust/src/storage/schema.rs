@@ -656,8 +656,10 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
            ON album_favorite_assets(favorited_at_ms DESC);",
     )?;
 
-    // Backfill message_attachments from existing structured message parts.
-    {
+    // user_version 1 marks the atomic attachment-index backfill. Normal writes
+    // maintain this index; reopening must not scan historical message parts.
+    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version < 1 {
         let tx = connection.transaction()?;
         let mut parts_stmt = tx.prepare(
             "SELECT mp.message_id, m.conversation_id, mp.part_json
@@ -715,6 +717,7 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
                 params![msg_id, conv_id, att_id, part_kind],
             )?;
         }
+        tx.pragma_update(None, "user_version", 1)?;
         tx.commit()?;
     }
 

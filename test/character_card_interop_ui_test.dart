@@ -26,7 +26,8 @@ class FakeInteropBridge extends DocumentPlatformBridge {
   String? lastSavedMimeType;
 
   @override
-  Future<String?> openDocument({List<String>? mimeTypes}) async {
+  Future<String?> openDocument({List<String>? mimeTypes, int? maxBytes}) async {
+    expect(maxBytes, 10 * 1024 * 1024);
     importCleanup = Completer<void>();
     return openDocumentResult;
   }

@@ -56,6 +56,7 @@ class EditorCore implements KeveraCore {
 
   @override
   Future<ProviderSummaryView> activateModel({
+    required String credentialTarget,
     required String id,
     required String apiKey,
     required List<RequestHeader> headers,

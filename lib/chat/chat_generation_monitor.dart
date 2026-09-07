@@ -34,7 +34,17 @@ class ChatGenerationMonitor extends ChangeNotifier {
   bool _draining = false;
   bool _drainRequested = false;
 
-  ChatModelTasks? tasksFor(String? conversationId) => _tasks[conversationId];
+  int _completedTaskRevision = 0;
+  int get completedTaskRevision => _completedTaskRevision;
+
+  ChatModelTasks? tasksFor(String? conversationId) {
+    if (conversationId == null || _disposed) return null;
+    return _tasks.putIfAbsent(conversationId, () {
+      final tasks = ChatModelTasks(core, credentials);
+      tasks.addListener(_changed);
+      return tasks;
+    });
+  }
 
   Future<void> start() async {
     if (_started || _disposed) return;
@@ -133,11 +143,7 @@ class ChatGenerationMonitor extends ChangeNotifier {
         final completed = await core.takeCompletedGenerations();
         for (final generation in completed) {
           if (_disposed) return;
-          final tasks = _tasks.putIfAbsent(generation.conversationId, () {
-            final tasks = ChatModelTasks(core, credentials);
-            tasks.addListener(_changed);
-            return tasks;
-          });
+          final tasks = tasksFor(generation.conversationId)!;
           await tasks.run(
             generation.conversationId,
             generation.assistantMessageId,
@@ -152,6 +158,7 @@ class ChatGenerationMonitor extends ChangeNotifier {
             debugPrint('Could not refresh generation titles: $error');
           }
           if (_disposed) return;
+          _completedTaskRevision++;
           notifyListeners();
         }
       }

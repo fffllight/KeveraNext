@@ -1,4 +1,5 @@
 {
+  "restoreCommittedReinitialize": "备份数据已恢复，但运行时初始化失败。请重启应用后再生成。",
   "@@locale": "zh",
   "appTitle": "Kevera Next",
   "settings": "设置",

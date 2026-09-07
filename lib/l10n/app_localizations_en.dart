@@ -10,6 +10,10 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get restoreCommittedReinitialize =>
+      'Backup restored, but runtime initialization failed. Restart the app before generating again.';
+
+  @override
   String get appTitle => 'Kevera Next';
 
   @override

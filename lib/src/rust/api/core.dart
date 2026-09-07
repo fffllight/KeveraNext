@@ -21,6 +21,7 @@ part 'core.freezed.dart';
 abstract class KeveraCore implements RustOpaqueInterface {
   Future<ProviderSummaryView> activateModel({
     required String id,
+    required String credentialTarget,
     required String apiKey,
     required List<RequestHeader> headers,
   });

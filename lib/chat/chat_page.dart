@@ -121,13 +121,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (followBottom) _scrollAfterLayout();
   }
 
-  late final ChatModelTasks _modelTasks;
+  ChatModelTasks? get _modelTasks =>
+      _generationMonitor?.tasksFor(_conversation?.id);
+  int _completedTaskRevision = 0;
 
   @override
   void initState() {
     super.initState();
-    _modelTasks = ChatModelTasks(widget.core, widget.credentialStore);
-    _modelTasks.addListener(_tasksChanged);
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     _eventCoalescer = FrameEventCoalescer<GenerationWatchUpdate>(
@@ -146,11 +146,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (monitor != _generationMonitor) {
       _generationMonitor?.removeListener(_backgroundTasksChanged);
       _generationMonitor = monitor;
+      _completedTaskRevision = monitor?.completedTaskRevision ?? 0;
       monitor?.addListener(_backgroundTasksChanged);
     }
   }
 
   void _backgroundTasksChanged() {
+    final revision = _generationMonitor?.completedTaskRevision ?? 0;
+    if (revision == _completedTaskRevision) return;
+    _completedTaskRevision = revision;
     final conversation = _conversation;
     if (!mounted ||
         conversation == null ||
@@ -163,10 +167,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _refreshBackgroundResults(String conversationId) async {
     final l10n = context.l10n;
     final epoch = _projectionEpoch;
-    await _reloadMessages(
-      clearTerminalProjection: false,
-      projectionEpoch: epoch,
-    );
+    await _reloadMessages(projectionEpoch: epoch);
     try {
       final conversations = await widget.core.listConversations();
       if (!mounted ||
@@ -221,8 +222,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     _generationMonitor?.removeListener(_backgroundTasksChanged);
-    _modelTasks.removeListener(_tasksChanged);
-    _modelTasks.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
     final watchId = _watchId;
@@ -309,7 +308,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         }
       }
       _scrollAfterLayout();
-      await _modelTasks.load(conversation.id);
+      await _modelTasks?.load(conversation.id);
       await _loadProviderProfiles();
     } on Object {
       if (!mounted || projectionEpoch != _projectionEpoch) {
@@ -504,12 +503,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               _projectDraft(snapshot.text);
             }
           } else {
-            unawaited(
-              _reloadMessages(
-                clearTerminalProjection: !snapshot.isActive,
-                projectionEpoch: _projectionEpoch,
-              ),
-            );
+            unawaited(_reloadMessages(projectionEpoch: _projectionEpoch));
           }
         },
         event: (revision, conversationId, event) {
@@ -612,12 +606,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   ? coreErrorMessage(context.l10n, error)
                   : context.l10n.startGenerationFailed,
             );
-            unawaited(
-              _reloadMessages(
-                clearTerminalProjection: false,
-                projectionEpoch: projectionEpoch,
-              ),
-            );
+            unawaited(_reloadMessages(projectionEpoch: projectionEpoch));
           }),
     );
   }
@@ -658,7 +647,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _composer.clear();
     _pendingImagePaths.clear();
     _composerFocus.requestFocus();
-    _modelTasks.cancel();
+    _modelTasks?.cancel();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -726,7 +715,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         retainedAssets: List<RetainedAsset>.from(_retainedAssets),
       );
       _cancelEditing();
-      _modelTasks.cancel();
+      _modelTasks?.cancel();
       final projectionEpoch = ++_projectionEpoch;
       unawaited(
         GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -746,10 +735,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           newImagePaths: newImagePaths,
         );
         _cancelEditing();
-        await _reloadMessages(
-          clearTerminalProjection: true,
-          projectionEpoch: _projectionEpoch,
-        );
+        await _reloadMessages(projectionEpoch: _projectionEpoch);
       } on Object catch (error) {
         _showError(
           error is CoreError
@@ -779,7 +765,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _cancelEditing();
     }
     HapticFeedback.lightImpact();
-    _modelTasks.cancel();
+    _modelTasks?.cancel();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -816,7 +802,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _cancelEditing();
     }
     HapticFeedback.lightImpact();
-    _modelTasks.cancel();
+    _modelTasks?.cancel();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -849,7 +835,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _cancelEditing();
     }
     HapticFeedback.lightImpact();
-    _modelTasks.cancel();
+    _modelTasks?.cancel();
     final projectionEpoch = ++_projectionEpoch;
     unawaited(
       GenerationPlatformBridge.instance.requestNotificationPermission(),
@@ -893,7 +879,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> _selectVariant(String messageId) async {
     final l10n = context.l10n;
-    _modelTasks.cancel();
+    _modelTasks?.cancel();
     if (_generating) {
       return;
     }
@@ -918,15 +904,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!mounted) {
       return;
     }
-    await _reloadMessages(
-      clearTerminalProjection: false,
-      projectionEpoch: _projectionEpoch,
-    );
+    await _reloadMessages(projectionEpoch: _projectionEpoch);
   }
 
   Future<void> _deleteMessageAndSubsequent(MessageView message) async {
     final l10n = context.l10n;
-    _modelTasks.cancel();
+    _modelTasks?.cancel();
     if (_generating) {
       return;
     }
@@ -980,10 +963,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (_editingMessageId != null) {
         _cancelEditing();
       }
-      await _reloadMessages(
-        clearTerminalProjection: true,
-        projectionEpoch: _projectionEpoch,
-      );
+      await _reloadMessages(projectionEpoch: _projectionEpoch);
     } on Object catch (error) {
       _showError(
         error is CoreError
@@ -1204,7 +1184,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     var shouldReloadMessages = false;
-    var terminalReceived = false;
     final projectionEpoch = _projectionEpoch;
     setState(() {
       for (final event in events) {
@@ -1242,21 +1221,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _generating = false;
-            terminalReceived = true;
             shouldReloadMessages = true;
           },
           cancelled: (generationId, assistantMessageId) {
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _generating = false;
-            terminalReceived = true;
             shouldReloadMessages = true;
           },
           failed: (generationId, assistantMessageId, error) {
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _generating = false;
-            terminalReceived = true;
             _liveError = coreErrorMessage(context.l10n, error);
             _showError(coreErrorMessage(context.l10n, error));
             shouldReloadMessages = true;
@@ -1266,12 +1242,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     });
     if (shouldReloadMessages) {
       unawaited(
-        _reloadMessages(
-          clearTerminalProjection: terminalReceived,
-          projectionEpoch: projectionEpoch,
-        ).catchError((Object _) {
-          if (mounted) _showError(context.l10n.refreshModelTasksFailed);
-        }),
+        _reloadMessages(projectionEpoch: projectionEpoch)
+            .catchError((Object _) {
+              if (mounted) _showError(context.l10n.refreshModelTasksFailed);
+            }),
       );
     }
     _scrollAfterLayout();
@@ -1292,21 +1266,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       swipeInfo[group.variants[activeIndex].id] = SwipeVariantInfo(
         index: activeIndex,
         variantIds: [for (final variant in group.variants) variant.id],
+        selectableIds: {
+          for (final variant in group.variants)
+            if (variant.status == MessageStatusView.complete) variant.id,
+        },
       );
     }
     return swipeInfo;
   }
 
-  Future<void> _reloadMessages({
-    required bool clearTerminalProjection,
-    required int projectionEpoch,
-  }) async {
+  Future<void> _reloadMessages({required int projectionEpoch}) async {
     final l10n = context.l10n;
     final conversation = _conversation;
     if (conversation == null) {
       return;
     }
     final reloadRevision = ++_reloadRevision;
+    final generationId = _generationId;
     try {
       final messages = await widget.core.loadMessages(
         conversationId: conversation.id,
@@ -1321,7 +1297,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       setState(() {
         _messages = messages;
         _swipeInfo = swipeInfo;
-        if (clearTerminalProjection) {
+        if (!_generating &&
+            generationId == _generationId &&
+            messages.any(
+              (message) =>
+                  message.id == _assistantMessageId &&
+                  message.status != MessageStatusView.generating,
+            )) {
           _generationId = null;
           _assistantMessageId = null;
           _liveReasoning = '';
@@ -1330,15 +1312,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _liveToolState = null;
         }
       });
-      await _modelTasks.load(conversation.id);
+      await _modelTasks?.load(conversation.id);
       _scrollAfterLayout();
     } on Object {
       _showError(l10n.refreshMessagesFailed);
     }
-  }
-
-  void _tasksChanged() {
-    if (mounted) setState(() {});
   }
 
   void _clearLiveProjection() {
@@ -1547,9 +1525,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final backgroundTasks = ChatGenerationScope.of(context)
-        ?.tasksFor(_conversation?.id);
-    final displayedTasks = backgroundTasks ?? _modelTasks;
+    final displayedTasks = _modelTasks;
     final tokens = context.keTokens;
     final topInset = MediaQuery.viewPaddingOf(context).top;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom > 0
@@ -1788,7 +1764,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (!_generating)
-                      if (displayedTasks.suggestions case final suggestions?)
+                      if (displayedTasks?.suggestions case final suggestions?)
                         if (_messages.isNotEmpty &&
                             _messages.last.id == suggestions.anchorMessageId)
                           ChatSuggestionChips(
@@ -1802,13 +1778,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         onPressed: _insertDraft,
                         child: Text(context.l10n.insertDraft),
                       ),
-                    if (!_generating && displayedTasks.busy)
+                    if (!_generating && displayedTasks?.busy == true)
                       const LinearProgressIndicator(minHeight: 2),
-                    if (!_generating && displayedTasks.error != null)
+                    if (!_generating && displayedTasks?.error != null)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: Text(
-                          displayedTasks.error!,
+                          displayedTasks!.error!,
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.error,
                           ),

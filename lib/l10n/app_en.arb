@@ -1,4 +1,5 @@
 {
+  "restoreCommittedReinitialize": "Backup restored, but runtime initialization failed. Restart the app before generating again.",
   "@@locale": "en",
   "appTitle": "Kevera Next",
   "settings": "Settings",

@@ -295,14 +295,6 @@ impl Storage {
         mcp_servers::list_mcp_servers(&conn)
     }
 
-    pub(crate) fn list_mcp_servers_exclusive(
-        &self,
-        exclusive: &StorageExclusiveGuard<'_>,
-    ) -> Result<Vec<mcp_servers::McpServerRow>, CoreError> {
-        let conn = exclusive.lock_connection()?;
-        mcp_servers::list_mcp_servers(&conn)
-    }
-
     pub(crate) fn get_mcp_server(
         &self,
         id: &str,

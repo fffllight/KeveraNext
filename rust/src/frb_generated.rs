@@ -74,6 +74,7 @@ fn wire__crate__api__core__KeveraCore_activate_model_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
             >>::sse_decode(&mut deserializer);
             let api_id = <String>::sse_decode(&mut deserializer);
+            let api_credential_target = <String>::sse_decode(&mut deserializer);
             let api_api_key = <String>::sse_decode(&mut deserializer);
             let api_headers =
                 <Vec<crate::api::providers::RequestHeader>>::sse_decode(&mut deserializer);
@@ -101,6 +102,7 @@ fn wire__crate__api__core__KeveraCore_activate_model_impl(
                         let output_ok = crate::api::core::KeveraCore::activate_model(
                             &*api_that_guard,
                             api_id,
+                            api_credential_target,
                             api_api_key,
                             api_headers,
                         )

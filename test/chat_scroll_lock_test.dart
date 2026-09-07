@@ -1,3 +1,5 @@
+import 'package:kevera_next/chat/message_bubble.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -6,7 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/chat/chat_composer.dart';
-import 'package:kevera_next/chat/message_bubble.dart';
+
+import 'helpers/message_bubble_for_testing.dart';
+
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/chat/widgets/chat_image_viewer.dart';
 import 'package:kevera_next/src/rust/api/core.dart';

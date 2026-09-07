@@ -12,6 +12,25 @@ import org.junit.Test
 class DocumentPlatformChannelTest {
 
     @Test
+    fun boundedCopyStopsAfterOneExcessByteAndClosesStreams() {
+        var readBytes = 0
+        var closed = false
+        val input = object : java.io.InputStream() {
+            override fun read(): Int { readBytes++; return 1 }
+            override fun close() { closed = true }
+        }
+        val output = ByteArrayOutputStream()
+        assertThrows(IOException::class.java) { copyDocument({ input }, { output }, 16) }
+        assertEquals(17, readBytes)
+        assertTrue(output.size() <= 16)
+        assertTrue(closed)
+        val exact = ByteArray(16) { 1 }
+        val accepted = ByteArrayOutputStream()
+        copyDocument({ ByteArrayInputStream(exact) }, { accepted }, 16)
+        assertArrayEquals(exact, accepted.toByteArray())
+    }
+
+    @Test
     fun testChannelConstants() {
         assertEquals("kevera/platform/document", DocumentPlatformChannel.CHANNEL_NAME)
         assertEquals(20201, DocumentPlatformChannel.REQUEST_CODE_CREATE_DOCUMENT)

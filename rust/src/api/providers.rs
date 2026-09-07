@@ -58,19 +58,59 @@ pub struct DiscoveredModel {
     pub display_name: String,
 }
 
-pub(crate) fn supplier(conn: &rusqlite::Connection, id: &str) -> Result<SupplierView, CoreError> {
-    conn.query_row("SELECT id,display_name,kind,base_url,allow_insecure_http,custom_body FROM providers WHERE id=?1", [id], |r| Ok(SupplierView {
-        id:r.get(0)?, config:SupplierInput { display_name:r.get(1)?, kind:r.get(2)?, base_url:r.get(3)?, allow_insecure_http:r.get(4)?,custom_body:r.get(5)? }
-    })).optional()?.ok_or_else(|| CoreError::not_found("Provider not found."))
-}
+const SUPPLIER_SELECT: &str =
+    "SELECT id,display_name,kind,base_url,allow_insecure_http,custom_body FROM providers";
+const MODEL_SELECT: &str = "SELECT id,provider_id,display_name,model,protocol,context_window_tokens,response_reserve_tokens,reasoning_effort,custom_body,vision,tools,reasoning,favorite FROM provider_models";
 
+fn supplier_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SupplierView> {
+    Ok(SupplierView {
+        id: r.get(0)?,
+        config: SupplierInput {
+            display_name: r.get(1)?,
+            kind: r.get(2)?,
+            base_url: r.get(3)?,
+            allow_insecure_http: r.get(4)?,
+            custom_body: r.get(5)?,
+        },
+    })
+}
+fn model_row(r: &rusqlite::Row<'_>, active: Option<&str>) -> rusqlite::Result<ModelView> {
+    let id: String = r.get(0)?;
+    Ok(ModelView {
+        is_active: active == Some(id.as_str()),
+        id,
+        provider_id: r.get(1)?,
+        config: ModelInput {
+            display_name: r.get(2)?,
+            model: r.get(3)?,
+            protocol: r.get(4)?,
+            context_window_tokens: r.get::<_, Option<i64>>(5)?.map(|v| v as u64),
+            response_reserve_tokens: r.get::<_, Option<i64>>(6)?.map(|v| v as u64),
+            reasoning_effort: r.get(7)?,
+            custom_body: r.get(8)?,
+            vision: r.get(9)?,
+            tools: r.get(10)?,
+            reasoning: r.get(11)?,
+            favorite: r.get(12)?,
+        },
+    })
+}
+pub(crate) fn supplier(conn: &rusqlite::Connection, id: &str) -> Result<SupplierView, CoreError> {
+    conn.query_row(
+        &format!("{SUPPLIER_SELECT} WHERE id=?1"),
+        [id],
+        supplier_row,
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::not_found("Provider not found."))
+}
 pub(crate) fn model(conn: &rusqlite::Connection, id: &str) -> Result<ModelView, CoreError> {
     let active = provider_profiles::get_active_provider_profile_id(conn)?;
-    conn.query_row("SELECT id,provider_id,display_name,model,protocol,context_window_tokens,response_reserve_tokens,reasoning_effort,custom_body,vision,tools,reasoning,favorite FROM provider_models WHERE id=?1", [id], |r| Ok(ModelView {
-        id:r.get(0)?,provider_id:r.get(1)?,is_active:active.as_deref()==Some(id),config: ModelInput {
-            display_name:r.get(2)?,model:r.get(3)?,protocol:r.get(4)?,context_window_tokens: r.get::<_,Option<i64>>(5)?.map(|v|v as u64),response_reserve_tokens: r.get::<_,Option<i64>>(6)?.map(|v|v as u64),reasoning_effort:r.get(7)?,custom_body:r.get(8)?,vision:r.get(9)?,tools:r.get(10)?,reasoning:r.get(11)?,favorite:r.get(12)?
-        }
-    })).optional()?.ok_or_else(|| CoreError::not_found("Model not found."))
+    conn.query_row(&format!("{MODEL_SELECT} WHERE id=?1"), [id], |r| {
+        model_row(r, active.as_deref())
+    })
+    .optional()?
+    .ok_or_else(|| CoreError::not_found("Model not found."))
 }
 
 fn persist_model(
@@ -300,11 +340,12 @@ impl KeveraCore {
     }
     pub fn list_suppliers(&self) -> Result<Vec<SupplierView>, CoreError> {
         let conn = self.inner.storage.lock()?;
-        let ids = conn
-            .prepare("SELECT id FROM providers ORDER BY position,created_at_ms")?
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        ids.iter().map(|id| supplier(&conn, id)).collect()
+        Ok(conn
+            .prepare(&format!(
+                "{SUPPLIER_SELECT} ORDER BY position,created_at_ms"
+            ))?
+            .query_map([], supplier_row)?
+            .collect::<Result<Vec<_>, _>>()?)
     }
     pub fn save_supplier(
         &self,
@@ -362,8 +403,13 @@ impl KeveraCore {
     }
     pub fn list_models(&self, provider_id: Option<String>) -> Result<Vec<ModelView>, CoreError> {
         let conn = self.inner.storage.lock()?;
-        let ids=conn.prepare("SELECT id FROM provider_models WHERE ?1 IS NULL OR provider_id=?1 ORDER BY position,created_at_ms")?.query_map([provider_id],|r|r.get::<_,String>(0))?.collect::<Result<Vec<_>,_>>()?;
-        ids.iter().map(|id| model(&conn, id)).collect()
+        let active = provider_profiles::get_active_provider_profile_id(&conn)?;
+        Ok(conn
+            .prepare(&format!(
+                "{MODEL_SELECT} WHERE ?1 IS NULL OR provider_id=?1 ORDER BY position,created_at_ms"
+            ))?
+            .query_map([provider_id], |r| model_row(r, active.as_deref()))?
+            .collect::<Result<Vec<_>, _>>()?)
     }
     pub fn save_model(
         &self,
@@ -572,11 +618,12 @@ impl KeveraCore {
     pub async fn activate_model(
         &self,
         id: String,
+        credential_target: String,
         api_key: String,
         headers: Vec<RequestHeader>,
     ) -> Result<ProviderSummaryView, CoreError> {
         self.inner
-            .activate_model_with_headers(&id, &api_key, &headers)
+            .activate_model_with_headers(&id, &credential_target, &api_key, &headers)
             .map(Into::into)
     }
     pub async fn test_model(
@@ -689,6 +736,42 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn activation_rejects_credentials_read_before_endpoint_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
+        let p = core.save_supplier(None, provider(), None, vec![]).unwrap();
+        let model = core
+            .save_model(p.id.clone(), None, config(), None, vec![])
+            .unwrap();
+        let target =
+            serde_json::to_string(&["openAiCompatible", p.config.base_url.as_str()]).unwrap();
+        let mut changed = p.config;
+        changed.base_url = "https://other.example/v1".into();
+        core.save_supplier(Some(p.id), changed, None, vec![])
+            .unwrap();
+        let error = core
+            .activate_model(
+                model.id.clone(),
+                target,
+                "old-test-key".into(),
+                vec![RequestHeader {
+                    name: "x-auth".into(),
+                    value: "old-test-header".into(),
+                }],
+            )
+            .await
+            .unwrap_err();
+        assert!(error.debug_context.contains("target changed"));
+        assert!(!core.list_models(None).unwrap()[0].is_active);
+        let target =
+            serde_json::to_string(&["openAiCompatible", "https://other.example/v1"]).unwrap();
+        core.activate_model(model.id, target, "new-test-key".into(), vec![])
+            .await
+            .unwrap();
+        assert!(core.list_models(None).unwrap()[0].is_active);
+    }
+
+    #[tokio::test]
     async fn multiple_models_survive_restart_and_active_edits_are_atomic() {
         let dir = tempfile::tempdir().unwrap();
         let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
@@ -703,9 +786,15 @@ mod tests {
             .save_model(p.id.clone(), None, second, None, vec![])
             .unwrap();
         assert_ne!(first.id, second.id);
-        core.activate_model(first.id.clone(), "key".into(), vec![])
-            .await
-            .unwrap();
+        core.activate_model(
+            first.id.clone(),
+            serde_json::to_string(&["openAiCompatible", p.config.base_url.trim_end_matches('/')])
+                .unwrap(),
+            "key".into(),
+            vec![],
+        )
+        .await
+        .unwrap();
         assert!(
             core.delete_models(vec![second.id.clone(), first.id.clone()])
                 .is_err()

@@ -378,17 +378,17 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
   }
 
   Future<void> _activate(ModelView model) => _mutate(() async {
-    final key = await widget.credentials.readApiKey(
-      _provider.id,
-      target: _target,
-    );
+    final target = _target;
+    final providerId = _provider.id;
+    final key = await widget.credentials.readApiKey(providerId, target: target);
     final headers = await widget.credentials.modelHeaders(
-      _provider.id,
+      providerId,
       model.id,
-      _target,
+      target,
     );
     await widget.core.activateModel(
       id: model.id,
+      credentialTarget: target,
       apiKey: key ?? '',
       headers: headers,
     );

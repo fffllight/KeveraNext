@@ -19,8 +19,10 @@ class FakeImportCleanupBridge extends DocumentPlatformBridge {
   final List<String> deletedPaths = [];
 
   @override
-  Future<String?> openDocument({List<String>? mimeTypes}) async =>
-      onOpenDocument();
+  Future<String?> openDocument({
+    List<String>? mimeTypes,
+    int? maxBytes,
+  }) async => onOpenDocument();
 
   @override
   Future<void> deleteImportedDocument(String path) async {
@@ -33,6 +35,7 @@ class FakeBackupRestoreKeveraCore implements KeveraCore {
 
   List<ConversationSummaryView> summaries;
   final bool busy;
+  bool committedFailure = false;
 
   bool prepareFullBackupCalled = false;
   bool createConversationCalled = false;
@@ -109,6 +112,13 @@ class FakeBackupRestoreKeveraCore implements KeveraCore {
         lastMessagePreview: 'Restored message',
       ),
     ];
+    if (committedFailure) {
+      throw const CoreError(
+        kind: CoreErrorKind.storage,
+        code: 'restore_committed_reinitialize',
+        debugContext: 'injected maintenance failure',
+      );
+    }
   }
 
   @override
@@ -240,83 +250,93 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Restore flow warns user, opens via platform bridge, applies restore, reloads, and cleans up',
-    (tester) async {
-      final core = FakeBackupRestoreKeveraCore(
-        summaries: [
-          const ConversationSummaryView(
-            id: 'c-1',
-            title: 'Old Story',
-            isPinned: false,
-            isArchived: false,
-            createdAtMs: 0,
-            lastActivityAtMs: 0,
-            promptPresetId: 'preset-1',
-            promptPresetName: 'Default',
+  for (final committedFailure in [false, true]) {
+    testWidgets(
+      'Restore flow warns user, opens via platform bridge, applies restore, reloads, and cleans up (maintenance failure: $committedFailure)',
+      (tester) async {
+        final core = FakeBackupRestoreKeveraCore(
+          summaries: [
+            const ConversationSummaryView(
+              id: 'c-1',
+              title: 'Old Story',
+              isPinned: false,
+              isArchived: false,
+              createdAtMs: 0,
+              lastActivityAtMs: 0,
+              promptPresetId: 'preset-1',
+              promptPresetName: 'Default',
+            ),
+          ],
+        );
+
+        core.committedFailure = committedFailure;
+        var refreshed = false;
+        var openDocumentCalled = false;
+        // A fake bridge records the import-copy deletion; the real file
+        // removal (including the defensive path guard) is covered by the
+        // document bridge unit test.
+        final bridge = FakeImportCleanupBridge(
+          onOpenDocument: () {
+            openDocumentCalled = true;
+            return '/cache/imports/import_123.kevera-backup';
+          },
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KeveraTheme.light(),
+            home: SettingsPage(
+              core: core,
+              credentialStore: ProviderCredentialStore(),
+              documentBridge: bridge,
+              onRestored: () => refreshed = true,
+            ),
           ),
-        ],
-      );
+        );
+        await tester.pumpAndSettle();
 
-      var openDocumentCalled = false;
-      // A fake bridge records the import-copy deletion; the real file
-      // removal (including the defensive path guard) is covered by the
-      // document bridge unit test.
-      final bridge = FakeImportCleanupBridge(
-        onOpenDocument: () {
-          openDocumentCalled = true;
-          return '/cache/imports/import_123.kevera-backup';
-        },
-      );
+        await tester.ensureVisible(find.text('Restore Kevera'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Restore Kevera'));
+        await tester.pumpAndSettle();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: KeveraTheme.light(),
-          home: SettingsPage(
-            core: core,
-            credentialStore: ProviderCredentialStore(),
-            documentBridge: bridge,
+        // Expect Restore Backup warning dialog
+        expect(find.text('Restore Backup'), findsOneWidget);
+        expect(
+          find.textContaining(
+            'Restoring will replace all current local conversations',
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+          findsOneWidget,
+        );
 
-      await tester.ensureVisible(find.text('Restore Kevera'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Restore Kevera'));
-      await tester.pumpAndSettle();
+        // Confirm restore
+        final restoreButton = find.widgetWithText(FilledButton, 'Restore');
+        await tester.tap(restoreButton);
+        await tester.pumpAndSettle();
 
-      // Expect Restore Backup warning dialog
-      expect(find.text('Restore Backup'), findsOneWidget);
-      expect(
-        find.textContaining(
-          'Restoring will replace all current local conversations',
-        ),
-        findsOneWidget,
-      );
-
-      // Confirm restore
-      final restoreButton = find.widgetWithText(FilledButton, 'Restore');
-      await tester.tap(restoreButton);
-      await tester.pumpAndSettle();
-
-      expect(openDocumentCalled, isTrue);
-      expect(
-        core.lastRestoredBackupPath,
-        '/cache/imports/import_123.kevera-backup',
-      );
-      // The SAF import copy must be deleted after the restore instead of the
-      // old no-op Rust cleanup call (which targeted the Kevera data directory
-      // and never matched the cache import path, leaking the archive).
-      expect(bridge.deletedPaths, ['/cache/imports/import_123.kevera-backup']);
-      expect(
-        find.text(
-          'Backup restored. Reconfigure provider credentials if needed.',
-        ),
-        findsOneWidget,
-      );
-    },
-  );
+        expect(openDocumentCalled, isTrue);
+        expect(refreshed, isTrue);
+        expect(
+          core.lastRestoredBackupPath,
+          '/cache/imports/import_123.kevera-backup',
+        );
+        // The SAF import copy must be deleted after the restore instead of the
+        // old no-op Rust cleanup call (which targeted the Kevera data directory
+        // and never matched the cache import path, leaking the archive).
+        expect(bridge.deletedPaths, [
+          '/cache/imports/import_123.kevera-backup',
+        ]);
+        expect(
+          find.text(
+            committedFailure
+                ? 'Backup restored, but runtime initialization failed. Restart the app before generating again.'
+                : 'Backup restored. Reconfigure provider credentials if needed.',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+  }
 
   testWidgets('Backup and restore show busy snackbar when system is busy', (
     tester,

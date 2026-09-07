@@ -1574,8 +1574,20 @@ impl CoreInner {
         let staged_db_path = staging_dir.join(&manifest.database.path);
         crate::backup::validate_staged_database(&staged_db_path, &manifest.assets)?;
 
+        let staged = rusqlite::Connection::open(&staged_db_path)?;
+        let logging_settings = crate::backup::load_staged_logging_settings(&staged)?;
+        let mcp_rows = crate::storage::mcp_servers::list_mcp_servers(&staged)?;
+        drop(staged);
+
         // Invalidate credentials before any restored configuration becomes live,
         // including when a later restore finalization step fails.
+        self.reset_provider_after_restore()?;
+        self.mcp_manager
+            .sync_from_rows_and_runtime(Vec::new(), &self.tool_runtime)?;
+        *self
+            .summary_model
+            .lock()
+            .map_err(|_| CoreError::internal("Summary model lock poisoned."))? = None;
         self.set_moments_preset_api_key(None);
         *self
             .moments_model_credentials
@@ -1584,20 +1596,19 @@ impl CoreInner {
         self.storage
             .apply_restore_exclusive(reservation.storage()?, &staging_dir, &manifest)?;
         self.observations.clear();
-        let mcp_rows = self
-            .storage
-            .list_mcp_servers_exclusive(reservation.storage()?)?;
-
-        let logging_settings = {
-            let connection = reservation.storage()?.lock_connection()?;
-            crate::moments::storage::load_business_setting(&connection, BUSINESS_KEY_LOGGING)?
-                .and_then(|raw| serde_json::from_str::<LoggingSettings>(&raw).ok())
-                .unwrap_or_default()
-        };
-        self.logs.apply_settings(logging_settings)?;
-        self.reset_provider_after_restore()?;
-        self.mcp_manager
-            .sync_from_rows_and_runtime(mcp_rows, &self.tool_runtime)?;
+        let maintenance = (|| {
+            self.logs.apply_settings(logging_settings)?;
+            self.mcp_manager
+                .sync_from_rows_and_runtime(mcp_rows, &self.tool_runtime)
+        })();
+        if let Err(error) = maintenance {
+            let error = CoreError::restore_committed(&error);
+            self.generation_state
+                .lock()
+                .map_err(|_| CoreError::internal("generation state lock poisoned"))?
+                .storage_degraded = Some(error.clone());
+            return Err(error);
+        }
 
         Ok(())
     }

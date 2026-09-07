@@ -88,6 +88,7 @@ class ProviderProfileCredentialStore {
     final key = await readApiKey(providerId, target: target);
     await core.activateModel(
       id: profile.id,
+      credentialTarget: target,
       apiKey: key ?? '',
       headers: await modelHeaders(providerId, profile.id, target),
     );
@@ -405,19 +406,11 @@ class ProviderProfileCredentialStore {
     if (selectedKind == 'openai_compatible' &&
         openAiProfileId != null &&
         openAiKey != null) {
-      await core.activateModel(
-        headers: const [],
-        id: openAiProfileId,
-        apiKey: openAiKey,
-      );
+      await activate(core, profiles.firstWhere((p) => p.id == openAiProfileId));
     } else if (selectedKind == 'gemini' &&
         geminiProfileId != null &&
         geminiKey != null) {
-      await core.activateModel(
-        headers: const [],
-        id: geminiProfileId,
-        apiKey: geminiKey,
-      );
+      await activate(core, profiles.firstWhere((p) => p.id == geminiProfileId));
     }
 
     // Migrate moments key if present

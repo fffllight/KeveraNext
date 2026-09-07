@@ -4,7 +4,11 @@ import 'package:flutter/foundation.dart';
 /// currently visible message id.
 @immutable
 class SwipeVariantInfo {
-  const SwipeVariantInfo({required this.index, required this.variantIds});
+  const SwipeVariantInfo({
+    required this.index,
+    required this.variantIds,
+    this.selectableIds,
+  });
 
   /// Zero-based index of the visible variant (oldest first).
   final int index;
@@ -12,10 +16,22 @@ class SwipeVariantInfo {
   /// All variant ids of the group, oldest first.
   final List<String> variantIds;
 
+  /// Failed variants remain visible but cannot be navigation targets.
+  final Set<String>? selectableIds;
+
   int get count => variantIds.length;
 
-  String? get previous => index > 0 ? variantIds[index - 1] : null;
+  String? get previous {
+    for (var i = index - 1; i >= 0; i--) {
+      if (selectableIds?.contains(variantIds[i]) ?? true) return variantIds[i];
+    }
+    return null;
+  }
 
-  String? get next =>
-      index + 1 < variantIds.length ? variantIds[index + 1] : null;
+  String? get next {
+    for (var i = index + 1; i < variantIds.length; i++) {
+      if (selectableIds?.contains(variantIds[i]) ?? true) return variantIds[i];
+    }
+    return null;
+  }
 }

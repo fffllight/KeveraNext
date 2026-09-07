@@ -117,12 +117,22 @@ impl CoreInner {
         id: &str,
         api_key: &str,
     ) -> Result<ProviderSummary, CoreError> {
-        self.activate_model_with_headers(id, api_key, &[])
+        let profile = self
+            .storage
+            .get_provider_profile(id)?
+            .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
+        self.activate_model_with_headers(
+            id,
+            &super::model_tasks::profile_credential_target(&profile)?,
+            api_key,
+            &[],
+        )
     }
 
     pub(crate) fn activate_model_with_headers(
         &self,
         id: &str,
+        credential_target: &str,
         api_key: &str,
         headers: &[crate::api::providers::RequestHeader],
     ) -> Result<ProviderSummary, CoreError> {
@@ -133,6 +143,9 @@ impl CoreInner {
             .get_provider_profile(id)?
             .ok_or_else(|| CoreError::not_found("Provider profile not found."))?;
 
+        if super::model_tasks::profile_credential_target(&profile)? != credential_target {
+            return Err(CoreError::invalid_input("Model credential target changed."));
+        }
         let (instance, summary) = self.build_saved_model(id, api_key, headers)?;
         let budget = match (
             profile.context_window_tokens,

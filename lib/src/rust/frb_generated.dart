@@ -89,6 +89,7 @@ abstract class RustLibApi extends BaseApi {
   Future<ProviderSummaryView> crateApiCoreKeveraCoreActivateModel({
     required KeveraCore that,
     required String id,
+    required String credentialTarget,
     required String apiKey,
     required List<RequestHeader> headers,
   });
@@ -930,6 +931,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Future<ProviderSummaryView> crateApiCoreKeveraCoreActivateModel({
     required KeveraCore that,
     required String id,
+    required String credentialTarget,
     required String apiKey,
     required List<RequestHeader> headers,
   }) {
@@ -942,6 +944,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_String(id, serializer);
+          sse_encode_String(credentialTarget, serializer);
           sse_encode_String(apiKey, serializer);
           sse_encode_list_request_header(headers, serializer);
           pdeCallFfi(
@@ -956,7 +959,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreActivateModelConstMeta,
-        argValues: [that, id, apiKey, headers],
+        argValues: [that, id, credentialTarget, apiKey, headers],
         apiImpl: this,
       ),
     );
@@ -965,7 +968,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreActivateModelConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_activate_model",
-        argNames: ["that", "id", "apiKey", "headers"],
+        argNames: ["that", "id", "credentialTarget", "apiKey", "headers"],
       );
 
   @override
@@ -13667,11 +13670,13 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
 
   Future<ProviderSummaryView> activateModel({
     required String id,
+    required String credentialTarget,
     required String apiKey,
     required List<RequestHeader> headers,
   }) => RustLib.instance.api.crateApiCoreKeveraCoreActivateModel(
     that: this,
     id: id,
+    credentialTarget: credentialTarget,
     apiKey: apiKey,
     headers: headers,
   );
