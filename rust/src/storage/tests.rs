@@ -4808,6 +4808,7 @@ async fn phase12c2_restore_fails_cleanly_on_tampered_asset_and_leaves_live_untou
             },
             assets: vec![],
             secrets_included: false,
+            api_keys: None,
         };
 
         zip.start_file("manifest.json", options).unwrap();

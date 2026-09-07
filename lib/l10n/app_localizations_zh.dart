@@ -405,7 +405,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backupDescription =>
-      '创建完整本地备份，包括聊天、角色扮演资料库（角色、用户人设和预设）以及附件。\n\n不会包含 API 密钥和安全凭据。';
+      '创建完整的本地备份，包含对话、RP 库（角色、人设和预设）、附件及 API 密钥。\n\n备份不加密，请妥善保管。自定义请求头和其他安全凭据不包含在内。';
 
   @override
   String get backupSaved => '备份已保存';
@@ -421,10 +421,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get restoreDescription =>
-      '恢复操作会用备份内容替换当前所有本地聊天、角色扮演资料和附件。\n\n不会覆盖 API 密钥和安全凭据。\n\n此操作无法撤销。';
+      '恢复将使用备份中的内容替换当前所有本地对话、RP 库和附件。\n\n备份中的 API 密钥会写回安全存储。不含密钥的旧备份不会更改现有密钥。\n\n此操作无法撤销。';
 
   @override
-  String get backupRestored => '备份已恢复，请按需重新配置供应商凭据。';
+  String get backupRestored => '备份已恢复。';
 
   @override
   String get restoreFailed => '无法恢复备份。';
@@ -2814,4 +2814,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get contextSummaryPending => '生成前将尝试生成上下文摘要。当前预览展示原预算策略的回退视图。';
+
+  @override
+  String get backupInProgress => '正在准备并保存备份…';
+
+  @override
+  String get restoreInProgress => '正在恢复备份…';
+
+  @override
+  String get restoreApiKeysFailed => '数据已恢复，但 API 密钥未能全部保存。请重新恢复此备份，或手动填写密钥。';
 }

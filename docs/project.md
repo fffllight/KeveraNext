@@ -298,7 +298,10 @@ unassigned.
 - Backup creation sanitizes legacy credentials and URL secrets in the copied
   SQLite database without changing live settings. Restore clears the active
   provider selection and recovers interrupted generations/tool runs before use;
-  Android secure credentials are not overwritten by the archive.
+  included endpoint-bound API keys are then written back to Android secure storage.
+  Local backups are unencrypted and exclude custom request headers; old backups
+  without keys leave existing keys unchanged. Backup and restore display a busy
+  progress bar through preparation, saving, and restoration.
 - Transcript loading uses one ordered message/parts join, retaining empty
   placeholders and active-variant filtering. Shared SSE framing supports LF,
   CR, split CRLF, an initial BOM, and fragmented UTF-8; newline scanning skips

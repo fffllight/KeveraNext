@@ -5721,3 +5721,43 @@ fn restore_rejects_invalid_logging_before_replacing_live_data() {
     );
     assert!(core.reserve_provider_mutation().is_ok());
 }
+
+#[test]
+fn backup_api_keys_roundtrip_preserves_bindings_and_reopened_data() {
+    let (_source_dir, source, _) = test_core();
+    source.storage.create_conversation("backed up").unwrap();
+    let keys = serde_json::json!({
+        "profile.example.api_key": serde_json::json!({
+            "api_key": "example-key", "target": "original-endpoint"
+        }).to_string()
+    })
+    .to_string();
+    let backup = source
+        .prepare_full_backup_with_api_keys(Some(&keys))
+        .unwrap();
+    let (target_dir, target, _) = test_core();
+    let restored = target.restore_backup(&backup.local_path).unwrap();
+    assert!(restored.reinitialize_error.is_none());
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(restored.api_keys_json.as_ref().unwrap())
+            .unwrap(),
+        serde_json::from_str::<serde_json::Value>(&keys).unwrap()
+    );
+    drop(target);
+    let reopened = crate::storage::Storage::open(target_dir.path()).unwrap();
+    assert_eq!(reopened.list_conversations().unwrap()[0].title, "backed up");
+    let database = std::fs::read(target_dir.path().join("kevera.sqlite3")).unwrap();
+    assert!(
+        !database
+            .windows(b"example-key".len())
+            .any(|window| window == b"example-key")
+    );
+    let old_backup = source.prepare_full_backup().unwrap();
+    assert!(
+        source
+            .restore_backup(&old_backup.local_path)
+            .unwrap()
+            .api_keys_json
+            .is_none()
+    );
+}

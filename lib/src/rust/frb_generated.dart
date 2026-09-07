@@ -143,7 +143,7 @@ abstract class RustLibApi extends BaseApi {
     String? characterId,
   });
 
-  Future<void> crateApiCoreKeveraCoreApplyRestore({
+  Future<RestoredBackupView> crateApiCoreKeveraCoreApplyRestore({
     required KeveraCore that,
     required String backupPath,
   });
@@ -522,6 +522,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<PreparedBackupView> crateApiCoreKeveraCorePrepareFullBackup({
     required KeveraCore that,
+    String? apiKeysJson,
   });
 
   Future<PromptInspectionView> crateApiCoreKeveraCorePreviewPrompt({
@@ -1312,7 +1313,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiCoreKeveraCoreApplyRestore({
+  Future<RestoredBackupView> crateApiCoreKeveraCoreApplyRestore({
     required KeveraCore that,
     required String backupPath,
   }) {
@@ -1333,7 +1334,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
+          decodeSuccessData: sse_decode_restored_backup_view,
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreApplyRestoreConstMeta,
@@ -4131,6 +4132,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<PreparedBackupView> crateApiCoreKeveraCorePrepareFullBackup({
     required KeveraCore that,
+    String? apiKeysJson,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -4140,6 +4142,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
+          sse_encode_opt_String(apiKeysJson, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -4152,7 +4155,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCorePrepareFullBackupConstMeta,
-        argValues: [that],
+        argValues: [that, apiKeysJson],
         apiImpl: this,
       ),
     );
@@ -4161,7 +4164,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCorePrepareFullBackupConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_prepare_full_backup",
-        argNames: ["that"],
+        argNames: ["that", "apiKeysJson"],
       );
 
   @override
@@ -8624,6 +8627,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RestoredBackupView dco_decode_restored_backup_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return RestoredBackupView(
+      apiKeysJson: dco_decode_opt_String(arr[0]),
+      needsRestart: dco_decode_bool(arr[1]),
+    );
+  }
+
+  @protected
   ScanReportView dco_decode_scan_report_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -11227,6 +11242,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RestoredBackupView sse_decode_restored_backup_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_apiKeysJson = sse_decode_opt_String(deserializer);
+    var var_needsRestart = sse_decode_bool(deserializer);
+    return RestoredBackupView(
+      apiKeysJson: var_apiKeysJson,
+      needsRestart: var_needsRestart,
+    );
+  }
+
+  @protected
   ScanReportView sse_decode_scan_report_view(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_scannedMessages = sse_decode_usize(deserializer);
@@ -13482,6 +13510,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_restored_backup_view(
+    RestoredBackupView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.apiKeysJson, serializer);
+    sse_encode_bool(self.needsRestart, serializer);
+  }
+
+  @protected
   void sse_encode_scan_report_view(
     ScanReportView self,
     SseSerializer serializer,
@@ -13757,10 +13795,11 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
       .api
       .crateApiCoreKeveraCoreAlbumPhotos(that: this, characterId: characterId);
 
-  Future<void> applyRestore({required String backupPath}) => RustLib
-      .instance
-      .api
-      .crateApiCoreKeveraCoreApplyRestore(that: this, backupPath: backupPath);
+  Future<RestoredBackupView> applyRestore({required String backupPath}) =>
+      RustLib.instance.api.crateApiCoreKeveraCoreApplyRestore(
+        that: this,
+        backupPath: backupPath,
+      );
 
   Future<void> bindContextSummaryModel({
     required String modelId,
@@ -14198,8 +14237,11 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     format: format,
   );
 
-  Future<PreparedBackupView> prepareFullBackup() =>
-      RustLib.instance.api.crateApiCoreKeveraCorePrepareFullBackup(that: this);
+  Future<PreparedBackupView> prepareFullBackup({String? apiKeysJson}) =>
+      RustLib.instance.api.crateApiCoreKeveraCorePrepareFullBackup(
+        that: this,
+        apiKeysJson: apiKeysJson,
+      );
 
   Future<PromptInspectionView> previewPrompt({
     required String conversationId,

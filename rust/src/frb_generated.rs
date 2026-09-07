@@ -4422,6 +4422,7 @@ fn wire__crate__api__core__KeveraCore_prepare_full_backup_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
             >>::sse_decode(&mut deserializer);
+            let api_api_keys_json = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -4439,8 +4440,10 @@ fn wire__crate__api__core__KeveraCore_prepare_full_backup_impl(
                         }
                     }
                     let api_that_guard = api_that_guard.unwrap();
-                    let output_ok =
-                        crate::api::core::KeveraCore::prepare_full_backup(&*api_that_guard)?;
+                    let output_ok = crate::api::core::KeveraCore::prepare_full_backup(
+                        &*api_that_guard,
+                        api_api_keys_json,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -10366,6 +10369,18 @@ impl SseDecode for crate::api::providers::RequestHeader {
     }
 }
 
+impl SseDecode for crate::api::core::RestoredBackupView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_apiKeysJson = <Option<String>>::sse_decode(deserializer);
+        let mut var_needsRestart = <bool>::sse_decode(deserializer);
+        return crate::api::core::RestoredBackupView {
+            api_keys_json: var_apiKeysJson,
+            needs_restart: var_needsRestart,
+        };
+    }
+}
+
 impl SseDecode for crate::api::core::ScanReportView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -13316,6 +13331,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::providers::RequestHeader>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::RestoredBackupView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.api_keys_json.into_into_dart().into_dart(),
+            self.needs_restart.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core::RestoredBackupView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::RestoredBackupView>
+    for crate::api::core::RestoredBackupView
+{
+    fn into_into_dart(self) -> crate::api::core::RestoredBackupView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::core::ScanReportView {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -15332,6 +15368,14 @@ impl SseEncode for crate::api::providers::RequestHeader {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.name, serializer);
         <String>::sse_encode(self.value, serializer);
+    }
+}
+
+impl SseEncode for crate::api::core::RestoredBackupView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.api_keys_json, serializer);
+        <bool>::sse_encode(self.needs_restart, serializer);
     }
 }
 

@@ -431,7 +431,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backupDescription =>
-      'Creates a full local backup including conversations, the RP library (characters, personas, and presets), and attachments.\n\nAPI keys and secure credentials are not included.';
+      'Creates a full local backup including conversations, the RP library (characters, personas, and presets), attachments, and API keys.\n\nThis backup is not encrypted. Keep it private. Custom request headers and other secure credentials are not included.';
 
   @override
   String get backupSaved => 'Backup saved';
@@ -447,11 +447,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get restoreDescription =>
-      'Restoring will replace all current local conversations, RP library items, and attachments with the contents of the backup.\n\nAPI keys and secure credentials are not overwritten.\n\nThis action cannot be undone.';
+      'Restoring will replace all current local conversations, RP library items, and attachments with the contents of the backup.\n\nAPI keys included in the backup will be restored to secure storage. Older backups without keys leave existing keys unchanged.\n\nThis action cannot be undone.';
 
   @override
-  String get backupRestored =>
-      'Backup restored. Reconfigure provider credentials if needed.';
+  String get backupRestored => 'Backup restored.';
 
   @override
   String get restoreFailed => 'Could not restore the backup.';
@@ -2989,4 +2988,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get contextSummaryPending =>
       'Context summarization will be attempted before generation. This preview shows the fallback budget view.';
+
+  @override
+  String get backupInProgress => 'Preparing and saving backup…';
+
+  @override
+  String get restoreInProgress => 'Restoring backup…';
+
+  @override
+  String get restoreApiKeysFailed =>
+      'Data restored, but API keys could not be fully saved. Restore this backup again or re-enter the keys.';
 }

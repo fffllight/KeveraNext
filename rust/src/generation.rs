@@ -1513,6 +1513,13 @@ impl CoreInner {
     }
 
     pub fn prepare_full_backup(&self) -> Result<crate::backup::PreparedBackup, CoreError> {
+        self.prepare_full_backup_with_api_keys(None)
+    }
+
+    pub fn prepare_full_backup_with_api_keys(
+        &self,
+        api_keys_json: Option<&str>,
+    ) -> Result<crate::backup::PreparedBackup, CoreError> {
         let reservation = self.reserve_system_mutation()?;
 
         let created_at_ms = crate::storage::now_ms()?;
@@ -1537,11 +1544,15 @@ impl CoreInner {
             &dest_zip_path,
             created_at_ms,
             1,
+            api_keys_json,
         );
 
         let _ = std::fs::remove_file(&snapshot_db_path);
 
-        manifest_res?;
+        if let Err(error) = manifest_res {
+            let _ = std::fs::remove_file(&dest_zip_path);
+            return Err(error);
+        }
 
         Ok(crate::backup::PreparedBackup {
             local_path: dest_zip_path.to_string_lossy().to_string(),
@@ -1551,6 +1562,14 @@ impl CoreInner {
     }
 
     pub fn apply_restore(&self, backup_archive_path: &str) -> Result<(), CoreError> {
+        let restored = self.restore_backup(backup_archive_path)?;
+        restored.reinitialize_error.map_or(Ok(()), Err)
+    }
+
+    pub fn restore_backup(
+        &self,
+        backup_archive_path: &str,
+    ) -> Result<crate::backup::RestoredBackup, CoreError> {
         let reservation = self.reserve_system_mutation()?;
 
         let archive_path = std::path::Path::new(backup_archive_path);
@@ -1575,6 +1594,12 @@ impl CoreInner {
 
         let manifest = crate::backup::extract_and_validate_staging(archive_path, &staging_dir)?;
 
+        let api_keys_json = manifest
+            .api_keys
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|_| CoreError::invalid_input("Invalid backup API key records"))?;
         let staged_db_path = staging_dir.join(&manifest.database.path);
         crate::backup::validate_staged_database(&staged_db_path, &manifest.assets)?;
 
@@ -1611,10 +1636,16 @@ impl CoreInner {
                 .lock()
                 .map_err(|_| CoreError::internal("generation state lock poisoned"))?
                 .storage_degraded = Some(error.clone());
-            return Err(error);
+            return Ok(crate::backup::RestoredBackup {
+                api_keys_json,
+                reinitialize_error: Some(error),
+            });
         }
 
-        Ok(())
+        Ok(crate::backup::RestoredBackup {
+            api_keys_json,
+            reinitialize_error: None,
+        })
     }
 
     pub fn cleanup_prepared_file(&self, local_path: &str) -> Result<(), CoreError> {

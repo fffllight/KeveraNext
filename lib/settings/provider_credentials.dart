@@ -147,6 +147,50 @@ class ProviderProfileCredentialStore {
     );
   }
 
+  static bool _isBackupApiKeyName(String name) =>
+      RegExp(r'^profile\.[a-zA-Z0-9_-]+\.api_key$').hasMatch(name) ||
+      name == _momentsApiKeyKey;
+
+  static bool _isBoundApiKeyRecord(String value) {
+    try {
+      final record = jsonDecode(value);
+      return record is Map<String, dynamic> &&
+          record['api_key'] is String &&
+          (record['api_key'] as String).trim().isNotEmpty &&
+          record['target'] is String &&
+          (record['target'] as String).isNotEmpty;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  Future<String> exportBackupApiKeys() async {
+    final records = await _secure(_storage.readAll());
+    return jsonEncode({
+      for (final entry in records.entries)
+        if (_isBackupApiKeyName(entry.key) && _isBoundApiKeyRecord(entry.value))
+          entry.key: entry.value,
+    });
+  }
+
+  Future<void> restoreBackupApiKeys(String json) async {
+    final records = jsonDecode(json);
+    if (records is! Map<String, dynamic> ||
+        records.entries.any(
+          (entry) =>
+              !_isBackupApiKeyName(entry.key) ||
+              entry.value is! String ||
+              !_isBoundApiKeyRecord(entry.value as String),
+        )) {
+      throw const FormatException('Invalid backup API key records.');
+    }
+    for (final entry in records.entries) {
+      await _secure(
+        _storage.write(key: entry.key, value: entry.value as String),
+      );
+    }
+  }
+
   static const _profileApiKeyPrefix = 'profile.';
   static const _profileApiKeySuffix = '.api_key';
   static const _momentsApiKeyKey = 'kevera.moments.preset_api_key';

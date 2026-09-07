@@ -137,13 +137,13 @@
   "archivedConversationsHint": "Chats you archive will appear here.",
   "backupKevera": "Back Up Kevera",
   "backup": "Back Up",
-  "backupDescription": "Creates a full local backup including conversations, the RP library (characters, personas, and presets), and attachments.\n\nAPI keys and secure credentials are not included.",
+  "backupDescription": "Creates a full local backup including conversations, the RP library (characters, personas, and presets), attachments, and API keys.\n\nThis backup is not encrypted. Keep it private. Custom request headers and other secure credentials are not included.",
   "backupSaved": "Backup saved",
   "backupFailed": "Could not create the backup.",
   "restoreBackup": "Restore Backup",
   "restore": "Restore",
-  "restoreDescription": "Restoring will replace all current local conversations, RP library items, and attachments with the contents of the backup.\n\nAPI keys and secure credentials are not overwritten.\n\nThis action cannot be undone.",
-  "backupRestored": "Backup restored. Reconfigure provider credentials if needed.",
+  "restoreDescription": "Restoring will replace all current local conversations, RP library items, and attachments with the contents of the backup.\n\nAPI keys included in the backup will be restored to secure storage. Older backups without keys leave existing keys unchanged.\n\nThis action cannot be undone.",
+  "backupRestored": "Backup restored.",
   "restoreFailed": "Could not restore the backup.",
   "exportConversation": "Export conversation",
   "exportMarkdown": "Markdown (.md)",
@@ -962,5 +962,8 @@
   "contextSummary": "Context summary",
   "contextSummaryExplanation": "Summarize older text before the context budget drops history. Keeps the latest 3 complete turns and protects images. Original messages remain unchanged.",
   "contextSummaryFailed": "Context summarization failed or protected context did not fit. Using the original history budget policy. Check the summary model and its token budget.",
-  "contextSummaryPending": "Context summarization will be attempted before generation. This preview shows the fallback budget view."
+  "contextSummaryPending": "Context summarization will be attempted before generation. This preview shows the fallback budget view.",
+  "backupInProgress": "Preparing and saving backup…",
+  "restoreInProgress": "Restoring backup…",
+  "restoreApiKeysFailed": "Data restored, but API keys could not be fully saved. Restore this backup again or re-enter the keys."
 }

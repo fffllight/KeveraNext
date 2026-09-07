@@ -464,7 +464,8 @@ deleted, and batch deletion is transactional.
 
 API keys remain in secure storage under the provider's original ID. Provider and
 model request headers are separately stored there and bound to provider kind and
-API root. Neither keys nor header values are stored in SQLite or backups. Startup,
+API root. Neither keys nor header values are stored in SQLite. Local backups include
+endpoint-bound API keys; request headers remain excluded. Startup,
 model activation, and Moments settings restoration resolve those bound records.
 HTTP clients do not follow redirects with custom credentials. Restoring a backup
 clears the active selection and preserves endpoint binding checks.
@@ -820,16 +821,25 @@ the Kotlin document bridge and displays progress/results.
 - Backup sanitization runs on the copied SQLite database. It removes legacy URL
   credentials/query/fragment data and legacy Moments API keys without mutating
   live settings. The sanitized snapshot is physically rewritten with SQLite `VACUUM`
-  before hashing and archiving, removing free-page remnants. Diagnostic log files and Android secure credentials are outside
-  the archive.
+  before hashing and archiving, removing free-page remnants. Diagnostic log files
+  remain outside the archive. Flutter reads bound provider and Moments API-key
+  records from Android secure storage; Rust validates their names and bindings and
+  includes them in the bounded manifest with `secrets_included: true`. The ZIP is
+  not encrypted. Custom headers and other secure-storage records are excluded.
 - Restore validates the archive and managed asset identities in staging, migrates
   the staged schema, recovers nonterminal generations/tool runs, and clears the
   active provider profile pointer. The runtime returns to an unconfigured provider;
   profile activation is required before further generation. Logging settings are parsed
   and validated, and MCP rows decoded, before the swap. All credential-bearing runtimes
   are cleared before replacement. A post-commit initialization error returns
-  `restore_committed_reinitialize`, refreshes the UI and blocks generation until restart.
-- The restore archive does not overwrite Android secure credentials. Imported SAF
+  a restart flag together with the restored keys through FRB, refreshes the UI
+  and blocks generation until restart. Rust-only callers retain the
+  `restore_committed_reinitialize` error.
+- After the database commits, Flutter writes included API-key records back to
+  Android secure storage with their original endpoint bindings, including when
+  runtime reinitialization fails. A secure-storage write failure is reported as
+  data restored but keys incomplete; retrying restore is safe. Older archives
+  without keys leave secure storage unchanged. Imported SAF
   cache copies are cleaned through `DocumentPlatformBridge`, while Rust owns its
   own temporary exports and managed data paths. Character-card imports pass a 10 MiB
   cap to Kotlin, which enforces it while copying the stream and removes failed copies.

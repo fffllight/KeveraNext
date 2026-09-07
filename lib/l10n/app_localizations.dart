@@ -863,7 +863,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupDescription.
   ///
   /// In en, this message translates to:
-  /// **'Creates a full local backup including conversations, the RP library (characters, personas, and presets), and attachments.\n\nAPI keys and secure credentials are not included.'**
+  /// **'Creates a full local backup including conversations, the RP library (characters, personas, and presets), attachments, and API keys.\n\nThis backup is not encrypted. Keep it private. Custom request headers and other secure credentials are not included.'**
   String get backupDescription;
 
   /// No description provided for @backupSaved.
@@ -893,13 +893,13 @@ abstract class AppLocalizations {
   /// No description provided for @restoreDescription.
   ///
   /// In en, this message translates to:
-  /// **'Restoring will replace all current local conversations, RP library items, and attachments with the contents of the backup.\n\nAPI keys and secure credentials are not overwritten.\n\nThis action cannot be undone.'**
+  /// **'Restoring will replace all current local conversations, RP library items, and attachments with the contents of the backup.\n\nAPI keys included in the backup will be restored to secure storage. Older backups without keys leave existing keys unchanged.\n\nThis action cannot be undone.'**
   String get restoreDescription;
 
   /// No description provided for @backupRestored.
   ///
   /// In en, this message translates to:
-  /// **'Backup restored. Reconfigure provider credentials if needed.'**
+  /// **'Backup restored.'**
   String get backupRestored;
 
   /// No description provided for @restoreFailed.
@@ -5347,6 +5347,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Context summarization will be attempted before generation. This preview shows the fallback budget view.'**
   String get contextSummaryPending;
+
+  /// No description provided for @backupInProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing and saving backup…'**
+  String get backupInProgress;
+
+  /// No description provided for @restoreInProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Restoring backup…'**
+  String get restoreInProgress;
+
+  /// No description provided for @restoreApiKeysFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Data restored, but API keys could not be fully saved. Restore this backup again or re-enter the keys.'**
+  String get restoreApiKeysFailed;
 }
 
 class _AppLocalizationsDelegate

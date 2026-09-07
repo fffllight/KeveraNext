@@ -28,6 +28,8 @@ pub struct BackupManifest {
     pub database: BackupDatabaseMeta,
     pub assets: Vec<BackupAssetMeta>,
     pub secrets_included: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_keys: Option<HashMap<String, String>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -285,6 +287,56 @@ fn sanitize_moment_settings_for_backup(value: &str) -> Result<Option<String>, Co
         })
 }
 
+// Secure-storage records retain their endpoint binding; never infer a new target
+// from the restored database or allow arbitrary secure-storage keys to be written.
+fn validate_backup_api_keys(keys: &HashMap<String, String>) -> Result<(), CoreError> {
+    for (name, value) in keys {
+        let provider_key = name
+            .strip_prefix("profile.")
+            .and_then(|name| name.strip_suffix(".api_key"))
+            .is_some_and(|id| {
+                !id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+            });
+        if !provider_key && name != "kevera.moments.preset_api_key" {
+            return Err(CoreError::invalid_input("Invalid backup API key record"));
+        }
+        let record: serde_json::Value = serde_json::from_str(value)
+            .map_err(|_| CoreError::invalid_input("Invalid backup API key record"))?;
+        if record
+            .get("api_key")
+            .and_then(|v| v.as_str())
+            .is_none_or(|v| v.trim().is_empty())
+            || record
+                .get("target")
+                .and_then(|v| v.as_str())
+                .is_none_or(|v| v.is_empty())
+        {
+            return Err(CoreError::invalid_input("Invalid backup API key record"));
+        }
+    }
+    Ok(())
+}
+
+fn parse_backup_api_keys(json: &str) -> Result<HashMap<String, String>, CoreError> {
+    if json.len() as u64 > MAX_BACKUP_MANIFEST_BYTES {
+        return Err(CoreError::invalid_input(
+            "Backup API keys exceed the size limit",
+        ));
+    }
+    let keys = serde_json::from_str(json)
+        .map_err(|_| CoreError::invalid_input("Invalid backup API key records"))?;
+    validate_backup_api_keys(&keys)?;
+    Ok(keys)
+}
+
+pub struct RestoredBackup {
+    pub api_keys_json: Option<String>,
+    pub reinitialize_error: Option<CoreError>,
+}
+
 pub fn create_backup_archive(
     snapshot_db_path: &Path,
     assets: &[crate::asset::Asset],
@@ -292,6 +344,7 @@ pub fn create_backup_archive(
     dest_zip_path: &Path,
     created_at_ms: i64,
     source_schema_version: u32,
+    api_keys_json: Option<&str>,
 ) -> Result<BackupManifest, CoreError> {
     if !snapshot_db_path.exists() {
         return Err(CoreError::storage("Snapshot database file does not exist"));
@@ -361,6 +414,7 @@ pub fn create_backup_archive(
         });
     }
 
+    let api_keys = api_keys_json.map(parse_backup_api_keys).transpose()?;
     let manifest = BackupManifest {
         format: CURRENT_BACKUP_FORMAT.to_owned(),
         format_version: CURRENT_BACKUP_VERSION,
@@ -372,7 +426,8 @@ pub fn create_backup_archive(
             sha256: db_sha256,
         },
         assets: asset_metas,
-        secrets_included: false,
+        secrets_included: api_keys.is_some(),
+        api_keys,
     };
 
     validate_manifest_layout(&manifest)?;
@@ -569,10 +624,13 @@ pub fn extract_and_validate_staging(
         )));
     }
 
-    if manifest.secrets_included {
+    if manifest.secrets_included != manifest.api_keys.is_some() {
         return Err(CoreError::invalid_input(
-            "Backup containing secrets is strictly rejected for restoration",
+            "Backup secrets metadata is inconsistent",
         ));
+    }
+    if let Some(api_keys) = &manifest.api_keys {
+        validate_backup_api_keys(api_keys)?;
     }
 
     validate_manifest_layout(&manifest)?;
@@ -883,6 +941,7 @@ mod tests {
                 mime_type: "image/jpeg".to_owned(),
             }],
             secrets_included: false,
+            api_keys: None,
         };
 
         let json = serde_json::to_string_pretty(&manifest).unwrap();
@@ -915,7 +974,7 @@ mod tests {
     }
 
     #[test]
-    fn zip_archive_security_rejects_secrets() {
+    fn zip_archive_security_rejects_missing_secrets_payload() {
         let temp = tempdir().unwrap();
         let zip_path = temp.path().join("with_secrets.zip");
         let staging_dir = temp.path().join("staging");
@@ -931,7 +990,8 @@ mod tests {
                 sha256: compute_sha256_hex(b"test"),
             },
             assets: vec![],
-            secrets_included: true, // Should be rejected!
+            secrets_included: true, // Missing credential payload must be rejected.
+            api_keys: None,
         };
 
         let zip_file = File::create(&zip_path).unwrap();
@@ -988,6 +1048,7 @@ mod tests {
             },
             assets: Vec::new(),
             secrets_included: false,
+            api_keys: None,
         };
         let zip_file = File::create(&zip_path).unwrap();
         let mut zip = ZipWriter::new(zip_file);
@@ -1029,6 +1090,7 @@ mod tests {
                 },
             ],
             secrets_included: false,
+            api_keys: None,
         };
 
         let error = validate_manifest_layout(&manifest).unwrap_err();
@@ -1061,6 +1123,7 @@ mod tests {
             &temp.path().join("backup.zip"),
             0,
             1,
+            None,
         )
         .unwrap_err();
         assert!(error.debug_context.contains("too many assets"));
@@ -1093,6 +1156,7 @@ mod tests {
             &temp.path().join("backup.zip"),
             0,
             1,
+            None,
         )
         .unwrap_err();
         assert!(error.debug_context.contains("assets directory"));
@@ -1219,7 +1283,16 @@ mod tests {
         );
         assert_eq!(sanitized_moments["model_preset"]["api_key"], "");
         let archive_path = temp.path().join("sanitized.zip");
-        create_backup_archive(&snapshot, &[], storage.root_dir(), &archive_path, 1, 1).unwrap();
+        create_backup_archive(
+            &snapshot,
+            &[],
+            storage.root_dir(),
+            &archive_path,
+            1,
+            1,
+            None,
+        )
+        .unwrap();
         let mut archive = zip::ZipArchive::new(File::open(archive_path).unwrap()).unwrap();
         let mut database_bytes = Vec::new();
         archive
@@ -1297,5 +1370,22 @@ mod tests {
         let invalid_dimensions =
             validate_staged_database(&database_path, std::slice::from_ref(&expected)).unwrap_err();
         assert!(invalid_dimensions.debug_context.contains("dimensions"));
+    }
+}
+
+#[cfg(test)]
+mod api_key_tests {
+    use super::*;
+
+    #[test]
+    fn backup_rejects_unbound_and_unrelated_secure_records() {
+        for records in [
+            serde_json::json!({"profile.example.api_key": "example-key"}),
+            serde_json::json!({"unrelated.preference": "example-value"}),
+            serde_json::json!({"profile.example.api_key": "{\"api_key\":\"example-key\"}"}),
+        ] {
+            let error = parse_backup_api_keys(&records.to_string()).unwrap_err();
+            assert!(!error.debug_context.contains("example-key"));
+        }
     }
 }

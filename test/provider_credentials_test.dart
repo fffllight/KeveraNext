@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
@@ -66,6 +68,60 @@ void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
   });
+
+  test(
+    'backup keys round trip through secure storage with endpoint bindings',
+    () async {
+      final store = ProviderProfileCredentialStore();
+      await store.writeApiKey('p1', 'example-key', target: 'endpoint-1');
+      await store.saveMomentsApiKey(
+        'example-moments-key',
+        target: 'moments-target',
+      );
+      await store.writeHeaders(
+        'provider.p1',
+        'endpoint-1',
+        '{"X-Test":"private"}',
+      );
+      final archive = await store.exportBackupApiKeys();
+      expect(
+        (jsonDecode(archive) as Map).keys,
+        unorderedEquals([
+          'profile.p1.api_key',
+          'kevera.moments.preset_api_key',
+        ]),
+      );
+      FlutterSecureStorage.setMockInitialValues({});
+      await store.restoreBackupApiKeys(archive);
+      expect(await store.readApiKey('p1', target: 'endpoint-1'), 'example-key');
+      expect(await store.readApiKey('p1', target: 'other-endpoint'), isNull);
+      expect(await store.getMomentsApiKeyTarget(), 'moments-target');
+      expect(await store.getMomentsApiKey(), 'example-moments-key');
+    },
+  );
+
+  test(
+    'invalid backup credentials are rejected before any secure writes',
+    () async {
+      final store = ProviderProfileCredentialStore();
+      await store.writeApiKey('p1', 'original-key', target: 'endpoint-1');
+      final archive = jsonEncode({
+        'profile.p1.api_key': jsonEncode({
+          'api_key': 'replacement',
+          'target': 'endpoint-1',
+        }),
+        'unrelated.preference': 'not an API key',
+      });
+      await expectLater(
+        store.restoreBackupApiKeys(archive),
+        throwsFormatException,
+      );
+      expect(
+        await store.readApiKey('p1', target: 'endpoint-1'),
+        'original-key',
+      );
+    },
+  );
 
   test('per-profile API keys can be written, read, and deleted', () async {
     final store = ProviderProfileCredentialStore();

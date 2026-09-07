@@ -63,7 +63,7 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<List<AlbumPhotoView>> albumPhotos({String? characterId});
 
-  Future<void> applyRestore({required String backupPath});
+  Future<RestoredBackupView> applyRestore({required String backupPath});
 
   Future<void> bindContextSummaryModel({
     required String modelId,
@@ -300,7 +300,7 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required ExportFormatView format,
   });
 
-  Future<PreparedBackupView> prepareFullBackup();
+  Future<PreparedBackupView> prepareFullBackup({String? apiKeysJson});
 
   Future<PromptInspectionView> previewPrompt({
     required String conversationId,
@@ -2175,6 +2175,24 @@ class ProviderTestResult {
           ok == other.ok &&
           latencyMs == other.latencyMs &&
           code == other.code;
+}
+
+class RestoredBackupView {
+  final String? apiKeysJson;
+  final bool needsRestart;
+
+  const RestoredBackupView({this.apiKeysJson, required this.needsRestart});
+
+  @override
+  int get hashCode => apiKeysJson.hashCode ^ needsRestart.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RestoredBackupView &&
+          runtimeType == other.runtimeType &&
+          apiKeysJson == other.apiKeysJson &&
+          needsRestart == other.needsRestart;
 }
 
 class ScanReportView {

@@ -2314,12 +2314,21 @@ impl KeveraCore {
             .map(Into::into)
     }
 
-    pub fn prepare_full_backup(&self) -> Result<PreparedBackupView, CoreError> {
-        self.inner.prepare_full_backup().map(Into::into)
+    pub fn prepare_full_backup(
+        &self,
+        api_keys_json: Option<String>,
+    ) -> Result<PreparedBackupView, CoreError> {
+        self.inner
+            .prepare_full_backup_with_api_keys(api_keys_json.as_deref())
+            .map(Into::into)
     }
 
-    pub fn apply_restore(&self, backup_path: String) -> Result<(), CoreError> {
-        self.inner.apply_restore(&backup_path)
+    pub fn apply_restore(&self, backup_path: String) -> Result<RestoredBackupView, CoreError> {
+        let restored = self.inner.restore_backup(&backup_path)?;
+        Ok(RestoredBackupView {
+            api_keys_json: restored.api_keys_json,
+            needs_restart: restored.reinitialize_error.is_some(),
+        })
     }
 
     pub fn cleanup_prepared_file(&self, local_path: String) -> Result<(), CoreError> {
@@ -2928,6 +2937,11 @@ impl From<crate::export::PreparedExport> for PreparedExportView {
             mime_type: e.mime_type,
         }
     }
+}
+
+pub struct RestoredBackupView {
+    pub api_keys_json: Option<String>,
+    pub needs_restart: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -4216,7 +4230,7 @@ mod regression_restore_secret {
         source.update_moment_settings(serde_json::json!({"model_preset": {
             "kind":"openai_compatible", "base_url":"https://restored.example/v1", "model":"test", "api_key":""
         }}).to_string()).unwrap();
-        let archive = source.prepare_full_backup().unwrap();
+        let archive = source.prepare_full_backup(None).unwrap();
         let live_dir = tempfile::tempdir().unwrap();
         let live = KeveraCore::open(live_dir.path().to_str().unwrap().into(), false).unwrap();
         live.set_moments_preset_api_key(Some("audit-placeholder-credential".into()));

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -37,6 +40,9 @@ class FakeBackupRestoreKeveraCore implements KeveraCore {
   final bool busy;
   bool committedFailure = false;
 
+  Completer<void>? prepareDelay;
+  String? backupApiKeys;
+  String? restoredApiKeys;
   bool prepareFullBackupCalled = false;
   bool createConversationCalled = false;
   String? lastRestoredBackupPath;
@@ -72,8 +78,10 @@ class FakeBackupRestoreKeveraCore implements KeveraCore {
   Future<List<McpServerView>> listMcpServers() async => [];
 
   @override
-  Future<PreparedBackupView> prepareFullBackup() async {
+  Future<PreparedBackupView> prepareFullBackup({String? apiKeysJson}) async {
     prepareFullBackupCalled = true;
+    backupApiKeys = apiKeysJson;
+    await prepareDelay?.future;
     if (busy) {
       throw const CoreError(
         kind: CoreErrorKind.conversationBusy,
@@ -89,7 +97,7 @@ class FakeBackupRestoreKeveraCore implements KeveraCore {
   }
 
   @override
-  Future<void> applyRestore({required String backupPath}) async {
+  Future<RestoredBackupView> applyRestore({required String backupPath}) async {
     lastRestoredBackupPath = backupPath;
     if (busy) {
       throw const CoreError(
@@ -112,13 +120,10 @@ class FakeBackupRestoreKeveraCore implements KeveraCore {
         lastMessagePreview: 'Restored message',
       ),
     ];
-    if (committedFailure) {
-      throw const CoreError(
-        kind: CoreErrorKind.storage,
-        code: 'restore_committed_reinitialize',
-        debugContext: 'injected maintenance failure',
-      );
-    }
+    return RestoredBackupView(
+      apiKeysJson: restoredApiKeys,
+      needsRestart: committedFailure,
+    );
   }
 
   @override
@@ -193,6 +198,14 @@ void main() {
         ],
       );
 
+      final prepareDelay = Completer<void>();
+      final saveDelay = Completer<bool>();
+      core.prepareDelay = prepareDelay;
+      await ProviderCredentialStore().writeApiKey(
+        'p1',
+        'example-key',
+        target: 'endpoint-1',
+      );
       MethodCall? saveCall;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
@@ -200,7 +213,7 @@ void main() {
             (MethodCall methodCall) async {
               if (methodCall.method == 'saveDocument') {
                 saveCall = methodCall;
-                return true;
+                return saveDelay.future;
               }
               return null;
             },
@@ -225,16 +238,28 @@ void main() {
       // Expect Back Up Kevera explanation dialog
       expect(find.text('Back Up Kevera'), findsNWidgets(2));
       expect(
-        find.textContaining(
-          'API keys and secure credentials are not included.',
-        ),
+        find.textContaining('This backup is not encrypted.'),
         findsOneWidget,
       );
 
       // Confirm backup
       final backupButtons = find.widgetWithText(FilledButton, 'Back Up');
       await tester.tap(backupButtons);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(saveCall, isNull);
+      prepareDelay.complete();
+      await tester.pump();
+      expect(saveCall, isNotNull);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      saveDelay.complete(true);
       await tester.pumpAndSettle();
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(jsonDecode(core.backupApiKeys!), contains('profile.p1.api_key'));
 
       expect(core.prepareFullBackupCalled, isTrue);
       expect(saveCall?.arguments, {
@@ -270,6 +295,12 @@ void main() {
         );
 
         core.committedFailure = committedFailure;
+        core.restoredApiKeys = jsonEncode({
+          'profile.p1.api_key': jsonEncode({
+            'api_key': 'restored-key',
+            'target': 'endpoint-1',
+          }),
+        });
         var refreshed = false;
         var openDocumentCalled = false;
         // A fake bridge records the import-copy deletion; the real file
@@ -317,6 +348,13 @@ void main() {
         expect(openDocumentCalled, isTrue);
         expect(refreshed, isTrue);
         expect(
+          await ProviderCredentialStore().readApiKey(
+            'p1',
+            target: 'endpoint-1',
+          ),
+          'restored-key',
+        );
+        expect(
           core.lastRestoredBackupPath,
           '/cache/imports/import_123.kevera-backup',
         );
@@ -330,7 +368,7 @@ void main() {
           find.text(
             committedFailure
                 ? 'Backup restored, but runtime initialization failed. Restart the app before generating again.'
-                : 'Backup restored. Reconfigure provider credentials if needed.',
+                : 'Backup restored.',
           ),
           findsOneWidget,
         );

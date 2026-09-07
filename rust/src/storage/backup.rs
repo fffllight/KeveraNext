@@ -387,6 +387,7 @@ mod tests {
             },
             assets: Vec::new(),
             secrets_included: false,
+            api_keys: None,
         };
 
         let error = storage

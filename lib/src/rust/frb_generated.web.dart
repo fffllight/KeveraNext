@@ -581,6 +581,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RequestHeader dco_decode_request_header(dynamic raw);
 
   @protected
+  RestoredBackupView dco_decode_restored_backup_view(dynamic raw);
+
+  @protected
   ScanReportView dco_decode_scan_report_view(dynamic raw);
 
   @protected
@@ -1339,6 +1342,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RequestHeader sse_decode_request_header(SseDeserializer deserializer);
+
+  @protected
+  RestoredBackupView sse_decode_restored_backup_view(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ScanReportView sse_decode_scan_report_view(SseDeserializer deserializer);
@@ -2307,6 +2315,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_request_header(RequestHeader self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_restored_backup_view(
+    RestoredBackupView self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_scan_report_view(
