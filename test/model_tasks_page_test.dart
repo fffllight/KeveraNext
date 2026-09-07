@@ -84,8 +84,8 @@ void main() {
     expect(find.text('全局默认聊天模型'), findsOneWidget);
     expect(find.text('标题总结'), findsOneWidget);
     expect(find.text('聊天建议'), findsOneWidget);
-    expect(find.text('SCENE STATE'), findsOneWidget);
-    await tester.tap(find.text('提示词').first);
+    expect(find.text('场景状态（SCENE STATE）'), findsOneWidget);
+    await tester.tap(find.text('Prompt').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('恢复预设'));
     await tester.pump();

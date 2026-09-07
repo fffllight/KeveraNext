@@ -1547,7 +1547,7 @@ abstract class AppLocalizations {
   /// No description provided for @capabilityVision.
   ///
   /// In en, this message translates to:
-  /// **'Vision'**
+  /// **'Image Input (Vision)'**
   String get capabilityVision;
 
   /// No description provided for @capabilityTools.
@@ -2801,19 +2801,19 @@ abstract class AppLocalizations {
   /// No description provided for @roleSystem.
   ///
   /// In en, this message translates to:
-  /// **'System'**
+  /// **'system'**
   String get roleSystem;
 
   /// No description provided for @roleUser.
   ///
   /// In en, this message translates to:
-  /// **'User'**
+  /// **'user'**
   String get roleUser;
 
   /// No description provided for @roleAssistant.
   ///
   /// In en, this message translates to:
-  /// **'Assistant'**
+  /// **'assistant'**
   String get roleAssistant;
 
   /// No description provided for @sourceScenario.
@@ -3887,7 +3887,7 @@ abstract class AppLocalizations {
   /// No description provided for @roleLabel.
   ///
   /// In en, this message translates to:
-  /// **'Role'**
+  /// **'Message Role'**
   String get roleLabel;
 
   /// No description provided for @placementLabel.
@@ -3911,7 +3911,7 @@ abstract class AppLocalizations {
   /// No description provided for @injectionDepthHint.
   ///
   /// In en, this message translates to:
-  /// **'e.g. 4 (turns from end, 0-64)'**
+  /// **'e.g. 4 (messages from the end, including the current user message, 0–64)'**
   String get injectionDepthHint;
 
   /// No description provided for @triggerWordsOptional.

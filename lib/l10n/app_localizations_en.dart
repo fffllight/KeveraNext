@@ -849,7 +849,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Try another keyword or turn off the favorites filter.';
 
   @override
-  String get capabilityVision => 'Vision';
+  String get capabilityVision => 'Image Input (Vision)';
 
   @override
   String get capabilityTools => 'Tools';
@@ -1528,13 +1528,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get roleSystem => 'System';
+  String get roleSystem => 'system';
 
   @override
-  String get roleUser => 'User';
+  String get roleUser => 'user';
 
   @override
-  String get roleAssistant => 'Assistant';
+  String get roleAssistant => 'assistant';
 
   @override
   String get sourceScenario => 'Scenario';
@@ -2129,7 +2129,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nameLabel => 'Name';
 
   @override
-  String get roleLabel => 'Role';
+  String get roleLabel => 'Message Role';
 
   @override
   String get placementLabel => 'Placement';
@@ -2141,7 +2141,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get injectionDepth => 'Injection depth';
 
   @override
-  String get injectionDepthHint => 'e.g. 4 (turns from end, 0-64)';
+  String get injectionDepthHint =>
+      'e.g. 4 (messages from the end, including the current user message, 0–64)';
 
   @override
   String get triggerWordsOptional => 'Trigger words (optional)';

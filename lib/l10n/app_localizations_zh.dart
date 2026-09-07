@@ -214,7 +214,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errorPromptBudgetExceeded =>
-      '提示词配置超出上下文预算，请提高上下文窗口、降低回复预留或精简提示词模块。';
+      'Prompt 配置超出上下文预算，请提高上下文窗口、降低回复预留或精简 Prompt 模块。';
 
   @override
   String get errorInternal => 'Kevera 无法完成该操作。';
@@ -402,7 +402,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backupDescription =>
-      '创建完整本地备份，包括聊天、角色扮演资料库（角色、用户设定和预设）以及附件。\n\n不会包含 API 密钥和安全凭据。';
+      '创建完整本地备份，包括聊天、角色扮演资料库（角色、用户人设和预设）以及附件。\n\n不会包含 API 密钥和安全凭据。';
 
   @override
   String get backupSaved => '备份已保存';
@@ -448,7 +448,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modelSettings => '模型设置';
 
   @override
-  String get modelSettingsSubtitle => '全局聊天、标题总结、聊天建议、Scene State 与提示词';
+  String get modelSettingsSubtitle => '全局聊天、标题总结、聊天建议、场景状态与 Prompt';
 
   @override
   String get modelProvider => '模型供应商';
@@ -474,16 +474,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get displaySubtitle => '颜色模式与渲染偏好';
 
   @override
-  String get roleplayAndPersonas => '角色扮演与用户设定';
+  String get roleplayAndPersonas => '角色扮演与用户人设';
 
   @override
-  String get userPersonas => '用户设定';
+  String get userPersonas => '用户人设';
 
   @override
-  String get personas => '用户设定';
+  String get personas => '用户人设';
 
   @override
-  String get promptPresets => '提示词预设';
+  String get promptPresets => 'Prompt 预设';
 
   @override
   String get dataAndConversations => '数据与聊天';
@@ -516,13 +516,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modelTaskSuggestions => '聊天建议';
 
   @override
-  String get modelTaskSceneState => 'Scene State';
+  String get modelTaskSceneState => '场景状态（Scene State）';
 
   @override
   String get selectModel => '选择模型';
 
   @override
-  String get prompt => '提示词';
+  String get prompt => 'Prompt';
 
   @override
   String get followChatModel => '跟随聊天模型（工具更新）';
@@ -541,7 +541,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get modelTasksExplanation =>
-      '标题在首轮回复成功后自动生成。聊天建议在回复成功后生成，点击可依次加入草稿。Scene State 独立模型在回复后更新，保留字段锁与回复分支。全局聊天提示词与角色、会话预设一起由 Core 组装。';
+      '标题在首轮回复成功后自动生成。聊天建议在回复成功后生成，点击可依次加入草稿。场景状态独立模型在回复后更新，保留字段锁与回复分支。全局聊天 Prompt 与角色、会话预设一起由 Core 组装。';
 
   @override
   String get searchProviderOrModel => '搜索供应商或模型';
@@ -551,14 +551,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String promptEditorTitle(String title) {
-    return '$title提示词';
+    return '$title Prompt';
   }
 
   @override
   String get restorePreset => '恢复预设';
 
   @override
-  String get taskPromptHint => '输入提示词。对话上下文和结构化输出约束由 Core 自动附加。';
+  String get taskPromptHint => '输入 Prompt。对话上下文和结构化输出约束由 Core 自动附加。';
 
   @override
   String get mcpServers => 'MCP 服务器';
@@ -777,7 +777,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noMatchingModelsHint => '试试其他关键词或取消收藏筛选。';
 
   @override
-  String get capabilityVision => '图像';
+  String get capabilityVision => '图像输入（Vision）';
 
   @override
   String get capabilityTools => '工具';
@@ -1092,7 +1092,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get conversationOptions => '对话选项';
 
   @override
-  String get sceneState => '场景状态';
+  String get sceneState => '场景状态（Scene State）';
 
   @override
   String get promptPreview => 'Prompt 预览';
@@ -1423,7 +1423,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get buildPromptPreviewFailed => '无法生成 Prompt 预览。';
 
   @override
-  String get canonicalPromptEmpty => '规范 Prompt 为空。';
+  String get canonicalPromptEmpty => 'Canonical Prompt 为空。';
 
   @override
   String estimatedTokenCount(String count) {
@@ -1431,13 +1431,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get roleSystem => '系统';
+  String get roleSystem => 'system';
 
   @override
-  String get roleUser => '用户';
+  String get roleUser => 'user';
 
   @override
-  String get roleAssistant => '助手';
+  String get roleAssistant => 'assistant';
 
   @override
   String get sourceScenario => '场景';
@@ -1578,7 +1578,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get duplicate => '复制';
 
   @override
-  String get exportCard => '导出角卡';
+  String get exportCard => '导出角色卡';
 
   @override
   String get noPersonasInLibrary => '资料库中没有用户人设';
@@ -1791,7 +1791,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opennessDescription => '接纳程度（0..100）';
 
   @override
-  String get runtimeDescriptors => '运行时描述';
+  String get runtimeDescriptors => '当前状态描述';
 
   @override
   String get outfit => '着装';
@@ -1809,7 +1809,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get physicalState => '身体状态';
 
   @override
-  String get mentalContext => '心理上下文';
+  String get mentalContext => '当前想法与动机';
 
   @override
   String get characterLocationHint => '例如书桌旁';
@@ -1920,7 +1920,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noLayoutEntries => '没有布局项。';
 
   @override
-  String get savePreviewCanonicalPrompt => '保存并预览规范 Prompt';
+  String get savePreviewCanonicalPrompt => '保存并预览 Canonical Prompt';
 
   @override
   String get noSystemPromptConfigured => '未配置系统 Prompt';
@@ -2008,7 +2008,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get nameLabel => '名称';
 
   @override
-  String get roleLabel => '角色';
+  String get roleLabel => '消息角色（Role）';
 
   @override
   String get placementLabel => '放置位置';
@@ -2020,7 +2020,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get injectionDepth => '注入深度';
 
   @override
-  String get injectionDepthHint => '例如 4（距尾部的轮次，0-64）';
+  String get injectionDepthHint => '例如 4（从末尾倒数的消息条数，含当前用户消息，0–64）';
 
   @override
   String get triggerWordsOptional => '触发词（可选）';
@@ -2718,7 +2718,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get contextLogs => '上下文日志';
 
   @override
-  String get contextLogsDescription => '保存规范化 Prompt 文本，可能包含私密对话。';
+  String get contextLogsDescription => '保存 Canonical Prompt 文本，可能包含私密对话。';
 
   @override
   String get storage => '存储';
@@ -2764,10 +2764,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get booleanTrue => '真';
+  String get booleanTrue => 'true';
 
   @override
-  String get booleanFalse => '假';
+  String get booleanFalse => 'false';
 
   @override
   String get chatEmptyHint => '发送消息开始聊天。';
@@ -2810,5 +2810,5 @@ class AppLocalizationsZh extends AppLocalizations {
       '上下文摘要失败或受保护上下文仍超出预算，已回退原历史预算策略。请检查摘要模型及其 Token 预算。';
 
   @override
-  String get contextSummaryPending => '生成前将尝试生成接力摘要。当前预览展示原预算策略的回退视图。';
+  String get contextSummaryPending => '生成前将尝试生成上下文摘要。当前预览展示原预算策略的回退视图。';
 }

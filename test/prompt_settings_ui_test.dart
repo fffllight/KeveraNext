@@ -148,7 +148,7 @@ void main() {
       expect(find.byType(Switch), findsNWidgets(2));
 
       // 验证 Module 的徽标：Assistant, In-Chat, Triggers
-      expect(find.text('Assistant'), findsOneWidget);
+      expect(find.text('assistant'), findsOneWidget);
       expect(find.text('In-Chat (D=2)'), findsOneWidget);
       expect(find.text('Triggers (2)'), findsOneWidget);
 
