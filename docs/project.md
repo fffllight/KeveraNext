@@ -140,7 +140,7 @@ unassigned.
 45. Transactional consistency: all index mutations (creation, rename, edit, truncate, regenerate, retry, delete) occur synchronously inside the same SQLite transaction as canonical message/conversation mutation.
 46. Search is purely read-only: does not modify `last_activity_at_ms`, does not feed into Prompt, Model generation, or RAG.
 47. Flutter local search interface (`LocalSearchPage`) with 300ms debounce, stale request generation protection, empty/loading/no-matches states, and direct navigation into conversation.
-48. Tool runtime mutation mutual exclusion: Rust Core `ToolRuntimeMutationReservation` RAII guard in `GenerationState` enforces strict mutual exclusion between MCP tool configuration/connection changes and active generation sessions (`RuntimeBusy` / `InvalidInput`).
+48. MCP creation/connection runs concurrently with chat and background generation under a shared Rust Core reservation. Repeated connection reuses the live service so pending remote requests survive. Destructive configuration changes/disconnects retain `ToolRuntimeMutationReservation` protection, and restore remains excluded while connections are in flight.
 49. Terminal storage degradation guard: Failure during terminal SQLite generation persistence flags `GenerationState` as degraded (`storage_degraded`), rejecting future generation reservations until app restart to prevent state divergence.
 50. Authoritative persisted tool mutation impact: Rust-owned SQLite query (`inspect_mutation_impact`) checks `tool_runs` joined with generations (`position >= target`) to determine whether downstream tools were executed; destructive actions (turn delete, edit/regenerate, conversation delete) abort if this inspection query fails.
 51. Single-flight presentation delivery with retry: Flutter `GenerationPlatformBridge` implements single-flight FIFO presentation dispatch with `_isFlushing` lock, pending snapshot coalescing, epoch-based stale cancellation, and single retry on platform exception.
@@ -244,7 +244,7 @@ unassigned.
 80. Phase 20 Moments Image Pipeline:
     - Rust-owned image-tool preset binds a concrete connected MCP server and tool, with validated JSON arguments using required `{{prompt}}` and optional typed `{{seed}}` placeholders.
     - Character post jobs call the bound image tool only after parsing the text response; image-tool failures are recorded as non-fatal step warnings while the text post still commits.
-    - Generated MCP images and user-selected images enter the existing canonical `assets` store and are linked in position order through `moment_attachments`; post, attachment rows, and answered job state share one SQLite transaction.
+    - Generated MCP images (inline image blocks or `asset_url` / `image_url` in structured/JSON text results) and user-selected images enter the existing canonical `assets` store and are linked in position order through `moment_attachments`; post, attachment rows, and answered job state share one SQLite transaction. Repeated URLs download once, and failed/cancelled downloads leave no partial assets.
     - Tool execution is source-scoped so a saved server/tool binding cannot silently dispatch to another MCP server.
     - Flutter supports up to 9 images on user Moments, renders 1/4/9-style grids, opens a swipe/zoom viewer, and exports the current image through the existing Android MediaStore bridge.
 81. Phase 21 Multi-Provider & Multi-MCP Server Architecture:

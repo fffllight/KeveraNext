@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
@@ -80,8 +81,9 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
         setState(() {
           _saving = false;
         });
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(context.l10n.mcpSaveFailed)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(coreErrorMessage(context.l10n, e))),
+        );
       }
     }
   }

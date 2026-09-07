@@ -805,7 +805,7 @@ GenerationState Guard & Invariant Validation
 ```
 
 Key invariants:
-- **Tool Runtime Mutation Mutual Exclusion**: Setting up or reconnecting MCP tools requires acquiring a `ToolRuntimeMutationReservation`. If a generation is active or starting, the operation fails (`CoreErrorKind::InvalidInput`). Conversely, generation requests while tool configuration is in-flight fail with `CoreErrorKind::RuntimeBusy`.
+- **MCP Connection Concurrency**: Creating and connecting MCP servers uses a shared `BackgroundOperationReservation`, allowing chat, model tasks, and Moments to proceed concurrently. Connecting an already connected server reuses its live service, preserving pending tool requests. Existing generations retain their advertised tool definitions. Destructive MCP edits and disconnects still require `ToolRuntimeMutationReservation` and reject active generation/background work (`ConversationBusy`); restore and configuration mutations remain excluded while a connection is in flight (`RuntimeBusy` for conflicting new operations).
 - **Storage Degradation Lifecycle**: If terminal SQLite generation persistence fails, `GenerationState` transitions to degraded state (`storage_degraded`). Core rejects any new generation or profile update with a persistent `CoreErrorKind::Storage` error instructing app restart. This ensures in-memory generation state never diverges from durable storage.
 - **Authoritative Persisted Tool Impact**: Whether downstream tool activity exists is determined exclusively by querying SQLite `tool_runs` joined with `generations`. Flutter never assumes absence of tool side-effects upon query errors; all destructive operations (turn deletion, edit & regenerate, conversation deletion) abort immediately if the query fails.
 - **Platform Presentation Lifecycle Integrity**: Presentation snapshots are delivered via single-flight FIFO dispatch with retry on transient platform failure. When a generation stream fails after start, `clearPresentation` is invoked explicitly to guarantee no ghost FGS notifications persist.
@@ -1039,7 +1039,7 @@ Message Attachments & Asset Indexing Flow:
 
 Key invariants:
 - **Indexed Attachment Registry**: `message_attachments` table with compound primary key `(message_id, attachment_id, part_kind)` replaces table scans (`LIKE '%attachment_id%'`) during asset garbage collection, guaranteeing exact referential integrity and fast album queries.
-- **MCP Image Materialization & Prompt Sanitization**: tool results returning `ContentBlock::Image` base64 are immediately materialized to disk with `origin = 'generated'`. The prompt context replaces the multi-megabyte payload with `{"type": "text", "text": "[generated image: <id>]"}`, strictly preventing LLM context window exhaustion.
+- **MCP Image Materialization & Prompt Sanitization**: tool results returning `ContentBlock::Image` base64 are immediately materialized to disk with `origin = 'generated'`. The prompt context replaces the multi-megabyte payload with `{"type": "text", "text": "[generated image: <id>]"}`, strictly preventing LLM context window exhaustion. Image `asset_url` / `image_url` fields in structured results or JSON text results are downloaded into the same attachment pipeline, with URL deduplication, the server's HTTP opt-in, no redirects, a download timeout, and the existing image byte/dimension limits. Cancellation or partial failure reclaims all materialized files from that call; ordinary prose URLs are not fetched.
 - **Character Album Deduplication**: when a character uses or generates the same asset across multiple messages or conversations, the album deduplicates to a single photo instance with `taken_at_ms` reflecting the earliest message creation timestamp.
 - **Soft Hiding**: `album_hidden_assets` preserves historical message content while filtering hidden photos from album shelf cards, counts, and detail grids.
 - **Native Platform MediaStore**: Android 17 scoped storage exports images directly to `Environment.DIRECTORY_PICTURES/Kevera` via `MediaStore.Images.Media.insert` without requiring legacy storage permissions or SAF picker interaction.
@@ -1090,7 +1090,7 @@ Bound MCP server/tool + rendered arguments ({{prompt}}, optional {{seed}})
         ↓
 ToolRuntime source-scoped execution
         ↓
-MCP ContentBlock::Image -> managed generated Asset
+MCP ContentBlock::Image / JSON image URLs -> managed generated Asset
         ↓
 SQLite transaction: Moment + Assets + moment_attachments + answered step
         ↓
@@ -1105,6 +1105,7 @@ Key invariants:
 - **Single asset truth source**: uploaded and generated Moment images use the existing `assets` table and managed asset directory. `moment_attachments` stores only ordered references, and asset pruning counts both chat and Moment references.
 - **Atomic visible state**: a generated post, its asset metadata/references, and the answered job step commit together. Materialized files are reclaimed if metadata persistence fails.
 - **Thin Flutter boundary**: Flutter never receives MCP image base64 or tool wire payloads. It selects paths, displays resolved `AssetView` files, and delegates gallery export to the existing Kotlin platform bridge.
+- **Chat image projection**: persisted tool-result image attachments are projected into ordinary image view parts with managed display paths, alongside their tool status card. Successful continuation appends attachments to the existing message; the same canonical references feed the in-app album without a separate import step.
 
 ## Current boundary
 

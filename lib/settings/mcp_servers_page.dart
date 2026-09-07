@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/settings/mcp_server_edit_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -62,9 +63,9 @@ class _McpServersPageState extends State<McpServersPage> {
     } catch (e) {
       await _refresh();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.mcpConnectFailed)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(coreErrorMessage(context.l10n, e))),
+        );
       }
     } finally {
       if (mounted) {
@@ -91,7 +92,7 @@ class _McpServersPageState extends State<McpServersPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.mcpDisconnectFailed)),
+          SnackBar(content: Text(coreErrorMessage(context.l10n, e))),
         );
       }
     }
@@ -111,9 +112,9 @@ class _McpServersPageState extends State<McpServersPage> {
       await _refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.mcpUpdateFailed)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(coreErrorMessage(context.l10n, e))),
+        );
       }
     }
   }
@@ -154,9 +155,9 @@ class _McpServersPageState extends State<McpServersPage> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.mcpDeleteFailed)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(coreErrorMessage(context.l10n, e))),
+        );
       }
     }
   }

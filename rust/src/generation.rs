@@ -116,7 +116,7 @@ struct GenerationState {
     tool_runtime_mutation_active: bool,
     provider_mutation_active: bool,
     system_mutation_active: bool,
-    active_moment_steps: usize,
+    active_background_operations: usize,
     storage_degraded: Option<CoreError>,
 }
 
@@ -164,14 +164,15 @@ impl<'a> SystemMutationReservation<'a> {
     }
 }
 
-pub(crate) struct MomentStepReservation {
+pub(crate) struct BackgroundOperationReservation {
     core: Arc<CoreInner>,
 }
 
-impl Drop for MomentStepReservation {
+impl Drop for BackgroundOperationReservation {
     fn drop(&mut self) {
         if let Ok(mut state) = self.core.generation_state.lock() {
-            state.active_moment_steps = state.active_moment_steps.saturating_sub(1);
+            state.active_background_operations =
+                state.active_background_operations.saturating_sub(1);
         }
     }
 }
@@ -261,7 +262,7 @@ impl CoreInner {
                 tool_runtime_mutation_active: false,
                 provider_mutation_active: false,
                 system_mutation_active: false,
-                active_moment_steps: 0,
+                active_background_operations: 0,
                 storage_degraded: None,
             }),
             prompt_budget: Mutex::new(None),
@@ -342,11 +343,9 @@ impl CoreInner {
         }
         if state.active_conversation_id.is_some()
             || !state.sessions.is_empty()
-            || state.active_moment_steps > 0
+            || state.active_background_operations > 0
         {
-            return Err(CoreError::invalid_input(
-                "MCP settings cannot change during generation.",
-            ));
+            return Err(CoreError::conversation_busy());
         }
         if state.tool_runtime_mutation_active {
             return Err(CoreError::runtime_busy(
@@ -380,7 +379,7 @@ impl CoreInner {
             || state.tool_runtime_mutation_active
             || state.provider_mutation_active
             || state.system_mutation_active
-            || state.active_moment_steps > 0
+            || state.active_background_operations > 0
         {
             return Err(CoreError::conversation_busy());
         }
@@ -413,7 +412,7 @@ impl CoreInner {
         }
         if state.active_conversation_id.is_some()
             || !state.sessions.is_empty()
-            || state.active_moment_steps > 0
+            || state.active_background_operations > 0
         {
             return Err(CoreError::conversation_busy());
         }
@@ -431,9 +430,9 @@ impl CoreInner {
         Ok(ProviderMutationReservation { core: self })
     }
 
-    pub(crate) fn reserve_moment_step(
+    pub(crate) fn reserve_background_operation(
         self: &Arc<Self>,
-    ) -> Result<Option<MomentStepReservation>, CoreError> {
+    ) -> Result<Option<BackgroundOperationReservation>, CoreError> {
         let mut state = self
             .generation_state
             .lock()
@@ -447,8 +446,8 @@ impl CoreInner {
         {
             return Ok(None);
         }
-        state.active_moment_steps = state.active_moment_steps.saturating_add(1);
-        Ok(Some(MomentStepReservation {
+        state.active_background_operations = state.active_background_operations.saturating_add(1);
+        Ok(Some(BackgroundOperationReservation {
             core: Arc::clone(self),
         }))
     }
@@ -1470,7 +1469,11 @@ impl CoreInner {
         self: &Arc<Self>,
         id: &str,
     ) -> Result<McpServerStatus, CoreError> {
-        let _reservation = self.reserve_tool_runtime_mutation()?;
+        // Adding a connection can coexist with generation, but restore and
+        // destructive MCP edits must not race its network work.
+        let _reservation = self.reserve_background_operation()?.ok_or_else(|| {
+            CoreError::runtime_busy("Core configuration is currently being updated.")
+        })?;
         self.mcp_manager
             .connect_server(id, &self.tool_runtime, self.storage.asset_store())
             .await
@@ -1689,7 +1692,7 @@ impl Drop for CoreInner {
             state.tool_runtime_mutation_active = false;
             state.provider_mutation_active = false;
             state.system_mutation_active = false;
-            state.active_moment_steps = 0;
+            state.active_background_operations = 0;
             state.storage_degraded = None;
         }
     }

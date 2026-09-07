@@ -1552,6 +1552,29 @@ async fn cancelling_an_mcp_call_never_sends_a_late_provider_continuation() {
         }
     }
     mcp_server.delay_started.notified().await;
+    // Repeated connection must preserve the pending remote request, and a
+    // second call must be able to reach the same server while it is waiting.
+    core.connect_mcp_server("test-mcp").await.unwrap();
+    let echo = core
+        .tool_runtime
+        .execute(
+            &crate::tool::ToolCall {
+                id: "parallel-echo".to_owned(),
+                name: "echo".to_owned(),
+                arguments: serde_json::json!({"text": "parallel"}),
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        echo,
+        crate::tool::ToolExecution::Result(ToolResult::Success { .. })
+    ));
+    assert_eq!(
+        core.storage.load_tool_runs(&generation_id).unwrap()[0].status,
+        ToolRunStatus::Running
+    );
     assert!(core.cancel_generation(&generation_id).unwrap());
     loop {
         match next_event(&mut receiver).await {
@@ -3693,8 +3716,23 @@ async fn phase12a_archive_blocked_while_busy_rename_and_pin_allowed() {
 }
 
 #[tokio::test]
-async fn phase11_3_tool_runtime_mutation_and_generation_mutual_exclusion() {
+async fn mcp_connect_allows_generation_while_destructive_mutations_remain_exclusive() {
     let (_dir, core, conv_id) = test_core();
+    let server = crate::mcp::tests::spawn_custom_server(vec!["remote_echo"]).await;
+    let row = crate::storage::mcp_servers::McpServerRow {
+        id: "test-srv".to_owned(),
+        display_name: "Test MCP".to_owned(),
+        server_url: server.url.clone(),
+        allow_insecure_http: true,
+        enabled: true,
+        position: 0,
+        created_at_ms: 0,
+        updated_at_ms: 0,
+    };
+    core.storage.insert_mcp_server(&row).unwrap();
+    core.mcp_manager
+        .apply_config_change(&row.id, Some(&row), &core.tool_runtime)
+        .await;
 
     // 1. When tool runtime mutation reservation is held, start_text_generation is rejected with RuntimeBusy.
     let reservation = core.reserve_tool_runtime_mutation().unwrap();
@@ -3725,17 +3763,15 @@ async fn phase11_3_tool_runtime_mutation_and_generation_mutual_exclusion() {
         )
         .unwrap();
 
-    // 2. While generation is active, MCP mutations are rejected with InvalidInput.
-    let connect_err = core.connect_mcp_server("test-srv").await.unwrap_err();
-    assert_eq!(connect_err.kind, CoreErrorKind::InvalidInput);
-    assert!(
-        connect_err
-            .debug_context
-            .contains("MCP settings cannot change during generation")
-    );
+    // Connecting is additive and must also work while background work is active.
+    let activity = core.reserve_background_operation().unwrap().unwrap();
+    let connected = core.connect_mcp_server("test-srv").await.unwrap();
+    assert_eq!(connected.state, crate::mcp::McpConnectionState::Connected);
+    assert_eq!(connected.tool_count, 1);
 
     let disconnect_err = core.disconnect_mcp_server("test-srv").await.unwrap_err();
-    assert_eq!(disconnect_err.kind, CoreErrorKind::InvalidInput);
+    assert_eq!(disconnect_err.kind, CoreErrorKind::ConversationBusy);
+    drop(activity);
 
     // Wait for generation to finish
     while !matches!(next_event(&mut r1).await, GenerationEvent::Completed { .. }) {}
@@ -3743,6 +3779,55 @@ async fn phase11_3_tool_runtime_mutation_and_generation_mutual_exclusion() {
     // 3. Once generation finishes, mutating reservation succeeds.
     let reservation = core.reserve_tool_runtime_mutation();
     assert!(reservation.is_ok());
+}
+
+#[tokio::test]
+async fn mcp_handshake_allows_new_generation_but_excludes_restore_until_dropped() {
+    let server = crate::mcp::tests::spawn_hanging_server().await;
+    let directory = tempfile::tempdir().unwrap();
+    let api =
+        crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().to_owned(), true)
+            .unwrap();
+    let core = &api.inner;
+    let conversation = core.storage.create_conversation("Concurrent MCP").unwrap();
+    let preparing = core.reserve_conversation(&conversation.id).unwrap();
+    let background = core.reserve_background_operation().unwrap().unwrap();
+    {
+        let create = api.create_mcp_server(crate::api::core::McpServerInput {
+            display_name: "Slow MCP".to_owned(),
+            server_url: server.url.clone(),
+            allow_insecure_http: true,
+            enabled: true,
+        });
+        tokio::pin!(create);
+        tokio::select! {
+            result = &mut create => panic!("creation finished before handshake: {result:?}"),
+            result = tokio::time::timeout(Duration::from_secs(2), server.delay_started.notified()) => {
+                result.expect("MCP handshake must reach the server during active work");
+            },
+        }
+        assert_eq!(
+            core.list_mcp_servers().await[0].state,
+            crate::mcp::McpConnectionState::Connecting
+        );
+        drop(preparing);
+        drop(background);
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_text_generation(
+            conversation.id,
+            "Hello".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+        assert_eq!(
+            run_to_completion(&mut receiver).await,
+            "Mock response: Hello"
+        );
+        assert!(core.reserve_system_mutation().is_err());
+        assert!(core.reserve_tool_runtime_mutation().is_err());
+    }
+    assert!(core.reserve_system_mutation().is_ok());
+    assert!(core.reserve_tool_runtime_mutation().is_ok());
 }
 
 #[tokio::test]
@@ -4444,7 +4529,7 @@ async fn provider_profile_lifecycle_activation_budget_and_busy_guard() {
 fn system_mutation_reservation_excludes_new_generation_and_moment_work() {
     let (_dir, core, conversation_id) = test_core();
 
-    let moment = core.reserve_moment_step().unwrap().unwrap();
+    let moment = core.reserve_background_operation().unwrap().unwrap();
     assert!(core.reserve_system_mutation().is_err());
     assert!(core.prepare_full_backup().is_err());
     drop(moment);
@@ -4462,30 +4547,33 @@ fn system_mutation_reservation_excludes_new_generation_and_moment_work() {
         .kind,
         CoreErrorKind::RuntimeBusy
     );
-    assert!(core.reserve_moment_step().unwrap().is_none());
+    assert!(core.reserve_background_operation().unwrap().is_none());
     drop(system_mutation);
 
-    assert!(core.reserve_moment_step().unwrap().is_some());
+    assert!(core.reserve_background_operation().unwrap().is_some());
 }
 
 #[test]
 fn moment_step_reservation_excludes_provider_and_tool_runtime_mutations() {
     let (_dir, core, _conversation_id) = test_core();
 
-    let moment = core.reserve_moment_step().unwrap().unwrap();
+    let moment = core.reserve_background_operation().unwrap().unwrap();
     assert!(core.reserve_provider_mutation().is_err());
-    assert!(core.reserve_tool_runtime_mutation().is_err());
+    assert_eq!(
+        core.reserve_tool_runtime_mutation().err().unwrap().kind,
+        CoreErrorKind::ConversationBusy
+    );
     drop(moment);
 
     let provider_mutation = core.reserve_provider_mutation().unwrap();
-    assert!(core.reserve_moment_step().unwrap().is_none());
+    assert!(core.reserve_background_operation().unwrap().is_none());
     drop(provider_mutation);
 
     let tool_mutation = core.reserve_tool_runtime_mutation().unwrap();
-    assert!(core.reserve_moment_step().unwrap().is_none());
+    assert!(core.reserve_background_operation().unwrap().is_none());
     drop(tool_mutation);
 
-    assert!(core.reserve_moment_step().unwrap().is_some());
+    assert!(core.reserve_background_operation().unwrap().is_some());
 }
 
 #[tokio::test]

@@ -6,14 +6,26 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/providers.dart';
+import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class _SecondarySettingsCore implements KeveraCore {
-  _SecondarySettingsCore({this.profiles = const [], this.servers = const []});
+  _SecondarySettingsCore({
+    this.profiles = const [],
+    this.servers = const [],
+    this.connectError,
+  });
 
   final List<ProviderProfileView> profiles;
   final List<McpServerView> servers;
+  Object? connectError;
+
+  @override
+  Future<McpServerView> connectMcpServer({required String id}) async {
+    if (connectError case final error?) throw error;
+    return servers.singleWhere((server) => server.id == id);
+  }
 
   @override
   Future<List<ProviderProfileView>> listProviderProfiles() async => profiles;
@@ -117,5 +129,53 @@ void main() {
     expect(find.byType(KeListRow), findsOneWidget);
     expect(find.byType(KeSwitch), findsOneWidget);
     expect(find.byType(ListTile), findsNothing);
+  });
+
+  testWidgets('MCP connection explains runtime busy and permits retry', (
+    tester,
+  ) async {
+    final core = _SecondarySettingsCore(
+      connectError: const CoreError(
+        kind: CoreErrorKind.runtimeBusy,
+        code: 'runtime_busy',
+        debugContext: 'Core configuration is currently being updated.',
+      ),
+      servers: const [
+        McpServerView(
+          id: 'server-1',
+          displayName: 'Local tools',
+          serverUrl: 'https://example.com/mcp',
+          allowInsecureHttp: false,
+          enabled: true,
+          position: 0,
+          state: McpConnectionStateView.disconnected,
+          toolCount: 0,
+          createdAtMs: 0,
+          updatedAtMs: 0,
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KeveraTheme.light(),
+        home: McpServersPage(core: core),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Connect'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Another operation is still running. Try again shortly.'),
+      findsOneWidget,
+    );
+    expect(find.text('Could not connect to the MCP server.'), findsNothing);
+
+    core.connectError = null;
+    ScaffoldMessenger.of(tester.element(find.byType(McpServersPage)))
+        .removeCurrentSnackBar();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Connect'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Connected to Local tools'), findsOneWidget);
   });
 }

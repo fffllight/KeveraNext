@@ -117,7 +117,7 @@ pub(crate) fn resolve_provider(
     if let Some(preset) = preset {
         if let Some(profile_id) = &preset.profile_id {
             // Keep the checked credential target stable until the provider is built.
-            let _activity = core.reserve_moment_step()?.ok_or_else(|| {
+            let _activity = core.reserve_background_operation()?.ok_or_else(|| {
                 CoreError::runtime_busy("Provider configuration is being updated.")
             })?;
             let profile = core

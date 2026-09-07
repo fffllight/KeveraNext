@@ -1762,6 +1762,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ),
             ),
           Positioned(
+            key: const ValueKey('chat_composer_overlay'),
             bottom: 0,
             left: 14,
             right: 14,

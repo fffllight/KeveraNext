@@ -1079,7 +1079,7 @@ impl MomentRunner {
                 }
             };
 
-            let activity = match self.core.reserve_moment_step() {
+            let activity = match self.core.reserve_background_operation() {
                 Ok(Some(activity)) => activity,
                 Ok(None) | Err(_) => {
                     drop(permit);

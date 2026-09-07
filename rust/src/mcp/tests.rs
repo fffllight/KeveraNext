@@ -623,6 +623,7 @@ fn mcp_audio_resource_still_rejected() {
 #[derive(Clone)]
 struct CustomMcpHandler {
     tool_names: Vec<&'static str>,
+    result: CallToolResult,
 }
 
 impl ServerHandler for CustomMcpHandler {
@@ -652,14 +653,25 @@ impl ServerHandler for CustomMcpHandler {
         _request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        Ok(CallToolResult::success(vec![ContentBlock::text("ok")]).into())
+        Ok(self.result.clone().into())
     }
 }
 
 pub(crate) async fn spawn_custom_server(tools: Vec<&'static str>) -> TestServer {
+    spawn_result_server(
+        tools,
+        CallToolResult::success(vec![ContentBlock::text("ok")]),
+    )
+    .await
+}
+
+async fn spawn_result_server(tools: Vec<&'static str>, result: CallToolResult) -> TestServer {
     let cancellation = CancellationToken::new();
     let delay_started = Arc::new(Notify::new());
-    let handler = CustomMcpHandler { tool_names: tools };
+    let handler = CustomMcpHandler {
+        tool_names: tools,
+        result,
+    };
     let config = StreamableHttpServerConfig::default()
         .with_json_response(true)
         .with_cancellation_token(cancellation.child_token());
@@ -684,7 +696,7 @@ pub(crate) async fn spawn_custom_server(tools: Vec<&'static str>) -> TestServer 
     }
 }
 
-async fn spawn_hanging_server() -> TestServer {
+pub(crate) async fn spawn_hanging_server() -> TestServer {
     let cancellation = CancellationToken::new();
     let delay_started = Arc::new(Notify::new());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -767,7 +779,7 @@ async fn two_servers_connect_aggregates_all_tools() {
 }
 
 #[tokio::test]
-async fn reconnect_replaces_its_own_tools_without_a_false_collision() {
+async fn repeated_connect_reuses_tools_and_explicit_reconnect_has_no_false_collision() {
     let server = spawn_custom_server(vec!["stable_tool"]).await;
     let manager = McpManager::new();
     let runtime = ToolRuntime::empty();
@@ -799,6 +811,13 @@ async fn reconnect_replaces_its_own_tools_without_a_false_collision() {
     assert_eq!(runtime.definitions().len(), 1);
     assert_eq!(runtime.definitions()[0].name, "stable_tool");
 
+    manager.disconnect_server("server", &runtime).await.unwrap();
+    manager
+        .connect_server("server", &runtime, &assets)
+        .await
+        .unwrap();
+    assert_eq!(runtime.definitions().len(), 1);
+    manager.disconnect_server("server", &runtime).await.unwrap();
     server.shutdown().await;
     assert!(
         manager
@@ -1023,4 +1042,228 @@ async fn reenabling_same_url_transitions_from_disabled_to_disconnected() {
         manager.get_status("server").await.unwrap().state,
         McpConnectionState::Disconnected
     );
+}
+
+async fn spawn_image_download_server() -> (TestServer, Arc<std::sync::atomic::AtomicUsize>) {
+    use axum::routing::get;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let cancellation = CancellationToken::new();
+    let delay_started = Arc::new(Notify::new());
+    let requests = Arc::new(AtomicUsize::new(0));
+    let image_requests = requests.clone();
+    let slow_started = delay_started.clone();
+    let slow_cancel = cancellation.clone();
+    let router = Router::new()
+        .route(
+            "/view",
+            get(move || {
+                image_requests.fetch_add(1, Ordering::SeqCst);
+                async { ([("content-type", "image/png")], TEST_PNG_BYTES) }
+            }),
+        )
+        .route("/invalid", get(|| async { "not an image" }))
+        .route(
+            "/oversized",
+            get(|| async {
+                axum::body::Body::from_stream(futures_util::stream::iter(
+                    (0..26).map(|_| Ok::<_, std::io::Error>(vec![0u8; 1024 * 1024])),
+                ))
+            }),
+        )
+        .route(
+            "/slow",
+            get(move || async move {
+                slow_started.notify_one();
+                slow_cancel.cancelled().await;
+                "cancelled"
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let stop = cancellation.clone();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router)
+            .with_graceful_shutdown(stop.cancelled_owned())
+            .await
+            .unwrap();
+    });
+    (
+        TestServer {
+            url: format!("http://{address}"),
+            cancellation,
+            delay_started,
+            task: Some(task),
+        },
+        requests,
+    )
+}
+
+#[tokio::test]
+async fn mcp_comfyui_image_urls_materialize_once_and_survive_moment_reopen() {
+    use crate::moments::{
+        domain::MomentPost,
+        storage::{assets_from_tool_attachments, get_post_view, insert_post_with_assets},
+    };
+    let (images, requests) = spawn_image_download_server().await;
+    let url = format!("{}/view?filename=generated.png&type=output", images.url);
+    let payload = json!({"asset_url": url, "image_url": url, "mime_type": "image/png", "width": 1, "height": 1});
+    for structured in [false, true] {
+        let result = if structured {
+            CallToolResult::structured(payload.clone())
+        } else {
+            CallToolResult::success(vec![ContentBlock::text(payload.to_string())])
+        };
+        let server = spawn_result_server(vec!["generate_image"], result.clone()).await;
+        let directory = tempfile::tempdir().unwrap();
+        let storage = crate::storage::Storage::open(directory.path()).unwrap();
+        let store = storage.asset_store();
+        // The old mapping alone reproduces the reported empty attachment list.
+        assert!(
+            matches!(map_call_result(result, store).unwrap(), ToolExecution::Result(ToolResult::Success { attachments, .. }) if attachments.is_empty())
+        );
+        let manager = McpManager::new();
+        let runtime = ToolRuntime::empty();
+        manager
+            .apply_config_change("server", Some(&server_row(&server.url)), &runtime)
+            .await;
+        manager
+            .connect_server("server", &runtime, store)
+            .await
+            .unwrap();
+        let before = requests.load(std::sync::atomic::Ordering::SeqCst);
+        let execution = runtime
+            .execute_from(
+                "server",
+                &tool_call("generate_image", json!({})),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        let ToolExecution::Result(ToolResult::Success { attachments, .. }) = execution else {
+            panic!("image call failed")
+        };
+        assert_eq!(
+            requests.load(std::sync::atomic::Ordering::SeqCst) - before,
+            1
+        );
+        assert_eq!(attachments.len(), 1);
+        assert_eq!(attachments[0].mime_type, "image/png");
+        let assets = assets_from_tool_attachments(&attachments).unwrap();
+        let image_path = directory.path().join(&assets[0].relative_path);
+        assert_eq!(std::fs::read(&image_path).unwrap(), TEST_PNG_BYTES);
+        let post = MomentPost {
+            id: "image-post".into(),
+            author_character_id: None,
+            created_at_ms: 1,
+            body: "post".into(),
+            image_prompt: Some("an image".into()),
+            model: None,
+            prompt_version: "moment-v1".into(),
+        };
+        insert_post_with_assets(&storage.lock().unwrap(), &post, &assets).unwrap();
+        drop(storage);
+        let reopened = crate::storage::Storage::open(directory.path()).unwrap();
+        let view = get_post_view(&reopened.lock().unwrap(), &post.id, "User")
+            .unwrap()
+            .unwrap();
+        assert_eq!(view.images.len(), 1);
+        assert_eq!(view.images[0].asset_id, attachments[0].attachment_id);
+        assert_eq!(std::fs::read(image_path).unwrap(), TEST_PNG_BYTES);
+        server.shutdown().await;
+    }
+    images.shutdown().await;
+}
+
+#[tokio::test]
+async fn mcp_image_url_failure_and_cancellation_remove_partial_assets() {
+    use base64::Engine;
+    let (server, _) = spawn_image_download_server().await;
+    let temp = tempfile::tempdir().unwrap();
+    let store = crate::asset::AssetStore::new(temp.path()).unwrap();
+    let result = |last_path: &str| {
+        let mut result = CallToolResult::structured(json!({"images": [
+            {"image_url": format!("{}/view", server.url)},
+            {"image_url": format!("{}{last_path}", server.url)},
+        ]}));
+        result.content.push(ContentBlock::image(
+            base64::engine::general_purpose::STANDARD.encode(TEST_PNG_BYTES),
+            "image/png",
+        ));
+        map_call_result(result, &store).unwrap()
+    };
+    assert!(
+        image_links::materialize(result("/invalid"), &store, true, CancellationToken::new())
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read_dir(store.assets_dir()).unwrap().count(), 0);
+
+    let token = CancellationToken::new();
+    let download = image_links::materialize(result("/slow"), &store, true, token.clone());
+    tokio::pin!(download);
+    tokio::select! {
+        result = &mut download => panic!("download ended before cancellation: {result:?}"),
+        result = tokio::time::timeout(Duration::from_secs(2), server.delay_started.notified()) => result.unwrap(),
+    }
+    assert_eq!(std::fs::read_dir(store.assets_dir()).unwrap().count(), 2);
+    token.cancel();
+    assert_eq!(download.await.unwrap(), ToolExecution::Cancelled);
+    assert_eq!(std::fs::read_dir(store.assets_dir()).unwrap().count(), 0);
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn mcp_image_urls_enforce_http_opt_in_and_stream_size_limit() {
+    let (server, requests) = spawn_image_download_server().await;
+    let temp = tempfile::tempdir().unwrap();
+    let store = crate::asset::AssetStore::new(temp.path()).unwrap();
+    let result = |path: &str| {
+        map_call_result(
+            CallToolResult::structured(json!({"image_url": format!("{}{path}", server.url)})),
+            &store,
+        )
+        .unwrap()
+    };
+    assert!(
+        image_links::materialize(result("/view"), &store, false, CancellationToken::new())
+            .await
+            .is_err()
+    );
+    assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 0);
+    let error =
+        image_links::materialize(result("/oversized"), &store, true, CancellationToken::new())
+            .await
+            .unwrap_err();
+    assert!(error.debug_context.contains("MAX_IMAGE_BYTES"));
+    assert_eq!(std::fs::read_dir(store.assets_dir()).unwrap().count(), 0);
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn mcp_image_http_policy_change_invalidates_existing_tool_snapshot() {
+    let manager = McpManager::new();
+    let runtime = ToolRuntime::empty();
+    let mut row = server_row("https://example.com/mcp");
+    row.allow_insecure_http = true;
+    manager
+        .apply_config_change("server", Some(&row), &runtime)
+        .await;
+    {
+        let mut sessions = manager.sessions.lock().unwrap();
+        let session = sessions.get_mut("server").unwrap();
+        session.state = McpConnectionState::Connected;
+        session.tools.push(Arc::new(crate::tool::EchoTool::new()));
+        runtime
+            .replace_dynamic_from_sources(connected_tools(&sessions, None))
+            .unwrap();
+    }
+    row.allow_insecure_http = false;
+    manager
+        .apply_config_change("server", Some(&row), &runtime)
+        .await;
+    assert_eq!(
+        manager.get_status("server").await.unwrap().state,
+        McpConnectionState::Disconnected
+    );
+    assert!(runtime.definitions().is_empty());
 }

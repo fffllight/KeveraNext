@@ -166,7 +166,7 @@ impl crate::generation::CoreInner {
         };
         // Prevent restore/provider edits during credential-bound calls, without blocking new chat turns.
         let _lease = self
-            .reserve_moment_step()?
+            .reserve_background_operation()?
             .ok_or_else(CoreError::conversation_busy)?;
         let (settings, messages, conversation, configuration, snapshot, scene_settings) = {
             let _reservation = self.reserve_conversation(&conversation_id)?;

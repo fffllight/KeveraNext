@@ -13,6 +13,76 @@ import 'chat_consolidation_ui_test.dart' show FakeConsolidationCore;
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
+  testWidgets('composer retains focus when scroll-to-bottom control appears', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(393, 852);
+    addTearDown(tester.view.reset);
+    final core = FakeConsolidationCore(
+      conversations: const [
+        ConversationView(
+          id: 'c',
+          title: 'Chat',
+          promptPresetId: 'p',
+          isPinned: false,
+          isArchived: false,
+          createdAtMs: 0,
+          updatedAtMs: 0,
+          lastActivityAtMs: 0,
+        ),
+      ],
+      messages: List.generate(
+        30,
+        (i) => MessageView(
+          id: 'm$i',
+          conversationId: 'c',
+          role: MessageRoleView.assistant,
+          status: MessageStatusView.complete,
+          createdAtMs: i,
+          parts: [
+            MessagePartView(kind: MessagePartKindView.text, text: 'Message $i'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KeveraTheme.light(),
+        home: ChatPage(core: core, credentialStore: ProviderCredentialStore()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(ChatComposer),
+      matching: find.byType(EditableText),
+    );
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ChatComposer),
+        matching: find.byType(TextField),
+      ),
+    );
+    await tester.pump();
+    final original = tester.state<EditableTextState>(field);
+    expect(original.widget.focusNode.hasFocus, isTrue);
+    final scroll = tester
+        .widget<ChatTimeline>(find.byType(ChatTimeline))
+        .scrollController;
+    scroll.jumpTo(scroll.position.maxScrollExtent - 400);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Scroll to bottom'), findsOneWidget);
+    expect(tester.state<EditableTextState>(field), same(original));
+    expect(original.widget.focusNode.hasFocus, isTrue);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(tester.state<EditableTextState>(field), same(original));
+    expect(original.widget.focusNode.hasFocus, isTrue);
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
   testWidgets(
     'floating chrome clears messages through keyboard and edit growth',
     (tester) async {

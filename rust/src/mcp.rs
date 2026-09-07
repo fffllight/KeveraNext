@@ -22,6 +22,8 @@ use crate::tool::{
     Tool, ToolDefinition, ToolError, ToolExecution, ToolFuture, ToolResult, ToolRuntime,
 };
 
+mod image_links;
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,7 +211,7 @@ impl McpManager {
         runtime: &ToolRuntime,
         assets: &crate::asset::AssetStore,
     ) -> Result<McpServerStatus, ToolError> {
-        let (server_url, connection_revision) = {
+        let (server_url, allow_insecure_http, connection_revision) = {
             let mut sessions = self.sessions.lock().map_err(|error| {
                 ToolError::execution(
                     "MCP runtime is unavailable.",
@@ -229,11 +231,21 @@ impl McpManager {
                     "MCP connect requested while disabled",
                 ));
             }
+            // Reusing a live connection preserves requests queued at the server.
+            if session.state == McpConnectionState::Connected
+                && session.connection.as_ref().is_some_and(|connection| {
+                    !connection.service.is_closed()
+                        && !connection.service.peer().is_transport_closed()
+                })
+            {
+                return Ok(session.status());
+            }
             validate_server_url(&session.row.server_url, session.row.allow_insecure_http)?;
             session.clear_connection();
             session.state = McpConnectionState::Connecting;
             session.error = None;
             let server_url = session.row.server_url.clone();
+            let allow_insecure_http = session.row.allow_insecure_http;
             let connection_revision = session.connection_revision;
 
             let remaining_tools = connected_tools(&sessions, Some(id));
@@ -244,19 +256,21 @@ impl McpManager {
                 }
                 return Err(error);
             }
-            (server_url, connection_revision)
+            (server_url, allow_insecure_http, connection_revision)
         };
 
-        let result =
-            match tokio::time::timeout(CONNECT_TIMEOUT, establish_connection(server_url, assets))
-                .await
-            {
-                Ok(result) => result,
-                Err(_) => Err(ToolError::execution(
-                    "MCP connection timed out.",
-                    format!("MCP connect and tools/list exceeded {CONNECT_TIMEOUT:?}"),
-                )),
-            };
+        let result = match tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            establish_connection(server_url, allow_insecure_http, assets),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => Err(ToolError::execution(
+                "MCP connection timed out.",
+                format!("MCP connect and tools/list exceeded {CONNECT_TIMEOUT:?}"),
+            )),
+        };
 
         let mut sessions = self.sessions.lock().map_err(|error| {
             ToolError::execution(
@@ -370,11 +384,12 @@ impl McpManager {
             }
             Some(row) => {
                 if let Some(session) = sessions.get_mut(id) {
-                    let url_changed = session.row.server_url != row.server_url;
+                    let transport_changed = session.row.server_url != row.server_url
+                        || session.row.allow_insecure_http != row.allow_insecure_http;
                     let enabled_changed = session.row.enabled != row.enabled;
                     let disabled = !row.enabled;
                     session.row = row.clone();
-                    if disabled || url_changed || enabled_changed {
+                    if disabled || transport_changed || enabled_changed {
                         session.clear_connection();
                         session.state = if row.enabled {
                             McpConnectionState::Disconnected
@@ -395,6 +410,7 @@ impl McpManager {
 
 async fn establish_connection(
     server_url: String,
+    allow_insecure_http: bool,
     asset_store: &crate::asset::AssetStore,
 ) -> Result<(McpConnection, Vec<Arc<dyn Tool>>, String), ToolError> {
     let transport = StreamableHttpClientTransport::from_config(
@@ -452,6 +468,7 @@ async fn establish_connection(
                 },
                 peer: peer.clone(),
                 asset_store: asset_store.clone(),
+                allow_insecure_http,
             }) as Arc<dyn Tool>
         })
         .collect();
@@ -505,6 +522,7 @@ struct McpRemoteTool {
     definition: ToolDefinition,
     peer: Peer<RoleClient>,
     asset_store: crate::asset::AssetStore,
+    allow_insecure_http: bool,
 }
 
 impl Tool for McpRemoteTool {
@@ -516,6 +534,7 @@ impl Tool for McpRemoteTool {
         let name = self.definition.name.clone();
         let peer = self.peer.clone();
         let asset_store = self.asset_store.clone();
+        let allow_insecure_http = self.allow_insecure_http;
         Box::pin(async move {
             let arguments = input.as_object().cloned().ok_or_else(|| {
                 ToolError::invalid_arguments(
@@ -556,7 +575,9 @@ impl Tool for McpRemoteTool {
                     ));
                 }
             };
-            map_call_response(&name, response, &asset_store)
+            let execution = map_call_response(&name, response, &asset_store)?;
+            image_links::materialize(execution, &asset_store, allow_insecure_http, cancellation)
+                .await
         })
     }
 }

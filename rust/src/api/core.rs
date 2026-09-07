@@ -1949,7 +1949,9 @@ impl KeveraCore {
         &self,
         input: McpServerInput,
     ) -> Result<McpServerView, CoreError> {
-        let _guard = self.inner.reserve_tool_runtime_mutation()?;
+        let _guard = self.inner.reserve_background_operation()?.ok_or_else(|| {
+            CoreError::runtime_busy("Core configuration is currently being updated.")
+        })?;
         if input.display_name.trim().is_empty() {
             return Err(CoreError::invalid_input("Display name is required."));
         }
@@ -3403,21 +3405,54 @@ fn message_to_view(message: Message, root_dir: &std::path::Path) -> MessageView 
         parts: message
             .parts
             .into_iter()
-            .map(|part| match part {
+            .flat_map(|part| match part {
                 MessagePart::Image {
                     reference,
                     mime_type: _,
                     width: _,
                     height: _,
                     attachment_id,
-                } => MessagePartView {
+                } => vec![MessagePartView {
                     kind: MessagePartKindView::Image,
                     text: None,
                     reference: Some(root_dir.join(reference).to_string_lossy().into_owned()),
                     name: None,
                     asset_id: Some(attachment_id),
-                },
-                other => other.into(),
+                }],
+                MessagePart::ToolResult {
+                    name,
+                    result: crate::tool::ToolResult::Success { attachments, .. },
+                    ..
+                } => {
+                    let mut views = vec![MessagePartView {
+                        kind: MessagePartKindView::ToolResult,
+                        text: None,
+                        reference: None,
+                        name: Some(name),
+                        asset_id: None,
+                    }];
+                    views.extend(
+                        attachments
+                            .into_iter()
+                            .filter(|attachment| attachment.mime_type.starts_with("image/"))
+                            .map(|attachment| MessagePartView {
+                                kind: MessagePartKindView::Image,
+                                text: None,
+                                reference: Some(
+                                    root_dir
+                                        .join(crate::asset::tool_attachment_relative_path(
+                                            &attachment,
+                                        ))
+                                        .to_string_lossy()
+                                        .into_owned(),
+                                ),
+                                name: None,
+                                asset_id: Some(attachment.attachment_id),
+                            }),
+                    );
+                    views
+                }
+                other => vec![other.into()],
             })
             .collect(),
         created_at_ms: message.created_at_ms,
@@ -3733,6 +3768,91 @@ mod tests {
 
         let report = core.scan_unmaterialized_tool_images().unwrap();
         assert_eq!(report.materialized_images, 0);
+    }
+
+    #[test]
+    fn chat_tool_images_display_and_enter_album_after_continue_and_reopen() {
+        let temp = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(temp.path().to_string_lossy().into_owned(), false).unwrap();
+        let storage = &core.inner.storage;
+        let conversation = storage.create_conversation("Images").unwrap();
+        let first = storage
+            .start_generation(&conversation.id, "image", &[], "mock")
+            .unwrap();
+        let mut ids = Vec::new();
+        for round in 0..2 {
+            let generation_id = if round == 0 {
+                first.generation_id.clone()
+            } else {
+                storage
+                    .prepare_continue_assistant_stage_a(
+                        &conversation.id,
+                        &first.assistant_message_id,
+                        "mock",
+                    )
+                    .unwrap()
+                    .generation_id
+            };
+            let attachment = crate::asset::materialize_image_bytes(
+                storage.asset_store(),
+                crate::asset::tests::MIN_PNG,
+            )
+            .unwrap();
+            ids.push(attachment.attachment_id.clone());
+            storage
+                .finish_generation(
+                    &generation_id,
+                    &first.assistant_message_id,
+                    crate::domain::GenerationStatus::Completed,
+                    &[
+                        MessagePart::Text {
+                            text: format!("round {round}"),
+                        },
+                        MessagePart::ToolResult {
+                            call_id: format!("call-{round}"),
+                            name: "generate_image".into(),
+                            result: crate::tool::ToolResult::Success {
+                                output: serde_json::json!({}),
+                                attachments: vec![attachment],
+                            },
+                        },
+                    ],
+                    None,
+                )
+                .unwrap();
+            let messages = core.load_messages(conversation.id.clone()).unwrap();
+            let assistant = messages
+                .iter()
+                .find(|message| message.id == first.assistant_message_id)
+                .unwrap();
+            let images: Vec<_> = assistant
+                .parts
+                .iter()
+                .filter(|part| part.kind == MessagePartKindView::Image)
+                .collect();
+            assert_eq!(images.len(), ids.len());
+            for (image, id) in images.iter().zip(&ids) {
+                assert_eq!(image.asset_id.as_ref(), Some(id));
+                assert!(std::path::Path::new(image.reference.as_ref().unwrap()).is_file());
+            }
+            assert_eq!(core.album_photos(None).unwrap().len(), ids.len());
+        }
+        drop(core);
+        let reopened = KeveraCore::open(temp.path().to_string_lossy().into_owned(), false).unwrap();
+        let messages = reopened.load_messages(conversation.id).unwrap();
+        let assistant = messages
+            .iter()
+            .find(|message| message.id == first.assistant_message_id)
+            .unwrap();
+        assert_eq!(
+            assistant
+                .parts
+                .iter()
+                .filter(|part| part.kind == MessagePartKindView::Image)
+                .count(),
+            2
+        );
+        assert_eq!(reopened.album_photos(None).unwrap().len(), 2);
     }
 
     #[test]
