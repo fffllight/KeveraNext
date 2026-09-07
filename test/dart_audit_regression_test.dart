@@ -71,7 +71,7 @@ void searchAndAlbumRegressions() {
         conversationId: 'c',
         messageId: 'm-$i',
         takenAtMs: 0,
-        origin: 'generated',
+        displayTitle: '图片',
         width: 1,
         height: 1,
         byteSize: BigInt.one,
@@ -95,10 +95,12 @@ void searchAndAlbumRegressions() {
     final page = tester.widget<PageView>(find.byType(PageView));
     page.controller!.jumpToPage(1);
     await tester.pumpAndSettle();
-    expect(find.text('2 / 2'), findsOneWidget);
+    expect(page.controller!.page, 1);
     repo.pending.complete();
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.chat_bubble_outline));
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('跳转至消息'));
     expect(navigated, 'm-1', reason: 'Current photo must remain second photo');
   });
 }

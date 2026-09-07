@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:kevera_next/conversations/format_time.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
 import 'package:kevera_next/rp/album/lru_cache.dart';
@@ -33,7 +33,12 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
   late final PageController _pageController;
   late int _currentIndex;
   late List<AlbumPhotoView> _photos;
-  final LruCache<String, String> _pathCache = LruCache(10);
+  final LruCache<String, Future<String?>> _pathCache = LruCache(50);
+  final ScrollController _filmstripController = ScrollController();
+  bool _controlsVisible = true;
+  bool _zoomed = false;
+  bool _favoriteBusy = false;
+  bool _hideBusy = false;
 
   @override
   void initState() {
@@ -45,11 +50,13 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
     );
     _pageController = PageController(initialPage: _currentIndex);
     _preloadCurrent();
+    _syncFilmstrip();
   }
 
   @override
   void dispose() {
     _pageController.dispose();
+    _filmstripController.dispose();
     super.dispose();
   }
 
@@ -64,22 +71,37 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
     }
   }
 
-  Future<String?> _loadPath(String assetId) async {
+  Future<String?> _loadPath(String assetId) {
     final cached = _pathCache.get(assetId);
-    if (cached != null) {
-      return cached;
-    }
-    try {
-      final asset = await widget.repository.getAsset(assetId);
-      final path = asset?.displayPath;
-      if (path == null || path.isEmpty) {
+    if (cached != null) return cached;
+    final future = () async {
+      try {
+        final asset = await widget.repository.getAsset(assetId);
+        final path = asset?.displayPath;
+        return path == null || path.isEmpty ? null : path;
+      } catch (_) {
         return null;
       }
-      _pathCache.put(assetId, path);
-      return path;
-    } catch (_) {
-      return null;
-    }
+    }();
+    _pathCache.put(assetId, future);
+    return future;
+  }
+
+  void _syncFilmstrip() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_filmstripController.hasClients) return;
+      final position = _filmstripController.position;
+      final offset =
+          (_currentIndex * 52.0 + 26 - position.viewportDimension / 2).clamp(
+            0.0,
+            position.maxScrollExtent,
+          );
+      _filmstripController.animateTo(
+        offset,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
   Future<void> _saveToGallery() async {
@@ -125,7 +147,8 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
   }
 
   Future<void> _toggleFavoriteCurrent() async {
-    if (_photos.isEmpty) return;
+    if (_photos.isEmpty || _favoriteBusy) return;
+    _favoriteBusy = true;
     final photo = _photos[_currentIndex];
     final newFavorite = !photo.isFavorite;
     try {
@@ -141,7 +164,8 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
           conversationId: photo.conversationId,
           messageId: photo.messageId,
           takenAtMs: photo.takenAtMs,
-          origin: photo.origin,
+          displayTitle: photo.displayTitle,
+          prompt: photo.prompt,
           width: photo.width,
           height: photo.height,
           byteSize: photo.byteSize,
@@ -150,11 +174,14 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
       });
     } catch (e) {
       _showSnackBar('操作失败: $e');
+    } finally {
+      _favoriteBusy = false;
     }
   }
 
   Future<void> _hideCurrentPhoto() async {
-    if (_photos.isEmpty) return;
+    if (_photos.isEmpty || _hideBusy) return;
+    _hideBusy = true;
     final photo = _photos[_currentIndex];
     try {
       await widget.repository.setHidden(photo.assetId, true);
@@ -172,11 +199,18 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
       if (_photos.isEmpty) {
         Navigator.of(context).pop();
       } else {
-        _pageController.jumpToPage(_currentIndex);
+        _zoomed = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_pageController.hasClients) return;
+          _pageController.jumpToPage(_currentIndex);
+        });
         _preloadCurrent();
+        _syncFilmstrip();
       }
     } catch (e) {
       _showSnackBar('隐藏失败: $e');
+    } finally {
+      _hideBusy = false;
     }
   }
 
@@ -186,199 +220,452 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (_photos.isEmpty) {
-      return const Scaffold(
-        backgroundColor: Colors.black,
-        body: Center(
-          child: Text('暂无照片', style: TextStyle(color: Colors.white)),
-        ),
-      );
-    }
+  String _photoTime(AlbumPhotoView photo) {
+    final time = DateTime.fromMillisecondsSinceEpoch(photo.takenAtMs.toInt());
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${time.year}年${time.month}月${time.day}日 ${two(time.hour)}:${two(time.minute)}';
+  }
 
-    final currentPhoto = _photos[_currentIndex];
-
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black.withAlpha(180),
-        foregroundColor: Colors.white,
-        title: Text('${_currentIndex + 1} / ${_photos.length}'),
-        actions: [
-          IconButton(
-            key: const ValueKey('photo_viewer_favorite_button'),
-            icon: Icon(
-              currentPhoto.isFavorite ? Icons.favorite : Icons.favorite_border,
-              color: currentPhoto.isFavorite ? Colors.redAccent : Colors.white,
+  void _showInfo(BuildContext context) {
+    final photo = _photos[_currentIndex];
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => KeGlassSurface(
+        role: KeGlassRole.sheet,
+        child: SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * .75,
             ),
-            tooltip: currentPhoto.isFavorite ? '取消收藏' : '收藏',
-            onPressed: _toggleFavoriteCurrent,
-          ),
-          if (widget.onNavigateToMessage != null)
-            IconButton(
-              icon: const Icon(Icons.chat_bubble_outline),
-              tooltip: '跳转至消息',
-              onPressed: () {
-                widget.onNavigateToMessage!(
-                  currentPhoto.conversationId,
-                  currentPhoto.messageId,
-                );
-              },
-            ),
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert),
-            onSelected: (value) {
-              if (value == 'favorite') {
-                _toggleFavoriteCurrent();
-              } else if (value == 'save') {
-                _saveToGallery();
-              } else if (value == 'hide') {
-                _hideCurrentPhoto();
-              }
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'favorite',
-                child: Row(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: SelectionArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      currentPhoto.isFavorite
-                          ? Icons.favorite
-                          : Icons.favorite_border,
-                      size: 20,
-                      color: currentPhoto.isFavorite ? Colors.redAccent : null,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(currentPhoto.isFavorite ? '取消收藏' : '收藏照片'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'save',
-                child: Row(
-                  children: [
-                    Icon(Icons.save_alt, size: 20),
-                    SizedBox(width: 8),
-                    Text('保存到相册'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'hide',
-                child: Row(
-                  children: [
-                    Icon(Icons.visibility_off_outlined, size: 20),
-                    SizedBox(width: 8),
-                    Text('隐藏照片'),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-      body: Stack(
-        children: [
-          PageView.builder(
-            controller: _pageController,
-            itemCount: _photos.length,
-            onPageChanged: (index) {
-              setState(() {
-                _currentIndex = index;
-              });
-              _preloadCurrent();
-            },
-            itemBuilder: (context, index) {
-              final photo = _photos[index];
-              final path = _pathCache.get(photo.assetId);
-              if (path == null) {
-                return FutureBuilder<String?>(
-                  future: _loadPath(photo.assetId),
-                  builder: (context, snapshot) {
-                    if (snapshot.hasData && snapshot.data != null) {
-                      return _buildImage(snapshot.data!);
-                    }
-                    return snapshot.connectionState == ConnectionState.done
-                        ? const Center(
-                            child: Icon(
-                              Icons.broken_image,
-                              color: Colors.white54,
-                              size: 48,
-                            ),
-                          )
-                        : const Center(
-                            child: CircularProgressIndicator(
-                              color: Colors.white70,
-                            ),
-                          );
-                  },
-                );
-              }
-              return _buildImage(path);
-            },
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              color: Colors.black.withAlpha(180),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: currentPhoto.origin == 'generated'
-                          ? Colors.purple.withAlpha(100)
-                          : Colors.blueGrey.withAlpha(100),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      currentPhoto.origin == 'generated' ? 'AI生成' : '发送图片',
-                      style: const TextStyle(color: Colors.white, fontSize: 11),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    formatActivityTime(currentPhoto.takenAtMs),
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                  const Spacer(),
-                  if (currentPhoto.width > 0 && currentPhoto.height > 0)
-                    Text(
-                      '${currentPhoto.width} × ${currentPhoto.height}',
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 11,
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 20),
+                        decoration: BoxDecoration(
+                          color: Colors.black26,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
                     ),
+                    Text(
+                      photo.displayTitle,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(_photoTime(photo)),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${photo.width} × ${photo.height} · ${photo.byteSize} 字节',
+                    ),
+                    const Divider(height: 32),
+                    const Text(
+                      '提示词',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(photo.prompt ?? '未记录提示词'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _glass(Widget child) => KeGlassSurface(
+    role: KeGlassRole.shortInteractionControls,
+    borderRadius: BorderRadius.circular(30),
+    child: child,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    // The photo canvas and its controls remain light regardless of app theme.
+    return Theme(
+      data: KeveraTheme.light(),
+      child: Builder(
+        builder: (context) {
+          if (_photos.isEmpty) {
+            return const Scaffold(
+              backgroundColor: Colors.white,
+              body: Center(child: Text('暂无照片')),
+            );
+          }
+          final photo = _photos[_currentIndex];
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle.dark.copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.white,
+            ),
+            child: Scaffold(
+              backgroundColor: Colors.white,
+              body: Stack(
+                fit: StackFit.expand,
+                children: [
+                  PageView.builder(
+                    controller: _pageController,
+                    physics: _zoomed
+                        ? const NeverScrollableScrollPhysics()
+                        : null,
+                    itemCount: _photos.length,
+                    onPageChanged: (index) {
+                      setState(() {
+                        _currentIndex = index;
+                        _zoomed = false;
+                      });
+                      _preloadCurrent();
+                      _syncFilmstrip();
+                    },
+                    itemBuilder: (context, index) => _AlbumImagePage(
+                      key: ValueKey(_photos[index].assetId),
+                      path: _loadPath(_photos[index].assetId),
+                      active: index == _currentIndex,
+                      onTap: () =>
+                          setState(() => _controlsVisible = !_controlsVisible),
+                      onZoomChanged: (zoomed) {
+                        if (index == _currentIndex && zoomed != _zoomed) {
+                          setState(() => _zoomed = zoomed);
+                        }
+                      },
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(
+                      ignoring: !_controlsVisible,
+                      child: AnimatedOpacity(
+                        opacity: _controlsVisible ? 1 : 0,
+                        duration: const Duration(milliseconds: 180),
+                        child: SafeArea(
+                          bottom: false,
+                          minimum: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                          child: Row(
+                            children: [
+                              _glass(
+                                IconButton(
+                                  icon: const Icon(Icons.arrow_back_ios_new),
+                                  tooltip: '返回',
+                                  onPressed: () =>
+                                      Navigator.of(context).maybePop(),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: KeGlassSurface(
+                                  role: KeGlassRole.navigation,
+                                  borderRadius: BorderRadius.circular(30),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 8,
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          photo.displayTitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        Text(
+                                          _photoTime(photo),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.black54,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              _glass(
+                                PopupMenuButton<String>(
+                                  icon: const Icon(Icons.more_horiz),
+                                  tooltip: '更多',
+                                  onSelected: (value) {
+                                    if (value == 'hide') _hideCurrentPhoto();
+                                    if (value == 'message') {
+                                      widget.onNavigateToMessage?.call(
+                                        photo.conversationId,
+                                        photo.messageId,
+                                      );
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                    if (widget.onNavigateToMessage != null)
+                                      const PopupMenuItem(
+                                        value: 'message',
+                                        child: Text('跳转至消息'),
+                                      ),
+                                    const PopupMenuItem(
+                                      value: 'hide',
+                                      child: Text('隐藏照片'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      ignoring: !_controlsVisible,
+                      child: AnimatedOpacity(
+                        opacity: _controlsVisible ? 1 : 0,
+                        duration: const Duration(milliseconds: 180),
+                        child: SafeArea(
+                          top: false,
+                          minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                height: 60,
+                                child: ListView.builder(
+                                  key: const ValueKey('photo_filmstrip'),
+                                  controller: _filmstripController,
+                                  scrollDirection: Axis.horizontal,
+                                  itemExtent: 52,
+                                  itemCount: _photos.length,
+                                  itemBuilder: (context, index) => Semantics(
+                                    selected: index == _currentIndex,
+                                    button: true,
+                                    label:
+                                        '第${index + 1}张，${_photos[index].displayTitle}',
+                                    child: GestureDetector(
+                                      key: ValueKey(
+                                        'photo_thumbnail_${_photos[index].assetId}',
+                                      ),
+                                      onTap: () =>
+                                          _pageController.jumpToPage(index),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
+                                        margin: EdgeInsets.symmetric(
+                                          horizontal: 2,
+                                          vertical: index == _currentIndex
+                                              ? 0
+                                              : 6,
+                                        ),
+                                        padding: const EdgeInsets.all(2),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
+                                          border: Border.all(
+                                            color: index == _currentIndex
+                                                ? Colors.black87
+                                                : Colors.transparent,
+                                            width: 2,
+                                          ),
+                                        ),
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                          child: FutureBuilder<String?>(
+                                            future: _loadPath(
+                                              _photos[index].assetId,
+                                            ),
+                                            builder: (context, snapshot) =>
+                                                snapshot.data == null
+                                                ? const ColoredBox(
+                                                    color: Color(0xFFF2F2F2),
+                                                    child: Icon(
+                                                      Icons.image_outlined,
+                                                      size: 20,
+                                                      color: Colors.black38,
+                                                    ),
+                                                  )
+                                                : Image.file(
+                                                    File(snapshot.data!),
+                                                    fit: BoxFit.cover,
+                                                    cacheWidth:
+                                                        (48 *
+                                                                MediaQuery.devicePixelRatioOf(
+                                                                  context,
+                                                                ))
+                                                            .round(),
+                                                    errorBuilder: (_, _, _) =>
+                                                        const Icon(
+                                                          Icons
+                                                              .broken_image_outlined,
+                                                          size: 20,
+                                                        ),
+                                                  ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              _glass(
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 2,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        icon: const Icon(Icons.save_alt),
+                                        tooltip: '保存到相册',
+                                        onPressed: _saveToGallery,
+                                      ),
+                                      const SizedBox(width: 16),
+                                      IconButton(
+                                        key: const ValueKey(
+                                          'photo_viewer_favorite_button',
+                                        ),
+                                        icon: Icon(
+                                          photo.isFavorite
+                                              ? Icons.favorite
+                                              : Icons.favorite_border,
+                                          color: photo.isFavorite
+                                              ? Colors.redAccent
+                                              : null,
+                                        ),
+                                        tooltip: photo.isFavorite
+                                            ? '取消收藏'
+                                            : '收藏',
+                                        onPressed: _toggleFavoriteCurrent,
+                                      ),
+                                      const SizedBox(width: 16),
+                                      IconButton(
+                                        icon: const Icon(Icons.info_outline),
+                                        tooltip: '照片信息',
+                                        onPressed: () => _showInfo(context),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
+  }
+}
+
+class _AlbumImagePage extends StatefulWidget {
+  const _AlbumImagePage({
+    super.key,
+    required this.path,
+    required this.active,
+    required this.onTap,
+    required this.onZoomChanged,
+  });
+  final Future<String?> path;
+  final bool active;
+  final VoidCallback onTap;
+  final ValueChanged<bool> onZoomChanged;
+
+  @override
+  State<_AlbumImagePage> createState() => _AlbumImagePageState();
+}
+
+class _AlbumImagePageState extends State<_AlbumImagePage> {
+  final TransformationController _transform = TransformationController();
+
+  @override
+  void didUpdateWidget(covariant _AlbumImagePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.active) _transform.value = Matrix4.identity();
   }
 
-  Widget _buildImage(String path) {
-    return InteractiveViewer(
-      minScale: 0.8,
-      maxScale: 4.0,
-      child: Center(
-        child: Image.file(
-          File(path),
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => const Center(
-            child: Icon(Icons.broken_image, color: Colors.white54, size: 48),
-          ),
+  @override
+  void dispose() {
+    _transform.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: widget.onTap,
+    child: InteractiveViewer(
+      transformationController: _transform,
+      minScale: 1,
+      maxScale: 4,
+      panEnabled: widget.active,
+      onInteractionUpdate: (_) =>
+          widget.onZoomChanged(_transform.value.getMaxScaleOnAxis() > 1.01),
+      child: SizedBox.expand(
+        child: FutureBuilder<String?>(
+          future: widget.path,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.data == null) {
+              return const Center(
+                child: Icon(
+                  Icons.broken_image_outlined,
+                  color: Colors.black38,
+                  size: 48,
+                ),
+              );
+            }
+            return Center(
+              child: Image.file(
+                File(snapshot.data!),
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const Icon(
+                  Icons.broken_image_outlined,
+                  color: Colors.black38,
+                  size: 48,
+                ),
+              ),
+            );
+          },
         ),
       ),
-    );
-  }
+    ),
+  );
 }

@@ -158,5 +158,6 @@ pub(super) fn reindex_message_attachments(
             _ => {}
         }
     }
+    super::generated_image::index_metadata(transaction, message_id, parts)?;
     Ok(())
 }

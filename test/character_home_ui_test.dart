@@ -23,10 +23,7 @@ class _FakeHomeCore implements KeveraCore {
   String? lastAlbumPhotoCharId;
 
   @override
-  Future<List<AlbumPhotoView>> albumPhotos({
-    String? characterId,
-    required bool includeUploads,
-  }) async {
+  Future<List<AlbumPhotoView>> albumPhotos({String? characterId}) async {
     lastAlbumPhotoCharId = characterId;
     return [];
   }

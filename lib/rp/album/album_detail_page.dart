@@ -33,7 +33,6 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   List<AlbumPhotoView> _photos = [];
   bool _loading = true;
   bool _loadFailed = false;
-  bool _includeUploads = false;
   int _loadEpoch = 0;
   final LruCache<String, String> _thumbnailPathCache = LruCache(100);
 
@@ -44,8 +43,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   }
 
   Future<void> _loadPhotos() async {
-    // Guard against out-of-order completions when the include-uploads filter
-    // is toggled rapidly: only the most recent request may update state.
+    // Only the latest refresh may update state.
     final epoch = ++_loadEpoch;
     setState(() {
       _loading = _loading || _loadFailed;
@@ -54,13 +52,8 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     try {
       final isFavorites = widget.bucket.characterId == '__favorites__';
       final photos = isFavorites
-          ? await widget.repository.loadFavoritePhotos(
-              includeUploads: _includeUploads,
-            )
-          : await widget.repository.loadPhotos(
-              widget.bucket.characterId,
-              includeUploads: _includeUploads,
-            );
+          ? await widget.repository.loadFavoritePhotos()
+          : await widget.repository.loadPhotos(widget.bucket.characterId);
       if (!mounted || epoch != _loadEpoch) return;
       setState(() {
         _photos = photos;
@@ -237,22 +230,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     final tokens = context.keTokens;
 
     return Scaffold(
-      appBar: KeAppBar(
-        title: widget.bucket.characterName,
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilterChip(
-              label: const Text('包含我发送的图片', style: TextStyle(fontSize: 11)),
-              selected: _includeUploads,
-              onSelected: (val) {
-                setState(() => _includeUploads = val);
-                _loadPhotos();
-              },
-            ),
-          ),
-        ],
-      ),
+      appBar: KeAppBar(title: widget.bucket.characterName),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _loadFailed
@@ -340,29 +318,6 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                                 Icons.favorite,
                                 color: Colors.redAccent,
                                 size: 12,
-                              ),
-                            ),
-                          ),
-                        if (photo.origin == 'generated')
-                          Positioned(
-                            top: 4,
-                            right: 4,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withAlpha(150),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                              child: const Text(
-                                'AI',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
-                                ),
                               ),
                             ),
                           ),

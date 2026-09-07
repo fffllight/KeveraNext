@@ -1,15 +1,10 @@
 import 'package:kevera_next/src/rust/api/core.dart';
 
 abstract class AlbumRepository {
-  Future<List<AlbumBucketView>> loadBuckets({bool includeUploads = false});
-  Future<AlbumBucketView?> loadFavoriteBucket({bool includeUploads = false});
-  Future<List<AlbumPhotoView>> loadPhotos(
-    String? characterId, {
-    bool includeUploads = false,
-  });
-  Future<List<AlbumPhotoView>> loadFavoritePhotos({
-    bool includeUploads = false,
-  });
+  Future<List<AlbumBucketView>> loadBuckets();
+  Future<AlbumBucketView?> loadFavoriteBucket();
+  Future<List<AlbumPhotoView>> loadPhotos(String? characterId);
+  Future<List<AlbumPhotoView>> loadFavoritePhotos();
   Future<AssetView?> getAsset(String assetId);
   Future<void> setHidden(String assetId, bool hidden);
   Future<void> setFavorite(String assetId, bool favorite);
@@ -22,26 +17,18 @@ class CoreAlbumRepository implements AlbumRepository {
   final KeveraCore _core;
 
   @override
-  Future<List<AlbumBucketView>> loadBuckets({bool includeUploads = false}) =>
-      _core.albumBuckets(includeUploads: includeUploads);
+  Future<List<AlbumBucketView>> loadBuckets() => _core.albumBuckets();
 
   @override
-  Future<AlbumBucketView?> loadFavoriteBucket({bool includeUploads = false}) =>
-      _core.albumFavoriteBucket(includeUploads: includeUploads);
+  Future<AlbumBucketView?> loadFavoriteBucket() => _core.albumFavoriteBucket();
 
   @override
-  Future<List<AlbumPhotoView>> loadPhotos(
-    String? characterId, {
-    bool includeUploads = false,
-  }) => _core.albumPhotos(
-    characterId: characterId,
-    includeUploads: includeUploads,
-  );
+  Future<List<AlbumPhotoView>> loadPhotos(String? characterId) =>
+      _core.albumPhotos(characterId: characterId);
 
   @override
-  Future<List<AlbumPhotoView>> loadFavoritePhotos({
-    bool includeUploads = false,
-  }) => _core.albumFavoritePhotos(includeUploads: includeUploads);
+  Future<List<AlbumPhotoView>> loadFavoritePhotos() =>
+      _core.albumFavoritePhotos();
 
   @override
   Future<AssetView?> getAsset(String assetId) => _core.getAsset(id: assetId);

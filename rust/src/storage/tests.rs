@@ -5866,14 +5866,32 @@ fn album_buckets_group_by_character_and_order_by_latest_photo() {
     let char_b = storage.create_character("Bob", "system b").unwrap();
 
     let asset_a = storage
-        .import_asset_from_bytes(SAMPLE_PNG, Some("a.png".to_owned()))
+        .asset_store
+        .import_bytes(
+            SAMPLE_PNG,
+            Some("a.png".to_owned()),
+            crate::asset::AssetOrigin::Generated,
+        )
         .unwrap();
+    storage.persist_asset(&asset_a).unwrap();
     let asset_b = storage
-        .import_asset_from_bytes(SAMPLE_PNG, Some("b.png".to_owned()))
+        .asset_store
+        .import_bytes(
+            SAMPLE_PNG,
+            Some("b.png".to_owned()),
+            crate::asset::AssetOrigin::Generated,
+        )
         .unwrap();
+    storage.persist_asset(&asset_b).unwrap();
     let asset_unbound = storage
-        .import_asset_from_bytes(SAMPLE_PNG, Some("u.png".to_owned()))
+        .asset_store
+        .import_bytes(
+            SAMPLE_PNG,
+            Some("u.png".to_owned()),
+            crate::asset::AssetOrigin::Generated,
+        )
         .unwrap();
+    storage.persist_asset(&asset_unbound).unwrap();
 
     // Conversation A bound to Alice
     let conv_a = storage.create_conversation("Chat A").unwrap();
@@ -5965,7 +5983,7 @@ fn album_buckets_group_by_character_and_order_by_latest_photo() {
         .unwrap();
     }
 
-    let buckets = storage.album_buckets(true).unwrap();
+    let buckets = storage.album_buckets().unwrap();
     assert_eq!(buckets.len(), 3);
 
     // Latest first: Unbound (3000) -> Bob (2000) -> Alice (1000)
@@ -5995,8 +6013,14 @@ fn album_photos_deduplicate_identical_asset_in_same_character() {
 
     let character = storage.create_character("Alice", "system").unwrap();
     let asset = storage
-        .import_asset_from_bytes(SAMPLE_PNG, Some("shared.png".to_owned()))
+        .asset_store
+        .import_bytes(
+            SAMPLE_PNG,
+            Some("shared.png".to_owned()),
+            crate::asset::AssetOrigin::Generated,
+        )
         .unwrap();
+    storage.persist_asset(&asset).unwrap();
 
     let conv = storage.create_conversation("Chat").unwrap();
     storage
@@ -6048,7 +6072,7 @@ fn album_photos_deduplicate_identical_asset_in_same_character() {
         .unwrap();
     }
 
-    let photos = storage.album_photos(Some(&character.id), true).unwrap();
+    let photos = storage.album_photos(Some(&character.id)).unwrap();
     assert_eq!(
         photos.len(),
         1,
@@ -6073,11 +6097,23 @@ fn album_hiding_filters_out_assets_across_buckets_and_photos() {
 
     let character = storage.create_character("Alice", "system").unwrap();
     let asset1 = storage
-        .import_asset_from_bytes(SAMPLE_PNG, Some("1.png".to_owned()))
+        .asset_store
+        .import_bytes(
+            SAMPLE_PNG,
+            Some("1.png".to_owned()),
+            crate::asset::AssetOrigin::Generated,
+        )
         .unwrap();
+    storage.persist_asset(&asset1).unwrap();
     let asset2 = storage
-        .import_asset_from_bytes(SAMPLE_PNG, Some("2.png".to_owned()))
+        .asset_store
+        .import_bytes(
+            SAMPLE_PNG,
+            Some("2.png".to_owned()),
+            crate::asset::AssetOrigin::Generated,
+        )
         .unwrap();
+    storage.persist_asset(&asset2).unwrap();
 
     let conv = storage.create_conversation("Chat").unwrap();
     storage
@@ -6111,28 +6147,28 @@ fn album_hiding_filters_out_assets_across_buckets_and_photos() {
         .unwrap();
 
     // Initial state: 2 photos
-    let buckets = storage.album_buckets(true).unwrap();
+    let buckets = storage.album_buckets().unwrap();
     assert_eq!(buckets[0].photo_count, 2);
-    let photos = storage.album_photos(Some(&character.id), true).unwrap();
+    let photos = storage.album_photos(Some(&character.id)).unwrap();
     assert_eq!(photos.len(), 2);
 
     // Hide asset1
     storage.set_album_asset_hidden(&asset1.id, true).unwrap();
 
-    let buckets = storage.album_buckets(true).unwrap();
+    let buckets = storage.album_buckets().unwrap();
     assert_eq!(buckets[0].photo_count, 1);
     assert_eq!(buckets[0].cover_asset_id, asset2.id);
 
-    let photos = storage.album_photos(Some(&character.id), true).unwrap();
+    let photos = storage.album_photos(Some(&character.id)).unwrap();
     assert_eq!(photos.len(), 1);
     assert_eq!(photos[0].asset_id, asset2.id);
 
     // Unhide asset1
     storage.set_album_asset_hidden(&asset1.id, false).unwrap();
 
-    let buckets = storage.album_buckets(true).unwrap();
+    let buckets = storage.album_buckets().unwrap();
     assert_eq!(buckets[0].photo_count, 2);
-    let photos = storage.album_photos(Some(&character.id), true).unwrap();
+    let photos = storage.album_photos(Some(&character.id)).unwrap();
     assert_eq!(photos.len(), 2);
 }
 
@@ -6144,11 +6180,23 @@ fn album_favorite_assets_and_queries() {
     let char_alice = storage.create_character("Alice", "system").unwrap();
     let char_bob = storage.create_character("Bob", "system").unwrap();
     let asset1 = storage
-        .import_asset_from_bytes(SAMPLE_PNG, Some("alice.png".to_owned()))
+        .asset_store
+        .import_bytes(
+            SAMPLE_PNG,
+            Some("alice.png".to_owned()),
+            crate::asset::AssetOrigin::Generated,
+        )
         .unwrap();
+    storage.persist_asset(&asset1).unwrap();
     let asset2 = storage
-        .import_asset_from_bytes(SAMPLE_PNG, Some("bob.png".to_owned()))
+        .asset_store
+        .import_bytes(
+            SAMPLE_PNG,
+            Some("bob.png".to_owned()),
+            crate::asset::AssetOrigin::Generated,
+        )
         .unwrap();
+    storage.persist_asset(&asset2).unwrap();
 
     let conv_a = storage.create_conversation("Chat A").unwrap();
     storage
@@ -6195,29 +6243,29 @@ fn album_favorite_assets_and_queries() {
         .unwrap();
 
     // Initially: no favorites
-    assert!(storage.album_favorite_bucket(true).unwrap().is_none());
-    let fav_photos = storage.album_favorite_photos(true).unwrap();
+    assert!(storage.album_favorite_bucket().unwrap().is_none());
+    let fav_photos = storage.album_favorite_photos().unwrap();
     assert!(fav_photos.is_empty());
 
     // Favorite asset1 (Alice)
     storage.set_album_asset_favorite(&asset1.id, true).unwrap();
 
-    let fav_bucket = storage.album_favorite_bucket(true).unwrap().unwrap();
+    let fav_bucket = storage.album_favorite_bucket().unwrap().unwrap();
     assert_eq!(fav_bucket.photo_count, 1);
     assert_eq!(fav_bucket.cover_asset_id, asset1.id);
     assert_eq!(fav_bucket.character_name, "收藏夹");
 
-    let fav_photos = storage.album_favorite_photos(true).unwrap();
+    let fav_photos = storage.album_favorite_photos().unwrap();
     assert_eq!(fav_photos.len(), 1);
     assert_eq!(fav_photos[0].asset_id, asset1.id);
     assert!(fav_photos[0].is_favorite);
 
     // Regular character query should report is_favorite = true
-    let alice_photos = storage.album_photos(Some(&char_alice.id), true).unwrap();
+    let alice_photos = storage.album_photos(Some(&char_alice.id)).unwrap();
     assert_eq!(alice_photos.len(), 1);
     assert!(alice_photos[0].is_favorite);
 
-    let bob_photos = storage.album_photos(Some(&char_bob.id), true).unwrap();
+    let bob_photos = storage.album_photos(Some(&char_bob.id)).unwrap();
     assert_eq!(bob_photos.len(), 1);
     assert!(!bob_photos[0].is_favorite);
 
@@ -6225,25 +6273,25 @@ fn album_favorite_assets_and_queries() {
     std::thread::sleep(std::time::Duration::from_millis(10));
     storage.set_album_asset_favorite(&asset2.id, true).unwrap();
 
-    let fav_bucket = storage.album_favorite_bucket(true).unwrap().unwrap();
+    let fav_bucket = storage.album_favorite_bucket().unwrap().unwrap();
     assert_eq!(fav_bucket.photo_count, 2);
     // asset2 was favorited later, so it is the cover
     assert_eq!(fav_bucket.cover_asset_id, asset2.id);
 
-    let fav_photos = storage.album_favorite_photos(true).unwrap();
+    let fav_photos = storage.album_favorite_photos().unwrap();
     assert_eq!(fav_photos.len(), 2);
     assert_eq!(fav_photos[0].asset_id, asset2.id);
     assert_eq!(fav_photos[1].asset_id, asset1.id);
 
     // Hiding asset2 should remove it from favorites view
     storage.set_album_asset_hidden(&asset2.id, true).unwrap();
-    let fav_bucket = storage.album_favorite_bucket(true).unwrap().unwrap();
+    let fav_bucket = storage.album_favorite_bucket().unwrap().unwrap();
     assert_eq!(fav_bucket.photo_count, 1);
     assert_eq!(fav_bucket.cover_asset_id, asset1.id);
 
     // Unfavorite asset1
     storage.set_album_asset_favorite(&asset1.id, false).unwrap();
-    assert!(storage.album_favorite_bucket(true).unwrap().is_none());
+    assert!(storage.album_favorite_bucket().unwrap().is_none());
 }
 
 #[test]
@@ -6286,13 +6334,22 @@ fn album_backfill_scanner_materializes_legacy_tool_call_images() {
             &started.generation_id,
             &started.assistant_message_id,
             GenerationStatus::Completed,
-            &[legacy_part],
+            &[
+                MessagePart::ToolCall {
+                    call: ToolCall {
+                        id: "draw_call_1".into(),
+                        name: "mcp_draw".into(),
+                        arguments: json!({"prompt":"旧日海滩。夕阳"}),
+                    },
+                },
+                legacy_part,
+            ],
             None,
         )
         .unwrap();
 
     // Before backfill: 0 photos in album
-    let photos = storage.album_photos(Some(&character.id), false).unwrap();
+    let photos = storage.album_photos(Some(&character.id)).unwrap();
     assert_eq!(photos.len(), 0);
 
     // Run scanner
@@ -6300,9 +6357,10 @@ fn album_backfill_scanner_materializes_legacy_tool_call_images() {
     assert_eq!(report.materialized_images, 1);
 
     // After backfill: 1 photo in album
-    let photos = storage.album_photos(Some(&character.id), false).unwrap();
+    let photos = storage.album_photos(Some(&character.id)).unwrap();
     assert_eq!(photos.len(), 1);
-    assert_eq!(photos[0].origin, "generated");
+    assert_eq!(photos[0].display_title, "旧日海滩");
+    assert_eq!(photos[0].prompt.as_deref(), Some("旧日海滩。夕阳"));
 
     // Idempotent: running again does nothing
     let report_again = storage.scan_unmaterialized_tool_images().unwrap();
@@ -6377,23 +6435,34 @@ fn album_origin_filtering_separates_generated_and_uploaded_photos() {
         )
         .unwrap();
 
-    // When include_uploads = false: only generated asset is visible
-    let gen_only = storage.album_photos(Some(&character.id), false).unwrap();
+    // Album queries only expose generated assets.
+    let gen_only = storage.album_photos(Some(&character.id)).unwrap();
     assert_eq!(gen_only.len(), 1);
     assert_eq!(gen_only[0].asset_id, gen_asset.id);
-    assert_eq!(gen_only[0].origin, "generated");
+    assert_eq!(gen_only[0].prompt, None);
 
-    let buckets_gen_only = storage.album_buckets(false).unwrap();
+    let buckets_gen_only = storage.album_buckets().unwrap();
     assert_eq!(buckets_gen_only.len(), 1);
     assert_eq!(buckets_gen_only[0].photo_count, 1);
 
-    // When include_uploads = true: both generated and uploaded assets are visible
-    let all_photos = storage.album_photos(Some(&character.id), true).unwrap();
-    assert_eq!(all_photos.len(), 2);
-
-    let buckets_all = storage.album_buckets(true).unwrap();
-    assert_eq!(buckets_all.len(), 1);
-    assert_eq!(buckets_all[0].photo_count, 2);
+    storage
+        .set_album_asset_favorite(&upload_asset.id, true)
+        .unwrap();
+    storage
+        .set_album_asset_favorite(&gen_asset.id, true)
+        .unwrap();
+    assert_eq!(
+        storage
+            .album_favorite_bucket()
+            .unwrap()
+            .unwrap()
+            .photo_count,
+        1
+    );
+    assert_eq!(
+        storage.album_favorite_photos().unwrap()[0].asset_id,
+        gen_asset.id
+    );
 }
 
 #[test]

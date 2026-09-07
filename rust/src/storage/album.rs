@@ -19,7 +19,8 @@ pub struct AlbumPhoto {
     pub conversation_id: String,
     pub message_id: String,
     pub taken_at_ms: i64,
-    pub origin: String,
+    pub display_title: String,
+    pub prompt: Option<String>,
     pub width: u32,
     pub height: u32,
     pub byte_size: u64,
@@ -34,7 +35,7 @@ pub struct ScanReport {
 }
 
 impl Storage {
-    pub fn album_buckets(&self, include_uploads: bool) -> Result<Vec<AlbumBucket>, CoreError> {
+    pub fn album_buckets(&self) -> Result<Vec<AlbumBucket>, CoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(
             "WITH ranked_photos AS (
@@ -53,7 +54,7 @@ impl Storage {
                 LEFT JOIN album_hidden_assets h ON h.asset_id = ma.attachment_id
                 WHERE h.asset_id IS NULL
                   AND ma.part_kind = 'image'
-                  AND (?1 = 1 OR a.origin = 'generated')
+                  AND a.origin = 'generated'
             ),
             deduped_photos AS (
                 SELECT
@@ -86,7 +87,7 @@ impl Storage {
             LEFT JOIN characters ch ON ch.id = bs.character_id
             ORDER BY bs.latest_photo_at_ms DESC",
         )?;
-        let rows = statement.query_map([include_uploads as i64], |row| {
+        let rows = statement.query_map([], |row| {
             let character_id: Option<String> = row.get(0)?;
             let character_name: String = row.get(1)?;
             let cover_asset_id: String = row.get(2)?;
@@ -107,10 +108,7 @@ impl Storage {
         Ok(buckets)
     }
 
-    pub fn album_favorite_bucket(
-        &self,
-        include_uploads: bool,
-    ) -> Result<Option<AlbumBucket>, CoreError> {
+    pub fn album_favorite_bucket(&self) -> Result<Option<AlbumBucket>, CoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(
             "WITH ranked_favorites AS (
@@ -129,7 +127,7 @@ impl Storage {
                 LEFT JOIN album_hidden_assets h ON h.asset_id = ma.attachment_id
                 WHERE h.asset_id IS NULL
                   AND ma.part_kind = 'image'
-                  AND (?1 = 1 OR a.origin = 'generated')
+                  AND a.origin = 'generated'
             ),
             deduped_favorites AS (
                 SELECT
@@ -148,7 +146,7 @@ impl Storage {
                 (SELECT asset_id FROM deduped_favorites WHERE rn_latest = 1) AS cover_asset_id
             FROM deduped_favorites",
         )?;
-        let mut rows = statement.query([include_uploads as i64])?;
+        let mut rows = statement.query([])?;
         if let Some(row) = rows.next()? {
             let photo_count: i64 = row.get(0)?;
             if photo_count == 0 {
@@ -169,154 +167,69 @@ impl Storage {
         Ok(None)
     }
 
-    pub fn album_photos(
+    pub fn album_photos(&self, character_id: Option<&str>) -> Result<Vec<AlbumPhoto>, CoreError> {
+        self.query_album_photos(character_id, false)
+    }
+
+    pub fn album_favorite_photos(&self) -> Result<Vec<AlbumPhoto>, CoreError> {
+        self.query_album_photos(None, true)
+    }
+
+    fn query_album_photos(
         &self,
         character_id: Option<&str>,
-        include_uploads: bool,
+        favorites: bool,
     ) -> Result<Vec<AlbumPhoto>, CoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(
             "WITH ranked_photos AS (
-                SELECT
-                    ma.attachment_id AS asset_id,
-                    ma.conversation_id AS conversation_id,
-                    ma.message_id AS message_id,
-                    m.created_at_ms AS taken_at_ms,
-                    a.origin AS origin,
-                    a.width AS width,
-                    a.height AS height,
-                    a.byte_size AS byte_size,
-                    (fav.asset_id IS NOT NULL) AS is_favorite,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY ma.attachment_id
-                        ORDER BY m.created_at_ms ASC, m.id ASC
-                    ) AS rn
+                SELECT ma.attachment_id AS asset_id, ma.conversation_id, ma.message_id,
+                       m.created_at_ms AS taken_at_ms, a.width, a.height, a.byte_size,
+                       (fav.asset_id IS NOT NULL) AS is_favorite, fav.favorited_at_ms,
+                       ROW_NUMBER() OVER (
+                         PARTITION BY ma.attachment_id ORDER BY m.created_at_ms, m.id
+                       ) AS rn
                 FROM message_attachments ma
                 JOIN messages m ON m.id = ma.message_id
                 JOIN conversations c ON c.id = ma.conversation_id
                 JOIN assets a ON a.id = ma.attachment_id
-                LEFT JOIN album_hidden_assets h ON h.asset_id = ma.attachment_id
-                LEFT JOIN album_favorite_assets fav ON fav.asset_id = ma.attachment_id
-                WHERE h.asset_id IS NULL
-                  AND ma.part_kind = 'image'
-                  AND (?2 = 1 OR a.origin = 'generated')
-                  AND ((?1 IS NULL AND c.character_id IS NULL) OR c.character_id = ?1)
+                LEFT JOIN album_hidden_assets h ON h.asset_id = a.id
+                LEFT JOIN album_favorite_assets fav ON fav.asset_id = a.id
+                WHERE h.asset_id IS NULL AND ma.part_kind = 'image' AND a.origin = 'generated'
+                  AND ((?2 = 1 AND fav.asset_id IS NOT NULL) OR
+                       (?2 = 0 AND c.character_id IS ?1))
+            ), photo_metadata AS (
+                SELECT r.*, md.prompt, md.display_title,
+                       ROW_NUMBER() OVER (
+                         PARTITION BY r.asset_id
+                         ORDER BY (md.message_id IS r.message_id) DESC,
+                                  m.created_at_ms, md.message_id, md.tool_call_id
+                       ) AS metadata_rank
+                FROM ranked_photos r
+                LEFT JOIN generated_image_metadata md ON md.asset_id = r.asset_id
+                LEFT JOIN messages m ON m.id = md.message_id
+                WHERE r.rn = 1
             )
-            SELECT
-                asset_id,
-                conversation_id,
-                message_id,
-                taken_at_ms,
-                origin,
-                width,
-                height,
-                byte_size,
-                is_favorite
-            FROM ranked_photos
-            WHERE rn = 1
-            ORDER BY taken_at_ms DESC, asset_id DESC",
+            SELECT asset_id, conversation_id, message_id, taken_at_ms,
+                   COALESCE(display_title, '未命名图片'), prompt, width, height, byte_size, is_favorite
+            FROM photo_metadata WHERE metadata_rank = 1
+            ORDER BY CASE WHEN ?2 = 1 THEN favorited_at_ms END DESC, taken_at_ms DESC, asset_id DESC",
         )?;
-        let rows = statement.query_map(params![character_id, include_uploads as i64], |row| {
-            let asset_id: String = row.get(0)?;
-            let conversation_id: String = row.get(1)?;
-            let message_id: String = row.get(2)?;
-            let taken_at_ms: i64 = row.get(3)?;
-            let origin: String = row.get(4)?;
-            let width: i64 = row.get(5)?;
-            let height: i64 = row.get(6)?;
-            let byte_size: i64 = row.get(7)?;
-            let is_favorite: bool = row.get(8)?;
+        let rows = statement.query_map(params![character_id, favorites], |row| {
             Ok(AlbumPhoto {
-                asset_id,
-                conversation_id,
-                message_id,
-                taken_at_ms,
-                origin,
-                width: width as u32,
-                height: height as u32,
-                byte_size: byte_size as u64,
-                is_favorite,
+                asset_id: row.get(0)?,
+                conversation_id: row.get(1)?,
+                message_id: row.get(2)?,
+                taken_at_ms: row.get(3)?,
+                display_title: row.get(4)?,
+                prompt: row.get(5)?,
+                width: row.get::<_, i64>(6)? as u32,
+                height: row.get::<_, i64>(7)? as u32,
+                byte_size: row.get::<_, i64>(8)? as u64,
+                is_favorite: row.get(9)?,
             })
         })?;
-        let mut photos = Vec::new();
-        for row in rows {
-            photos.push(row?);
-        }
-        Ok(photos)
-    }
-
-    pub fn album_favorite_photos(
-        &self,
-        include_uploads: bool,
-    ) -> Result<Vec<AlbumPhoto>, CoreError> {
-        let connection = self.lock()?;
-        let mut statement = connection.prepare(
-            "WITH ranked_photos AS (
-                SELECT
-                    ma.attachment_id AS asset_id,
-                    ma.conversation_id AS conversation_id,
-                    ma.message_id AS message_id,
-                    m.created_at_ms AS taken_at_ms,
-                    fav.favorited_at_ms AS favorited_at_ms,
-                    a.origin AS origin,
-                    a.width AS width,
-                    a.height AS height,
-                    a.byte_size AS byte_size,
-                    1 AS is_favorite,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY ma.attachment_id
-                        ORDER BY m.created_at_ms ASC, m.id ASC
-                    ) AS rn
-                FROM album_favorite_assets fav
-                JOIN message_attachments ma ON ma.attachment_id = fav.asset_id
-                JOIN messages m ON m.id = ma.message_id
-                JOIN assets a ON a.id = ma.attachment_id
-                LEFT JOIN album_hidden_assets h ON h.asset_id = ma.attachment_id
-                WHERE h.asset_id IS NULL
-                  AND ma.part_kind = 'image'
-                  AND (?1 = 1 OR a.origin = 'generated')
-            )
-            SELECT
-                asset_id,
-                conversation_id,
-                message_id,
-                taken_at_ms,
-                origin,
-                width,
-                height,
-                byte_size,
-                is_favorite
-            FROM ranked_photos
-            WHERE rn = 1
-            ORDER BY favorited_at_ms DESC, taken_at_ms DESC, asset_id DESC",
-        )?;
-        let rows = statement.query_map([include_uploads as i64], |row| {
-            let asset_id: String = row.get(0)?;
-            let conversation_id: String = row.get(1)?;
-            let message_id: String = row.get(2)?;
-            let taken_at_ms: i64 = row.get(3)?;
-            let origin: String = row.get(4)?;
-            let width: i64 = row.get(5)?;
-            let height: i64 = row.get(6)?;
-            let byte_size: i64 = row.get(7)?;
-            let is_favorite: bool = row.get(8)?;
-            Ok(AlbumPhoto {
-                asset_id,
-                conversation_id,
-                message_id,
-                taken_at_ms,
-                origin,
-                width: width as u32,
-                height: height as u32,
-                byte_size: byte_size as u64,
-                is_favorite,
-            })
-        })?;
-        let mut photos = Vec::new();
-        for row in rows {
-            photos.push(row?);
-        }
-        Ok(photos)
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
     pub fn set_album_asset_favorite(

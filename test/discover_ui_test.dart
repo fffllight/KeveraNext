@@ -35,9 +35,7 @@ class _FakeShellCore implements KeveraCore {
   Future<List<McpServerView>> listMcpServers() async => const [];
 
   @override
-  Future<List<AlbumBucketView>> albumBuckets({
-    required bool includeUploads,
-  }) async => [];
+  Future<List<AlbumBucketView>> albumBuckets() async => [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

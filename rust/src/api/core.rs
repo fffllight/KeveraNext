@@ -497,7 +497,8 @@ pub struct AlbumPhotoView {
     pub conversation_id: String,
     pub message_id: String,
     pub taken_at_ms: i64,
-    pub origin: String,
+    pub display_title: String,
+    pub prompt: Option<String>,
     pub width: u32,
     pub height: u32,
     pub byte_size: u64,
@@ -1578,36 +1579,26 @@ impl KeveraCore {
     }
 
     // --- Album APIs ---
-    pub fn album_buckets(&self, include_uploads: bool) -> Result<Vec<AlbumBucketView>, CoreError> {
-        let buckets = self.inner.storage.album_buckets(include_uploads)?;
+    pub fn album_buckets(&self) -> Result<Vec<AlbumBucketView>, CoreError> {
+        let buckets = self.inner.storage.album_buckets()?;
         Ok(buckets.into_iter().map(Into::into).collect())
     }
 
-    pub fn album_favorite_bucket(
-        &self,
-        include_uploads: bool,
-    ) -> Result<Option<AlbumBucketView>, CoreError> {
-        let bucket = self.inner.storage.album_favorite_bucket(include_uploads)?;
+    pub fn album_favorite_bucket(&self) -> Result<Option<AlbumBucketView>, CoreError> {
+        let bucket = self.inner.storage.album_favorite_bucket()?;
         Ok(bucket.map(Into::into))
     }
 
     pub fn album_photos(
         &self,
         character_id: Option<String>,
-        include_uploads: bool,
     ) -> Result<Vec<AlbumPhotoView>, CoreError> {
-        let photos = self
-            .inner
-            .storage
-            .album_photos(character_id.as_deref(), include_uploads)?;
+        let photos = self.inner.storage.album_photos(character_id.as_deref())?;
         Ok(photos.into_iter().map(Into::into).collect())
     }
 
-    pub fn album_favorite_photos(
-        &self,
-        include_uploads: bool,
-    ) -> Result<Vec<AlbumPhotoView>, CoreError> {
-        let photos = self.inner.storage.album_favorite_photos(include_uploads)?;
+    pub fn album_favorite_photos(&self) -> Result<Vec<AlbumPhotoView>, CoreError> {
+        let photos = self.inner.storage.album_favorite_photos()?;
         Ok(photos.into_iter().map(Into::into).collect())
     }
 
@@ -3197,7 +3188,8 @@ impl From<crate::storage::album::AlbumPhoto> for AlbumPhotoView {
             conversation_id: photo.conversation_id,
             message_id: photo.message_id,
             taken_at_ms: photo.taken_at_ms,
-            origin: photo.origin,
+            display_title: photo.display_title,
+            prompt: photo.prompt,
             width: photo.width,
             height: photo.height,
             byte_size: photo.byte_size,
@@ -3614,10 +3606,10 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let core = KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
 
-        let buckets = core.album_buckets(false).unwrap();
+        let buckets = core.album_buckets().unwrap();
         assert!(buckets.is_empty());
 
-        let photos = core.album_photos(None, false).unwrap();
+        let photos = core.album_photos(None).unwrap();
         assert!(photos.is_empty());
 
         let report = core.scan_unmaterialized_tool_images().unwrap();

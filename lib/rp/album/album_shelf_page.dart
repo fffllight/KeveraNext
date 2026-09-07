@@ -33,7 +33,6 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
   bool _loading = true;
   bool _loadFailed = false;
   bool _scanning = false;
-  bool _includeUploads = false;
   int _loadEpoch = 0;
   final LruCache<String, String> _coverPathCache = LruCache(50);
 
@@ -44,20 +43,15 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
   }
 
   Future<void> _loadBuckets() async {
-    // Guard against out-of-order completions when the include-uploads filter
-    // is toggled rapidly: only the most recent request may update state.
+    // Only the latest refresh may update state.
     final epoch = ++_loadEpoch;
     setState(() {
       _loading = _loading || _loadFailed;
       _loadFailed = false;
     });
     try {
-      final bucketsFuture = widget.repository.loadBuckets(
-        includeUploads: _includeUploads,
-      );
-      final favFuture = widget.repository.loadFavoriteBucket(
-        includeUploads: _includeUploads,
-      );
+      final bucketsFuture = widget.repository.loadBuckets();
+      final favFuture = widget.repository.loadFavoriteBucket();
       final results = await Future.wait([bucketsFuture, favFuture]);
       if (!mounted || epoch != _loadEpoch) return;
       setState(() {
@@ -185,42 +179,12 @@ class _AlbumShelfPageState extends State<AlbumShelfPage> {
             )
           : Column(
               children: [
-                KeListGroup(
-                  margin: EdgeInsets.fromLTRB(
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
                     tokens.spacing.lg,
                     MediaQuery.viewPaddingOf(context).top +
                         tokens.sizes.navHeight +
                         tokens.spacing.sm,
-                    tokens.spacing.lg,
-                    tokens.spacing.sm,
-                  ),
-                  children: [
-                    KeListRow(
-                      leading: Icon(
-                        Icons.upload_outlined,
-                        color: tokens.colors.textSecondary,
-                      ),
-                      title: '包含我发送的图片',
-                      subtitle: '与生成图片一起按角色整理',
-                      onTap: () {
-                        setState(() => _includeUploads = !_includeUploads);
-                        _loadBuckets();
-                      },
-                      trailing: KeSwitch(
-                        value: _includeUploads,
-                        semanticLabel: '包含我发送的图片',
-                        onChanged: (val) {
-                          setState(() => _includeUploads = val);
-                          _loadBuckets();
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    tokens.spacing.lg,
-                    0,
                     tokens.spacing.lg,
                     tokens.spacing.xs,
                   ),

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/rp/album/album_detail_page.dart';
@@ -11,6 +9,7 @@ import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class FakeAlbumRepository implements AlbumRepository {
   List<AlbumBucketView> buckets = [];
+  bool failLoad = false;
   AlbumBucketView? favoriteBucket;
   List<AlbumPhotoView> favoritePhotos = [];
   ScanReportView scanResult = ScanReportView(
@@ -20,25 +19,19 @@ class FakeAlbumRepository implements AlbumRepository {
   );
 
   @override
-  Future<List<AlbumBucketView>> loadBuckets({
-    bool includeUploads = false,
-  }) async => buckets;
+  Future<List<AlbumBucketView>> loadBuckets() async {
+    if (failLoad) throw StateError("load failed");
+    return buckets;
+  }
 
   @override
-  Future<AlbumBucketView?> loadFavoriteBucket({
-    bool includeUploads = false,
-  }) async => favoriteBucket;
+  Future<AlbumBucketView?> loadFavoriteBucket() async => favoriteBucket;
 
   @override
-  Future<List<AlbumPhotoView>> loadPhotos(
-    String? characterId, {
-    bool includeUploads = false,
-  }) async => [];
+  Future<List<AlbumPhotoView>> loadPhotos(String? characterId) async => [];
 
   @override
-  Future<List<AlbumPhotoView>> loadFavoritePhotos({
-    bool includeUploads = false,
-  }) async => favoritePhotos;
+  Future<List<AlbumPhotoView>> loadFavoritePhotos() async => favoritePhotos;
 
   @override
   Future<AssetView?> getAsset(String assetId) async => null;
@@ -53,75 +46,19 @@ class FakeAlbumRepository implements AlbumRepository {
   Future<ScanReportView> scanUnmaterializedImages() async => scanResult;
 }
 
-/// Repository whose bucket loads can be parked on [Completer]s so tests can
-/// control completion order and reproduce out-of-order async results.
-class ControllableAlbumRepository implements AlbumRepository {
-  List<AlbumBucketView> immediateBuckets = [];
-  AlbumBucketView? immediateFavoriteBucket;
-  Completer<List<AlbumBucketView>>? pendingBuckets;
-  Completer<AlbumBucketView?>? pendingFavoriteBucket;
-
-  @override
-  Future<List<AlbumBucketView>> loadBuckets({bool includeUploads = false}) {
-    final pending = pendingBuckets;
-    if (pending != null) {
-      pendingBuckets = null;
-      return pending.future;
-    }
-    return Future.value(immediateBuckets);
-  }
-
-  @override
-  Future<AlbumBucketView?> loadFavoriteBucket({bool includeUploads = false}) {
-    final pending = pendingFavoriteBucket;
-    if (pending != null) {
-      pendingFavoriteBucket = null;
-      return pending.future;
-    }
-    return Future.value(immediateFavoriteBucket);
-  }
-
-  @override
-  Future<List<AlbumPhotoView>> loadPhotos(
-    String? characterId, {
-    bool includeUploads = false,
-  }) async => [];
-
-  @override
-  Future<List<AlbumPhotoView>> loadFavoritePhotos({
-    bool includeUploads = false,
-  }) async => [];
-
-  @override
-  Future<AssetView?> getAsset(String assetId) async => null;
-
-  @override
-  Future<void> setHidden(String assetId, bool hidden) async {}
-
-  @override
-  Future<void> setFavorite(String assetId, bool favorite) async {}
-
-  @override
-  Future<ScanReportView> scanUnmaterializedImages() async => ScanReportView(
-    scannedMessages: BigInt.zero,
-    materializedImages: BigInt.zero,
-    failedImages: BigInt.zero,
-  );
-}
-
 void main() {
   testWidgets('shelf load failure offers a working retry', (tester) async {
-    final pending = Completer<List<AlbumBucketView>>();
-    final repo = ControllableAlbumRepository()..pendingBuckets = pending;
+    final repo = FakeAlbumRepository()..failLoad = true;
     await tester.pumpWidget(
       MaterialApp(
         theme: KeveraTheme.light(),
         home: AlbumShelfPage(repository: repo),
       ),
     );
-    pending.completeError(StateError('load failed'));
+
     await tester.pumpAndSettle();
     expect(find.text('相册加载失败'), findsOneWidget);
+    repo.failLoad = false;
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
     expect(find.text('相册加载失败'), findsNothing);
@@ -143,7 +80,7 @@ void main() {
       expect(find.text('相册中暂无照片'), findsOneWidget);
       expect(find.byIcon(Icons.photo_library_outlined), findsOneWidget);
       expect(find.byType(KeEmptyState), findsOneWidget);
-      expect(find.byType(KeSwitch), findsOneWidget);
+      expect(find.byType(KeSwitch), findsNothing);
     });
 
     testWidgets('renders character bucket cards and responds to tap', (
@@ -249,66 +186,5 @@ void main() {
         expect(find.text('收藏夹'), findsOneWidget);
       },
     );
-
-    testWidgets('rapid includeUploads toggles drop stale load results', (
-      tester,
-    ) async {
-      final repo = ControllableAlbumRepository();
-
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: KeveraTheme.light(),
-          home: Scaffold(body: AlbumShelfPage(repository: repo)),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // First toggle: park the load on completers (slow request).
-      final firstBuckets = Completer<List<AlbumBucketView>>();
-      final firstFavorite = Completer<AlbumBucketView?>();
-      repo.pendingBuckets = firstBuckets;
-      repo.pendingFavoriteBucket = firstFavorite;
-      await tester.tap(find.text('包含我发送的图片'));
-      await tester.pump();
-
-      // Second toggle before the first finishes (fast overtakes slow).
-      final secondBuckets = Completer<List<AlbumBucketView>>();
-      final secondFavorite = Completer<AlbumBucketView?>();
-      repo.pendingBuckets = secondBuckets;
-      repo.pendingFavoriteBucket = secondFavorite;
-      await tester.tap(find.text('包含我发送的图片'));
-      await tester.pump();
-
-      // Newest request completes first: shows bucket B.
-      secondBuckets.complete([
-        const AlbumBucketView(
-          characterId: 'char-b',
-          characterName: 'Bob',
-          coverAssetId: 'asset-b',
-          photoCount: 1,
-          latestPhotoAtMs: 1700000000000,
-        ),
-      ]);
-      secondFavorite.complete(null);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Bob'), findsOneWidget);
-
-      // Stale first request completes afterwards: must be dropped.
-      firstBuckets.complete([
-        const AlbumBucketView(
-          characterId: 'char-a',
-          characterName: 'Alice',
-          coverAssetId: 'asset-a',
-          photoCount: 1,
-          latestPhotoAtMs: 1700000000000,
-        ),
-      ]);
-      firstFavorite.complete(null);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Bob'), findsOneWidget);
-      expect(find.text('Alice'), findsNothing);
-    });
   });
 }

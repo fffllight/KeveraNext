@@ -56,18 +56,13 @@ abstract class KeveraCore implements RustOpaqueInterface {
     String? replyToId,
   });
 
-  Future<List<AlbumBucketView>> albumBuckets({required bool includeUploads});
+  Future<List<AlbumBucketView>> albumBuckets();
 
-  Future<AlbumBucketView?> albumFavoriteBucket({required bool includeUploads});
+  Future<AlbumBucketView?> albumFavoriteBucket();
 
-  Future<List<AlbumPhotoView>> albumFavoritePhotos({
-    required bool includeUploads,
-  });
+  Future<List<AlbumPhotoView>> albumFavoritePhotos();
 
-  Future<List<AlbumPhotoView>> albumPhotos({
-    String? characterId,
-    required bool includeUploads,
-  });
+  Future<List<AlbumPhotoView>> albumPhotos({String? characterId});
 
   Future<void> applyRestore({required String backupPath});
 
@@ -600,7 +595,8 @@ class AlbumPhotoView {
   final String conversationId;
   final String messageId;
   final PlatformInt64 takenAtMs;
-  final String origin;
+  final String displayTitle;
+  final String? prompt;
   final int width;
   final int height;
   final BigInt byteSize;
@@ -611,7 +607,8 @@ class AlbumPhotoView {
     required this.conversationId,
     required this.messageId,
     required this.takenAtMs,
-    required this.origin,
+    required this.displayTitle,
+    this.prompt,
     required this.width,
     required this.height,
     required this.byteSize,
@@ -624,7 +621,8 @@ class AlbumPhotoView {
       conversationId.hashCode ^
       messageId.hashCode ^
       takenAtMs.hashCode ^
-      origin.hashCode ^
+      displayTitle.hashCode ^
+      prompt.hashCode ^
       width.hashCode ^
       height.hashCode ^
       byteSize.hashCode ^
@@ -639,7 +637,8 @@ class AlbumPhotoView {
           conversationId == other.conversationId &&
           messageId == other.messageId &&
           takenAtMs == other.takenAtMs &&
-          origin == other.origin &&
+          displayTitle == other.displayTitle &&
+          prompt == other.prompt &&
           width == other.width &&
           height == other.height &&
           byteSize == other.byteSize &&

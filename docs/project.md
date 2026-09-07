@@ -224,12 +224,15 @@ unassigned.
     - Added `origin` column (`upload` vs `generated`) to `assets` table with backwards-compatible migration defaulting existing rows to `upload`.
     - Dedicated `message_attachments` index table with compound primary key `(message_id, attachment_id, part_kind)` and cascade deletion, replacing `LIKE '%attachment_id%'` GC scanning with exact indexed queries.
     - Soft-hiding support via `album_hidden_assets` table.
+    - Albums only include generated assets; upload/origin UI and filter parameters are removed. Asset origin remains an internal storage property.
+    - Independent `generated_image_metadata` stores `(asset_id, message_id, tool_call_id)`, full prompt, and a locally extracted title in the attachment-index transaction. Schema initialization and legacy image materialization backfill matching calls/results without overwriting valid metadata. Missing or ambiguous prompts remain absent; titles default to “未命名图片”.
+    - Prompt extraction prefers top-level `prompt`, otherwise a unique nested `prompt`; titles use the first short sentence, limited to 24 Unicode characters. Metadata stays outside `ContextProjection`; tool calls/results remain excluded from subsequent chat context. SQLite backups include metadata.
     - Structured `ToolResult::Success { output, attachments: Vec<ToolAttachment> }` materializing MCP `ContentBlock::Image` base64 into generated asset files and substituting summaries (`[generated image: <id>]`) to prevent prompt context bloat.
     - Deduplicated character album read projections (`album_buckets` and `album_photos`) ordering by earliest message appearance timestamp.
     - Backfill scanner `scan_unmaterialized_tool_images` idempotently materializing legacy base64 images into generated assets.
     - Android MediaStore platform bridge (`saveImageToGallery`) for direct gallery export.
-    - Flutter Discover Gallery (相册) entry with character shelf cards, dedicated Favorites (我的收藏) bucket card, detail thumbnail grid with AI and favorite badges, and fullscreen swipeable photo viewer with pinch-zoom, favorite toggling, message navigation, and hiding toggles.
-    - Favorites subsystem: `album_favorite_assets` table tracking favorited assets with timestamps; `album_favorite_bucket` and `album_favorite_photos` queries; one-tap favorite toggling in fullscreen viewer AppBar and long-press action menu.
+    - Flutter Discover Gallery (相册) entry with character shelf cards, dedicated Favorites (我的收藏) bucket card, detail thumbnail grid with favorite badges, and a white fullscreen photo viewer with floating Liquid Glass controls, persisted title/time capsule, synchronized thumbnail filmstrip, pinch-zoom, and an information sheet showing the complete generation prompt.
+    - Favorites subsystem: `album_favorite_assets` table tracking favorited assets with timestamps; `album_favorite_bucket` and `album_favorite_photos` queries; one-tap favorite toggling in the fullscreen viewer floating toolbar and long-press action menu.
 79. Phase 19 Moments (朋友圈) Text Domain:
     - Dedicated SQLite tables: `moments`, `moment_reactions`, `moment_jobs`, `moment_job_steps`, `moment_settings` in `rust/src/moments/storage.rs`.
     - Second generation lane: Bypasses `GenerationSession` and single-generation lock, calling `Provider` directly via one-shot completion (`complete_once`).

@@ -127,23 +127,19 @@ abstract class RustLibApi extends BaseApi {
 
   Future<List<AlbumBucketView>> crateApiCoreKeveraCoreAlbumBuckets({
     required KeveraCore that,
-    required bool includeUploads,
   });
 
   Future<AlbumBucketView?> crateApiCoreKeveraCoreAlbumFavoriteBucket({
     required KeveraCore that,
-    required bool includeUploads,
   });
 
   Future<List<AlbumPhotoView>> crateApiCoreKeveraCoreAlbumFavoritePhotos({
     required KeveraCore that,
-    required bool includeUploads,
   });
 
   Future<List<AlbumPhotoView>> crateApiCoreKeveraCoreAlbumPhotos({
     required KeveraCore that,
     String? characterId,
-    required bool includeUploads,
   });
 
   Future<void> crateApiCoreKeveraCoreApplyRestore({
@@ -1116,7 +1112,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<List<AlbumBucketView>> crateApiCoreKeveraCoreAlbumBuckets({
     required KeveraCore that,
-    required bool includeUploads,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1126,7 +1121,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_bool(includeUploads, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1139,7 +1133,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreAlbumBucketsConstMeta,
-        argValues: [that, includeUploads],
+        argValues: [that],
         apiImpl: this,
       ),
     );
@@ -1148,13 +1142,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreAlbumBucketsConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_album_buckets",
-        argNames: ["that", "includeUploads"],
+        argNames: ["that"],
       );
 
   @override
   Future<AlbumBucketView?> crateApiCoreKeveraCoreAlbumFavoriteBucket({
     required KeveraCore that,
-    required bool includeUploads,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1164,7 +1157,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_bool(includeUploads, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1177,7 +1169,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreAlbumFavoriteBucketConstMeta,
-        argValues: [that, includeUploads],
+        argValues: [that],
         apiImpl: this,
       ),
     );
@@ -1186,13 +1178,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreAlbumFavoriteBucketConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_album_favorite_bucket",
-        argNames: ["that", "includeUploads"],
+        argNames: ["that"],
       );
 
   @override
   Future<List<AlbumPhotoView>> crateApiCoreKeveraCoreAlbumFavoritePhotos({
     required KeveraCore that,
-    required bool includeUploads,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1202,7 +1193,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_bool(includeUploads, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1215,7 +1205,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreAlbumFavoritePhotosConstMeta,
-        argValues: [that, includeUploads],
+        argValues: [that],
         apiImpl: this,
       ),
     );
@@ -1224,14 +1214,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreAlbumFavoritePhotosConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_album_favorite_photos",
-        argNames: ["that", "includeUploads"],
+        argNames: ["that"],
       );
 
   @override
   Future<List<AlbumPhotoView>> crateApiCoreKeveraCoreAlbumPhotos({
     required KeveraCore that,
     String? characterId,
-    required bool includeUploads,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1242,7 +1231,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_opt_String(characterId, serializer);
-          sse_encode_bool(includeUploads, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1255,7 +1243,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreAlbumPhotosConstMeta,
-        argValues: [that, characterId, includeUploads],
+        argValues: [that, characterId],
         apiImpl: this,
       ),
     );
@@ -1264,7 +1252,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreAlbumPhotosConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_album_photos",
-        argNames: ["that", "characterId", "includeUploads"],
+        argNames: ["that", "characterId"],
       );
 
   @override
@@ -6593,18 +6581,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AlbumPhotoView dco_decode_album_photo_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return AlbumPhotoView(
       assetId: dco_decode_String(arr[0]),
       conversationId: dco_decode_String(arr[1]),
       messageId: dco_decode_String(arr[2]),
       takenAtMs: dco_decode_i_64(arr[3]),
-      origin: dco_decode_String(arr[4]),
-      width: dco_decode_u_32(arr[5]),
-      height: dco_decode_u_32(arr[6]),
-      byteSize: dco_decode_u_64(arr[7]),
-      isFavorite: dco_decode_bool(arr[8]),
+      displayTitle: dco_decode_String(arr[4]),
+      prompt: dco_decode_opt_String(arr[5]),
+      width: dco_decode_u_32(arr[6]),
+      height: dco_decode_u_32(arr[7]),
+      byteSize: dco_decode_u_64(arr[8]),
+      isFavorite: dco_decode_bool(arr[9]),
     );
   }
 
@@ -8412,7 +8401,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_conversationId = sse_decode_String(deserializer);
     var var_messageId = sse_decode_String(deserializer);
     var var_takenAtMs = sse_decode_i_64(deserializer);
-    var var_origin = sse_decode_String(deserializer);
+    var var_displayTitle = sse_decode_String(deserializer);
+    var var_prompt = sse_decode_opt_String(deserializer);
     var var_width = sse_decode_u_32(deserializer);
     var var_height = sse_decode_u_32(deserializer);
     var var_byteSize = sse_decode_u_64(deserializer);
@@ -8422,7 +8412,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       conversationId: var_conversationId,
       messageId: var_messageId,
       takenAtMs: var_takenAtMs,
-      origin: var_origin,
+      displayTitle: var_displayTitle,
+      prompt: var_prompt,
       width: var_width,
       height: var_height,
       byteSize: var_byteSize,
@@ -10876,7 +10867,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.conversationId, serializer);
     sse_encode_String(self.messageId, serializer);
     sse_encode_i_64(self.takenAtMs, serializer);
-    sse_encode_String(self.origin, serializer);
+    sse_encode_String(self.displayTitle, serializer);
+    sse_encode_opt_String(self.prompt, serializer);
     sse_encode_u_32(self.width, serializer);
     sse_encode_u_32(self.height, serializer);
     sse_encode_u_64(self.byteSize, serializer);
@@ -12910,34 +12902,19 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     replyToId: replyToId,
   );
 
-  Future<List<AlbumBucketView>> albumBuckets({required bool includeUploads}) =>
-      RustLib.instance.api.crateApiCoreKeveraCoreAlbumBuckets(
-        that: this,
-        includeUploads: includeUploads,
-      );
+  Future<List<AlbumBucketView>> albumBuckets() =>
+      RustLib.instance.api.crateApiCoreKeveraCoreAlbumBuckets(that: this);
 
-  Future<AlbumBucketView?> albumFavoriteBucket({
-    required bool includeUploads,
-  }) => RustLib.instance.api.crateApiCoreKeveraCoreAlbumFavoriteBucket(
-    that: this,
-    includeUploads: includeUploads,
-  );
+  Future<AlbumBucketView?> albumFavoriteBucket() => RustLib.instance.api
+      .crateApiCoreKeveraCoreAlbumFavoriteBucket(that: this);
 
-  Future<List<AlbumPhotoView>> albumFavoritePhotos({
-    required bool includeUploads,
-  }) => RustLib.instance.api.crateApiCoreKeveraCoreAlbumFavoritePhotos(
-    that: this,
-    includeUploads: includeUploads,
-  );
+  Future<List<AlbumPhotoView>> albumFavoritePhotos() => RustLib.instance.api
+      .crateApiCoreKeveraCoreAlbumFavoritePhotos(that: this);
 
-  Future<List<AlbumPhotoView>> albumPhotos({
-    String? characterId,
-    required bool includeUploads,
-  }) => RustLib.instance.api.crateApiCoreKeveraCoreAlbumPhotos(
-    that: this,
-    characterId: characterId,
-    includeUploads: includeUploads,
-  );
+  Future<List<AlbumPhotoView>> albumPhotos({String? characterId}) => RustLib
+      .instance
+      .api
+      .crateApiCoreKeveraCoreAlbumPhotos(that: this, characterId: characterId);
 
   Future<void> applyRestore({required String backupPath}) => RustLib
       .instance

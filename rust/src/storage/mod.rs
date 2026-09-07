@@ -2,6 +2,7 @@ pub mod album;
 pub mod asset;
 pub mod backup;
 pub mod conversation;
+mod generated_image;
 pub mod generation;
 pub mod mcp_servers;
 pub mod message;

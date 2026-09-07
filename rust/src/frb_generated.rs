@@ -377,7 +377,6 @@ fn wire__crate__api__core__KeveraCore_album_buckets_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
             >>::sse_decode(&mut deserializer);
-            let api_include_uploads = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -395,10 +394,7 @@ fn wire__crate__api__core__KeveraCore_album_buckets_impl(
                         }
                     }
                     let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::api::core::KeveraCore::album_buckets(
-                        &*api_that_guard,
-                        api_include_uploads,
-                    )?;
+                    let output_ok = crate::api::core::KeveraCore::album_buckets(&*api_that_guard)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -430,7 +426,6 @@ fn wire__crate__api__core__KeveraCore_album_favorite_bucket_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
             >>::sse_decode(&mut deserializer);
-            let api_include_uploads = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -448,10 +443,8 @@ fn wire__crate__api__core__KeveraCore_album_favorite_bucket_impl(
                         }
                     }
                     let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::api::core::KeveraCore::album_favorite_bucket(
-                        &*api_that_guard,
-                        api_include_uploads,
-                    )?;
+                    let output_ok =
+                        crate::api::core::KeveraCore::album_favorite_bucket(&*api_that_guard)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -483,7 +476,6 @@ fn wire__crate__api__core__KeveraCore_album_favorite_photos_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
             >>::sse_decode(&mut deserializer);
-            let api_include_uploads = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -501,10 +493,8 @@ fn wire__crate__api__core__KeveraCore_album_favorite_photos_impl(
                         }
                     }
                     let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::api::core::KeveraCore::album_favorite_photos(
-                        &*api_that_guard,
-                        api_include_uploads,
-                    )?;
+                    let output_ok =
+                        crate::api::core::KeveraCore::album_favorite_photos(&*api_that_guard)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -537,7 +527,6 @@ fn wire__crate__api__core__KeveraCore_album_photos_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
             >>::sse_decode(&mut deserializer);
             let api_character_id = <Option<String>>::sse_decode(&mut deserializer);
-            let api_include_uploads = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -558,7 +547,6 @@ fn wire__crate__api__core__KeveraCore_album_photos_impl(
                     let output_ok = crate::api::core::KeveraCore::album_photos(
                         &*api_that_guard,
                         api_character_id,
-                        api_include_uploads,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -7687,7 +7675,8 @@ impl SseDecode for crate::api::core::AlbumPhotoView {
         let mut var_conversationId = <String>::sse_decode(deserializer);
         let mut var_messageId = <String>::sse_decode(deserializer);
         let mut var_takenAtMs = <i64>::sse_decode(deserializer);
-        let mut var_origin = <String>::sse_decode(deserializer);
+        let mut var_displayTitle = <String>::sse_decode(deserializer);
+        let mut var_prompt = <Option<String>>::sse_decode(deserializer);
         let mut var_width = <u32>::sse_decode(deserializer);
         let mut var_height = <u32>::sse_decode(deserializer);
         let mut var_byteSize = <u64>::sse_decode(deserializer);
@@ -7697,7 +7686,8 @@ impl SseDecode for crate::api::core::AlbumPhotoView {
             conversation_id: var_conversationId,
             message_id: var_messageId,
             taken_at_ms: var_takenAtMs,
-            origin: var_origin,
+            display_title: var_displayTitle,
+            prompt: var_prompt,
             width: var_width,
             height: var_height,
             byte_size: var_byteSize,
@@ -10804,7 +10794,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::AlbumPhotoView {
             self.conversation_id.into_into_dart().into_dart(),
             self.message_id.into_into_dart().into_dart(),
             self.taken_at_ms.into_into_dart().into_dart(),
-            self.origin.into_into_dart().into_dart(),
+            self.display_title.into_into_dart().into_dart(),
+            self.prompt.into_into_dart().into_dart(),
             self.width.into_into_dart().into_dart(),
             self.height.into_into_dart().into_dart(),
             self.byte_size.into_into_dart().into_dart(),
@@ -12874,7 +12865,8 @@ impl SseEncode for crate::api::core::AlbumPhotoView {
         <String>::sse_encode(self.conversation_id, serializer);
         <String>::sse_encode(self.message_id, serializer);
         <i64>::sse_encode(self.taken_at_ms, serializer);
-        <String>::sse_encode(self.origin, serializer);
+        <String>::sse_encode(self.display_title, serializer);
+        <Option<String>>::sse_encode(self.prompt, serializer);
         <u32>::sse_encode(self.width, serializer);
         <u32>::sse_encode(self.height, serializer);
         <u64>::sse_encode(self.byte_size, serializer);

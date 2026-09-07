@@ -704,6 +704,8 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
         tx.commit()?;
     }
 
+    super::generated_image::migrate(connection)?;
+
     // Phase 19: Moments (朋友圈) text domain tables and business settings.
     connection.execute_batch(
         "CREATE TABLE IF NOT EXISTS moments (
