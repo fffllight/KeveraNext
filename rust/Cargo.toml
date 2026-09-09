@@ -26,6 +26,7 @@ webpki-roots = "1.0.9"
 zip = { version = "2.2.2", default-features = false, features = ["deflate"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "fmt"] }
 regex = "1"
+rquickjs = { version = "=0.12.2", features = ["bindgen"] }
 
 [dev-dependencies]
 axum = "0.8.8"

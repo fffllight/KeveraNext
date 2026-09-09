@@ -1,0 +1,43 @@
+import * as helper from './upstream/event';
+import * as script from './upstream/script';
+import * as global from './upstream/global';
+import { bindScriptIdentity } from './script_host';
+import { eventSource, setReservedEvents } from './host';
+setReservedEvents([...Object.values(helper.iframe_events), ...Object.values(helper.tavern_events)]);
+export { eventSource };
+export const iframe_events = helper.iframe_events;
+export const tavern_events = helper.tavern_events;
+export function bind(frame: Window) {
+  const functions: Record<string, Function> = {};
+  for (const [name, value] of Object.entries({ ...helper, ...global })) {
+    if (name.startsWith('_') && typeof value === 'function') {
+      functions[name.slice(1)] = value.bind(frame);
+    }
+  }
+  frame.addEventListener('pagehide', () => helper._eventClearAll.call(frame), { once: true });
+  return functions;
+}
+
+export { createGenerations, builtin_prompt_default_order } from './generation';
+export { createInputPreparation, createHistoryPreparation, createOutputPreparation } from './input.js';
+export { replaceVhInContent } from './upstream/iframe';
+export { createMacros } from './macros';
+export { initializeRegexes, bindMacroLike } from './regex_host';
+export * as YAML from 'yaml';
+export { bindGlobalMessages } from './upstream/global';
+export { createMessages } from './messages';
+export { initializeScripts } from './script_host';
+export { ScriptTree } from './upstream/scripts';
+export { createScriptDocument } from './upstream/script_iframe';
+export * as z from 'zod';
+export function bindScripts(frame: Window, scriptId?: string) {
+  if (scriptId) bindScriptIdentity(frame, scriptId);
+  return Object.fromEntries(Object.entries(script).filter(([, value]) => typeof value === 'function')
+    .map(([name, value]) => [name.startsWith('_') ? name.slice(1) : name, name.startsWith('_') ? value.bind(frame) : value]));
+}
+
+export { initializeWorldbooks } from './worldbook_host';
+
+export { createSlash } from './slash';
+export { createStHost } from './st_host';
+export { createStChat } from './st_chat';

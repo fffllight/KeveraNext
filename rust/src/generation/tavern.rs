@@ -1,0 +1,618 @@
+//! Assistant generations use the canonical provider pipeline but never send a chat turn.
+use std::sync::Arc;
+
+use futures_util::StreamExt;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+use super::{BackgroundOperationReservation, CoreInner, terminal_persistence_degraded_error};
+use crate::{
+    domain::GenerationStatus,
+    error::CoreError,
+    provider::{CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart, ProviderEvent},
+};
+
+mod output_hook;
+mod prompt_hook;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TavernGenerateOptions {
+    pub generation_id: String,
+    #[serde(default)]
+    pub user_input: String,
+    pub ordered_prompts: Option<Vec<crate::prompt::tavern_raw::RawPrompt>>,
+    #[serde(default)]
+    pub input_prepared: bool,
+    #[serde(default)]
+    pub preparation: crate::prompt::tavern_raw::PreparationOptions,
+    #[serde(default)]
+    pub prompt_hook: bool,
+    #[serde(default)]
+    pub output_hook: bool,
+    pub history_plan: Option<crate::prompt::tavern_raw::HistoryPlan>,
+}
+
+pub(crate) trait TavernGenerationSink: Send + Sync {
+    fn add(&self, event: Value);
+}
+
+pub(super) struct TavernSessionControl {
+    conversation_id: String,
+    cancellation: CancellationToken,
+    pending_prompt: Option<prompt_hook::PendingPrompt>,
+    pending_output: Option<output_hook::PendingOutput>,
+    output_failure: Option<CoreError>,
+}
+
+struct TavernGenerationSession {
+    core: Arc<CoreInner>,
+    external_id: String,
+    stored_id: Option<String>,
+    terminal: bool,
+    _lease: BackgroundOperationReservation,
+}
+
+impl TavernGenerationSession {
+    fn finish(
+        &mut self,
+        status: GenerationStatus,
+        error: Option<&CoreError>,
+    ) -> Result<(), CoreError> {
+        if let Some(id) = &self.stored_id
+            && let Err(error) = self
+                .core
+                .storage
+                .finish_generation(id, "", status, &[], error)
+        {
+            if let Ok(mut state) = self.core.generation_state.lock() {
+                state.storage_degraded = Some(terminal_persistence_degraded_error(&error));
+            }
+            self.terminal = true;
+            return Err(error);
+        }
+        self.terminal = true;
+        Ok(())
+    }
+}
+
+impl Drop for TavernGenerationSession {
+    fn drop(&mut self) {
+        if !self.terminal {
+            // A dropped bridge future must not leave a live persisted generation.
+            let _ = self.finish(GenerationStatus::Cancelled, None);
+        }
+        if let Ok(mut sessions) = self.core.tavern_sessions.lock() {
+            sessions.remove(&self.external_id);
+        }
+    }
+}
+
+impl CoreInner {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn prepare_tavern_history(
+        &self,
+        conversation_id: &str,
+        epoch: &str,
+        configuration: &crate::prompt::PromptConfiguration,
+        order: Option<&[crate::prompt::tavern_raw::RawPrompt]>,
+        input: &str,
+        preparation: &crate::prompt::tavern_raw::PreparationOptions,
+        plan: Option<&crate::prompt::tavern_raw::HistoryPlan>,
+    ) -> Result<(crate::prompt::tavern_raw::RawHistory, Value), CoreError> {
+        let budget = self.get_prompt_budget()?;
+        let mut snapshot = self.storage.load_tavern_snapshot(conversation_id, epoch)?;
+        if order.is_some() {
+            preparation.validate()?;
+        }
+        snapshot["generation_options"] = serde_json::to_value(preparation)
+            .map_err(|_| CoreError::invalid_input("Invalid preparation options"))?;
+        let projected = crate::context_projection::ContextProjection::project_tavern(
+            self.storage.load_messages(conversation_id)?,
+        )?;
+        let expected = ["global", "chat"]
+            .map(|scope| {
+                serde_json::from_value::<crate::tavern::TavernVariableVersion>(
+                    snapshot["variables"][scope]["version"].clone(),
+                )
+                .map_err(|_| CoreError::internal("Invalid history macro snapshot"))
+            })
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?;
+        if plan.is_some_and(|plan| {
+            plan.expected != expected
+                || crate::prompt::tavern_raw::history_identity(&snapshot) != plan.transcript
+        }) {
+            return Err(CoreError::tavern_conflict("History macro snapshot changed"));
+        }
+        let history = crate::prompt::tavern_raw::prepare_history(
+            configuration,
+            order,
+            input,
+            &snapshot,
+            projected.messages,
+            budget,
+            // The Web preview already applied these effects. A stop
+            // still commits them before cancelling the awaited hook.
+            &CancellationToken::new(),
+        )?;
+        if plan.is_some_and(|plan| plan.result != history) {
+            return Err(CoreError::tavern_conflict(
+                "History macro projection differs from Core",
+            ));
+        }
+        let variables = self.storage.commit_tavern_macro_effects(
+            conversation_id,
+            &expected,
+            &history.variables,
+        )?;
+        Ok((history, variables))
+    }
+
+    pub(crate) fn tavern_history_context(
+        &self,
+        conversation_id: &str,
+        epoch: &str,
+        input: &str,
+        order: Option<&[crate::prompt::tavern_raw::RawPrompt]>,
+        preparation: &crate::prompt::tavern_raw::PreparationOptions,
+    ) -> Result<Value, CoreError> {
+        let mut configuration = self.storage.resolve_prompt_configuration(conversation_id)?;
+        if order.is_some() {
+            preparation.validate()?;
+        } else {
+            preparation.apply_preset_fields(&mut configuration)?;
+        }
+        self.check_tavern_prompt_dependencies(conversation_id, &configuration, order.is_some())?;
+        let mut snapshot = self.storage.load_tavern_snapshot(conversation_id, epoch)?;
+        snapshot["generation_options"] = serde_json::to_value(preparation)
+            .map_err(|_| CoreError::invalid_input("Invalid preparation options"))?;
+        let projected = crate::context_projection::ContextProjection::project_tavern(
+            self.storage.load_messages(conversation_id)?,
+        )?;
+        crate::prompt::tavern_raw::history_context(
+            &configuration,
+            order.unwrap_or(&[]),
+            input,
+            &snapshot,
+            projected.messages,
+            self.get_prompt_budget()?,
+            order.is_none(),
+        )
+    }
+
+    pub(crate) fn prepare_tavern_input(
+        &self,
+        conversation_id: &str,
+        epoch: &str,
+        user_input: &str,
+        plan: Option<&crate::prompt::tavern_input::InputPlan>,
+    ) -> Result<Value, CoreError> {
+        let snapshot = self.storage.load_tavern_snapshot(conversation_id, epoch)?;
+        let expected = ["global", "chat"]
+            .map(|scope| {
+                serde_json::from_value::<crate::tavern::TavernVariableVersion>(
+                    snapshot["variables"][scope]["version"].clone(),
+                )
+                .map_err(|_| CoreError::internal("Invalid input macro snapshot"))
+            })
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?;
+        if plan.is_some_and(|plan| plan.expected != expected) {
+            return Err(CoreError::tavern_conflict("Input macro snapshot changed"));
+        }
+        let result = crate::prompt::tavern_input::prepare(
+            &snapshot,
+            user_input,
+            snapshot["send_if_empty"].as_str().unwrap_or(""),
+            // Input macros already ran synchronously in the caller. Stopping
+            // generation does not undo them; text computation has its own limit.
+            &CancellationToken::new(),
+        )?;
+        if plan.is_some_and(|plan| plan.result != result) {
+            return Err(CoreError::tavern_conflict(
+                "Input macro projection differs from Core",
+            ));
+        }
+        let saved = self.storage.commit_tavern_macro_effects(
+            conversation_id,
+            &expected,
+            &result.variables,
+        )?;
+        Ok(json!({"user_input": result.text, "variables": saved}))
+    }
+
+    pub(super) fn ensure_no_tavern_generation(
+        &self,
+        conversation_id: &str,
+    ) -> Result<(), CoreError> {
+        let sessions = self
+            .tavern_sessions
+            .lock()
+            .map_err(|_| CoreError::internal("Tavern generation lock poisoned"))?;
+        if sessions
+            .values()
+            .any(|session| session.conversation_id == conversation_id)
+        {
+            return Err(CoreError::conversation_busy());
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_tavern_prompt_dependencies(
+        &self,
+        conversation_id: &str,
+        configuration: &crate::prompt::PromptConfiguration,
+        raw: bool,
+    ) -> Result<(), CoreError> {
+        if !raw && configuration.interop.is_some() {
+            self.storage.ensure_no_tavern_worldbooks(conversation_id)?;
+        }
+        if configuration.interop.as_ref().is_some_and(|runtime| {
+            runtime
+                .settings
+                .get("extensions")
+                .and_then(Value::as_object)
+                .is_some_and(|extensions| {
+                    extensions
+                        .keys()
+                        .any(|key| !["regex_scripts", "tavern_helper"].contains(&key.as_str()))
+                })
+        }) {
+            return Err(CoreError::tavern_unsupported(
+                "Preset extension prompt dependencies are not yet implemented",
+            ));
+        }
+        let mut warnings = Vec::new();
+        if raw {
+            // Raw fields are evaluated by the shared bounded ST text preparation.
+            // Native preset modules are not part of this request.
+            return Ok(());
+        }
+        let mut check = |text: &str| crate::preset::macro_warnings(text, &mut warnings);
+        check(&configuration.system_prompt);
+        check(&configuration.scenario);
+        if configuration.card.is_none()
+            && let Some(character) = &configuration.character
+        {
+            check(&character.definition);
+        }
+        if let Some(persona) = &configuration.persona {
+            check(&persona.content);
+        }
+        for module in configuration
+            .custom_modules
+            .iter()
+            .filter(|module| module.enabled)
+        {
+            check(&module.content);
+        }
+        for turn in &configuration.example_dialogue {
+            check(&turn.content);
+        }
+        if let Some(card) = &configuration.card {
+            for value in [
+                &card.description,
+                &card.personality,
+                &card.scenario,
+                &card.mes_example,
+                &card.system_prompt,
+                &card.post_history_instructions,
+            ] {
+                check(value);
+            }
+        }
+        if !warnings.is_empty() {
+            return Err(CoreError::tavern_unsupported(
+                "Prompt requires unsupported macros",
+            ));
+        }
+        if let Some(character) = self
+            .storage
+            .get_conversation(conversation_id)?
+            .and_then(|conversation| conversation.character_id)
+            && let Some(card_bytes) = self.storage.get_character_card_raw(&character)?
+        {
+            let card_raw: Value = serde_json::from_slice(&card_bytes)
+                .map_err(|_| CoreError::storage("Invalid stored character card"))?;
+            let data = card_raw
+                .get("data")
+                .filter(|value| value.is_object())
+                .unwrap_or(&card_raw);
+            if !raw
+                && configuration.interop.is_some()
+                && let Some(notes) = data.get("creator_notes").and_then(Value::as_str)
+            {
+                let mut warnings = Vec::new();
+                crate::preset::macro_warnings(notes, &mut warnings);
+                if !warnings.is_empty() {
+                    return Err(CoreError::tavern_unsupported(
+                        "Preset generation creator-note macros are not yet implemented",
+                    ));
+                }
+            }
+            if !raw
+                && configuration.interop.is_some()
+                && data
+                    .pointer("/extensions/depth_prompt/prompt")
+                    .is_some_and(|prompt| {
+                        !prompt.is_null()
+                            && prompt.as_str().is_none_or(|text| !text.trim().is_empty())
+                    })
+            {
+                return Err(CoreError::tavern_unsupported(
+                    "Preset generation character depth injection is not yet implemented",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn stop_tavern_generation(
+        &self,
+        conversation_id: &str,
+        external_id: &str,
+    ) -> Result<bool, CoreError> {
+        let sessions = self
+            .tavern_sessions
+            .lock()
+            .map_err(|_| CoreError::internal("Tavern generation lock poisoned"))?;
+        let Some(session) = sessions.get(external_id) else {
+            return Ok(false);
+        };
+        if session.conversation_id != conversation_id {
+            return Err(CoreError::tavern_conflict(
+                "Generation belongs to another conversation",
+            ));
+        }
+        session.cancellation.cancel();
+        Ok(true)
+    }
+
+    pub(crate) async fn run_tavern_generation(
+        self: &Arc<Self>,
+        conversation_id: String,
+        epoch: String,
+        options: TavernGenerateOptions,
+        sink: Arc<dyn TavernGenerationSink>,
+    ) -> Result<(), CoreError> {
+        if options.generation_id.is_empty() || options.generation_id.len() > 256 {
+            return Err(CoreError::invalid_input("Invalid assistant generation ID"));
+        }
+        let lease = self
+            .reserve_background_operation()?
+            .ok_or_else(CoreError::conversation_busy)?;
+        if epoch != self.tavern_epoch()? {
+            return Err(CoreError::tavern_conflict(
+                "Assistant runtime epoch changed",
+            ));
+        }
+        let cancellation = CancellationToken::new();
+        {
+            let mut sessions = self
+                .tavern_sessions
+                .lock()
+                .map_err(|_| CoreError::internal("Tavern generation lock poisoned"))?;
+            if sessions.contains_key(&options.generation_id) {
+                return Err(CoreError::invalid_input(
+                    "Assistant generation ID already active",
+                ));
+            }
+            if sessions.len() >= 8 {
+                return Err(CoreError::runtime_busy(
+                    "Eight assistant generations are already active",
+                ));
+            }
+            sessions.insert(
+                options.generation_id.clone(),
+                TavernSessionControl {
+                    conversation_id: conversation_id.clone(),
+                    cancellation: cancellation.clone(),
+                    pending_prompt: None,
+                    pending_output: None,
+                    output_failure: None,
+                },
+            );
+        }
+        let mut session = TavernGenerationSession {
+            core: self.clone(),
+            external_id: options.generation_id.clone(),
+            stored_id: None,
+            terminal: false,
+            _lease: lease,
+        };
+        let (provider, mut request, budget) = {
+            let _reservation = self.reserve_conversation(&conversation_id)?;
+            let mut configuration = self
+                .storage
+                .resolve_prompt_configuration(&conversation_id)?;
+            if options.ordered_prompts.is_none() {
+                options
+                    .preparation
+                    .apply_preset_fields(&mut configuration)?;
+            }
+            let prepared_input = if !options.input_prepared {
+                Some(
+                    self.prepare_tavern_input(&conversation_id, &epoch, &options.user_input, None)?
+                        ["user_input"]
+                        .as_str()
+                        .ok_or_else(|| CoreError::internal("Missing prepared input"))?
+                        .to_owned(),
+                )
+            } else {
+                None
+            };
+            self.check_tavern_prompt_dependencies(
+                &conversation_id,
+                &configuration,
+                options.ordered_prompts.is_some(),
+            )?;
+            let budget = self.get_prompt_budget()?;
+            let input = prepared_input.as_deref().unwrap_or(&options.user_input);
+            let (history, variables) = self.prepare_tavern_history(
+                &conversation_id,
+                &epoch,
+                &configuration,
+                options.ordered_prompts.as_deref(),
+                input,
+                &options.preparation,
+                options.history_plan.as_ref(),
+            )?;
+            sink.add(json!({"type":"history_prepared", "generation_id":options.generation_id,"variables":variables}));
+            history.ensure_valid()?;
+            let prompt = if let Some(order) = &options.ordered_prompts {
+                crate::prompt::tavern_raw::assemble(
+                    &configuration,
+                    order,
+                    input,
+                    budget,
+                    Some(&history),
+                )?
+            } else {
+                history.apply_preset_worldbook(&mut configuration)?;
+                self.assemble_prompt_with_summary(
+                    &conversation_id,
+                    prepared_input.as_deref().unwrap_or(&options.user_input),
+                    None,
+                    None,
+                    None,
+                    &[],
+                    None,
+                    "normal",
+                    Some((configuration, &options.preparation, &history)),
+                )?
+            };
+            let (provider, summary) = self.snapshot_active_provider()?;
+            let id = self
+                .storage
+                .prepare_tavern_generation(&conversation_id, summary.kind.as_str())?;
+            session.stored_id = Some(id.clone());
+            (
+                provider,
+                CanonicalGenerationRequest {
+                    sampling: prompt.sampling,
+                    messages: prompt.messages,
+                    continuations: Vec::new(),
+                    tool_definitions: Vec::new(),
+                    response_message_id: id,
+                    asset_resolver: Some(self.storage.clone()),
+                    cancellation: Some(cancellation.clone()),
+                },
+                budget,
+            )
+        };
+        let emit = |kind: &str, text: &str| {
+            sink.add(json!({
+                "type": kind, "generation_id": options.generation_id, "text": text,
+            }))
+        };
+        let output = async {
+            if options.prompt_hook {
+                request.messages = self
+                    .run_tavern_prompt_hook(
+                        &options.generation_id,
+                        request.messages,
+                        &cancellation,
+                        sink.as_ref(),
+                    )
+                    .await?;
+                if let Some(budget) = budget {
+                    budget.check_request(&request)?;
+                }
+            } else if requires_macro_like(&request.messages) {
+                return Err(CoreError::tavern_unsupported(
+                    "Prompt macro-like expansion requires the Web hook",
+                ));
+            }
+            if cancellation.is_cancelled() {
+                return Err(CoreError::cancelled());
+            }
+            emit("started", "");
+            let mut stream = tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => return Err(CoreError::cancelled()),
+                result = provider.generate(request) => result?,
+            };
+            let mut text = String::new();
+            loop {
+                let event = tokio::select! {
+                    biased;
+                    _ = cancellation.cancelled() => return Err(CoreError::cancelled()),
+                    event = stream.next() => event,
+                };
+                match event {
+                    Some(ProviderEvent::TextDelta(delta)) => {
+                        text.push_str(&delta);
+                        emit("delta", &delta);
+                    }
+                    // The logged provider owns request usage; helper text excludes native reasoning.
+                    Some(ProviderEvent::ReasoningDelta(_) | ProviderEvent::UsageUpdated(_)) => {}
+                    Some(ProviderEvent::Completed { .. }) => {
+                        if options.output_hook {
+                            self.finish_tavern_output(
+                                &options.generation_id,
+                                &text,
+                                &cancellation,
+                                sink.as_ref(),
+                            )
+                            .await?;
+                        }
+                        return Ok(text);
+                    }
+                    Some(ProviderEvent::ToolCallsRequested { .. }) => {
+                        return Err(CoreError::tavern_unsupported(
+                            "Assistant tool calls require the explicit tools contract",
+                        ));
+                    }
+                    Some(ProviderEvent::Failed(error)) => return Err(error),
+                    None => {
+                        return Err(CoreError::protocol(
+                            "Assistant provider stream ended without a terminal event",
+                        ));
+                    }
+                }
+            }
+        }
+        .await;
+        match output {
+            Ok(text) => {
+                session.finish(GenerationStatus::Completed, None)?;
+                emit("completed", &text);
+                Ok(())
+            }
+            Err(error) => {
+                let error = self
+                    .tavern_sessions
+                    .lock()
+                    .map_err(|_| CoreError::internal("Tavern generation lock poisoned"))?
+                    .get(&options.generation_id)
+                    .and_then(|control| control.output_failure.clone())
+                    .unwrap_or(error);
+                let status = if error.kind == crate::error::CoreErrorKind::Cancelled {
+                    GenerationStatus::Cancelled
+                } else {
+                    GenerationStatus::Failed
+                };
+                session.finish(status, Some(&error))?;
+                Err(error)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+pub(super) fn requires_macro_like(messages: &[CanonicalMessage]) -> bool {
+    static PATTERN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?i)\{\{(?:get|format)_(?:message|chat|character|preset|global)_variable::",
+        )
+        .expect("static macro-like pattern")
+    });
+    messages
+        .iter()
+        .flat_map(|message| &message.parts)
+        .any(|part| matches!(part, CanonicalMessagePart::Text(text) if PATTERN.is_match(text)))
+}

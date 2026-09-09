@@ -10,7 +10,55 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get tavernWorldbookEntryName => '条目名称';
+
+  @override
+  String get tavernWorldbooks => '世界书';
+
+  @override
+  String get tavernNewWorldbook => '新建世界书';
+
+  @override
+  String get tavernNewWorldbookEntry => '新建条目';
+
+  @override
+  String get tavernWorldbookName => '世界书名称';
+
+  @override
+  String get tavernWorldbookContent => '条目内容';
+
+  @override
+  String get tavernBindChatWorldbook => '绑定到当前聊天';
+
+  @override
   String get restoreCommittedReinitialize => '备份数据已恢复，但运行时初始化失败。请重启应用后再生成。';
+
+  @override
+  String get tavernScriptSettings => '脚本设置';
+
+  @override
+  String get tavernScripts => '助手脚本';
+
+  @override
+  String get tavernRegexes => '酒馆正则';
+
+  @override
+  String get tavernGlobalRegexes => '全局正则';
+
+  @override
+  String get tavernUnnamedRegex => '未命名';
+
+  @override
+  String get tavernGlobalScripts => '全局脚本';
+
+  @override
+  String get tavernNewScript => '新建脚本';
+
+  @override
+  String get tavernScriptName => '脚本名称';
+
+  @override
+  String get tavernScriptSource => 'JavaScript 源码';
 
   @override
   String get appTitle => 'Kevera Next';
@@ -214,6 +262,28 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errorInvalidInput => '提供的信息无效。';
+
+  @override
+  String get errorTavernConflict => '脚本状态已发生变化，请重新加载酒馆助手后继续。';
+
+  @override
+  String get tavernHelper => '酒馆助手';
+
+  @override
+  String get tavernNoFrontend => '此会话尚无完整的前端 HTML 代码块。';
+
+  @override
+  String get tavernEngineFailed => '内置浏览器或酒馆助手连接失败。';
+
+  @override
+  String get tavernFlushFailed => '无法保存脚本修改，请保持面板打开后重试。';
+
+  @override
+  String get tavernUnsupported => '暂不支持这项酒馆助手能力。';
+
+  @override
+  String get namedMessagesUnsupported =>
+      '此连接暂不支持带发言者名称的消息，请使用 OpenAI Chat Completions 连接。';
 
   @override
   String get errorPromptBudgetExceeded =>
@@ -2826,4 +2896,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get noMatchingOptions => '没有匹配的选项';
+
+  @override
+  String get tavernCloseUnsaved => '关闭并丢弃未保存的助手修改';
 }

@@ -1,0 +1,5 @@
+# Gecko 155 requires file access opt-in but exposes no GeckoView grant API.
+# This runtime loads only our fixed APK bridge, whose content-script URL and
+# native sender/session are constrained separately. Never install other addons.
+prefs:
+  extensions.webextensions.fileSchemeAccess.requireOptIn: false

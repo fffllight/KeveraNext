@@ -89,7 +89,7 @@ fn load_custom_modules(
     preset_id: &str,
 ) -> Result<Vec<CustomPromptModule>, CoreError> {
     let mut statement = connection.prepare(
-        "SELECT id, name, content, enabled, position, role, placement, injection_depth, triggers_json
+        "SELECT id, name, content, enabled, position, role, placement, injection_depth, triggers_json, interop_json
          FROM prompt_preset_modules
          WHERE preset_id = ?1
          ORDER BY position ASC, id ASC",
@@ -124,7 +124,15 @@ fn load_custom_modules(
         let triggers = serde_json::from_str(&row.get::<_, String>(8)?).map_err(|error| {
             CoreError::storage(format!("invalid prompt module triggers: {error}"))
         })?;
+        let interop = row
+            .get::<_, Option<String>>(9)?
+            .map(|json| {
+                serde_json::from_str(&json)
+                    .map_err(|_| CoreError::storage("Invalid prompt module interop metadata."))
+            })
+            .transpose()?;
         modules.push(CustomPromptModule {
+            interop,
             id: row.get(0)?,
             name: row.get(1)?,
             content: row.get(2)?,
@@ -145,6 +153,13 @@ impl Storage {
         conversation_id: &str,
     ) -> Result<PromptConfiguration, CoreError> {
         let connection = self.lock()?;
+        Self::resolve_prompt_configuration_from(&connection, conversation_id)
+    }
+
+    pub(super) fn resolve_prompt_configuration_from(
+        connection: &Connection,
+        conversation_id: &str,
+    ) -> Result<PromptConfiguration, CoreError> {
         let (character_id, persona_id, prompt_preset_id) = connection
             .query_row(
                 "SELECT character_id, persona_id, prompt_preset_id
@@ -165,7 +180,7 @@ impl Storage {
                 other => CoreError::storage(other.to_string()),
             })?;
 
-        let character = if let Some(char_id) = character_id {
+        let character = if let Some(ref char_id) = character_id {
             connection
                 .query_row(
                     "SELECT name, definition FROM characters WHERE id = ?1",
@@ -237,7 +252,7 @@ impl Storage {
         )
         .map_err(|error| CoreError::storage(format!("invalid example dialogue: {error}")))?;
 
-        let custom_modules = load_custom_modules(&connection, &active_preset_id)?;
+        let custom_modules = load_custom_modules(connection, &active_preset_id)?;
 
         let mut layout_statement = connection.prepare(
             "SELECT entry_kind, entry_id, position, enabled
@@ -261,12 +276,45 @@ impl Storage {
         })?;
         let layout = layout_rows.collect::<Result<Vec<_>, _>>()?;
 
+        let card = if let Some(char_id) = character_id {
+            let raw: Option<String> = connection
+                .query_row(
+                    "SELECT raw_json FROM character_card_raw WHERE character_id=?1",
+                    [&char_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let (Some(raw), Some(character)) = (raw, character.as_ref()) {
+                let raw: serde_json::Value = serde_json::from_str(&raw)
+                    .map_err(|_| CoreError::storage("Invalid stored character card."))?;
+                let domain = Character {
+                    id: char_id,
+                    name: character.name.clone(),
+                    definition: character.definition.clone(),
+                    first_message: None,
+                    alternate_greetings: Vec::new(),
+                    card_image_asset_id: None,
+                    created_at_ms: 0,
+                    updated_at_ms: 0,
+                };
+                let merged = crate::card::merge::merge_card(&raw, &domain);
+                Some(crate::preset::CardPromptFields::from_data(&merged["data"]))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         Ok(PromptConfiguration {
+            interop: crate::preset::storage::runtime(connection, &active_preset_id)?,
+            card,
+            generation_type: "normal".into(),
             system_prompt,
             character,
             persona,
             scenario,
             scene_state: None,
+            tavern_worldbook: None,
             context_summary: None,
             scene_state_snapshot_id: None,
             scene_state_anchor_id: None,
@@ -943,6 +991,18 @@ impl Storage {
                     triggers_json,
                 ],
             )?;
+            tx.execute(
+                "UPDATE prompt_preset_modules SET interop_json=?2 WHERE id=?1",
+                params![
+                    new_mod_id,
+                    module
+                        .interop
+                        .as_ref()
+                        .map(serde_json::to_string)
+                        .transpose()
+                        .map_err(|e| CoreError::storage(e.to_string()))?
+                ],
+            )?;
             module_id_map.insert(module.id.clone(), new_mod_id.clone());
             new_modules.push(CustomPromptModule {
                 id: new_mod_id,
@@ -954,9 +1014,11 @@ impl Storage {
                 placement: module.placement,
                 injection_depth: module.injection_depth,
                 triggers: module.triggers.clone(),
+                interop: module.interop.clone(),
             });
         }
 
+        tx.execute("INSERT INTO prompt_preset_raw(preset_id,raw_json,apply_sampling) SELECT ?2,raw_json,apply_sampling FROM prompt_preset_raw WHERE preset_id=?1",params![id,new_id])?;
         let mut new_layout = Vec::with_capacity(existing.layout.len());
         for entry in &existing.layout {
             let kind_str = match entry.entry_kind {
@@ -1099,9 +1161,27 @@ impl Storage {
         let triggers_json =
             serde_json::to_string(&triggers).map_err(|e| CoreError::storage(e.to_string()))?;
 
+        let imported: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM prompt_preset_raw WHERE preset_id=?1)",
+            [preset_id],
+            |r| r.get(0),
+        )?;
+        let interop = imported.then(|| crate::preset::ModuleInterop {
+            identifier: id.clone(),
+            marker: false,
+            extension: false,
+            injection_order: 100,
+            generation_triggers: vec![],
+            forbid_overrides: false,
+        });
+        let interop_json = interop
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| CoreError::storage(e.to_string()))?;
         tx.execute(
-            "INSERT INTO prompt_preset_modules(id, preset_id, name, content, enabled, position, role, placement, injection_depth, triggers_json)
-             VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO prompt_preset_modules(id, preset_id, name, content, enabled, position, role, placement, injection_depth, triggers_json, interop_json)
+             VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 id,
                 preset_id,
@@ -1112,6 +1192,7 @@ impl Storage {
                 placement_val,
                 i64::from(injection_depth),
                 triggers_json,
+                interop_json,
             ],
         )?;
 
@@ -1160,6 +1241,7 @@ impl Storage {
         )?;
         tx.commit()?;
         Ok(CustomPromptModule {
+            interop,
             id,
             name: name.to_owned(),
             content: content.to_owned(),
@@ -1576,7 +1658,8 @@ mod regression_prompt_toggle {
             "hello",
             None,
             None,
-        );
+        )
+        .unwrap();
         assert!(
             !assembly
                 .inspection

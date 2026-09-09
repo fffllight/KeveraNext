@@ -1,0 +1,17 @@
+{
+  "name": "kevera-tavern-helper",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "dependencies": {
+    "async-wait-until": "2.0.31",
+    "lodash-omitdeep": "1.10.1",
+    "yaml": "2.9.0",
+    "zod": "4.4.3"
+  }
+}

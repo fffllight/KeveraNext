@@ -1,0 +1,304 @@
+import { evaluateClassicMacros } from './upstream/st/macros.js';
+import { getRegexedString } from './upstream/st/regex.js';
+import { scanWorldbooks } from './upstream/st/worldbook.js';
+import { macroEnvironment } from './macro_environment.js';
+import { cleanUpMessage, balanceIncrement } from './upstream/st/output.js';
+import { prepareCharacterFields, parseExamples } from './upstream/st/character_fields.js';
+
+function textContext(snapshot) {
+  const environment = macroEnvironment(snapshot);
+  const variables = Object.fromEntries(['chat', 'global'].map(scope =>
+    [scope, JSON.parse(snapshot.variables[scope].variables_json)]));
+  const changed = new Set();
+  const evaluate = (text, values, postProcess) => {
+    const result = evaluateClassicMacros(text, values, variables, postProcess);
+    for (const scope of result.changed) changed.add(scope);
+    return result.text;
+  };
+  const substitute = (text, overrides = {}, postProcess) => evaluate(text, { ...environment, ...overrides }, postProcess);
+  const baseSubstitute = text => {
+    const values = { ...environment };
+    // ST baseChatReplace delays character-field expansion until the later pass.
+    for (const key of ['charprompt', 'charinstruction', 'charjailbreak', 'description',
+      'personality', 'scenario', 'persona', 'mesexamplesraw']) delete values[key];
+    return evaluate(text, values).replace(/\r/g, '');
+  };
+  const rules = ['global', 'preset', 'character'].flatMap(scope => {
+    const value = snapshot.regexes[scope];
+    return value?.enabled ? value.rules : [];
+  });
+  return { substitute, baseSubstitute, rules, changed, variables };
+}
+
+export function prepare(serialized) {
+  const { snapshot, text, sendIfEmpty } = JSON.parse(serialized);
+  const { substitute, rules, changed, variables } = textContext(snapshot);
+  try {
+    let input = substitute(text);
+    if (input === '') input = sendIfEmpty.trim();
+    input = getRegexedString(input, rules, 1, { isPrompt: true, depth: 0 }, substitute);
+    return JSON.stringify({ text: input, variables: Object.fromEntries([...changed].map(scope => [scope, variables[scope]])) });
+  } catch (error) {
+    if (error.message.startsWith('tavern_unsupported:')) return JSON.stringify({ unsupported: true });
+    throw error;
+  }
+}
+
+export function prepareOutput(serialized) {
+  const { snapshot, text, delta, is_final } = JSON.parse(serialized);
+  const { substitute, rules, changed, variables } = textContext(snapshot);
+  const clean = value => cleanUpMessage(value, snapshot.macro_environment,
+    input => getRegexedString(input, rules, 2, {}, substitute));
+  const result = value => JSON.stringify({...value,
+    variables:Object.fromEntries([...changed].map(scope => [scope, variables[scope]]))});
+  try {
+    let incremental = clean(delta);
+    if (!is_final) incremental = balanceIncrement(incremental);
+    const final_text = is_final ? clean(text) : null;
+    return result({incremental, final_text});
+  } catch (error) {
+    // An earlier regex (or macro pass) may already have written variables before
+    // a later expression fails. Preserve those effects without publishing text.
+    for (const scope of ['global','chat']) {
+      if (JSON.stringify(variables[scope]) !== JSON.stringify(JSON.parse(snapshot.variables[scope].variables_json))) changed.add(scope);
+    }
+    return result({incremental:'',final_text:null,
+      error:error.message.startsWith('tavern_unsupported:') ? 'tavern_unsupported' : 'invalid_input'});
+  }
+}
+
+// Adapted from helper dataProcessor/processChatHistory and raw collection setup.
+// Storage supplies the active canonical history, not a Web-owned chat copy.
+function prepareDepthEntries(worldbook, note, depthText, substitute, preset = false) {
+  const roles = ['system', 'user', 'assistant'];
+  const depthPrompts = worldbook.depth.map(group => ({...group, content:preset ? group.entries.join('\n') : substitute(group.entries.join('\n'))}));
+  const noteDepth = note?.depth ?? 4;
+  const noteRole = roles.includes(note?.role) ? note.role
+    : Number.isInteger(note?.role) && note.role >= 0 && note.role <= 2 ? roles[note.role] : 'system';
+  if (depthText && (!Number.isInteger(noteDepth) || noteDepth < 0 || noteDepth > 10000)) {
+    throw new Error('tavern_unsupported: invalid injection depth');
+  }
+  const depths = [...new Set([...depthPrompts.map(group => group.depth), ...(depthText ? [noteDepth] : [])])].sort((a,b) => a-b);
+  const entries = [];
+  for (const depth of depths) {
+    const atDepth = [];
+    for (const [roleIndex, role] of roles.entries()) {
+      const worldText = depthPrompts.filter(group => group.depth === depth && group.role === roleIndex && group.content)
+        .map(group => group.content).join('\n');
+      const cardText = depthText && depth === noteDepth && role === noteRole
+        ? (preset ? depthText.trim() : substitute(depthText.trim())) : '';
+      // Native getExtensionPrompt sorts DEPTH_PROMPT before customDepthWI.
+      // Raw pre-processes world groups and filters them out of that host call.
+      let content = (preset ? [cardText,worldText] : [worldText,cardText])
+        .filter(Boolean).map(text => text.trim()).join('\n');
+      if (preset) content = substitute(content);
+      if (content) atDepth.push({source:worldText ? 'worldbook_depth' : 'depth_prompt',role,content});
+    }
+    entries.push(...atDepth.map(entry => ({...entry, depth})));
+  }
+  // populateChatHistory prepares injected messages again, newest first:
+  // ascending depth, then system/user/assistant. Dynamic canonical history
+  // macros remain explicitly unsupported in the native preset path.
+  if (preset) for (const entry of entries) entry.content = substitute(entry.content);
+  return entries;
+}
+
+export function prepareHistory(serialized, tokens = globalThis.__keveraTextTokens) {
+  const { snapshot, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset } = JSON.parse(serialized);
+  const { substitute, baseSubstitute, rules, changed, variables } = textContext(snapshot);
+  const result = value => JSON.stringify({...value,
+    variables:Object.fromEntries([...changed].map(scope => [scope, variables[scope]]))});
+  try {
+    const overrides = options?.overrides ?? {};
+    const historyOverride = overrides.chat_history;
+    const hasOverride = Array.isArray(historyOverride?.prompts);
+    const skip_history = hasOverride && historyOverride.prompts.length === 0;
+    const note = snapshot.depth_prompt;
+    if (note?.prompt != null && typeof note.prompt !== 'string') throw new Error('tavern_unsupported: invalid depth prompt');
+    const depthText = note?.prompt && !skip_history ? baseSubstitute(note.prompt.trim()) : '';
+    // prepareAndOverrideData reads this field again after handleCharDepthPrompt.
+    // Even a raw order without chat_history runs these base-data macro effects.
+    if (note?.prompt) baseSubstitute(note.prompt.trim());
+    if (snapshot.creator_notes) baseSubstitute(snapshot.creator_notes.trim());
+    const fields = prepareCharacterFields(snapshot, overrides, baseSubstitute);
+    const examples = parseExamples(fields.dialogue_examples, snapshot.macro_environment.user, snapshot.macro_environment.char);
+    const names = settings.names_behavior ?? 0;
+    if (![-1, 0, 2].includes(names) && (include_history || names !== 1)) throw new Error('tavern_unsupported: completion message names');
+    let regexed = hasOverride ? historyOverride.prompts.map(message => ({id:null,source:'history_override',...message,
+      scan:`${snapshot.macro_environment[message.role === 'user' ? 'user' : 'char']}: ${message.content}`})) : history.map((message, index) => {
+      let content = getRegexedString(message.content, rules, message.role === 'user' ? 1 : 2,
+        { isPrompt: true, depth: history.length - index - 1 }, substitute);
+      if (names === 2 && message.role !== 'system') content = `${message.name}: ${content}`;
+      return { id: message.id, role: message.role, content: content.replace(/\r/g, ''),
+        scan: `${snapshot.macro_environment[message.role === 'user' ? 'user' : 'char']}: ${content.replace(/\r/g, '')}` };
+    });
+    if (!hasOverride && options?.max_chat_history != null) regexed = regexed.reverse().slice(0,options.max_chat_history).reverse();
+    const worldbook = scanWorldbooks(snapshot.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens);
+    if (overrides.world_info_before != null) worldbook.before = overrides.world_info_before;
+    if (overrides.world_info_after != null) worldbook.after = overrides.world_info_after;
+    if (historyOverride?.with_depth_entries === false) worldbook.depth = [];
+    if (preset) {
+      const depth_prompts = skip_history ? [] : prepareDepthEntries(worldbook, note, depthText, substitute, true);
+      return result({worldbook,depth_prompts,skip_history,source_history:regexed.map(({scan,...message})=>message)});
+    }
+    // setName recounts even an empty example's framing. Empty content is omitted
+    // only by getChat, after its collection has consumed budget.
+    const exampleTokens = field_slots?.includes('dialogue_examples') ? examples.reduce((sum, message) =>
+      sum + Math.max(4, tokens(message.content)) + Math.max(0, tokens(message.name) - 4), 0) : 0;
+    const worldbookTokens = (worldbook_slots ?? []).reduce((sum, slot) => sum + tokens(worldbook[slot]), 0);
+    const fieldTokens = (field_slots ?? []).filter(slot => slot !== 'dialogue_examples')
+      .reduce((sum, slot) => sum + tokens(fields[slot]), 0);
+    const remainingBudget = history_budget === null ? null : history_budget - worldbookTokens - fieldTokens - exampleTokens;
+    if (budget_exceeded || (remainingBudget !== null && remainingBudget < 0)) return result({error:'prompt_budget_exceeded'});
+    if (!include_history || skip_history) return result({worldbook,skip_history,fields,examples});
+    const separator = substitute(settings.new_chat_prompt ?? '');
+    const capacity = remainingBudget === null ? Infinity : remainingBudget - tokens(separator);
+    const candidates = input_inside_history ? [...regexed, {id:null,role:'user',content:user_input}] : regexed;
+    const depthEntries = prepareDepthEntries(worldbook, note, depthText, substitute);
+    candidates.reverse();
+    let inserted = 0;
+    for (const depth of [...new Set(depthEntries.map(entry => entry.depth))]) {
+      const atDepth = depthEntries.filter(entry => entry.depth === depth).map(({depth,...entry}) => ({id:null,...entry}));
+      candidates.splice(depth + inserted, 0, ...atDepth);
+      inserted += atDepth.length;
+    }
+    candidates.reverse();
+    const messages = [];
+    for (const message of candidates) {
+      const content = substitute(message.content);
+      if (tokens(content) > capacity) break;
+      const {scan, ...prepared} = message;
+      messages.push({...prepared,content});
+    }
+    // Upstream inspects the last item of its reverse-ordered oaiMessages array.
+    let empty_input = regexed[0]?.role === 'assistant' ? settings.send_if_empty ?? '' : '';
+    if (tokens(empty_input) > capacity) empty_input = '';
+    const collectionTokens = tokens(separator) + tokens(empty_input) + messages.reduce((sum, message) => sum + tokens(message.content), 0);
+    if (remainingBudget !== null && collectionTokens + (input_inside_history ? 0 : tokens(user_input)) > remainingBudget) {
+      return result({error:'prompt_budget_exceeded'});
+    }
+    return result({ separator, messages, empty_input, worldbook, fields, examples });
+  } catch (error) {
+    // Earlier field/regex writes survive a later preparation error, including a
+    // partial macro pass that threw before returning its changed-scope list.
+    for (const scope of Object.keys(variables)) {
+      if (JSON.stringify(variables[scope]) !== JSON.stringify(JSON.parse(snapshot.variables[scope].variables_json))) changed.add(scope);
+    }
+    return result({error:error.message?.startsWith('tavern_unsupported:') ? 'tavern_unsupported' : 'invalid_input'});
+  }
+}
+
+// Synchronous preview of prompt/estimator.rs. Core recalculates with its own
+// estimator before accepting any effect or message; this never sets a budget.
+export function previewTextTokens(text) {
+  if (!text) return 0;
+  let cjk = 0, ascii = 0, other = 0;
+  for (const char of text) {
+    const c = char.codePointAt(0);
+    if ((c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf) ||
+        (c >= 0x20000 && c <= 0x2a6df) || (c >= 0xf900 && c <= 0xfaff) ||
+        (c >= 0x3000 && c <= 0x303f) || (c >= 0xff00 && c <= 0xffef) ||
+        (c >= 0x3040 && c <= 0x309f) || (c >= 0x30a0 && c <= 0x30ff) ||
+        (c >= 0xac00 && c <= 0xd7af)) cjk++;
+    else if (c <= 0x7f) ascii++;
+    else other += c <= 0x7ff ? 2 : c <= 0xffff ? 3 : 4;
+  }
+  return 4 + cjk + Math.ceil(ascii / 4) + other;
+}
+
+export function prepareHistoryPreview(serialized) {
+  return prepareHistory(serialized, previewTextTokens);
+}
+
+export function createHistoryPreparation(epoch, variables, send) {
+  return async (user_input, ordered_prompts, stopped, generate, preparation = {}) => {
+    const context = await send('historyContext', {epoch, user_input, ordered_prompts, preparation});
+    if (stopped()) throw new Error('generation_cancelled');
+    variables.ensureReady();
+    context.snapshot.variables = Object.fromEntries(['global', 'chat'].map(scope =>
+      [scope, {variables_json:JSON.stringify(variables.api.getVariables({type:scope}))}]));
+    const result = JSON.parse(prepareHistoryPreview(JSON.stringify(context)));
+    const writes = Object.entries(result.variables).map(([scope, value]) =>
+      [scope, variables.prepareWrite(value, {type:scope})]);
+    for (const [, write] of writes) write.apply();
+    let rejected;
+    await variables.enqueue(async () => {
+      try {
+        // Once effects are visible, cancellation still submits this transaction.
+        // The generation's prompt hook prevents provider work until it is accepted.
+        const receipt = await generate({transcript:context.transcript, result,
+          expected:['global', 'chat'].map(scope => variables.version({type:scope}))});
+        for (const [scope, write] of writes) write.accept(receipt.variables[scope]);
+      } catch (error) {
+        if (writes.length) throw error;
+        rejected = error;
+      }
+    });
+    if (rejected) throw rejected;
+  };
+}
+
+export function createInputPreparation(snapshot, variables, send, getRegexes) {
+  return user_input => {
+    variables.ensureReady();
+    const values = Object.fromEntries(['global', 'chat'].map(scope =>
+      [scope, {variables_json: JSON.stringify(variables.api.getVariables({type: scope}))}]));
+    const result = JSON.parse(prepare(JSON.stringify({
+      snapshot: {macro_environment: snapshot.macro_environment, messages: snapshot.messages,
+        variables: values, regexes: getRegexes()},
+      text: user_input, sendIfEmpty: snapshot.send_if_empty ?? '',
+    })));
+    if (result.unsupported) throw new Error('tavern_unsupported: input macro dependency');
+    const writes = Object.entries(result.variables).map(([scope, value]) =>
+      [scope, variables.prepareWrite(value, {type: scope})]);
+    for (const [, write] of writes) write.apply();
+    let prepared;
+    let rejected;
+    const committed = variables.enqueue(async () => {
+      try {
+        const receipt = await send('prepareInput', {epoch: snapshot.epoch, plan: {
+          user_input, expected: ['global', 'chat'].map(scope => variables.version({type: scope})), result,
+        }});
+        for (const [scope, write] of writes) write.accept(receipt.variables[scope]);
+        prepared = receipt.user_input;
+      } catch (error) {
+        // A failed optimistic write blocks later reads/writes, as usual. A pure
+        // input failure has no variable projection to invalidate.
+        if (writes.length) throw error;
+        rejected = error;
+      }
+    });
+    return committed.then(() => { if (rejected) throw rejected; return prepared; });
+  };
+}
+
+export function createOutputPreparation(snapshot, variables, send, getRegexes) {
+  return (text, delta, is_final) => {
+    variables.ensureReady();
+    const values = Object.fromEntries(['global', 'chat'].map(scope =>
+      [scope, {variables_json: JSON.stringify(variables.api.getVariables({type: scope}))}]));
+    const result = JSON.parse(prepareOutput(JSON.stringify({snapshot: {
+      macro_environment:snapshot.macro_environment, messages:snapshot.messages,
+      variables:values, regexes:getRegexes(),
+    }, text, delta, is_final})));
+    const writes = Object.entries(result.variables).map(([scope, value]) =>
+      [scope, variables.prepareWrite(value, {type: scope})]);
+    for (const [, write] of writes) write.apply();
+    let rejected;
+    const committed = variables.enqueue(async () => {
+      try {
+        const receipt = await send('output', {epoch:snapshot.epoch, command:{operation:'prepare', plan:{
+          text, delta, is_final, expected:['global','chat'].map(scope => variables.version({type:scope})), result,
+        }}});
+        for (const [scope, write] of writes) write.accept(receipt.variables[scope]);
+      } catch (error) {
+        if (writes.length) throw error;
+        rejected = error;
+      }
+    }).then(() => {
+      if (rejected) throw rejected;
+      if (result.error) throw new Error(result.error);
+    });
+    return {...result, committed};
+  };
+}

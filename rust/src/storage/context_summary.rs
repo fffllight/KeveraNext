@@ -46,7 +46,7 @@ impl ContextSummary {
 
 // Length-framed serialization binds order, identity, role, status and all parts,
 // including content excluded by ContextProjection. Appending outside the prefix is safe.
-fn fingerprint(messages: &[Message]) -> Result<String, CoreError> {
+pub(super) fn fingerprint(messages: &[Message]) -> Result<String, CoreError> {
     let mut hash = Sha256::new();
     hash.update(b"kevera-context-summary-v1");
     for m in messages {

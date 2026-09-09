@@ -90,6 +90,8 @@ impl CoreInner {
         Ok(())
     }
 
+    // Keep the generation type explicit across budget/summary retries without a second request model.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn prepare_context_summary(
         self: Arc<Self>,
         conversation_id: &str,
@@ -98,6 +100,7 @@ impl CoreInner {
         control: Option<&str>,
         tools: &[ToolDefinition],
         cancellation: &CancellationToken,
+        generation_type: &str,
     ) -> Result<Option<PromptAssembly>, CoreError> {
         if !self.storage.context_summary_enabled()? {
             return Ok(None);
@@ -190,6 +193,8 @@ impl CoreInner {
             control,
             tools,
             Some(&summary),
+            generation_type,
+            None,
         )?;
         if !prompt.inspection.iter().any(|e| matches!(&e.source, PromptSource::ContextSummary { fingerprint, .. } if *fingerprint == summary.fingerprint)) {
             return Err(CoreError::prompt_budget_exceeded("Summary and protected suffix do not fit the chat budget."));
@@ -209,6 +214,7 @@ impl CoreInner {
             mandatory_id,
             control,
             tools,
+            generation_type,
         )?))
     }
 }
@@ -283,13 +289,16 @@ fn summary_request(
     token: &CancellationToken,
 ) -> CanonicalGenerationRequest {
     CanonicalGenerationRequest {
+        sampling: None,
         messages: vec![
             CanonicalMessage {
+                name: None,
                 source_message_id: None,
                 role: CanonicalMessageRole::System,
                 parts: vec![CanonicalMessagePart::Text(prompt.to_owned())],
             },
             CanonicalMessage {
+                name: None,
                 source_message_id: None,
                 role: CanonicalMessageRole::User,
                 parts: vec![CanonicalMessagePart::Text(format!(
@@ -626,7 +635,15 @@ mod tests {
         let (_dir, core, id, requests) = setup(false, None);
         let first = core
             .clone()
-            .prepare_context_summary(&id, None, None, None, &[], &CancellationToken::new())
+            .prepare_context_summary(
+                &id,
+                None,
+                None,
+                None,
+                &[],
+                &CancellationToken::new(),
+                "normal",
+            )
             .await
             .unwrap()
             .unwrap();
@@ -639,7 +656,15 @@ mod tests {
         requests.lock().unwrap().clear();
         add_turn(&core.storage, &id, "NEW_USER", "NEW_ANSWER");
         core.clone()
-            .prepare_context_summary(&id, None, None, None, &[], &CancellationToken::new())
+            .prepare_context_summary(
+                &id,
+                None,
+                None,
+                None,
+                &[],
+                &CancellationToken::new(),
+                "normal",
+            )
             .await
             .unwrap()
             .unwrap();
@@ -809,7 +834,15 @@ mod tests {
             waiting: None,
         });
         core.clone()
-            .prepare_context_summary(&id, None, None, None, &[], &CancellationToken::new())
+            .prepare_context_summary(
+                &id,
+                None,
+                None,
+                None,
+                &[],
+                &CancellationToken::new(),
+                "normal",
+            )
             .await
             .unwrap()
             .unwrap();
@@ -837,7 +870,15 @@ mod tests {
         let calls = requests.lock().unwrap().len();
         assert!(
             core.clone()
-                .prepare_context_summary(&id, None, None, None, &[], &CancellationToken::new())
+                .prepare_context_summary(
+                    &id,
+                    None,
+                    None,
+                    None,
+                    &[],
+                    &CancellationToken::new(),
+                    "normal"
+                )
                 .await
                 .is_err()
         );
@@ -900,7 +941,15 @@ mod tests {
         core.configure_prompt_budget(Some(400), Some(100)).unwrap();
         let error = core
             .clone()
-            .prepare_context_summary(&id, None, None, None, &[], &CancellationToken::new())
+            .prepare_context_summary(
+                &id,
+                None,
+                None,
+                None,
+                &[],
+                &CancellationToken::new(),
+                "normal",
+            )
             .await
             .unwrap_err();
         assert_eq!(error.code, "prompt_budget_exceeded");

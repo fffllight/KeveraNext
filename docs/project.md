@@ -2,6 +2,22 @@
 
 Repository: <https://github.com/fffllight/KeveraNext>
 
+## Built-in Tavern Helper work in progress
+
+The source audit and minimal phased port plan are in [tavern_helper.md](tavern_helper.md).
+The work adds bundled Gecko rendering, Rust-owned helper metadata and independent
+helper generation to the existing chat domain, including explicit raw message sequences. A synthetic frontend has completed
+generation, atomic message/variable updates and force-stop/reopen on an API 37 emulator.
+Basic script scope toggles, source editing, buttons and persisted script data now run
+in the embedded realm, which stays mounted throughout the current chat page. Native
+message refresh preserves unchanged script windows. Imported-card prompt dependencies,
+complete script management, cross-chat runtime lifetime and the real-card loop remain incomplete. This is not a
+numbered delivered milestone or HyperOS proof.
+Display regex rules, current-scope regex APIs and variable macro formatting are now
+connected to Rust persistence and the iframe renderer. The supplied preset's original
+player HTML loads and its volume control operates on a real audio element; this does
+not establish compatibility for the entire preset or its generation dependencies.
+
 ## Provider/model management update
 
 Provider connections now own multiple independently configured models. The manager
@@ -728,3 +744,36 @@ Kevera 必须在参考目录不存在时仍能正常 build、test 和 run。参�
 更新；需要时由人工决定是否拉取，以保留问题排查时的 revision identity。
 参考 clone 保持 upstream clean，不在其中修改、提交、写笔记或加入
 Kevera-specific 配置。实验性修改应使用单独的临时 worktree。
+
+The built-in Tavern Helper raw-input path evaluates classic macros and prompt
+regexes with shared source in Gecko and bounded Core-owned QuickJS-NG. Stateful
+input macros are immediately visible in the existing Web projection; Core checks
+the result and atomically commits global/chat effects before generation. API 37
+acceptance confirmed single application of a non-idempotent regex, persistence of
+input effects after failure/cancellation, and canonical message-data recovery
+after restart. Assistant text requests now run ordered GENERATE_AFTER_DATA hooks
+with real JSON/YAML and custom macro-like callbacks, followed by Core validation.
+API 37 verified async waiting, cancellation, navigation cleanup and restart.
+Explicit raw chat_history now uses canonical active variants, depth-aware prompt
+regexes, classic macros and imported character depth notes. API 37
+verified the canonical history request order, unchanged message count, original
+message-data update and restart recovery. The existing Core token estimator
+retains upstream's individual-then-aggregate raw budget checks.
+Raw history effects now use the existing synchronous Web projection and Core
+versioned transaction, with private acknowledgement before public prompt hooks.
+Core regressions verify persistence after cancellation/budget failure and reject
+stale plans; Web regressions preserve newer writes across acknowledgements.
+API 37 verified sequential success, Provider failure and pre-request cancellation:
+each committed history effects once, and restart recovered both scopes and the
+original message's result with no added messages or running generation.
+Preset macro effects, preset-history/source regexes, worldbooks, native-send and
+multimodal hooks, and whole-card compatibility remain incomplete;
+see [tavern_helper.md](tavern_helper.md).
+
+
+Assistant worldbook phase: named Core library, current bindings, public entry
+conversion/CRUD and actual Web editor; raw constant/selective before/after scan
+now reaches Provider input with versioned macro-effect commits and restart/export
+coverage. Depth groups now combine with character notes using the helper's macro phases
+and reverse-history insertion. Advanced activation, normal generation integration
+and real full community-card acceptance remain incomplete (`docs/tavern_helper.md`).

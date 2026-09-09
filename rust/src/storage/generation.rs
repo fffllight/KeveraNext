@@ -105,6 +105,62 @@ impl Storage {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
+    pub(crate) fn start_triggered_generation(
+        &self,
+        conversation_id: &str,
+        provider: &str,
+    ) -> Result<StartedGeneration, CoreError> {
+        let now = now_ms()?;
+        let generation_id = Uuid::new_v4().to_string();
+        let assistant_message_id = Uuid::new_v4().to_string();
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+        if transaction
+            .query_row(
+                "SELECT 1 FROM conversations WHERE id = ?1",
+                [conversation_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_none()
+        {
+            return Err(CoreError::invalid_input("Conversation does not exist."));
+        }
+        let user_message_id: Option<String> = None;
+        let position: i64 = transaction.query_row(
+            "SELECT COALESCE(MAX(position), -1) + 1 FROM messages WHERE conversation_id = ?1",
+            [conversation_id],
+            |row| row.get(0),
+        )?;
+        transaction.execute(
+            "INSERT INTO messages(id, conversation_id, generation_id, role, status, position, created_at_ms)
+             VALUES (?1, ?2, ?3, 'assistant', 'generating', ?4, ?5)",
+            params![assistant_message_id, conversation_id, generation_id, position, now])?;
+        transaction.execute(
+            "INSERT INTO generations(id, conversation_id, user_message_id, assistant_message_id,
+                kind, provider, status, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, 'trigger', ?5, 'generating', ?6, ?6)",
+            params![
+                generation_id,
+                conversation_id,
+                user_message_id,
+                assistant_message_id,
+                provider,
+                now
+            ],
+        )?;
+        transaction.execute(
+            "UPDATE conversations SET updated_at_ms = ?2, last_activity_at_ms = ?2 WHERE id = ?1",
+            params![conversation_id, now],
+        )?;
+        transaction.commit()?;
+        Ok(StartedGeneration {
+            generation_id,
+            assistant_message_id,
+            user_message_id,
+        })
+    }
+
     pub fn start_generation(
         &self,
         conversation_id: &str,
@@ -405,11 +461,11 @@ impl Storage {
             )
             .optional()?
             .unwrap_or_else(|| "normal".to_owned());
-        let persists_parts =
-            kind != "impersonate" && (kind != "continue" || status == GenerationStatus::Completed);
+        let persists_parts = !matches!(kind.as_str(), "impersonate" | "tavern")
+            && (kind != "continue" || status == GenerationStatus::Completed);
 
         match kind.as_str() {
-            "impersonate" => {
+            "impersonate" | "tavern" => {
                 // Draft-only generation: no message row exists, so terminal
                 // state is recorded on the generation row alone.
                 transaction.execute(

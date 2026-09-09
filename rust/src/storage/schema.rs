@@ -113,6 +113,7 @@ pub fn init_database(connection: &mut Connection) -> Result<(), CoreError> {
     )?;
 
     migrate_schema(connection)?;
+    super::tavern::init_schema(connection)?;
     Ok(())
 }
 
@@ -539,6 +540,20 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
             [],
         )?;
     }
+    if !ppm_cols.contains("interop_json") {
+        connection.execute(
+            "ALTER TABLE prompt_preset_modules ADD COLUMN interop_json TEXT",
+            [],
+        )?;
+    }
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS prompt_preset_raw (
+            preset_id TEXT PRIMARY KEY REFERENCES prompt_presets(id) ON DELETE CASCADE,
+            raw_json TEXT NOT NULL,
+            apply_sampling INTEGER NOT NULL DEFAULT 0
+        );",
+    )?;
+
     if !ppm_cols.contains("triggers_json") {
         connection.execute(
             "ALTER TABLE prompt_preset_modules ADD COLUMN triggers_json TEXT NOT NULL DEFAULT '[]'",
@@ -558,7 +573,9 @@ fn migrate_schema(connection: &mut Connection) -> Result<(), CoreError> {
          );",
     )?;
 
-    let mut preset_stmt = connection.prepare("SELECT id FROM prompt_presets")?;
+    // Imported presets may intentionally have an empty global order. Only native
+    // legacy presets need layout backfill; never infer imported order from definitions.
+    let mut preset_stmt = connection.prepare("SELECT id FROM prompt_presets WHERE NOT EXISTS (SELECT 1 FROM prompt_preset_raw WHERE preset_id=prompt_presets.id)")?;
     let preset_ids = preset_stmt
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;

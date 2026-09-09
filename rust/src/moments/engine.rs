@@ -33,11 +33,13 @@ pub(crate) async fn complete_once(
 
     let messages = vec![
         CanonicalMessage {
+            name: None,
             source_message_id: None,
             role: CanonicalMessageRole::System,
             parts: vec![CanonicalMessagePart::Text(system)],
         },
         CanonicalMessage {
+            name: None,
             source_message_id: None,
             role: CanonicalMessageRole::User,
             parts: vec![CanonicalMessagePart::Text(user)],
@@ -45,6 +47,7 @@ pub(crate) async fn complete_once(
     ];
 
     let request = CanonicalGenerationRequest {
+        sampling: None,
         messages,
         continuations: Vec::new(),
         tool_definitions: Vec::new(),

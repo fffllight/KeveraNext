@@ -16,9 +16,25 @@ impl ContextProjection {
         messages: Vec<Message>,
         current_user_message_id: Option<&str>,
     ) -> Result<ProjectedConversation, CoreError> {
+        Self::project_with_partial(messages, current_user_message_id, false)
+    }
+
+    pub(crate) fn project_tavern(
+        messages: Vec<Message>,
+    ) -> Result<ProjectedConversation, CoreError> {
+        Self::project_with_partial(messages, None, true)
+    }
+
+    fn project_with_partial(
+        messages: Vec<Message>,
+        current_user_message_id: Option<&str>,
+        include_partial: bool,
+    ) -> Result<ProjectedConversation, CoreError> {
         let mut projected = Vec::new();
         for message in messages {
-            if message.status != MessageStatus::Complete {
+            if message.status != MessageStatus::Complete
+                && (!include_partial || message.status == MessageStatus::Generating)
+            {
                 continue;
             }
             if current_user_message_id == Some(message.id.as_str()) {
@@ -75,6 +91,7 @@ impl ContextProjection {
             }
             if !parts.is_empty() {
                 projected.push(CanonicalMessage {
+                    name: None,
                     source_message_id: Some(message.id),
                     role,
                     parts,
@@ -103,6 +120,65 @@ mod tests {
             parts,
             created_at_ms: 0,
         }
+    }
+
+    #[test]
+    fn tavern_history_keeps_only_public_parts_of_terminal_messages() {
+        let messages = [
+            MessageStatus::Complete,
+            MessageStatus::Cancelled,
+            MessageStatus::Failed,
+            MessageStatus::Interrupted,
+            MessageStatus::Generating,
+        ]
+        .into_iter()
+        .map(|status| {
+            let mut value = message(
+                MessageRole::Assistant,
+                vec![
+                    MessagePart::Text {
+                        text: status.as_str().into(),
+                    },
+                    MessagePart::NativeReasoning {
+                        text: "PRIVATE".into(),
+                    },
+                    MessagePart::Error {
+                        kind: "internal".into(),
+                        message: "ERROR_ONLY".into(),
+                    },
+                ],
+            );
+            value.id = status.as_str().into();
+            value.status = status;
+            value
+        })
+        .collect::<Vec<_>>();
+        let native = ContextProjection::project(messages.clone(), None).unwrap();
+        assert_eq!(native.messages.len(), 1);
+        let tavern = ContextProjection::project_tavern(messages).unwrap();
+        assert_eq!(
+            tavern
+                .messages
+                .iter()
+                .map(|m| m.parts.clone())
+                .collect::<Vec<_>>(),
+            ["complete", "cancelled", "failed", "interrupted"]
+                .map(|text| vec![CanonicalMessagePart::Text(text.into())])
+        );
+        let mut empty = message(
+            MessageRole::Assistant,
+            vec![MessagePart::Error {
+                kind: "internal".into(),
+                message: "ERROR_ONLY".into(),
+            }],
+        );
+        empty.status = MessageStatus::Failed;
+        assert!(
+            ContextProjection::project_tavern(vec![empty])
+                .unwrap()
+                .messages
+                .is_empty()
+        );
     }
 
     #[test]
@@ -148,6 +224,7 @@ mod tests {
         assert_eq!(
             projected.messages,
             vec![CanonicalMessage {
+                name: None,
                 source_message_id: Some("message-1".to_owned()),
                 role: CanonicalMessageRole::Assistant,
                 parts: vec![CanonicalMessagePart::Text("FINAL".to_owned())],

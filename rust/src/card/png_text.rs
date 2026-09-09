@@ -95,6 +95,21 @@ fn parse_png_chunks(png: &[u8]) -> Result<Vec<PngChunk<'_>>, CoreError> {
             break;
         }
     }
+    if chunks
+        .first()
+        .is_none_or(|c| c.chunk_type != *b"IHDR" || c.data.len() != 13)
+        || chunks.iter().filter(|c| c.chunk_type == *b"IHDR").count() != 1
+        || !chunks.iter().any(|c| c.chunk_type == *b"IDAT")
+        || chunks
+            .last()
+            .is_none_or(|c| c.chunk_type != *b"IEND" || !c.data.is_empty())
+        || offset != png.len()
+    {
+        return Err(CoreError::card_parse(
+            "Invalid PNG chunk structure",
+            "parse_png_chunks",
+        ));
+    }
     Ok(chunks)
 }
 

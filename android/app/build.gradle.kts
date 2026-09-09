@@ -49,5 +49,6 @@ flutter {
 }
 
 dependencies {
+    implementation("org.mozilla.geckoview:geckoview:155.0.20260903215306")
     testImplementation("junit:junit:4.13.2")
 }

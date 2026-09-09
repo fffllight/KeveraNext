@@ -1,0 +1,199 @@
+import { toWorldbookEntry, fromWorldbookEntry, handleWorldbookEntriesCollision } from './upstream/worldbook';
+import { toLorebookEntry } from './upstream/lorebook_entry';
+import { eventSource } from './host';
+export let _: any;
+
+export function initializeWorldbooks(bootstrap: any, queue: any, send: Function, refresh: Function, lodash: any) {
+  _ = lodash;
+  let metadata = _.cloneDeep(bootstrap.worldbooks);
+  let pendingSettings = 0, pendingGlobals = 0;
+  function acceptMetadata(incoming: any, settingsAck = false, globalAck = false) {
+    if (pendingSettings) incoming.settings = {
+      ...incoming.settings, data:metadata.settings.data,
+      revision:settingsAck ? incoming.settings.revision : metadata.settings.revision,
+    };
+    if (pendingGlobals) incoming.bindings.global = {
+      ...incoming.bindings.global, data:metadata.bindings.global.data,
+      revision:globalAck ? incoming.bindings.global.revision : metadata.bindings.global.revision,
+    };
+    metadata = incoming;
+  }
+  function current(name: string) { if (name !== 'current') throw new Error('tavern_unsupported: worldbook noncurrent binding'); }
+  function binding(scope: string) {
+    queue.ensureReady();
+    if (!metadata.bindings[scope]) throw new Error('tavern_unsupported: worldbook binding unavailable');
+    return metadata.bindings[scope];
+  }
+  async function command(value: any) {
+    const response = await send('worldbook', {epoch:bootstrap.epoch, command:value});
+    acceptMetadata(response.metadata, false, value.type === 'bind' && value.scope === 'global');
+    return response.result;
+  }
+  async function ordered(operation: Function) {
+    queue.ensureReady();
+    let result: any, rejected: any;
+    // There is no optimistic worldbook value to invalidate on a rejected write.
+    await queue.enqueue(async () => { try { result = await operation(); } catch (error) { rejected = error; } });
+    if (rejected) throw rejected;
+    return result;
+  }
+  function options(value: any = {}) {
+    if (Object.keys(value).some(key => key !== 'render') || !['debounced', 'immediate'].includes(value.render ?? 'debounced')) {
+      throw new Error('tavern_invalid_worldbook_options');
+    }
+    return value.render ?? 'debounced';
+  }
+  const read = (name: string) => ordered(() => command({type:'get', name}));
+  const entries = (book: any) => _.cloneDeep(_.sortBy(Object.values(book.data.entries), 'displayIndex').map(toWorldbookEntry));
+  function convert(values: any[]) {
+    if (!Array.isArray(values)) throw new TypeError('tavern_worldbook_must_be_array');
+    const result = Object.fromEntries(handleWorldbookEntriesCollision(values).map(fromWorldbookEntry).map((entry: any) => [entry.uid, entry]));
+    JSON.stringify(result, (_key, value) => {
+      if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('tavern_invalid_worldbook_number');
+      return value;
+    });
+    return result;
+  }
+  async function save(name: string, values: any[], previous: any, render: string) {
+    const data = {...previous?.data, entries:convert(values)};
+    const result = await ordered(() => command({type:'save', name, expected:previous?.revision ?? null, data}));
+    await eventSource.emit('worldinfo_updated', name, _.cloneDeep(result.book.data));
+    refresh(name, render);
+    return result;
+  }
+  async function replace(name: string, values: any[], option?: any) {
+    const render = options(option), captured = _.cloneDeep(values);
+    await save(name, captured, await read(name), render);
+  }
+  async function createOrReplace(name: string, values: any[] = [], option?: any) {
+    const render = options(option), data = convert(_.cloneDeep(values));
+    const result = await ordered(async () => {
+      const previous = metadata.names.includes(name) ? await command({type:'get', name}) : null;
+      return command({type:'save', name, expected:previous?.revision ?? null, data:{...previous?.data,entries:data}});
+    });
+    await eventSource.emit('worldinfo_updated', name, _.cloneDeep(result.book.data));
+    refresh(name, render);
+    return result.created;
+  }
+  async function update(name: string, updater: Function, option?: any) {
+    const render = options(option);
+    const previous = await read(name);
+    const values = await updater(entries(previous));
+    await save(name, values, previous, render);
+    return entries(await read(name));
+  }
+  async function rebind(scope: string, data: any) {
+    const captured = _.cloneDeep(data);
+    await ordered(() => command({type:'bind',scope,revision:binding(scope).revision,data:captured}));
+    refresh(null, 'immediate');
+  }
+  function getLorebookSettings() {
+    queue.ensureReady();
+    return _.cloneDeep({...metadata.settings.data, selected_global_lorebooks:binding('global').data.names});
+  }
+  function setLorebookSettings(patch: any) {
+    queue.ensureReady();
+    if (!_.isPlainObject(patch)) throw new TypeError('tavern_invalid_worldbook_settings');
+    const original = getLorebookSettings();
+    for (const key of Object.keys(patch)) if (!(key in original)) throw new Error(`tavern_unsupported: worldbook setting ${key}`);
+    const {selected_global_lorebooks:names, ...data} = _.cloneDeep({...original,...patch});
+    for (const [key, max] of Object.entries({scan_depth:1000,context_percentage:100,budget_cap:4294967295,min_activations:0,max_depth:0,max_recursion_steps:10000})) {
+      if (!Number.isInteger(data[key]) || data[key] < 0 || data[key] > max) throw new Error(`tavern_unsupported: worldbook setting ${key}`);
+    }
+    for (const key of ['include_names','recursive','case_sensitive','match_whole_words','use_group_scoring','overflow_alert']) {
+      if (typeof data[key] !== 'boolean') throw new TypeError(`tavern_invalid_worldbook_setting: ${key}`);
+    }
+    if (['include_names','use_group_scoring','overflow_alert'].some(key => data[key])) throw new Error('tavern_unsupported: worldbook activation setting');
+    if (!['evenly','character_first','global_first'].includes(data.insertion_strategy)) throw new Error('tavern_invalid_worldbook_strategy');
+    if (!Array.isArray(names) || names.some(name => typeof name !== 'string' || !metadata.names.includes(name))) throw new Error('tavern_worldbook_not_found');
+    if (_.isEqual({...data,selected_global_lorebooks:names},original)) return;
+    const setGlobals = Object.hasOwn(patch,'selected_global_lorebooks');
+    metadata.settings.data = _.cloneDeep(data);
+    pendingSettings++;
+    if (setGlobals) { metadata.bindings.global.data.names = _.cloneDeep(names); pendingGlobals++; }
+    queue.enqueue(async () => {
+      const response = await send('worldbook', {epoch:bootstrap.epoch, command:{
+        type:'settings',revision:metadata.settings.revision,data,
+        global_revision:setGlobals ? binding('global').revision : null,
+        global_names:setGlobals ? names : null,
+      }});
+      pendingSettings--;
+      if (setGlobals) pendingGlobals--;
+      acceptMetadata(response.metadata, true, setGlobals);
+      refresh(null,'immediate');
+    });
+  }
+  function getCharLorebooks({name = 'current'}: any = {}) {
+    current(name); queue.ensureReady();
+    return _.cloneDeep(metadata.bindings.character?.data ?? {primary:null,additional:[]});
+  }
+  async function getLorebookEntries(name: string, {filter = 'none'}: any = {}) {
+    const book = await read(name);
+    let values = Object.values(book.data.entries).map(toLorebookEntry);
+    if (filter !== 'none') values = values.filter(entry => Object.entries(filter).every(([field,expected]: any) => {
+      const value = entry[field];
+      if (Array.isArray(value)) return expected.every((item: any) => value.includes(item));
+      if (typeof value === 'string') return value.includes(expected);
+      return value === expected;
+    }));
+    return _.cloneDeep(values);
+  }
+  return {
+    loadWorldInfo: async (name: string) => {
+      queue.ensureReady();
+      if (!name) return undefined;
+      if (!metadata.names.includes(name)) return null;
+      return _.cloneDeep((await read(name)).data);
+    },
+    api: {
+      getLorebookSettings, setLorebookSettings, getCharLorebooks, getLorebookEntries,
+      getLorebooks: () => { queue.ensureReady(); return _.cloneDeep(metadata.names); },
+      getCurrentCharPrimaryLorebook: () => getCharLorebooks().primary,
+      getWorldbookNames: () => { queue.ensureReady(); return _.cloneDeep(metadata.names); },
+      getGlobalWorldbookNames: () => _.cloneDeep(binding('global').data.names),
+      getCharWorldbookNames: (name: string) => { current(name); return _.cloneDeep(binding('character').data); },
+      getChatWorldbookName: (name: string) => { current(name); return binding('chat').data.name; },
+      rebindGlobalWorldbooks: (names: string[]) => rebind('global', {names}),
+      rebindCharWorldbooks: (name: string, data: any) => { current(name); return rebind('character', data); },
+      rebindChatWorldbook: (name: string, worldbook: string | null) => { current(name); return rebind('chat', {name:worldbook}); },
+      getOrCreateChatWorldbook: async (chat: string, name?: string) => {
+        current(chat);
+        const result = await ordered(() => command({type:'get_or_create_chat', name:name ?? null}));
+        refresh(result, 'immediate');
+        return result;
+      },
+      getWorldbook: async (name: string) => entries(await read(name)),
+      createWorldbook: async (name: string, values: any[] = []) => {
+        const data = convert(_.cloneDeep(values));
+        const result = await ordered(async () => {
+          if (metadata.names.includes(name)) return null;
+          return command({type:'save',name,expected:null,data:{entries:data}});
+        });
+        const created = result?.created ?? false;
+        if (created) await eventSource.emit('worldinfo_updated', name, _.cloneDeep(result.book.data));
+        if (created) refresh(name, 'debounced');
+        return created;
+      },
+      createOrReplaceWorldbook: createOrReplace, replaceWorldbook: replace, updateWorldbookWith: update,
+      deleteWorldbook: async (name: string) => {
+        const result = await ordered(async () => {
+          const previous = metadata.names.includes(name) ? await command({type:'get',name}) : null;
+          return command({type:'delete',name,expected:previous?.revision ?? null});
+        });
+        refresh(name, 'immediate');
+        return result.deleted;
+      },
+      createWorldbookEntries: async (name: string, values: any[], option?: any) => {
+        let start = 0;
+        const worldbook = await update(name, (old: any[]) => { start = old.length; return [...old,...values]; }, option);
+        return {worldbook,new_entries:worldbook.slice(start)};
+      },
+      deleteWorldbookEntries: async (name: string, predicate: Function, option?: any) => {
+        let deleted_entries: any[] = [];
+        const worldbook = await update(name, (old: any[]) => { deleted_entries = _.remove(old,predicate); return old; }, option);
+        return {worldbook,deleted_entries};
+      },
+    },
+    replaceSnapshot: (incoming: any) => { queue.ensureReady(); acceptMetadata(_.cloneDeep(incoming)); },
+  };
+}

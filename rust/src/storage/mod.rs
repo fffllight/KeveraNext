@@ -13,6 +13,7 @@ pub mod provider_profiles;
 pub mod scene_state;
 pub mod schema;
 pub mod search;
+mod tavern;
 pub mod tool;
 
 #[cfg(test)]
@@ -20,6 +21,10 @@ mod tests;
 
 pub use generation::StartedGeneration;
 pub use mutation::EditUserMessageParams;
+pub(crate) use tavern::TavernRegexChange;
+pub(crate) use tavern::TavernScriptChange;
+pub(crate) use tavern::WorldbookCommand;
+pub(crate) use tavern::{TavernMessageChange, TavernMessageCreating, TavernSwipeVariableChange};
 pub use tool::MutationImpact;
 
 use std::{

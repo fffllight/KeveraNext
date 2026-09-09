@@ -1,0 +1,578 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/error.dart';
+import 'package:kevera_next/src/rust/tavern.dart';
+
+/// A rendering/transport boundary. All reads and writes go to the existing Core.
+class TavernPage extends StatefulWidget {
+  const TavernPage({
+    required this.core,
+    required this.conversation,
+    required this.onDismiss,
+    required this.onMessagesChanged,
+    required this.onTriggerStarted,
+    required this.onError,
+    required this.onDiscard,
+    super.key,
+  });
+
+  final KeveraCore core;
+  final ConversationView conversation;
+  final VoidCallback onDismiss;
+  final VoidCallback onMessagesChanged;
+  final VoidCallback onTriggerStarted;
+  final ValueChanged<String> onError;
+  final VoidCallback onDiscard;
+
+  @override
+  TavernPageState createState() => TavernPageState();
+}
+
+class TavernPageState extends State<TavernPage> {
+  MethodChannel? _channel;
+  String? _error;
+  bool _closing = false;
+  bool _bootstrapped = false;
+  bool _flushFailed = false;
+  final Set<String> _boundGenerations = {};
+  final Set<String> _preparingGenerations = {};
+  final Set<String> _outputGenerations = {};
+
+  Future<void> _created(int id) async {
+    final channel = MethodChannel('kevera/tavern/$id');
+    _channel = channel;
+    channel.setMethodCallHandler(_request);
+    try {
+      await channel.invokeMethod<void>('start');
+    } on Object {
+      if (mounted) setState(() => _error = context.l10n.tavernEngineFailed);
+    }
+  }
+
+  Future<Object?> _request(MethodCall call) async {
+    if (call.method == 'navigationBlocked') {
+      if (mounted) setState(() => _error = context.l10n.tavernUnsupported);
+      return null;
+    }
+    if (call.method == 'disconnected') {
+      _bootstrapped = false;
+      _cancelWebDependent();
+      if (mounted) setState(() => _error = context.l10n.tavernEngineFailed);
+      return null;
+    }
+    if (call.method != 'request') throw MissingPluginException();
+    final l10n = context.l10n;
+    try {
+      final request =
+          jsonDecode(call.arguments as String) as Map<String, dynamic>;
+      final args = request['args'] as Map<String, dynamic>;
+      switch (request['method']) {
+        case 'output':
+          return await widget.core.tavernOutputCommand(
+            conversationId: widget.conversation.id,
+            epoch: args['epoch'] as String,
+            commandJson: jsonEncode(args['command']),
+          );
+        case 'completePrompt':
+          await widget.core.completeTavernPrompt(
+            conversationId: widget.conversation.id,
+            epoch: args['epoch'] as String,
+            generationId: args['generation_id'] as String,
+            requestId: args['request_id'] as String,
+            dataJson: jsonEncode(args['data']),
+          );
+          return jsonEncode({});
+        case 'prepareInput':
+          return await widget.core.prepareTavernInput(
+            conversationId: widget.conversation.id,
+            epoch: args['epoch'] as String,
+            planJson: jsonEncode(args['plan']),
+          );
+        case 'worldbook':
+          return await widget.core.tavernWorldbookCommand(
+            conversationId: widget.conversation.id,
+            epoch: args['epoch'] as String,
+            commandJson: jsonEncode(args['command']),
+          );
+        case 'historyContext':
+          return await widget.core.loadTavernHistoryContext(
+            conversationId: widget.conversation.id,
+            epoch: args['epoch'] as String,
+            userInput: args['user_input'] as String,
+            orderedPromptsJson: jsonEncode(args['ordered_prompts']),
+            preparationJson: jsonEncode(args['preparation'] ?? {}),
+          );
+        case 'replaceRegexes':
+          return await widget.core.replaceTavernRegexes(
+            conversationId: widget.conversation.id,
+            epoch: args['epoch'] as String,
+            changesJson: jsonEncode(args['changes']),
+          );
+        case 'replaceScripts':
+          return await widget.core.replaceTavernScripts(
+            conversationId: widget.conversation.id,
+            epoch: args['epoch'] as String,
+            changesJson: jsonEncode(args['change']),
+          );
+        case 'saveChat':
+          return await widget.core.saveTavernSwipeVariables(
+            conversationId: widget.conversation.id,
+            epoch: args['epoch'] as String,
+            expectedTranscript: args['expected_transcript'] as String,
+            changesJson: jsonEncode(args['changes']),
+          );
+        case 'replaceHostSettings':
+          return await widget.core.replaceTavernHostSettings(
+            epoch: args['epoch'] as String,
+            expectedRevision: args['expected_revision'] as String,
+            settingsJson: args['settings_json'] as String,
+          );
+        case 'bootstrap':
+          final snapshot = jsonDecode(
+            await widget.core.loadTavernSnapshot(
+              conversationId: widget.conversation.id,
+            ),
+          ) as Map<String, dynamic>;
+          snapshot['locale'] = l10n.localeName.replaceAll('_', '-');
+          snapshot['labels'] = {
+            'scriptSettings': l10n.tavernScriptSettings,
+            'worldbooks': l10n.tavernWorldbooks,
+            'worldbookEntryName': l10n.tavernWorldbookEntryName,
+            'enabled': l10n.enabled,
+            'newWorldbook': l10n.tavernNewWorldbook,
+            'newWorldbookEntry': l10n.tavernNewWorldbookEntry,
+            'worldbookName': l10n.tavernWorldbookName,
+            'worldbookContent': l10n.tavernWorldbookContent,
+            'bindChatWorldbook': l10n.tavernBindChatWorldbook,
+            'delete': l10n.delete,
+            'regexes': l10n.tavernRegexes,
+            'globalRegexes': l10n.tavernGlobalRegexes,
+            'unnamedRegex': l10n.tavernUnnamedRegex,
+            'noFrontend': l10n.tavernNoFrontend,
+            'scripts': l10n.tavernScripts,
+            'global': l10n.tavernGlobalScripts,
+            'preset': l10n.preset,
+            'character': l10n.character,
+            'newScript': l10n.tavernNewScript,
+            'scriptName': l10n.tavernScriptName,
+            'scriptSource': l10n.tavernScriptSource,
+            'edit': l10n.edit,
+            'save': l10n.save,
+            'cancel': l10n.cancel,
+          };
+          _bootstrapped = true;
+          return jsonEncode(snapshot);
+        case 'reportError':
+          final message = args['message'] as String;
+          widget.onError(message);
+          return '{}';
+        case 'setMessages':
+          final saved = await widget.core.applyTavernMessages(
+            conversationId: widget.conversation.id,
+            epoch: args['epoch'] as String,
+            expectedTranscript: args['expected_transcript'] as String,
+            changesJson: jsonEncode(args['changes']),
+          );
+          widget.onMessagesChanged();
+          return saved;
+        case 'createMessages':
+          final saved = await widget.core.createTavernMessages(
+            conversationId: widget.conversation.id,
+            epoch: args['epoch'] as String,
+            expectedTranscript: args['expected_transcript'] as String,
+            messagesJson: jsonEncode(args['messages']),
+          );
+          widget.onMessagesChanged();
+          return saved;
+        case 'replaceVariables':
+          final value = args['expected'] as Map<String, dynamic>;
+          final scope = value['scope'] as Map<String, dynamic>;
+          final target = switch (scope['type']) {
+            'global' => const TavernVariableScope.global(),
+            'preset' => const TavernVariableScope.preset(),
+            'character' => const TavernVariableScope.character(),
+            'chat' => const TavernVariableScope.chat(),
+            'message' => TavernVariableScope.message(
+              messageId: scope['message_id'] as String,
+            ),
+            _ => throw const FormatException(),
+          };
+          final result = await widget.core.replaceTavernVariables(
+            conversationId: widget.conversation.id,
+            expected: TavernVariableVersion(
+              scope: target,
+              owner: value['owner'] as String,
+              revision: value['revision'] as String,
+              epoch: value['epoch'] as String,
+            ),
+            variablesJson: args['variables_json'] as String,
+          );
+          return jsonEncode(_snapshot(result));
+        case 'trigger':
+          final ready = Completer<Map<String, dynamic>>();
+          unawaited(() async {
+            Map<String, dynamic>? receipt;
+            try {
+              await for (final serialized in widget.core.runTavernTrigger(
+                conversationId: widget.conversation.id,
+                epoch: args['epoch'] as String,
+                historyPlanJson: jsonEncode(args['history_plan']),
+              )) {
+                final event = jsonDecode(serialized) as Map<String, dynamic>;
+                if (event['type'] == 'history_prepared') {
+                  ready.complete(event);
+                } else if (event['type'] == 'started' && mounted) {
+                  widget.onTriggerStarted();
+                } else if (event['type'] == 'completed') {
+                  receipt = event;
+                } else if (event['type'] == 'failed' && receipt == null) {
+                  receipt = {
+                    ...event,
+                    'message': coreErrorCodeMessage(
+                      l10n,
+                      event['code'] as String,
+                    ),
+                  };
+                }
+              }
+              receipt ??= {
+                'code': 'generation_interrupted',
+                'message': coreErrorCodeMessage(l10n, 'generation_interrupted'),
+              };
+              if (!ready.isCompleted) {
+                ready.completeError(
+                  PlatformException(
+                    code: receipt['code'] as String,
+                    message: receipt['message'] as String?,
+                  ),
+                );
+              } else {
+                if (mounted) widget.onMessagesChanged();
+                _notify({
+                  ...receipt,
+                  'type': 'trigger_result',
+                  'trigger_id': args['trigger_id'],
+                });
+              }
+            } catch (error, stack) {
+              if (!ready.isCompleted) {
+                ready.completeError(error, stack);
+              } else {
+                _notify({
+                  'type': 'trigger_result',
+                  'trigger_id': args['trigger_id'],
+                  'code': 'generation_interrupted',
+                  'message': coreErrorCodeMessage(
+                    l10n,
+                    'generation_interrupted',
+                  ),
+                });
+              }
+            }
+          }());
+          return jsonEncode(await ready.future);
+        case 'generate':
+          final id = args['generation_id'] as String;
+          _preparingGenerations.add(id);
+          if (args['output_hook'] == true) _outputGenerations.add(id);
+          final ready = Completer<Map<String, dynamic>>();
+          var terminalReceived = false;
+          final stream = widget.core.runTavernGeneration(
+            conversationId: widget.conversation.id,
+            epoch: args['epoch'] as String,
+            optionsJson: jsonEncode({
+              'generation_id': id,
+              'user_input': args['user_input'] as String,
+              if (args.containsKey('ordered_prompts'))
+                'ordered_prompts': args['ordered_prompts'],
+              if (args['input_prepared'] == true) 'input_prepared': true,
+              if (args.containsKey('preparation'))
+                'preparation': args['preparation'],
+              if (args.containsKey('history_plan'))
+                'history_plan': args['history_plan'],
+              'prompt_hook': true,
+              'output_hook': args['output_hook'] ?? false,
+            }),
+          );
+          // Streaming tasks depend on this realm through their final output
+          // receipt. The subscription ends at the persisted terminal event.
+          stream.listen(
+            (raw) {
+              final event = jsonDecode(raw) as Map<String, dynamic>;
+              if (event['type'] == 'failed') {
+                terminalReceived = true;
+                _finished(id);
+                final code = event['code'] as String;
+                final message = coreErrorMessage(
+                  l10n,
+                  CoreError(
+                    code: code,
+                    kind: CoreErrorKind.values.byName(event['kind'] as String),
+                    debugContext: '',
+                  ),
+                );
+                if (!ready.isCompleted) {
+                  ready.completeError(
+                    PlatformException(code: code, message: message),
+                  );
+                }
+                _notify({...event, 'generation_id': id, 'message': message});
+                return;
+              }
+              if ((event['type'] == 'prompt' ||
+                      event['type'] == 'output_finished' ||
+                      event['type'] == 'history_prepared') &&
+                  (!mounted || !_bootstrapped)) {
+                unawaited(
+                  widget.core.stopTavernGeneration(
+                    conversationId: widget.conversation.id,
+                    generationId: id,
+                  ),
+                );
+                return;
+              }
+              if (event['type'] == 'started') _preparingGenerations.remove(id);
+              if (event['type'] == 'started' ||
+                  event['type'] == 'prompt' ||
+                  event['type'] == 'history_prepared') {
+                if (mounted && args['should_silence'] != true) {
+                  setState(() => _boundGenerations.add(id));
+                }
+                if (!ready.isCompleted) {
+                  ready.complete({
+                    'accepted': true,
+                    if (event['type'] == 'history_prepared')
+                      'variables': event['variables'],
+                  });
+                }
+              }
+              if (event['type'] == 'completed') {
+                terminalReceived = true;
+                _finished(id);
+              }
+              _notify(event);
+            },
+            onError: (Object error) {
+              terminalReceived = true;
+              _finished(id);
+              if (!ready.isCompleted) ready.completeError(error);
+              _notify({
+                'type': 'failed',
+                'generation_id': id,
+                'code': error is CoreError ? error.code : 'internal_error',
+                'message': coreErrorMessage(l10n, error),
+              });
+            },
+            onDone: () {
+              _finished(id);
+              if (!terminalReceived) {
+                if (!ready.isCompleted) {
+                  ready.completeError(
+                    PlatformException(
+                      code: 'protocol_error',
+                      message: l10n.errorProtocol,
+                    ),
+                  );
+                }
+                _notify({
+                  'type': 'failed',
+                  'generation_id': id,
+                  'code': 'protocol_error',
+                  'message': l10n.errorProtocol,
+                });
+              }
+            },
+          );
+          return jsonEncode(await ready.future);
+        case 'stopGeneration':
+          return jsonEncode({
+            'stopped': await widget.core.stopTavernGeneration(
+              conversationId: widget.conversation.id,
+              generationId: args['generation_id'] as String,
+            ),
+          });
+        default:
+          throw PlatformException(
+            code: 'tavern_unsupported',
+            message: l10n.tavernUnsupported,
+          );
+      }
+    } on CoreError catch (error) {
+      throw PlatformException(
+        code: error.code,
+        message: coreErrorMessage(l10n, error),
+      );
+    } on FormatException {
+      throw PlatformException(
+        code: 'invalid_input',
+        message: l10n.errorInvalidInput,
+      );
+    } on TypeError {
+      throw PlatformException(
+        code: 'invalid_input',
+        message: l10n.errorInvalidInput,
+      );
+    }
+  }
+
+  void _finished(String id) {
+    _outputGenerations.remove(id);
+    _preparingGenerations.remove(id);
+    if (mounted) setState(() => _boundGenerations.remove(id));
+  }
+
+  void _notify(Map<String, dynamic> event) {
+    final channel = _channel;
+    if (channel == null) return;
+    unawaited(
+      channel
+          .invokeMethod<void>('notify', jsonEncode({'event': event}))
+          .catchError((Object error) {
+            _cancelWebDependent();
+            if (mounted) {
+              setState(() => _error = context.l10n.tavernEngineFailed);
+            }
+          }),
+    );
+  }
+
+  Map<String, Object> _snapshot(TavernVariableSnapshot snapshot) => {
+    'variables_json': snapshot.variablesJson,
+    'version': {
+      'owner': snapshot.version.owner,
+      'revision': snapshot.version.revision,
+      'epoch': snapshot.version.epoch,
+      'scope': switch (snapshot.version.scope) {
+        TavernVariableScope_Global() => {'type': 'global'},
+        TavernVariableScope_Preset() => {'type': 'preset'},
+        TavernVariableScope_Character() => {'type': 'character'},
+        TavernVariableScope_Chat() => {'type': 'chat'},
+        TavernVariableScope_Message(:final messageId) => {
+          'type': 'message',
+          'message_id': messageId,
+        },
+      },
+    },
+  };
+
+  Future<bool> _barrier(String operation) async {
+    try {
+      if (_bootstrapped) {
+        await _channel
+            ?.invokeMethod<void>(operation)
+            .timeout(const Duration(seconds: 10));
+      }
+      return true;
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _error = context.l10n.tavernFlushFailed;
+          _flushFailed = true;
+        });
+        widget.onError(context.l10n.tavernFlushFailed);
+      }
+      return false;
+    }
+  }
+
+  Future<bool> closeRuntime() => _barrier('flush');
+  Future<bool> checkpoint() => _barrier('checkpoint');
+  Future<void> refreshNative() async {
+    await _barrier('refresh');
+  }
+
+  Future<void> _close() async {
+    if (_closing) return;
+    _closing = true;
+    try {
+      if (await checkpoint() && mounted) widget.onDismiss();
+    } finally {
+      _closing = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _cancelWebDependent();
+    _channel?.setMethodCallHandler(null);
+    _channel = null;
+    super.dispose();
+  }
+
+  void _cancelWebDependent() {
+    for (final id in {..._preparingGenerations, ..._outputGenerations}) {
+      unawaited(
+        widget.core.stopTavernGeneration(
+          conversationId: widget.conversation.id,
+          generationId: id,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      leading: BackButton(onPressed: _close),
+      title: Text(context.l10n.tavernHelper),
+      actions: [
+        if (_boundGenerations.isNotEmpty)
+          TextButton(
+            onPressed: () => _channel?.invokeMethod<void>('stopBound'),
+            child: Text(context.l10n.stop),
+          ),
+      ],
+    ),
+    body: Column(
+      children: [
+        if (_error != null)
+          Padding(padding: const EdgeInsets.all(16), child: Text(_error!)),
+        if (_flushFailed)
+          TextButton(
+            onPressed: widget.onDiscard,
+            child: Text(context.l10n.tavernCloseUnsaved),
+          ),
+        Expanded(
+          child: SafeArea(
+            top: false,
+            // Gecko renders into a SurfaceView; compose it in the Android hierarchy
+            // so browser frames do not depend on Flutter repainting a texture.
+            child: PlatformViewLink(
+              viewType: 'kevera/tavern',
+              surfaceFactory: (context, controller) => AndroidViewSurface(
+                controller: controller as AndroidViewController,
+                gestureRecognizers:
+                    const <Factory<OneSequenceGestureRecognizer>>{},
+                hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+              ),
+              onCreatePlatformView: (params) {
+                final controller =
+                    PlatformViewsService.initExpensiveAndroidView(
+                      id: params.id,
+                      viewType: params.viewType,
+                      layoutDirection: Directionality.of(context),
+                      onFocus: () => params.onFocusChanged(true),
+                    );
+                controller.addOnPlatformViewCreatedListener(
+                  params.onPlatformViewCreated,
+                );
+                controller.addOnPlatformViewCreatedListener(_created);
+                unawaited(controller.create());
+                return controller;
+              },
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}

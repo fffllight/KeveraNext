@@ -52,7 +52,16 @@ pub fn merge_card(raw: &Value, domain: &Character) -> Value {
 
     // Ensure data object exists
     if !root.get("data").is_some_and(|v| v.is_object()) {
-        root["data"] = json!({});
+        let mut fields = raw.clone();
+        if let Some(obj) = fields.as_object_mut() {
+            obj.remove("spec");
+            obj.remove("spec_version");
+        }
+        root["data"] = if fields.is_object() {
+            fields
+        } else {
+            json!({})
+        };
     }
 
     // Remove private fields from root and data
@@ -60,6 +69,14 @@ pub fn merge_card(raw: &Value, domain: &Character) -> Value {
         root_obj.remove("chat");
         root_obj.remove("avatar");
         root_obj.remove("fav");
+        if let Some(ext) = root_obj
+            .get_mut("extensions")
+            .and_then(Value::as_object_mut)
+        {
+            ext.remove("chat");
+            ext.remove("avatar");
+            ext.remove("fav");
+        }
     }
 
     let data_obj = root["data"].as_object_mut().unwrap();
@@ -136,6 +153,24 @@ pub fn merge_card(raw: &Value, domain: &Character) -> Value {
         data_obj.insert("scenario".to_string(), json!(raw_scenario));
     }
 
+    for key in [
+        "description",
+        "personality",
+        "scenario",
+        "mes_example",
+        "system_prompt",
+        "post_history_instructions",
+        "creator_notes",
+        "creator",
+        "character_version",
+    ] {
+        data_obj.entry(key.to_owned()).or_insert(json!(""));
+    }
+    for key in ["tags", "group_only_greetings"] {
+        data_obj.entry(key.to_owned()).or_insert(json!([]));
+    }
+    data_obj.entry("extensions".to_owned()).or_insert(json!({}));
+
     // Top-level V1 mirrors
     let data_desc = data_obj.get("description").cloned().unwrap_or(json!(""));
     let data_personality = data_obj.get("personality").cloned().unwrap_or(json!(""));
@@ -179,6 +214,7 @@ pub fn synthesize_card(domain: &Character) -> Value {
             "tags": [],
             "creator": "",
             "character_version": "",
+            "group_only_greetings": [],
             "extensions": {}
         },
         // V1 top-level mirror

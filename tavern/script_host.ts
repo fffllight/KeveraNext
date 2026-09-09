@@ -1,0 +1,118 @@
+import { ScriptTree, flattenScriptTree } from './upstream/scripts';
+
+export let _: any;
+export const klona = (value: any) => _.cloneDeep(value);
+export const uuidv4 = () => crypto.randomUUID();
+export const getSmartThemeQuoteColor = () => 'currentColor';
+export const isPromise = (value: any) => value != null && typeof value.then === 'function';
+
+type Scope = 'global' | 'preset' | 'character';
+type Snapshot = { scope: Scope; owner: string; revision: string; epoch: string; enabled: boolean; trees: ScriptTree[] };
+let stores: Record<string, any> = {};
+let currentScripts = () => [] as any[];
+const frameIds = new WeakMap<Window, string>();
+
+export function _getScriptId(this: Window) {
+  const id = frameIds.get(this);
+  if (!id) throw new Error('tavern_unsupported: script API requires a script iframe');
+  return id;
+}
+export function bindScriptIdentity(frame: Window, id: string) { frameIds.set(frame, id); }
+
+// cyrb53, bryc 2018, public domain. Same button identity algorithm used by ST.
+export function getButtonId(id: string, name: string) {
+  let first = 0xdeadbeef, second = 0x41c6ce57;
+  for (let index = 0; index < name.length; index++) {
+    const code = name.charCodeAt(index);
+    first = Math.imul(first ^ code, 2654435761);
+    second = Math.imul(second ^ code, 1597334677);
+  }
+  first = Math.imul(first ^ (first >>> 16), 2246822507) ^ Math.imul(second ^ (second >>> 13), 3266489909);
+  second = Math.imul(second ^ (second >>> 16), 2246822507) ^ Math.imul(first ^ (first >>> 13), 3266489909);
+  return `${id}_${4294967296 * (2097151 & second) + (first >>> 0)}`;
+}
+
+export function getScriptsStoreByType(type: Scope) {
+  const store = stores[type];
+  if (!store) throw new Error(`tavern_unsupported: scripts.${type}`);
+  return store;
+}
+
+export function useScriptIframeRuntimesStore() {
+  return {
+    get: (id: string) => currentScripts().find(script => script.id === id),
+    get button_map() {
+      return Object.fromEntries(currentScripts().filter(script => script.button.enabled).map(script => [script.id,
+        script.button.buttons.filter((button: any) => button.visible).map((button: any) => ({
+          button_id: getButtonId(script.id, button.name), button_name: button.name,
+        })),
+      ]).filter(([, buttons]) => (buttons as any[]).length));
+    },
+  };
+}
+
+export function initializeScripts(snapshots: Record<string, Snapshot>, queue: any, send: Function, onChanged: Function, lodash: any) {
+  _ = lodash;
+  stores = {};
+  for (const [scope, original] of Object.entries(snapshots)) {
+    const snapshot = klona(original);
+    snapshot.trees = snapshot.trees.map((tree: any) => ScriptTree.parse(tree));
+    let trees = snapshot.trees;
+    let enabled = snapshot.enabled;
+    function persist() {
+      queue.ensureReady();
+      const captured = klona(trees);
+      const capturedEnabled = enabled;
+      queue.enqueue(async () => {
+        const saved = await send('replaceScripts', { epoch: snapshot.epoch, change: {
+          scope, owner: snapshot.owner, revision: snapshot.revision, enabled: capturedEnabled, trees: captured,
+        } });
+        snapshot.revision = saved.revision;
+        await onChanged();
+      });
+    }
+    function observe(value: any): any {
+      if (!value || typeof value !== 'object') return value;
+      return new Proxy(value, {
+        get: (target, key) => observe(Reflect.get(target, key)),
+        set(target, key, value) {
+          queue.ensureReady();
+          Reflect.set(target, key, value);
+          persist();
+          return true;
+        },
+        deleteProperty(target, key) {
+          queue.ensureReady();
+          Reflect.deleteProperty(target, key);
+          persist();
+          return true;
+        },
+      });
+    }
+    stores[scope] = {
+      owner: snapshot.owner,
+      get script_trees() { queue.ensureReady(); return observe(trees); },
+      set script_trees(value: ScriptTree[]) { queue.ensureReady(); trees = klona(value); persist(); },
+      get enabled() { return enabled; },
+      set enabled(value: boolean) { queue.ensureReady(); enabled = value; persist(); },
+    };
+  }
+  currentScripts = () => Object.values(stores).flatMap(store => store.enabled
+    ? store.script_trees.filter((tree: any) => tree.enabled).flatMap((tree: any) =>
+      tree.type === 'script' ? [tree] : tree.scripts.filter((script: any) => script.enabled))
+    : []);
+  return {
+    stores,
+    enabledScripts: () => Object.values(stores).flatMap(store => store.enabled
+      ? store.script_trees.filter((tree: any) => tree.enabled).flatMap((tree: any) => tree.type === 'script' ? [tree] : tree.scripts.filter((script: any) => script.enabled))
+        .map((script: any) => ({ ...script, scopeOwner: store.owner })) : [])
+      .sort((left: any, right: any) => left.id.localeCompare(right.id)),
+    getScriptData: (id: string) => klona(useScriptIframeRuntimesStore().get(id)?.data ?? {}),
+    replaceScriptData: (id: string, value: any) => {
+      if (!_.isPlainObject(value)) throw new TypeError('tavern_variables_must_be_object');
+      const script = useScriptIframeRuntimesStore().get(id);
+      if (script) script.data = klona(value);
+    },
+    allScripts: () => Object.values(stores).flatMap(store => store.script_trees.flatMap(flattenScriptTree)),
+  };
+}

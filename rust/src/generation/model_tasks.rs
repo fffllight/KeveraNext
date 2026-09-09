@@ -273,8 +273,10 @@ impl crate::generation::CoreInner {
         }
         let (provider, _) = self.build_saved_model(&model_id, &api_key, &headers)?;
         let request = CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![
                 CanonicalMessage {
+                    name: None,
                     source_message_id: None,
                     role: CanonicalMessageRole::System,
                     parts: vec![CanonicalMessagePart::Text(format!(
@@ -283,6 +285,7 @@ impl crate::generation::CoreInner {
                     ))],
                 },
                 CanonicalMessage {
+                    name: None,
                     source_message_id: None,
                     role: CanonicalMessageRole::User,
                     parts: vec![CanonicalMessagePart::Text(context)],

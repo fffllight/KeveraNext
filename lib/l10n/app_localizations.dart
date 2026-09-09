@@ -98,11 +98,107 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @tavernWorldbookEntryName.
+  ///
+  /// In en, this message translates to:
+  /// **'Entry name'**
+  String get tavernWorldbookEntryName;
+
+  /// No description provided for @tavernWorldbooks.
+  ///
+  /// In en, this message translates to:
+  /// **'Worldbooks'**
+  String get tavernWorldbooks;
+
+  /// No description provided for @tavernNewWorldbook.
+  ///
+  /// In en, this message translates to:
+  /// **'New worldbook'**
+  String get tavernNewWorldbook;
+
+  /// No description provided for @tavernNewWorldbookEntry.
+  ///
+  /// In en, this message translates to:
+  /// **'New entry'**
+  String get tavernNewWorldbookEntry;
+
+  /// No description provided for @tavernWorldbookName.
+  ///
+  /// In en, this message translates to:
+  /// **'Worldbook name'**
+  String get tavernWorldbookName;
+
+  /// No description provided for @tavernWorldbookContent.
+  ///
+  /// In en, this message translates to:
+  /// **'Entry content'**
+  String get tavernWorldbookContent;
+
+  /// No description provided for @tavernBindChatWorldbook.
+  ///
+  /// In en, this message translates to:
+  /// **'Bind to this chat'**
+  String get tavernBindChatWorldbook;
+
   /// No description provided for @restoreCommittedReinitialize.
   ///
   /// In en, this message translates to:
   /// **'Backup restored, but runtime initialization failed. Restart the app before generating again.'**
   String get restoreCommittedReinitialize;
+
+  /// No description provided for @tavernScriptSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Script settings'**
+  String get tavernScriptSettings;
+
+  /// No description provided for @tavernScripts.
+  ///
+  /// In en, this message translates to:
+  /// **'Assistant scripts'**
+  String get tavernScripts;
+
+  /// No description provided for @tavernRegexes.
+  ///
+  /// In en, this message translates to:
+  /// **'Tavern regular expressions'**
+  String get tavernRegexes;
+
+  /// No description provided for @tavernGlobalRegexes.
+  ///
+  /// In en, this message translates to:
+  /// **'Global regular expressions'**
+  String get tavernGlobalRegexes;
+
+  /// No description provided for @tavernUnnamedRegex.
+  ///
+  /// In en, this message translates to:
+  /// **'Unnamed'**
+  String get tavernUnnamedRegex;
+
+  /// No description provided for @tavernGlobalScripts.
+  ///
+  /// In en, this message translates to:
+  /// **'Global scripts'**
+  String get tavernGlobalScripts;
+
+  /// No description provided for @tavernNewScript.
+  ///
+  /// In en, this message translates to:
+  /// **'New script'**
+  String get tavernNewScript;
+
+  /// No description provided for @tavernScriptName.
+  ///
+  /// In en, this message translates to:
+  /// **'Script name'**
+  String get tavernScriptName;
+
+  /// No description provided for @tavernScriptSource.
+  ///
+  /// In en, this message translates to:
+  /// **'JavaScript source'**
+  String get tavernScriptSource;
 
   /// No description provided for @appTitle.
   ///
@@ -505,6 +601,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The provided information is invalid.'**
   String get errorInvalidInput;
+
+  /// No description provided for @errorTavernConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'The script state has changed. Reload the assistant before continuing.'**
+  String get errorTavernConflict;
+
+  /// No description provided for @tavernHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Tavern Helper'**
+  String get tavernHelper;
+
+  /// No description provided for @tavernNoFrontend.
+  ///
+  /// In en, this message translates to:
+  /// **'This conversation has no complete frontend HTML blocks.'**
+  String get tavernNoFrontend;
+
+  /// No description provided for @tavernEngineFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The built-in browser or assistant connection failed.'**
+  String get tavernEngineFailed;
+
+  /// No description provided for @tavernFlushFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Script changes could not be saved. Keep this panel open and retry.'**
+  String get tavernFlushFailed;
+
+  /// No description provided for @tavernUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This Tavern Helper capability is not supported yet.'**
+  String get tavernUnsupported;
+
+  /// No description provided for @namedMessagesUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This connection does not support messages with participant names. Use an OpenAI Chat Completions connection.'**
+  String get namedMessagesUnsupported;
 
   /// No description provided for @errorPromptBudgetExceeded.
   ///
@@ -5371,6 +5509,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No matching options'**
   String get noMatchingOptions;
+
+  /// No description provided for @tavernCloseUnsaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Close and discard unsaved assistant changes'**
+  String get tavernCloseUnsaved;
 }
 
 class _AppLocalizationsDelegate

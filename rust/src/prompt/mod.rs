@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) mod budget;
 pub(crate) mod estimator;
+pub(crate) mod interop_runtime;
+pub(crate) mod tavern_input;
+pub(crate) mod tavern_raw;
 
 use crate::{
     context_projection::ProjectedConversation,
@@ -11,9 +14,8 @@ use crate::{
 pub(crate) const DEFAULT_SYSTEM_PROMPT: &str = "You are a helpful assistant.";
 
 /// Upper bound for in-chat injection depth (parse and UI clamp).
-/// Deliberately a small constant instead of SillyTavern's 10000
-/// (audit `docs/sillytavern_prompt_manager_audit.md` §16.2.6).
-pub(crate) const MAX_INJECTION_DEPTH: u32 = 64;
+/// Matches the Chat Completion editor; assembly iterates entries, not depths.
+pub(crate) const MAX_INJECTION_DEPTH: u32 = 9999;
 
 /// Validates an in-chat injection depth on the write path so corrupted or
 /// oversized values never reach the assembler.
@@ -89,6 +91,8 @@ fn default_injection_depth() -> u32 {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomPromptModule {
+    #[serde(default)]
+    pub interop: Option<crate::preset::ModuleInterop>,
     pub id: String,
     pub name: String,
     pub content: String,
@@ -148,7 +152,18 @@ pub struct PromptPresetSummary {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TavernWorldbook {
+    pub before: String,
+    pub after: String,
+    pub depth: Vec<CustomPromptModule>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PromptConfiguration {
+    pub(crate) tavern_worldbook: Option<TavernWorldbook>,
+    pub interop: Option<crate::preset::PresetRuntime>,
+    pub card: Option<crate::preset::CardPromptFields>,
+    pub generation_type: String,
     pub system_prompt: String,
     pub character: Option<CharacterPrompt>,
     pub persona: Option<PersonaPrompt>,
@@ -165,10 +180,14 @@ pub struct PromptConfiguration {
 impl Default for PromptConfiguration {
     fn default() -> Self {
         Self {
+            interop: None,
+            card: None,
+            generation_type: "normal".into(),
             system_prompt: DEFAULT_SYSTEM_PROMPT.to_owned(),
             character: None,
             persona: None,
             scenario: String::new(),
+            tavern_worldbook: None,
             scene_state: None,
             context_summary: None,
             scene_state_snapshot_id: None,
@@ -217,13 +236,35 @@ pub(crate) struct PromptInspectionEntry {
     pub content: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) struct PromptAssembly {
+    pub sampling: Option<crate::provider::SamplingParameters>,
     pub messages: Vec<CanonicalMessage>,
     pub inspection: Vec<PromptInspectionEntry>,
 }
 
 pub(crate) struct PromptAssembler;
+
+pub(crate) fn sampling_parameters(
+    configuration: &PromptConfiguration,
+) -> Option<crate::provider::SamplingParameters> {
+    configuration
+        .interop
+        .as_ref()
+        .filter(|runtime| {
+            runtime.apply_sampling
+                && [
+                    "temperature",
+                    "top_p",
+                    "frequency_penalty",
+                    "presence_penalty",
+                    "openai_max_tokens",
+                ]
+                .iter()
+                .any(|key| runtime.settings.get(key).is_some())
+        })
+        .map(|runtime| crate::preset::sampling_parameters(&runtime.settings))
+}
 
 impl PromptAssembler {
     pub(crate) fn assemble(
@@ -232,9 +273,25 @@ impl PromptAssembler {
         current_user_input: &str,
         trigger_context: Option<&str>,
         control_instruction: Option<&str>,
-    ) -> PromptAssembly {
+    ) -> Result<PromptAssembly, crate::error::CoreError> {
+        let resolved = interop_runtime::resolve(configuration)?;
+        let configuration = &resolved;
         let mut messages = Vec::new();
         let mut inspection = Vec::new();
+        if let Some(worldbook) = &configuration.tavern_worldbook {
+            push_system_block(
+                &mut messages,
+                &mut inspection,
+                PromptSource::Custom {
+                    name: "world_info_before".into(),
+                },
+                &worldbook.before,
+            );
+        }
+        let mut worldbook_after = configuration
+            .tavern_worldbook
+            .as_ref()
+            .map(|worldbook| worldbook.after.as_str());
 
         let trigger_context = trigger_context
             .map(str::to_owned)
@@ -242,6 +299,21 @@ impl PromptAssembler {
             .to_lowercase();
 
         let is_triggered = |m: &CustomPromptModule| -> bool {
+            if let Some(meta) = &m.interop
+                && !meta.generation_triggers.is_empty()
+                && !meta
+                    .generation_triggers
+                    .contains(&configuration.generation_type)
+            {
+                return false;
+            }
+            if configuration.interop.is_some()
+                && !configuration.layout.iter().any(|e| {
+                    e.entry_kind == LayoutEntryKind::Module && e.entry_id == m.id && e.enabled
+                })
+            {
+                return false;
+            }
             if m.triggers.is_empty() {
                 true
             } else {
@@ -267,6 +339,11 @@ impl PromptAssembler {
                     && is_triggered(m)
             })
             .collect();
+        // Prepared extension text has already run its macro passes. Keep it out
+        // of interop_runtime::resolve, which expands ordinary preset modules.
+        if let Some(worldbook) = &configuration.tavern_worldbook {
+            in_chat_modules.extend(worldbook.depth.iter());
+        }
         // Layout is the single ordering authority: rank in-chat modules by their
         // position in the sorted layout list, falling back to the legacy
         // (order, id) key for modules missing from the layout table.
@@ -287,8 +364,13 @@ impl PromptAssembler {
             .messages
             .into_iter()
             .map(|m| {
-                let source = PromptSource::Conversation {
-                    message_id: m.source_message_id.clone().unwrap_or_default(),
+                let source = match &m.source_message_id {
+                    Some(id) => PromptSource::Conversation {
+                        message_id: id.clone(),
+                    },
+                    None => PromptSource::Custom {
+                        name: "chat_history_override".into(),
+                    },
                 };
                 (m, source)
             })
@@ -296,6 +378,7 @@ impl PromptAssembler {
         if !current_user_input.trim().is_empty() {
             chat_messages.push((
                 CanonicalMessage {
+                    name: None,
                     source_message_id: None,
                     role: CanonicalMessageRole::User,
                     parts: vec![CanonicalMessagePart::Text(current_user_input.to_owned())],
@@ -307,37 +390,64 @@ impl PromptAssembler {
         // Process insertion slots from oldest to newest; layout breaks ties.
         let chat_len = chat_messages.len();
         in_chat_modules.sort_by_key(|m| {
+            let rank = layout_module_rank
+                .get(m.id.as_str())
+                .copied()
+                .unwrap_or(usize::MAX);
+            let role_rank = match m.role {
+                PromptModuleRole::Assistant => 0,
+                PromptModuleRole::User => 1,
+                PromptModuleRole::System => 2,
+            };
             (
                 chat_len.saturating_sub(m.injection_depth as usize),
-                layout_module_rank
-                    .get(m.id.as_str())
-                    .copied()
-                    .unwrap_or(usize::MAX),
-                m.order,
-                m.id.as_str(),
+                std::cmp::Reverse(m.injection_depth),
+                m.interop
+                    .as_ref()
+                    .map_or(rank as i64, |i| i.injection_order),
+                if m.interop.is_some() { role_rank } else { 0 },
+                rank,
             )
         });
-
-        for (inserted, module) in in_chat_modules.into_iter().enumerate() {
-            let role = match module.role {
+        let mut groups: Vec<(u32, Option<i64>, PromptModuleRole, String, String)> = Vec::new();
+        for module in in_chat_modules {
+            let order = module.interop.as_ref().map(|i| i.injection_order);
+            if let Some(last) = groups.last_mut()
+                && order.is_some()
+                && (last.0, last.1, last.2) == (module.injection_depth, order, module.role)
+            {
+                last.3.push('\n');
+                last.3.push_str(&module.content);
+            } else {
+                groups.push((
+                    module.injection_depth,
+                    order,
+                    module.role,
+                    module.content.clone(),
+                    module.name.clone(),
+                ));
+            }
+        }
+        for (inserted, (depth, order, role, content, name)) in groups.into_iter().enumerate() {
+            let content = if order.is_some() {
+                content.trim().to_owned()
+            } else {
+                content
+            };
+            let role = match role {
                 PromptModuleRole::System => CanonicalMessageRole::System,
                 PromptModuleRole::User => CanonicalMessageRole::User,
                 PromptModuleRole::Assistant => CanonicalMessageRole::Assistant,
             };
-            let injected_msg = CanonicalMessage {
+            let msg = CanonicalMessage {
+                name: None,
                 source_message_id: None,
                 role,
-                parts: vec![CanonicalMessagePart::Text(module.content.clone())],
+                parts: vec![CanonicalMessagePart::Text(content)],
             };
-            let insert_idx = chat_len.saturating_sub(module.injection_depth as usize) + inserted;
             chat_messages.insert(
-                insert_idx,
-                (
-                    injected_msg,
-                    PromptSource::Custom {
-                        name: module.name.clone(),
-                    },
-                ),
+                chat_len.saturating_sub(depth as usize) + inserted,
+                (msg, PromptSource::Custom { name }),
             );
         }
 
@@ -346,6 +456,7 @@ impl PromptAssembler {
                 0,
                 (
                     CanonicalMessage {
+                        name: None,
                         source_message_id: None,
                         role: CanonicalMessageRole::System,
                         parts: vec![CanonicalMessagePart::Text(summary.text.clone())],
@@ -358,7 +469,7 @@ impl PromptAssembler {
                 ),
             );
         }
-        if configuration.layout.is_empty() {
+        if configuration.layout.is_empty() && configuration.interop.is_none() {
             push_system_block(
                 &mut messages,
                 &mut inspection,
@@ -429,6 +540,16 @@ impl PromptAssembler {
                 );
             }
 
+            if let Some(after) = worldbook_after.take() {
+                push_system_block(
+                    &mut messages,
+                    &mut inspection,
+                    PromptSource::Custom {
+                        name: "world_info_after".into(),
+                    },
+                    after,
+                );
+            }
             for turn in &configuration.example_dialogue {
                 if turn.content.trim().is_empty() {
                     continue;
@@ -557,6 +678,16 @@ impl PromptAssembler {
                             }
                         }
                         "chat_history" => {
+                            if let Some(after) = worldbook_after.take() {
+                                push_system_block(
+                                    &mut messages,
+                                    &mut inspection,
+                                    PromptSource::Custom {
+                                        name: "world_info_after".into(),
+                                    },
+                                    after,
+                                );
+                            }
                             for (msg, source) in chat_messages.drain(..) {
                                 inspection.push(PromptInspectionEntry {
                                     role: msg.role,
@@ -603,6 +734,19 @@ impl PromptAssembler {
             }
         }
 
+        if configuration.interop.is_some() {
+            chat_messages.clear();
+        }
+        if let Some(after) = worldbook_after.take() {
+            push_system_block(
+                &mut messages,
+                &mut inspection,
+                PromptSource::Custom {
+                    name: "world_info_after".into(),
+                },
+                after,
+            );
+        }
         for (msg, source) in chat_messages {
             inspection.push(PromptInspectionEntry {
                 role: msg.role,
@@ -623,10 +767,11 @@ impl PromptAssembler {
             );
         }
 
-        PromptAssembly {
+        Ok(PromptAssembly {
+            sampling: sampling_parameters(configuration),
             messages,
             inspection,
-        }
+        })
     }
 }
 
@@ -685,6 +830,7 @@ fn push_text_message(
         content: content.clone(),
     });
     messages.push(CanonicalMessage {
+        name: None,
         source_message_id,
         role,
         parts: vec![CanonicalMessagePart::Text(content)],
@@ -730,6 +876,7 @@ mod tests {
 
     fn text(role: CanonicalMessageRole, value: &str) -> CanonicalMessage {
         CanonicalMessage {
+            name: None,
             source_message_id: Some(format!("history-{value}")),
             role,
             parts: vec![CanonicalMessagePart::Text(value.to_owned())],
@@ -739,6 +886,10 @@ mod tests {
     #[test]
     fn assembly_order_is_deterministic_and_provider_neutral() {
         let configuration = PromptConfiguration {
+            tavern_worldbook: None,
+            interop: None,
+            card: None,
+            generation_type: "normal".into(),
             system_prompt: "S".to_owned(),
             character: Some(CharacterPrompt {
                 name: "Character title".to_owned(),
@@ -765,6 +916,7 @@ mod tests {
             ],
             custom_modules: vec![
                 CustomPromptModule {
+                    interop: None,
                     id: "b".to_owned(),
                     name: "B".to_owned(),
                     content: "Custom B".to_owned(),
@@ -776,6 +928,7 @@ mod tests {
                     triggers: vec![],
                 },
                 CustomPromptModule {
+                    interop: None,
                     id: "a".to_owned(),
                     name: "A".to_owned(),
                     content: "Custom A".to_owned(),
@@ -797,7 +950,8 @@ mod tests {
         };
 
         let assembly =
-            PromptAssembler::assemble(&configuration, projected, "Current user", None, None);
+            PromptAssembler::assemble(&configuration, projected, "Current user", None, None)
+                .unwrap();
         let contents = assembly
             .messages
             .iter()
@@ -824,6 +978,10 @@ mod tests {
     #[test]
     fn empty_and_disabled_blocks_do_not_create_messages() {
         let configuration = PromptConfiguration {
+            tavern_worldbook: None,
+            interop: None,
+            card: None,
+            generation_type: "normal".into(),
             system_prompt: String::new(),
             character: None,
             persona: None,
@@ -837,6 +995,7 @@ mod tests {
                 content: String::new(),
             }],
             custom_modules: vec![CustomPromptModule {
+                interop: None,
                 id: "off".to_owned(),
                 name: "Off".to_owned(),
                 content: "hidden".to_owned(),
@@ -856,7 +1015,8 @@ mod tests {
             "你好 👋\n日本語",
             None,
             None,
-        );
+        )
+        .unwrap();
         assert_eq!(assembly.messages.len(), 1);
         assert_eq!(
             assembly.messages[0].parts,
@@ -869,6 +1029,7 @@ mod tests {
         let configuration = PromptConfiguration::default();
         let projected = ProjectedConversation {
             messages: vec![CanonicalMessage {
+                name: None,
                 source_message_id: Some("msg-img-1".to_owned()),
                 role: CanonicalMessageRole::User,
                 parts: vec![
@@ -882,7 +1043,8 @@ mod tests {
                 ],
             }],
         };
-        let assembly = PromptAssembler::assemble(&configuration, projected, "", None, None);
+        let assembly =
+            PromptAssembler::assemble(&configuration, projected, "", None, None).unwrap();
         let user_entry = assembly
             .inspection
             .iter()
@@ -902,6 +1064,10 @@ mod tests {
     #[test]
     fn custom_layout_reorders_anchors_and_modules() {
         let configuration = PromptConfiguration {
+            tavern_worldbook: None,
+            interop: None,
+            card: None,
+            generation_type: "normal".into(),
             system_prompt: "Sys".to_owned(),
             character: None,
             persona: None,
@@ -912,6 +1078,7 @@ mod tests {
             scene_state_anchor_id: None,
             example_dialogue: vec![],
             custom_modules: vec![CustomPromptModule {
+                interop: None,
                 id: "mod1".to_owned(),
                 name: "Note".to_owned(),
                 content: "Important note".to_owned(),
@@ -950,7 +1117,8 @@ mod tests {
             "input",
             None,
             None,
-        );
+        )
+        .unwrap();
         let contents = assembly
             .messages
             .iter()
@@ -992,7 +1160,8 @@ mod tests {
             "",
             None,
             None,
-        );
+        )
+        .unwrap();
 
         assert!(
             assembly
@@ -1019,6 +1188,10 @@ mod tests {
     #[test]
     fn module_roles_render_as_correct_canonical_roles() {
         let mut configuration = PromptConfiguration {
+            tavern_worldbook: None,
+            interop: None,
+            card: None,
+            generation_type: "normal".into(),
             system_prompt: String::new(),
             character: None,
             persona: None,
@@ -1030,6 +1203,7 @@ mod tests {
             example_dialogue: vec![],
             custom_modules: vec![
                 CustomPromptModule {
+                    interop: None,
                     id: "u".to_owned(),
                     name: "UserMod".to_owned(),
                     content: "user text".to_owned(),
@@ -1041,6 +1215,7 @@ mod tests {
                     triggers: vec![],
                 },
                 CustomPromptModule {
+                    interop: None,
                     id: "a".to_owned(),
                     name: "AsstMod".to_owned(),
                     content: "assistant text".to_owned(),
@@ -1075,7 +1250,8 @@ mod tests {
                 "",
                 None,
                 None,
-            );
+            )
+            .unwrap();
             assert_eq!(assembly.messages.len(), 2);
             assert_eq!(assembly.messages[0].role, CanonicalMessageRole::User);
             assert_eq!(assembly.messages[1].role, CanonicalMessageRole::Assistant);
@@ -1099,6 +1275,10 @@ mod tests {
     #[test]
     fn module_trigger_filtering() {
         let configuration = PromptConfiguration {
+            tavern_worldbook: None,
+            interop: None,
+            card: None,
+            generation_type: "normal".into(),
             system_prompt: String::new(),
             character: None,
             persona: None,
@@ -1110,6 +1290,7 @@ mod tests {
             example_dialogue: vec![],
             custom_modules: vec![
                 CustomPromptModule {
+                    interop: None,
                     id: "t1".to_owned(),
                     name: "Sword Lore".to_owned(),
                     content: "Legendary blade".to_owned(),
@@ -1121,6 +1302,7 @@ mod tests {
                     triggers: vec!["sword".to_owned(), "blade".to_owned()],
                 },
                 CustomPromptModule {
+                    interop: None,
                     id: "t2".to_owned(),
                     name: "Magic Lore".to_owned(),
                     content: "Spells and mana".to_owned(),
@@ -1154,7 +1336,8 @@ mod tests {
             "Draw your sword!",
             None,
             None,
-        );
+        )
+        .unwrap();
         let contents1 = a1
             .messages
             .iter()
@@ -1169,7 +1352,8 @@ mod tests {
             "Hello there",
             None,
             None,
-        );
+        )
+        .unwrap();
         let contents2 = a2
             .messages
             .iter()
@@ -1182,6 +1366,10 @@ mod tests {
     #[test]
     fn in_chat_injection_depth() {
         let configuration = PromptConfiguration {
+            tavern_worldbook: None,
+            interop: None,
+            card: None,
+            generation_type: "normal".into(),
             system_prompt: String::new(),
             character: None,
             persona: None,
@@ -1192,6 +1380,7 @@ mod tests {
             scene_state_anchor_id: None,
             example_dialogue: vec![],
             custom_modules: vec![CustomPromptModule {
+                interop: None,
                 id: "in_chat_1".to_owned(),
                 name: "Reminder".to_owned(),
                 content: "Stay in character".to_owned(),
@@ -1218,7 +1407,8 @@ mod tests {
             ],
         };
 
-        let assembly = PromptAssembler::assemble(&configuration, projected, "msg4", None, None);
+        let assembly =
+            PromptAssembler::assemble(&configuration, projected, "msg4", None, None).unwrap();
         let contents = assembly
             .messages
             .iter()
@@ -1236,6 +1426,10 @@ mod tests {
         // Legacy `order` puts module "z_first" after "a_second"; the layout
         // table is the single ordering authority and must win.
         let configuration = PromptConfiguration {
+            tavern_worldbook: None,
+            interop: None,
+            card: None,
+            generation_type: "normal".into(),
             system_prompt: String::new(),
             character: None,
             persona: None,
@@ -1247,6 +1441,7 @@ mod tests {
             example_dialogue: vec![],
             custom_modules: vec![
                 CustomPromptModule {
+                    interop: None,
                     id: "z_first".to_owned(),
                     name: "ZFirst".to_owned(),
                     content: "Injected from ZFirst".to_owned(),
@@ -1258,6 +1453,7 @@ mod tests {
                     triggers: vec![],
                 },
                 CustomPromptModule {
+                    interop: None,
                     id: "a_second".to_owned(),
                     name: "ASecond".to_owned(),
                     content: "Injected from ASecond".to_owned(),
@@ -1298,7 +1494,8 @@ mod tests {
             ],
         };
 
-        let assembly = PromptAssembler::assemble(&configuration, projected, "", None, None);
+        let assembly =
+            PromptAssembler::assemble(&configuration, projected, "", None, None).unwrap();
         let contents = assembly
             .messages
             .iter()
@@ -1322,6 +1519,10 @@ mod tests {
     #[test]
     fn trigger_matching_is_case_insensitive() {
         let configuration = PromptConfiguration {
+            tavern_worldbook: None,
+            interop: None,
+            card: None,
+            generation_type: "normal".into(),
             system_prompt: String::new(),
             character: None,
             persona: None,
@@ -1332,6 +1533,7 @@ mod tests {
             scene_state_anchor_id: None,
             example_dialogue: vec![],
             custom_modules: vec![CustomPromptModule {
+                interop: None,
                 id: "trig".to_owned(),
                 name: "Sword Lore".to_owned(),
                 content: "Legendary blade".to_owned(),
@@ -1351,7 +1553,8 @@ mod tests {
             "Draw your sWoRd!",
             None,
             None,
-        );
+        )
+        .unwrap();
         let contents = assembly
             .messages
             .iter()
@@ -1365,6 +1568,7 @@ mod tests {
 
     fn injection(id: &str, depth: u32, order: u32) -> CustomPromptModule {
         CustomPromptModule {
+            interop: None,
             id: id.into(),
             name: format!("Title {id}"),
             content: id.into(),
@@ -1380,6 +1584,9 @@ mod tests {
     #[test]
     fn injection_depth_is_independent_of_other_modules_and_layout_order() {
         let mut configuration = PromptConfiguration {
+            interop: None,
+            card: None,
+            generation_type: "normal".into(),
             system_prompt: String::new(),
             custom_modules: vec![injection("A", 0, 0), injection("B", 2, 1)],
             ..Default::default()
@@ -1398,7 +1605,8 @@ mod tests {
                 "",
                 None,
                 None,
-            );
+            )
+            .unwrap();
             assert_eq!(
                 assembly
                     .messages
@@ -1416,6 +1624,9 @@ mod tests {
         let mut post = injection("POST", 0, 0);
         post.placement = PromptModulePlacement::Relative;
         let configuration = PromptConfiguration {
+            interop: None,
+            card: None,
+            generation_type: "normal".into(),
             system_prompt: String::new(),
             custom_modules: vec![post, injection("DEPTH0", 0, 1)],
             layout: vec![
@@ -1442,7 +1653,8 @@ mod tests {
             "new",
             None,
             None,
-        );
+        )
+        .unwrap();
         let sent = PromptAssembler::assemble(
             &configuration,
             ProjectedConversation {
@@ -1454,7 +1666,8 @@ mod tests {
             "",
             None,
             None,
-        );
+        )
+        .unwrap();
         let actual = |a: &PromptAssembly| {
             a.messages
                 .iter()
@@ -1479,6 +1692,9 @@ mod tests {
         let mut control_module = injection("CONTROL_RULE", 0, 1);
         control_module.triggers = vec!["commentary".into(), "image".into()];
         let configuration = PromptConfiguration {
+            interop: None,
+            card: None,
+            generation_type: "normal".into(),
             system_prompt: String::new(),
             custom_modules: vec![user_module, control_module],
             ..Default::default()
@@ -1501,7 +1717,8 @@ mod tests {
             "",
             Some(&trigger),
             Some("Do not add commentary."),
-        );
+        )
+        .unwrap();
         assert_eq!(
             assembly
                 .messages

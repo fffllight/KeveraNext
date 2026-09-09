@@ -88,10 +88,13 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
 
   Future<void> _startNewChat() async {
     try {
-      final newConv = await widget.core.createConversationWithProfile(
-        title: _character.name,
+      final newConv = await widget.core.createCharacterChat(
         characterId: _character.id,
-        autoTitle: true,
+        greetingIndex:
+            _character.firstMessage != null ||
+                _character.alternateGreetings.isNotEmpty
+            ? 0
+            : null,
       );
       if (!mounted) return;
       await _openChat(newConv.id);

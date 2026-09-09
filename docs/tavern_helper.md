@@ -1,0 +1,696 @@
+# 内置酒馆助手：源码核对、实施方案与兼容清单
+
+## 基线与当前状态
+
+核对日期：2026-09-08。KeveraNext 起点 `355ed6fb984ab76fc047b4a8867abde5770945cb`，起点工作树干净；实现分支 `codex/builtin-tavern-helper`。本文区分计划与已验证实现，不把 API 名称存在或静态检查通过当作脚本兼容。
+
+上游 [JS-Slash-Runner](https://github.com/N0VI028/JS-Slash-Runner/tree/8e0f4324e7d051025a333831411f03bd3145fac8) 为 **4.9.5**，文档仓库 revision `4daefdb9ffe396084ca27f31e2f6c23ba9e90820`。本地只读源码位于 `/home/ss/.cache/kevera-tavern-upstream/js-slash-runner`。复用代码须记录上游 revision、保留其 `LICENSE`（AFPL v9），并标明修改文件、日期和用途；不把它误标为 MIT。APK 分发时须包含依赖许可及对应源码获取方式。
+
+当前已完成源码依赖核对、内置 Gecko、同步变量、脚本树、MVU 宿主设置持久化和真实面板挂载入口、已有 swipe 变量初始化、消息读取/更新/末尾创建、独立生成、显示正则、共享输入宏/正则、默认 raw 字段、历史槽位和深度备注、助手纯文本生成前钩子，以及命名世界书的读写、绑定和 raw/Kevera 原生预设常驻/选择激活及 depth/role 注入子集。Android API 37 模拟器中，合成前端已完成读取变量→按钮生成→更新原消息/变量→强停重启恢复；用户预设内未改写播放器已验证渲染和控件。未修改的公开社区卡“诸天红线管理局”已实际导入、渲染并用原生触摸完成生成剧本、写聊天变量、重启恢复的子路径；该操作本身不写聊天消息。该卡的两轮故事流式生成、停止和重启恢复也已验证；完整预设/世界书/其他宿主 API 仍未完成，不能视为完整移植。HyperOS 4 / Android 17 真机验收未进行。
+
+## 用户样本的真实身份
+
+追加阶段已补齐 `createChatMessages` 默认末尾追加路径，消息及显式楼层变量在同一 Rust 事务中写入现有 transcript，Web 只合并新增 UUID 的投影。支持 user/assistant/system 纯文本和 data；自定义 name/extra、隐藏及中间插入尚未实现时明确拒绝。创建不启动生成、不创建另一套聊天记录。并发写入、事务回滚、关闭重开和 APK 合成按钮闭环已验证，详见文末；仍未替代真实卡的消息闭环验收。
+
+用户提供 `/home/ss/下载/双人成行v10.0—青云上 (1).json`，1,266,453 bytes，SHA-256 `fe944fb4bd860e01f333a94c1d38d91e92a5891b6ce0fa434cfddfad726fb856`。
+
+它是 **Chat Completion 预设包，不是 CCv2/v3 角色卡**：没有 `spec/data/first_mes/character_book`；包含 250 个 prompts、character_id=100001 的 250 项 prompt_order、41 条 `extensions.regex_scripts`、`extensions.tavern_helper.scripts/variables`，以及 `SPreset.ChatSquash/RegexBinding/MacroNest/ToolBindings`。用户文件只读、不复制进 Git，不执行其中的指令文本。
+
+已启用脚本“双人成行悬浮窗”（id `2b03e75e-3986-4a49-ae1e-61a3ea0261b0`）约 222 KB，使用全局变量保存位置和配置，但核心控制依赖 `parent.document` 中真实的 `#completion_prompt_manager_list`、`#regex_container`、`#tavern_helper`、`.prompt-manager-toggle-action`，通过 DOM 点击修改 ST 设置。这不是只调用助手公开 API 的前端卡，不能声称在 Flutter 上原样运行。
+
+正则包含 JS lookbehind（包括变长 lookbehind），不能直接改用 Rust `regex` 冒充 ECMAScript 行为。启用的选项栏含 slash 调用；启用的播放器含真实 HTML/JS。禁用的“对话-渲染 v7.1”访问 `SillyTavern.getContext`、原始 chat、事件和其他宿主接口，导入时保持禁用，不能因移植自动启用。提示词还依赖 `setvar/getvar/addvar/random/trim/lastusermessage/user/personality/scenario` 和嵌套宏；助手对象变量与 ST 宏变量不能未经核对混为一张表。
+
+此包用于真实预设、正则、脚本导入与 DOM 限制验收；它自身不包含“getVariables → generate → setChatMessages”的完整卡闭环。闭环需另外使用可追溯的真实前端卡，并以小型定向用例验证并发/重启，不以自制示例替代真实卡验收。
+
+## 上游真实宿主依赖
+
+源码扫描发现 **78 个源文件直接导入 25 个 ST 模块路径**（不含传递依赖）。`@sillytavern/script` 被 56 个文件导入，utils 23、openai 12、extensions 10、world-info 8、power-user 7、char-data 5。其余涉及 PromptManager、authors-note、personas、preset-manager、popup、macros、i18n、regex/engine、slash parser/types、sse-stream、tokenizers、user、RossAscends-mods。
+
+关键调用链与必须替换的位置：
+
+| 上游源码 | 实际行为与 Kevera 缺口 |
+| --- | --- |
+| `src/function/variables.ts` | getVariables 同步深拷贝；replaceVariables 同步更新父 realm，ST 保存为 debounced；message 变量属于 swipe。getAllVariables 有明确覆盖顺序。不能全部改成 Promise。 |
+| `src/function/generate/index.ts` | generate 使用当前/指定预设，generateRaw 使用 order；user_input 是一次性输入，不自动插入 chat；独立 generation_id、AbortController、should_silence。 |
+| `src/function/generate/{dataProcessor,generate,generateRaw,inputProcessor,responseGenerator}.ts` | 依赖 ST 提示词组装、世界书、正则、宏、预算、HTTP/SSE、工具结果。替换为 Rust 请求准备和 Provider，不搬 ST 网络层。 |
+| `src/function/chat_message.ts` | 同步查询、异步修改、数字楼层/负索引/范围、swipe/data/extra/is_hidden；修改不等于 Kevera 现有“编辑用户消息并截断后续”。 |
+| `src/function/event.ts` | 父 realm 事件源、监听器顺序、once/first/last、iframe pagehide 清理；部分事件携带可变参数。不能用无序 broadcast 冒充。 |
+| `src/{type/scripts,store/settings/*,panel/script/*}` | Script/Folder 数据结构、全局/预设/角色脚本、按钮、启停、导入导出、编辑器可复用；保存、目标查找、UI 挂载改接适配层。 |
+| `src/{panel/render/*,iframe/*}` | 真实 iframe，父级共享 lodash/TavernHelper/z/YAML 等；高度/viewport、srcdoc/blob、pagehide 生命周期。默认资源引用 ST 路径/CDN，内置基础资源必须重打包。 |
+| `src/function/{worldbook,lorebook,lorebook_entry,tavern_regex,macro_like,inject}.ts` | 数据 CRUD 不是全部语义；激活、深度、预算、递归、prompt/display 分流须进入实际生成和渲染流程。 |
+| `src/function/extension.ts`, `panel/info/update.ts`, `panel/info/Update.vue` | 通用插件安装/更新/重装/卸载和助手在线更新：从产品构建及导出 API 中移除。 |
+| `src/tauritavern_chat_surface.ts` | 上游已有托管渲染接入，但依赖 TauriTavern chatSurface 且拒绝 streaming render；不能直接作为 Kevera 适配，也不能复制 TauriTavern 宿主。 |
+
+Kevera **起点主线**能力：`rust/src/card/*`、`storage/prompt_library.rs` 已保留角色卡原始 JSON；`prompt/mod.rs` 已有纯 Rust PromptAssembler、布局/深度/角色/预算；`generation.rs`、`generation/session.rs` 已拥有 Provider、取消、工具循环、终态持久化；`storage/message.rs` 有 canonical transcript 和真实 swipe variants；FRB 是现有薄桥。起点**没有 ST 预设导入、助手脚本运行环境、助手变量域、可执行世界书、ST 宏解释器或 ST 正则流水线**。Flutter 的 `KeMarkdown` 是原生 Markdown widget，无法运行 HTML/JS。
+
+核对发现已有本地提交 `1bec1366130d96248ad7dc70843fd13373163a2d` 实现预设互操作，但不是本次起点 HEAD 的祖先。本阶段复用其 Rust 源码差异（未 cherry-pick 或创建提交），补入 `preset/*`、`api/interop.rs`、`prompt/interop_runtime.rs` 及相关 owner 调用点；FRB 从合并后的源码重新生成。它提供原始预设 JSON 保留、prompt_order、marker、trigger、采样选择和基础宏，**不提供 setvar/getvar/addvar 或可执行扩展**；未支持宏仍保留字面量并在导入预览警告，助手生成前还需执行严格兼容检查。
+
+用户样本的实际 Rust 导入→关闭 Storage→重新打开→导出已运行：250 条提示词原有字段、prompt_order、整个 extensions（含脚本/正则/SPreset）保留；导出可能补充缺省字段，因此不宣称 byte-for-byte JSON 等同。样本测试从环境变量 `KEVERA_TAVERN_PRESET` 读取本地文件，不在仓库放置用户内容，断言失败只报告字段路径。
+
+## APK 自带浏览器内核
+
+采用 Mozilla 官方 stable **`org.mozilla.geckoview:geckoview:155.0.20260903215306`**，固定版本而非 `+`。2026-09-08 直接读取[官方 Maven metadata](https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml) 得到 release/latest 均为该版本，lastUpdated `20260904135215`；[对应 POM](https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/155.0.20260903215306/geckoview-155.0.20260903215306.pom) 标明 MPL-2.0、Mozilla release 源码 revision `5fdfd0092780e85643e2cddc0e1b590c8b9ef860`。需要实测项目 Gradle/Kotlin 依赖解析，不能把 POM 可下载当成构建成功。
+
+实际下载 AAR 为 241,244,587 bytes，SHA-256 `9bf3719cdf0c23d07a9d8de58446555aabe09c327df5bd5391648e2ff8221565`；已检查 `jni/arm64-v8a/libxul.so` 等 13 个 native libraries。`./gradlew :app:dependencies --configuration debugRuntimeClasspath` 已成功解析该固定版本。最终 APK 与运行验证另记。
+
+GeckoView AAR 在 APK 内携带 Gecko 原生库，Kotlin 使用一个进程级 GeckoRuntime；基础资源与固定的内部消息桥随 APK 分发，不需要用户安装 Firefox。Mozilla [嵌入指南](https://firefox-source-docs.mozilla.org/mobile/android/geckoview/consumer/geckoview-quick-start.html)与[消息桥指南](https://firefox-source-docs.mozilla.org/mobile/android/geckoview/consumer/web-extensions.html)提供官方 API。内部 WebExtension 仅是固定桥接资源，无安装管理 UI、任意扩展载入或更新入口。注意 [`resource://` 不属于 content-script match pattern 支持的 scheme](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Match_patterns)：固定桥从 APK 注册，Web 宿主资源复制到应用私有专用目录，以 `file://` 加载；只为确切顶层 URL/session 接受 native messaging。该路径已在 API 37 模拟器验证双向桥接，仍需 HyperOS 真机验证。
+
+Gecko 155 的实际额外限制：`extensions.webextensions.fileSchemeAccess.requireOptIn` 默认为 true，即使 content-script 匹配且具备 file host permission，仍不注入。实际调试读取的 policy 为 `fileSchemeAllowed=false`；155 AAR 的 GeckoView 公共 API 无对应 grant 方法。固定 APK 配置 `tavern-gecko.yaml` 通过官方 `GeckoRuntimeSettings.Builder.configFilePath` 将此 pref 设为 false，使用仍须声明 file host permission 的既有授权模型。这是一项明确的嵌入端配置差异，**不是 Gecko 默认配置即可直接运行**。该 runtime 只安装唯一固定 APK 桥，content-script 匹配限制到宿主页，native 再校验精确 URL、session、top-level 和 extension id；不得增加任意扩展安装入口。后续 GeckoView 提供按扩展 file grant 时应替换此配置。参见 [Mozilla file scheme 授权实现](https://github.com/mozilla-firefox/firefox/blob/main/toolkit/components/extensions/WebExtensionPolicy.cpp) 和 [GeckoRuntimeSettings 配置 API](https://mozilla.github.io/geckoview/javadoc/mozilla-central/org/mozilla/geckoview/GeckoRuntimeSettings.Builder.html)。桥资源改变时递增 manifest version；`ensureBuiltIn` 不重装相同版本。
+
+系统 `android.webkit.WebView` 从设备 WebView provider 加载引擎，参见 [Chromium 架构](https://chromium.googlesource.com/chromium/src/+/HEAD/android_webview/docs/architecture.md)，不满足“APK 自带内核”；换一个 Flutter WebView 插件也不满足。自行维护 Chromium Android 嵌入构建增加不必要成本，不作为首选。
+
+验收须检查最终 arm64 APK 的 Gecko native libraries、merged manifest 子进程配置，验证离线基础资源、真实 JS/iframe/native messaging、键盘/返回/resize/生命周期。Gecko 多进程是浏览器自身隔离机制，不是业务 sidecar。网络与聊天数据仍通过 Rust Core，无 localhost HTTP/WS backend。
+
+## 最小实施方案
+
+1. **持久化与会话投影**：在现有 Rust Storage 添加助手变量/脚本所需元数据；使用现有 message UUID/swipe，不建立第二张聊天表。数字楼层只是当前投影，命令携带固定 conversation/message 身份和 revision。原子批次避免消息文本更新成功、同批变量失败。重启重新读取 SQLite。
+2. **一个 Web 宿主、真实 iframe**：同一 GeckoSession 内运行助手面板、脚本与当前卡 iframe，共享一个父 realm。Flutter 保留列表/导航/输入；首个版本以消息内入口打开真实助手面板，后续按设备证据决定内联平台视图布局。不能为每个气泡创建独立变量镜像。
+3. **集中 Kevera 适配层**：上游纯 JS 工具、脚本树、iframe 包装、Vue 编辑面板按依赖选取复用；所有 ST 业务与 DOM 依赖集中改接适配层。未实现 API/选项显式报 `tavern_unsupported`，并列出具体能力；不返回空对象、假成功或自动转普通发送。
+4. **助手独立生成**：Rust generation 模块创建明确助手任务，复用当前 Provider 配置、canonical request、预算和取消原语；生成结果不自动追加消息。由脚本显式调用消息 API 落到原有 transcript。保持指定预设/raw order、临时输入、覆盖、事件及停止语义，先实现闭环真实使用的参数；其余参数拒绝并记录清单。
+5. **按真实输入补齐依赖**：先补同步变量、消息更新、事件、脚本树、真实样本使用的正则/宏，再补激活世界书；不是创建通用扩展系统。JS 正则执行应使用真正 ECMAScript 引擎，Rust 决定规则、顺序、来源和目的；若需浏览器提供纯正则计算，结果必须绑定输入 revision，Rust 校验后继续 PromptAssembler，不能让 Web 自行组装 Provider 请求。
+
+### 同步与持久化契约
+
+同步变量 API 使用 Rust 初始化的单一 Web 会话投影：同一 JS turn 中写后读立即可见，其他同源 iframe 读取同一对象，get 返回深拷贝。投影不拥有 SQLite、Provider 或 canonical message。它不是 Flutter 的第二套业务状态。
+
+同步 setter 返回并不承诺已经 fsync——上游本来使用 debounced 保存。修改按序排队交给 Rust，后续生成/消息操作/正常关闭等待前序提交，数据库确认后才发对应持久化完成事件；失败可见并阻止后续依赖操作。顶层宿主页面由原生路由持有，脚本触发的顶层跳转/重载明确阻止并显示不支持，不能绕过 flush 丢弃队列；iframe 内部重载不重建父变量投影。正常关闭等待 flush；异常进程被杀只保证已确认的事务恢复，不能承诺恢复尚未送达 native 的 JS 内存。恢复旧备份、切会话、切 swipe 后失效旧 runtime epoch，拒绝迟到写入。
+
+无界任务、每个 iframe 独立异步变量缓存、先发成功事件再写库都不采用。异步 updater 依上游调用完成顺序处理，不能把它误宣称为跨 await 的原子 increment。
+
+### 生成、停止和事件契约
+
+`generate()` 使用预设；`generateRaw()` 按 raw order；两者只返回模型输出，不能调用普通 `sendMessage`。generation_id 标识一次任务，重复活动 id 拒绝。准备阶段不修改已绑定角色/预设；输入正则、宏、世界书和注入在 Rust 管理的请求准备阶段完成。
+
+上游 `GENERATION_AFTER_COMMANDS` → `GENERATE_AFTER_DATA` → `js_generation_started` → full/incremental 流事件 → `js_generation_before_end` → `js_generation_ended` 的发出位置须逐项核对。核对上游后，必须保留实际 dispatch 时序：ST `emit` 逐个 await 监听器，但助手在触发 before_end 时没有 await；非流式只有第一个同步监听器的即时修改能影响返回值，不能承诺等待所有异步监听器。上游流式路径用临时 `{message}` 发事件且没有读回该对象，行为不同。取消后不发成功终态、不隐式创建消息；流结束缺少终态报协议错误。should_silence 决定停止按钮绑定，不决定是否保存消息。
+
+事件参数中的 ST wire request 可变对象与 Rust canonical request 有真实边界差异；不伪造完整 OpenAI DTO。此类底层 hooks 在具备明确映射前报告不支持。API 事件回调与 Promise resolve 的先后顺序用小型确定性测试验证，Gecko 真正运行再验证 iframe teardown。
+
+## API 兼容清单（初始目标，不是已实现声明）
+
+| API 家族 | 首批目标 / 边界 |
+| --- | --- |
+| variables | global/preset/character/chat/message(script data 随脚本树)；同步 clone、replace、merge、schema、getAll 覆盖顺序；message 按真实 variant；extension scope 不开放任意宿主配置。 |
+| chat_message | get 范围/负索引/过滤/swipes；set/create/delete/rotate 逐项接现有消息域，保留附件/结构化 parts；不使用编辑用户消息的截断路径替代 set。 |
+| generate / generateRaw / stop | 独立 Core lifecycle；不隐式发消息；流、停止、原始顺序、临时 overrides 与工具结果按实际调用分阶段实现。custom_api 不能暴露保存的凭据。 |
+| event / global | 注册顺序、once/first/last、移除、初始化等待、pagehide 清理；已实现事件列白名单，未知宿主事件不假定可用。 |
+| script | 原 Script/Folder schema、global/preset/character 作用域、启停、按钮、导入导出；保存由 Rust 所有。 |
+| character / persona / preset / import_raw | 复用已存在导入/导出及 CRUD；ST 特有字段有明确映射或不支持。用户提供的预设扩展必须保留且不自动执行。 |
+| worldbook / lorebook aliases | worldbook 命名库 CRUD/当前绑定已接 Core；raw 与 Kevera 原生预设的常驻/选择扫描、角色定义前后及 depth/role 位置、WORLD_INFO 正则和预算已接请求。已接全局扫描配置与递归，以及当前绑定/设置/条目读取的旧 lorebook 别名；非 100 概率、计时、其他旧写入 API 和非当前角色查询仍未完成。 |
+| tavern_regex / macro_like / substitudeMacros / inject | 真 JS 正则；prompt/display/source/depth/disabled 独立；保留拼写 substitudeMacros；补 ST 宏求值与临时注入作用域。 |
+| displayed_message | 真实 Web 面板内 DOM 可查；Flutter 消息无 JQuery DOM。retrieveDisplayedMessage 不返回假 .mes_text；须单列不支持。 |
+| slash | 已实现单条 `/trigger`、await 布尔值及 triggerSlashWithResult；复用原生生成，使用共享历史正则与世界书准备。`/send`、其他命令、管道和群组参数明确拒绝。 |
+| audio / builtin / browser globals | 真浏览器能力与可复用媒体 UI；缺播放器、第三方运行库时明确说明，不定义空 Mvu/EjsTemplate。 |
+| extension / updater / admin | **明确移除**通用扩展安装、更新、重装、卸载和管理能力；调用报不支持，无网络安装入口。 |
+| SillyTavern 宿主设置 | 已实现 extensionSettings 的 mvu_settings 命名空间、saveSettingsDebounced、会话 ID 和语言；Core CAS/epoch、共享保存屏障和重启恢复已验证。非空自定义密钥和其他命名空间拒绝。助手版本带 kevera 移植后缀。 |
+| raw SillyTavern.getContext / ST DOM | chat 读取及所有 swipe 的 variables/saveChat 子集已接现有变量投影与 Core 事务，其余仅暴露有真实实现的公开适配项，不复制整个 ST context，不提供含密钥的 settings；DOM 依赖单独列出。 |
+
+## 必须改变的渲染方式与 DOM 限制
+
+- 普通聊天继续由 Flutter 绘制。脚本和前端卡在 Gecko 的真实 HTML/iframe 内渲染；不能把 HTML 交给原生 Markdown 后声称支持 JS。
+- 卡内部 DOM/CSS/Canvas、同源 parent 共享 API 可以保持；`parent.document` 只代表真实 Web 面板，不能访问 Flutter 的聊天列表、输入框或设置页面。
+- 面板全屏/悬浮区域限于实际平台视图，不等价于 ST 全页 overlay。操作 Flutter 设置必须通过明确 API。用户样本中的悬浮窗需要改用这些接口；默认不偷偷改用户脚本。
+- 初始只运行完整内容 iframe；流式半截 HTML 的逐 token 执行单列未支持，不反复销毁重建冒充增量渲染。
+- `retrieveDisplayedMessage`、`#send_textarea`/`#send_but` 点击、ST 菜单 DOM、任意插件 UI、TauriTavern 私有 chatSurface 不属于可原样兼容范围。明确报错/报告，不创建隐藏假节点。
+- iframe 使用受限宿主 origin，消息桥核对 session/source/epoch；任意 URL 导航不能继承 Core 能力。外部 CDN/网络资源保留真实失败，不用本地空库代替。
+
+## 分阶段验收记录
+
+| 阶段 | 验收内容 | 状态 |
+| --- | --- | --- |
+| A 源码核对 | pin revision、现有能力、官方稳定内核、样本依赖、DOM 限制 | 已核对；官方 AAR 原生库及 debug APK 已检查 |
+| B 变量/消息持久化 | 同步 API 所需 Core primitive、UUID/variant、原子提交、拒绝迟到写、drop/reopen | 五种变量 scope、导入初始值与导出回写、文本/变量原子批次、末尾创建已实现并验证重启；指定位置插入、删除、隐藏等仍待实现 |
+| C Gecko 与 Web 适配 | APK 内核与基础资源、真实 iframe、脚本启停、顺序消息桥 | 固定桥、真实 iframe、变量投影和基础脚本编辑/启停/按钮已在模拟器运行；聊天页内常驻与原生消息刷新已实现；完整脚本面板、导入导出及跨聊天页生命周期待实现 |
+| D 生成闭环 | 真实前端卡读取变量→按钮 generate→显式更新消息/变量→进程重启恢复；停止与失败 | 独立 Core generation、并行取消与终态持久化已通过定向测试；合成前端已在 APK 完成完整闭环，真实卡仍待验收 |
+| E 样本依赖 | 真实预设导入、启用正则、嵌套宏、世界书；逐项兼容清单与渲染差异 | 公开经典变量宏、Core/显示正则、世界书扫描子集已实现；MVU 与完整 ST 宿主依赖仍未完成 |
+| F 设备验收 | HyperOS 4 / Android 17：键盘、滚动、后台、重启、离线资源 | API 37 模拟器仅完成下述局部验证；真机未验证 |
+
+每阶段只跑相关 Rust/JS/Kotlin/Flutter 验证，最终运行项目必要 gate。自制定向测试与真实卡结果分开记录。没有真实闭环与设备证据前，不标记整个移植完成。
+
+### 2026-09-08：Gecko 纵向基础实际验证
+
+- debug x86_64 APK 编译安装成功；解包确认携带 `libxul.so` 等 Gecko 原生库。此 debug APK 含所有 Gecko ABI，约 648 MB，不能把它当最终 arm64 分包体积。
+- 自建 API 37 模拟器只读 overlay，固定桥经 Kotlin → Flutter → Rust 加载当前会话；离线宿主页显示 Core 的真实返回，未启动 HTTP 服务。
+- 在本次新建空会话中通过实际 Gecko `srcdoc` iframe 按钮执行公开变量 API：`37 → 38`，同 turn 父 realm 读取 `38`；正常退出等待 flush，force-stop 应用并重新启动后再次进入同一会话，Rust 重新读取 `38`。这是自制定向用例，**不是真实前端卡的生成闭环**。
+- GeckoView 在 Flutter 提供的 display context 下曾抛 window-insets Activity 空引用；工厂改用实际 Activity context 后重新运行未再出现该错误。键盘/滚动完整验收仍待进行。
+- JS 变量队列 Node 定向测试 2 项通过；Rust `cargo test --lib` 520 passed / 6 ignored；用户预设本地单独启用的往返测试通过（不将用户文件提交）。Flutter analyze 通过；上述状态需在后续改动后按影响范围复验。
+- 浏览器诊断仅 debug 构建开启远程调试，生产不启用；诊断 console/raw-payload 输出已移除。
+
+### 独立生成与事件的当前实施范围
+
+`generation/tavern.rs` 为显式助手 session，复用 Core provider snapshot、PromptAssembler、规范请求、请求日志和 CancellationToken。任务仅写已有 `generations` 表的 `kind=tavern` 行，不插入 user/assistant message。成功事件在终态事务后发出；持久化失败使 Core 进入已有 storage-degraded 保护。最多同时 8 个助手任务（超限明确报 busy），generation_id 不得重复；停止按会话/ID 校验，正在生成的会话不可删除。Flutter 导航只分离呈现。
+
+当前 `generate` 仅接受 `generation_id/user_input/should_silence/should_stream:false`。基础角色卡和原生提示配置可以生成；未实现宏、启用的角色世界书、prompt/source 正则及未实现的预设扩展仍由依赖预检明确拒绝；仅 display 的正则不阻止生成。`generateRaw` 的显式消息序列现已实现，范围见下节；其默认内置槽位、流式清理、tools、overrides、injects、custom_api 等尚未完成，调用不会退回普通发送。内部 Provider 流和公开 should_stream 是不同层次；尚未复现上游增量文本清理前拒绝 `should_stream:true`。
+
+事件 API 直接选取 `tavern/upstream/event.ts`（上游 pin 不变），替换宿主 imports，并修正 stop handle 传入 wrapper 而非原 listener 的身份错误；Kevera 的事件源实现集中于 `tavern/host.ts`。保留同步/异步 emit 区别、iframe-scoped listener、once/first/last/remove/clear 的调用方式。尚未实现的已知 ST 事件在注册时明确拒绝，自定义脚本事件仍可使用；before_end 时序用实际打包产物验证，不用类型名称证明行为。`npm ci --prefix tavern && npm run build --prefix tavern` 生成 APK 内固定 bundle，并携带完整上游 LICENSE；此构建不包含 extension installer/updater。
+
+本阶段验证：Rust 新增 3 项 session 用例通过（临时输入不落消息、并行单独取消/跨会话停止拒绝、写库失败不发成功）；实际 Web bundle 的 Node 用例与变量用例合计 6 项通过，包含消息批次与较新乐观变量写入的交错顺序。仍不等于真实前端卡或 HyperOS 真机验收。
+
+### 消息批次与导入变量
+
+`getChatMessages` 从同一 canonical transcript 初始化同步投影，包含真实 variant 文本与变量。`setChatMessages` 当前支持 `message_id/message/data` 与 `refresh:none/affected/all`；其他字段显式拒绝。消息文本更新保留非 Text parts 和后续楼层，并更新全文检索与失效相关派生结果。整个批次在一个 SQLite 事务里校验 transcript fingerprint、epoch、变量 revision，然后写消息和变量；任一冲突全部回滚。正常返回 Flutter 聊天页会重新加载 canonical 消息。
+
+角色卡 `data.extensions.tavern_helper.variables` 与预设 `extensions.tavern_helper.variables` 在首次读取时初始化到同一变量 owner；后续修改和重启只使用版本化存储，导出覆盖 variables 字段并保留其他扩展数据。旧格式变量或非对象值当前明确拒绝，未冒充迁移成功。
+
+### 2026-09-08：独立 APK 合成前端闭环
+
+在新建、仅含合成数据的 `codex_tavern_api37`（API 37 / x86_64 / 16 KB page image）中安装 debug APK；通过实际 Core 导入接口创建 `test/fixtures/tavern_frontend.html` 角色和开场白。测试端点是主机确定性 HTTP Provider，仅用于验收，不打包入应用，不承担任何业务存储或本地后台服务职责。
+
+1. 打开原生会话的 Tavern Helper 面板，真实 iframe 同步读取消息变量，显示 `Saved count: 0`。
+2. 点击 HTML `Generate and save`，调用公开 `generate`；HTTP 端点收到 `/v1/chat/completions`、指定 model 与临时 user_input。Provider 内部流开启，tools 关闭。
+3. 模型返回 `KEVERA_TEST_OK`；脚本调用 `setChatMessages` 一次原子回写消息文本及 data，页面显示 count `1` 与返回文本。
+4. 未走正常退出，直接 `am force-stop` 后重新启动；原生消息文本保留结果，重新打开助手仍显示 count `1`。
+5. 检查该独立测试应用的 SQLite 副本：只有原来 `1` 条 message 与 `1` 个 part；变量为 `{count:1,reply:"KEVERA_TEST_OK"}`；唯一 generation 为 `kind=tavern/status=completed`，user_message_id 和 assistant_message_id 均为空。
+
+这证明当前合成场景的实际 APK 调用与持久化链路，**不替代真实社区卡片、复杂预设或 HyperOS 真机验收**。复现夹具通过 ignored Rust 用例 `write_tavern_android_fixture` 输出到必须不存在的新目录；不读写用户聊天或真实凭据。
+
+本轮后续源码验证：Rust `cargo test --lib` 为 525 passed / 7 ignored；Node 6 passed；`flutter analyze --no-pub`、`flutter gen-l10n`、debug x86_64 APK 构建通过。严格 Clippy 在当前 Rust 1.98 工具链报告已有 `moments/queue.rs` 的 `collapsible_match`（该文件与 HEAD 相同）；本次助手代码的 Clippy 问题已修正，未更改无关 Moments 代码。未宣称完整 gate 全绿。
+
+### 2026-09-08：脚本树与实际脚本运行
+
+选取上游 `function/script.ts`、`type/scripts.ts` 和 `panel/script/iframe.ts`，分别保留公开脚本 API、Zod schema 和模块 iframe 包装；ST store、UUID、主题色、predefine 和远程诊断依赖改接集中 `script_host.ts` / 固定 APK bootstrap。Web 面板目前提供作用域/文件夹/脚本开关、新建、源码编辑及实际按钮区；没有导入上游完整 Vue 管理面板，也不宣称已完成其全部交互。
+
+Rust `tavern_scripts` 是脚本树及 `data` 的唯一持久化 owner，以 global/preset/character 绑定并使用 epoch/revision 校验。角色/预设 scope 初始关闭，保留导入脚本自身的 enabled；文件夹和子脚本均须启用。跨当前作用域重名 ID 明确拒绝，不将同一个按钮或变量绑定到任意首项。导出时遵守 `export_with.data/button`，只清理导出副本，运行数据仍保留。
+
+脚本 `getVariables({type:'script'})` 绑定实际 script ID，和脚本按钮/信息更新共用脚本树事务队列；生成和关闭等待同一提交屏障。脚本使用父 jQuery realm，前端消息 iframe 使用自身 jQuery。Zod、Vue 3.5.42 / Vue Router 5.3.1 均是本地真实库；其他尚缺全局库继续显式报错，不伪造 `Mvu/EjsTemplate`。
+
+独立 API 37 APK 实测：合成脚本导入后无按钮；打开角色 scope 后出现 `Increment script counter`，点击后脚本 data.count 为 1。关闭 scope 后 iframe/按钮消失，真实 `pagehide` 回调写入聊天变量。强停重启仍为停用状态；再次启用、点击一次后 count 为 2，没有重复事件监听。正常返回原生聊天前，宿主先移除 iframe、等待真实 pagehide，再等待最后的写入队列；随后强停检查数据库，scope 仍启用、count=2、卸载回调的聊天变量已保存。
+
+此阶段最初只在打开助手面板期间运行；后续已扩展为下述聊天页内常驻。“全局”仍表示脚本数据 scope，不表示在所有 Flutter 页面常驻执行。完整导入/导出及文件夹操作界面、其他依赖 API 仍未完成。用户提供预设的真实脚本树已通过 Core 加载检查且保持 scope 停用，未执行其依赖 ST DOM 的悬浮窗。
+
+本阶段定向验证：Rust 6 passed / 2 ignored（另显式运行用户预设审计及合成 APK 夹具通过），Node 7 passed，Flutter analyze 与 APK 构建通过；Clippy 仍仅报告上述未修改的 Moments 既有项。
+
+### 2026-09-08：聊天页内常驻与投影刷新
+
+Android ChatPage 进入已绑定会话时即挂载唯一 Gecko 平台视图，关闭助手面板只隐藏视图并等待 checkpoint，不卸载脚本。离开聊天页才移除真实 iframe、等待 pagehide 写入并 flush；失败显示错误且保留明确的放弃退出入口。打开面板时屏蔽其下 Flutter 控件的无障碍语义。跨聊天页与应用启动阶段的全局脚本运行仍未实现。
+
+原生生成、消息编辑、swipe、删除和配置变化后，从 Rust 重新读取 canonical snapshot。刷新先等待已有写入；请求期间或 iframe pagehide 新增写入会使这次快照作废并重新读取，最多 8 次后明确报 busy。未变化的脚本保留同一 Window，变量/按钮更新不会重启脚本；角色/预设 owner、源码或名称改变时才重建。原生操作前执行 checkpoint，避免已经排队的脚本写入落后于该操作。
+
+原生消息在提交完成且更新投影后可触发 USER_MESSAGE_RENDERED / CHARACTER_MESSAGE_RENDERED；生成中的占位消息不发完成渲染事件。此处不宣称完整 ST 事件链：MESSAGE_SENT/RECEIVED、生成前可变 hooks、逐 token 原生投影等仍未接入。原生刷新不等待任意用户异步监听器阻塞导航控制屏障；公开 setChatMessages 的刷新仍保持等待监听器语义。
+
+实际 API 37 合成验收：未打开助手面板时脚本已运行；显示/隐藏助手和进入 Provider 设置后 iframe Window 身份保持不变。通过原生 Flutter 输入框发送合成标记，初次因测试模型关闭工具能力而由 Core 明确拒绝；在实际模型设置启用工具后原生 Retry 成功，测试 Provider 收到请求，原生聊天显示 KEVERA_TEST_OK。同一脚本读取到已保存结果，CHARACTER_MESSAGE_RENDERED 仅记录最终楼层 2 的结果。该用例仍不是社区卡片或 HyperOS 证明。
+
+### 2026-09-08：补齐变量读取与全局初始化契约
+
+getAllVariables 按上游 shallow assign 顺序读取 global → character →（脚本 data）→ chat →（消息 iframe 当前楼层及之前各楼层 data），不混入 preset，不读取当前 iframe 之后的楼层，返回深拷贝。insertVariables 保留已有数组整体，deleteVariable 返回 {variables, delete_occurred}。脚本变量参数仍绑定调用 iframe 的实际 script ID。registerVariableSchema 及对应编辑器尚未实现，调用不会静默成功。
+
+复用上游 function/global.ts，initializeGlobal / waitGlobalInitialized 共享真实注册对象并为等待 iframe 建立可更新 getter；读取 MVU stat_data 改接已有消息变量投影。保留上游 async-wait-until 2.0.31 的 50 ms / 5 s 有界保险等待及其明确忽略超时的行为；没有初始化 Mvu 时继续等待真正注册事件，不自动构造 Mvu。新依赖仅用于复用这段上游等待实现，随 bundle 携带 MIT 许可。修正事件 stop handle 身份和 once 包装监听器清理，使移除 iframe 后的等待器不再保留在事件源中；仍保留 ST once 回调不返回 Promise 的派发时序，参见 [ST EventEmitter](https://raw.githubusercontent.com/SillyTavern/SillyTavern/release/public/lib/eventemitter.js)。
+
+该阶段 Node 定向测试 10 passed，覆盖真实打包 API 的变量合并、全局等待、事件移除及原生消息刷新后的写入版本；Flutter analyze、debug APK 构建与 31 项受影响的 Flutter 导航/消息修改/生成生命周期测试通过。实际 Gecko 中脚本向消息 iframe 注册真实函数对象，waitGlobalInitialized 完成后可调用；隐藏面板后同一脚本 Window 保持，计数增加至 3。离开聊天触发卸载变量写入，强停重启后 count=3 与 scriptUnloaded 均由 Core 恢复。
+
+### 2026-09-08：generateRaw 显式消息序列
+
+公开 generateRaw 现在接受 generation_id/user_input/should_silence/should_stream:false 和显式 ordered_prompts。序列项支持 {role:'system'|'user'|'assistant',content:string} 及 user_input；临时输入没有槽位时追加在末尾，空字符串按上游省略，纯空白内容保留。不隐式附加当前历史、角色说明或预设正文。Rust 的 prompt/tavern_raw.rs 负责组装和预算校验，复用预设采样选择及同一助手 generation session、取消和终态持久化。相邻 system 消息按当前预设 squash_system_messages 合并。预算使用 Core 现有估算器，而不是移植 ST tokenizer；不得静默截断显式消息以满足预算。
+
+未传 ordered_prompts（上游默认槽位序列）、其他内置槽位、图片、overrides、injects、工具、流式参数目前仍明确拒绝。现有宏/正则/世界书依赖预检继续适用，因此这是显式纯文本序列的可用范围，尚非 generateRaw 全部契约。调用后修改原 options 不改变已开始任务的输入与顺序。源码依据为上游 function/generate/generateRaw.ts 及 ST MessageCollection/ChatCompletion；没有将 raw 调用映射为普通 send。
+
+定向验证：Rust 11 passed / 2 ignored；Node 11 passed。新增用例检查真正到达 Provider 的 canonical 顺序和角色、现有两条历史不进入 raw 请求且不被修改、预算失败不调用 Provider、空白与相邻 system 合并，以及 Web 写入屏障等待期间的参数快照。
+
+### 固定桥混合数组与 arm64 APK 验证
+
+raw 的实际 APK 调用首先暴露 GeckoBundle 不接受字符串/对象混合数组的问题：原生通道记录 Invalid event data property ordered_prompts，请求未到达 Core 并超时。固定桥改为双向 {json: JSON.stringify(payload)} 外层对象，原生只解析内部 JSON 文本；混合数组及脚本 data 中的嵌套数组不再经过 GeckoBundle 的数组转换。原生 Port.postMessage 要求 JSONObject，不能直接用顶层字符串替代。桥 manifest 升至 1.4，保留现有精确 source/session/origin 校验，不改变公开 API 的数组结构。
+
+修复后，实际 Gecko generateRaw 的 system → user_input → assistant 序列到达确定性 HTTP Provider，返回 KEVERA_TEST_OK，调用前后当前聊天均为 3 条；没有隐式新增消息。该检查使用合成输入，仍不替代真实社区卡或真实模型服务验收。随后通过真实脚本 API 写入 rawReply 和 [1,"two",null,{nested:[false,3]}]，离开聊天并强停重启后，从 Core bootstrap 重新读取到相同混合数组、rawReply、count=3 和卸载变量，宿主未报错。Node 新增固定桥混合数组双向传输用例，共 12 passed。
+
+上阶段 arm64 release 分包构建通过（沿用仓库现有 debug 签名配置，未发布；不含后续宏 API）：241,682,763 bytes；SHA-256 c67a2b2026dbd0c578337e018d12ca8e6f4b1e35e350f8759e441c3dbf1e188c。仅含 arm64-v8a，共 17 个原生库，包括 Gecko libxul.so（152,310,752 bytes）、Flutter 和 Rust Core。所有 ELF LOAD 段对齐至少 16 KB，zipalign -c -P 16 4 通过；merged manifest 包含 Gecko 子进程服务，min/target SDK 均为 37，release 未启用 debuggable。该 arm64 包尚未在 HyperOS 真机安装验证。
+
+最终相关源码检查：Rust 全部 528 passed / 7 ignored；cargo clippy --all-targets -- -D warnings 本次通过（先前记录的 Moments 文件未修改）；Flutter analyze、gen-l10n、15 项本地化/既有审计回归检查通过。上述 31 项 Flutter 导航/生命周期测试也已通过。
+
+### 2026-09-08：公开宏 API 与正则执行方案
+
+核对 ST release 8172dcd0ee672d3cd9a5e5f7af134f91a45cd2b8 的 variables.js 后确认：经典宏使用 chat_metadata.variables / extension_settings.variables.global，助手变量 API 使用相同对象。不得新建第二套宏变量存储。经典宏按种类依次替换（set → add → inc → dec → get），不是源文本从左到右；新 MacroEngine 受 experimental_macro_engine 开关控制，不能将其语义默认为旧脚本的行为。SPreset MacroNest 仍是额外依赖。
+
+公开 substitudeMacros 已接入经典变量宏与已有上下文宏：从 Rust bootstrap 的同一次数据库读取获取角色/用户及卡片字段，消息和变量读取现有实时投影；成功求值后立即更新同步投影，再进入原来的写入队列，生成/退出的 flush 屏障保持有效。已知未实现宏及嵌套宏显式拒绝；未注册表达式按 ST 保留为字面量，不破坏 Vue 等前端模板。该阶段尚不解除生成侧对未实现宏的依赖预检。
+
+支持 set/add/inc/dec/get 的 var/globalvar；charPrompt/charInstruction/charJailbreak、description/personality/scenario/persona/mesExamplesRaw、user/char/group/charIfNotGroup/groupNotMuted/notChar；lastMessage/lastMessageId/lastUserMessage/lastCharMessage、1-based currentSwipeId/lastSwipeId、allChatRange、newline/trim/noop/reverse/注释与旧式 `<USER>/<BOT>/<CHAR>/<GROUP>/<CHARIFNOTGROUP>`。卡片字段先于角色名展开，避免 Rust JSON 排序改变上游替换顺序。群组别名当前来自唯一绑定角色，不新增群聊模式。
+
+random/pick/时间、输入框 DOM、模型状态、世界书 outlet、消息格式化示例、MacroNest/实验宏等已知未实现依赖仍显式拒绝。数值溢出也明确拒绝，避免 JSON 将 Infinity 悄悄保存为 null。失败求值不提交部分变量更改；存储冲突会阻止后续同步读取和生成屏障。ST 经典变量/宏源码按 AGPL-3.0 保留许可与修改来源，随 APK 携带 sillytavern.LICENSE。
+
+正则执行方案已经完成隔离原型验证：rquickjs 0.12.2 的 QuickJS-NG 能解析提供样本的全部 41 条正则，保留变长 lookbehind、UTF-16 与 v 标志，并能用中断处理器终止灾难性回溯；arm64 Android NDK 28.2 交叉编译通过。它只拟用于 Rust 所拥有的有界纯文本计算，不执行用户助手脚本，不提供 DOM/文件/网络；Gecko 155 仍是唯一渲染内核。NDK bindgen 需要显式 sysroot、Clang resource-dir 与 llvm-ar。当前不增加无消费者的产品依赖，待接入 Core 正则/提示词时加入；预算试算不得重复提交变量宏副作用，预览不得持久化。
+
+宏阶段验证：Node 15 passed，覆盖实际 bundle、经典替换顺序、字段内名字展开、数组/数值转换、同步读后写、连续提交版本、未知/嵌套宏拒绝和存储失败屏障；Rust 定向 6 passed，完整 528 passed / 7 ignored；Clippy 严格检查及 Flutter analyze 通过。debug APK 已重新构建并安装到独立 API 37 测试 AVD。实际消息 iframe 中临时加入的验收按钮通过公开 API 执行 incvar → generateRaw → setChatMessages，返回 KEVERA_TEST_OK，聊天保持 3 条。直接强停并重开后 getvar 返回 1，最后一条 canonical 消息 data.macroAcceptance 为 1。此处是合成按钮 + 确定性 HTTP Provider 的真实 Gecko/SQLite 闭环，不是社区角色卡、真实模型或 HyperOS 真机的验收。
+
+### 2026-09-08：正则存储、公开格式化与前端渲染
+
+接入 global → preset → character 的规则顺序、独立作用域启用状态、公开 get/replace/updateTavernRegexes 与 formatAsTavernRegexedString，并将 display 结果送入现有前端 iframe 渲染。规则由 Rust 单一版本化存储负责；导入原始 regex_scripts 只作为初值，导出覆盖为当前规则且保留其他扩展字段。global 默认启用，角色与预设作用域需在内置面板显式启用；不复用脚本开关冒充正则开关。
+
+本阶段先用实际 Gecko RegExp 执行前端同步格式化；复用 ST 的 destination/placement/depth/runOnEdit、捕获替换和 trimStrings 算法。未实现的宏仍报错；源消息不因 display 变换被改写。Core 请求准备尚未应用正则前，启用的 prompt/source 规则仍阻止助手生成；仅 display 的规则已进入实际前端渲染，可与生成配合，不能用显示效果代替模型输入处理。Rust 有界 JS 执行器的原型结果供下一步同源执行使用。
+
+公开 regex API 支持当前 global/preset/character 绑定与旧 scope/all/enable_state 形式；按名称访问其他角色或预设仍明确拒绝。replace/update 使用同一写入队列与批量 SQLite 事务，随后按上游 1 秒 debounce 刷新消息并发出 CHAT_CHANGED（参数为 Kevera conversation ID）；不是 ST 文件名。脚本域仍仅随当前聊天页存在，尚非应用级全局脚本生命周期。
+
+复用助手 macro_like 的 JSON/YAML 变量展开与 register/unregisterMacroLike，保留深层 $ 字段过滤、按 depth 选择消息、pagehide 注销，并区分未初始化的消息变量与已写入的空对象。新增 yaml 2.9.0（ISC）、lodash-omitdeep 1.10.1（MIT），及同版 Lodash 4.18.1；APK 携带许可，iframe 的 YAML 是实际库。正则本身使用 ST 的旧式 slash/flag 解析器和捕获替换规则（包括 {{match}}/$0/命名捕获、trimStrings）；不是把 replaceString 当作原生 String.replace 的替换模板。编译错误显式报告。
+
+实际 APK 验收发现旧渲染逻辑错误地等待外部 iframe 资源：1 秒正则刷新替换加载中的 iframe 后，setChatMessages 误报 load timeout。按上游 refreshOneMessage 与 Iframe.vue 分离语义修复：消息更新等待 MESSAGE_RENDERED 监听器，iframe 的真实 load 单独触发 MESSAGE_IFRAME_RENDER_ENDED，加载中的 frame 可正常被后续刷新替换；不再为此启动假超时。
+
+从提供预设中提取启用的“播放器-简约美化-YO（夜间主题）”到独立测试作用域，findRegex 与替换 HTML 均未改写（HTML SHA-256 e07a4d5944aeb4925bd6155e237fb25ed5accd6b305e1cf18828193dc863bc12），未将用户素材加入仓库。实际 Gecko 显示播放器，真实外部 Music.SearchMusic 已加载，audio readyState=4；音量控件可将真实 audio.volume 从 0.7 改为 0.3，保持暂停，未验证听觉播放。该真实前端只证明该播放器的渲染/控件，不代表整套预设、其 ST DOM 面板、slash 选项或世界书均已支持。
+
+独立合成正则把 canonical 消息 REGEX_FRONTEND 渲染为真实按钮，按钮通过 generateRaw 返回 KEVERA_TEST_OK，再原子写入消息 REGEX_FRONTEND:1 与 data.regexCount=1 / data.regexReply。全程只有原有 3 条消息。Flutter 正文保留原始消息，HTML 在同一会话的内置助手 Web 面板显示。
+
+强停重启后两条 global 显示规则仍启用，canonical 消息 REGEX_FRONTEND:1、regexCount=1 与 regexReply=KEVERA_TEST_OK 均从 Core 恢复，重新创建的 iframe 显示相同结果，无宿主错误。Node 共 17 项通过；Rust 定向 12 passed / 2 ignored，完整 529 passed / 7 ignored；严格 Clippy、Flutter analyze、gen-l10n 与 15 项本地化/审计回归检查通过。
+
+本阶段 arm64 release 分包已构建（仍沿用现有 debug 签名，未发布）：241,923,900 bytes，SHA-256 c9960780c7c4409e7dd3f7eea0bd7c77659558418ddd741b60d2647bc34c774a。仅含 arm64-v8a 的 17 个原生库，包括 Gecko；全部 ELF LOAD 对齐至少 16 KB，zipalign -c -P 16 4 通过；新增库许可随包携带。该包包含本阶段宏/正则实现，但未在 HyperOS 真机安装。
+
+事件优先级检查在实际 Gecko 复现旧顺序 iframe_started → eventMakeFirst → setChatMessages resolved。渲染现已作为 USER/CHARACTER_MESSAGE_RENDERED 的真实默认监听器注册，前置监听器可以先修改变量再进入渲染；MESSAGE_IFRAME_RENDER_STARTED 在真实节点挂载后触发。实际 Gecko 验证顺序为 eventMakeFirst → iframe_started（节点 isConnected=true）→ setChatMessages resolved，保留事件优先级。
+
+### 2026-09-08：Core raw 输入的纯文本求值
+
+先接入 generateRaw 显式消息子集的 user_input：宏替换 → send_if_empty（输入为空时）→ USER_INPUT、isPrompt=true、depth=0 的正则 → 原有预算检查。按上游，显式 ordered_prompts 内容保持原样，非流式返回不执行 cleanUpMessage/输出正则。规则与宏使用同一份移植源码；Rust 内使用 rquickjs 0.12.2/QuickJS-NG，仅处理文本，不提供文件、网络或 DOM。每次计算设置内存、栈与时间上限，取消可中断。
+
+此步只开放只读宏；检测到变量写入即整体拒绝，不提交任何变量更改。普通 generate 的历史正则、原始消息 source 变换、状态宏原子提交及预算多次试算仍随后接入。不能把 raw 输入支持扩展解释为整个生成管线已支持。
+
+Core raw 输入现已接入只读经典宏与 prompt 正则，使用同源 JS 模块而不是 Rust regex 的近似语法；输入快照剔除脚本源码、消息变量和非当前 swipe 文本。上限为输入/输出 10 MiB、运行堆 64 MiB、JS 栈 512 KiB、250 ms；取消 token 可中断。异常只返回结构化 Core 错误与固定诊断，不泄露正则或私密文本。已验证变长 lookbehind、UTF-16、作用域顺序、变量读及写入拒绝。
+
+构建新增 rquickjs/QuickJS-NG（MIT），许可随 APK 携带。FRB Native Assets 的 NDK sysroot 配置不足以为 bindgen 找到 stdbool.h；hook 从 Flutter 实际 Clang 查询 resource-dir 并补入相应目标参数，既不硬编码开发机路径，也不要求发布时手动设置环境。code_assets 1.2.1 从现有间接依赖改为直接构建依赖，未升级版本。一次 rustc 1.93.1 LLVM 崩溃后重新编译；不带临时 RUST_MIN_STACK 的标准构建也已通过，尚无需要固化该参数的证据。
+
+真实 API 37 APK 中，通过消息 iframe 的合成按钮发送 user_input={{getvar::coreInputValue}}。确定性 HTTP Provider 确认收到 aaCORE_INPUT_OK:1，显式 system 内容 {{char}} 未被改写；按钮将 KEVERA_TEST_OK 写入当前消息 data.coreInputReply，聊天保持 3 条。强停并重新启动（期间测试 AVD 也进行了冷启动）后，coreInputValue=aab、3 条 global 规则及消息结果均恢复。此证据覆盖实际 Gecko → Kotlin → Flutter → Rust → HTTP → SQLite，不代表真实模型或整张社区角色卡已验收。
+
+该验收还发现 FRB 生命周期错误：StreamSink 最后一个 owner 释放时先关闭流，函数的 Result 错误走另一条 Future，前端错误地报告响应不完整；直接 add_error 也不可用，因为生成的 StreamSink<String> 没有错误解码器。修复为在同一条流关闭前发送 failed(code, kind)，Flutter 根据既有 CoreError 本地化。收到 started 后提前断流也会终止 Promise。最终实际 APK 验证：预处理拒绝返回 tavern_unsupported 对应文案且不发请求，HTTP 500 返回 Provider 失败；两次失败后正常生成成功，只有成功调用发出 js_generation_ended，变量未被失败调用修改。
+
+Core 完整回归 531 passed / 7 ignored；桥修复后的定向 14 passed / 2 ignored、严格 Clippy 与 Flutter analyze 通过。Web 17 项通过；FRB 已重新生成，未引入手写 FFI。
+
+当前 Core raw 输入与错误流修复后的 arm64 APK：243,088,833 bytes，SHA-256 b4bb520af5a32aef76a918ead05f935599bdd1e76238c98ed4eaa338fe6d449d。17 个 arm64 原生库（含 Gecko）均满足至少 16 KB ELF LOAD 对齐，zipalign -c -P 16 4 通过；QuickJS/rquickjs/ST 许可已包含。仍沿用项目 debug 签名，未发布或做 HyperOS 真机安装。
+
+### 2026-09-08：输入宏的同步投影与原子提交
+
+输入宏在上游第一个 await 前求值，后续提示词预算或 Provider 失败不撤销其变量变化。为保持 getVariables 的同步可见性，浏览器使用同源纯函数先计算并更新现有变量投影，将原始输入、预期版本与计算结果放入原写入队列。新增薄 Core 准备操作重新求值并核对结果，按 global/chat 的版本在同一个 SQLite 事务提交，返回准备好的输入与版本确认；不增加变量表或聊天数据源。
+
+准备操作成功后才进入原 generation lifecycle。停止等待中的生成仍允许此前已经同步发生的输入宏写入落盘，但阻止 Provider 请求。输入准备与后续提示词预算试算分开：前者一次提交，后者仍需按最终组装结果处理；不得为了通过测试将预算失败时的输入宏回滚。浏览器不组装模型消息，Core 继续拥有完整提示词、预算、Provider 与持久化。
+
+已实现上述 raw 输入路径：同源 `tavern/input.js` 在浏览器同步求值并由 Core 复核，global/chat 读版本一起校验，两个作用域的写入在一个事务提交。确认仅推进版本，不覆盖排队中的后续乐观写入。原输入送入准备 API，Core 返回的文本经内部标记直接进入组装，宏与非幂等正则不会再执行一次。只读准备失败不污染变量队列；乐观写入失败仍阻止后续依赖操作。普通 generate、预设/历史里的宏副作用尚未接入。
+
+实际 Gecko 验证：按钮发起 `INPUT_EFFECT_{{incvar::effectCount}}`，同步读立即为 1，HTTP Provider 收到恰好一个 `P:` 前缀的 `P:INPUT_EFFECT_1`，结果 `KEVERA_TEST_OK` 写入原消息。随后提示词槽位校验失败，计数保持 2；立即取消另一次调用，计数保持 3。后两次没有 HTTP 请求。强停重启后，chat.effectCount=3、原消息 data.inputEffectCount=3 和 inputEffectReply 均恢复，canonical 聊天仍为 3 条。这是合成按钮与确定性 HTTP Provider 的实际链路验证。
+
+Core 计算仍受 10 MiB 输入/输出、64 MiB 堆、512 KiB 栈和 250 ms 限制。浏览器公开同步宏/正则求值使用 Gecko RegExp，无法在同一 JS turn 中中断灾难性正则；Core 的时间上限不等于浏览器求值有同样上限，恶意或病态同步规则仍可能阻塞 Web 面板。未用假异步 API 隐藏这个限制。
+
+助手 JSON/YAML 变量宏属于上游 `GENERATE_AFTER_DATA` 阶段，不是经典输入宏。该阶段尚未接入，因此 raw 提示词包含这些宏会明确拒绝；有已注册自定义 macro-like 回调时也明确拒绝生成，避免静默跳过回调。显示格式化仍使用实际宏实现。后续必须补齐真实生成 hook，不能把临时拒绝记为兼容完成。
+
+本阶段 Node 19 项、Core 定向 15 passed / 2 ignored、完整 532 passed / 7 ignored、严格 Clippy 与 Flutter analyze 通过。输入准备 API 已重新生成 FRB。Android 构建曾分别发生 Rust 1.93.1 LLVM 与试验 Rust 1.98.0 下 NDK Clang/SQLite 编译器崩溃，尚未证明根因；项目工具链保持 1.93.1。限制验证构建的 Cargo 并发为 1 并设置 RUST_MIN_STACK=16777216 后 debug APK 成功，此临时环境参数未固化到产品构建逻辑。
+
+arm64 构建随后出现 Dart VM GC 崩溃与 Rust 元数据解码 panic。关闭本任务的测试 AVD、将该目标的生成缓存移出构建目录后，用相同源码与工具链重新构建成功；保留原缓存和日志，不能把这次成功解释为崩溃根因已修复。当前 arm64 release APK 为 243,188,021 bytes，SHA-256 `4c67295a1fffbec49fdb0d01c6ccf0901897dcd5a3a95b31e827125e1e9393c4`。17 个原生库均仅为 arm64-v8a，包含 Gecko libxul；全部 ELF LOAD 对齐至少 16 KB，zipalign 检查通过，助手/ST/QuickJS 及 Web 依赖许可齐全。仍沿用现有 debug 签名，未发布或在 HyperOS 真机安装。
+
+### 2026-09-08：真实生成前钩子
+
+上游 `GENERATE_AFTER_DATA` 接受 `{prompt: SendingMessage[]}` 和 `dry_run=false`，按真实 EventEmitter 顺序等待监听器；内置 macro-like 是其中的默认监听器。现有 Core 助手 generation session 保留一次性响应通道，将已经组装的纯文本消息投影交给 Web 回调，再由 Core 校验类型、体积和最终预算。响应绑定 conversation、generation 和随机请求身份，拒绝取消或重用 generation ID 后的迟到响应。没有把 Provider DTO、凭据或提示词组装交给 Flutter。
+
+输入准备/写入屏障后触发 `GENERATION_AFTER_COMMANDS`，Core 组装后触发 `GENERATE_AFTER_DATA`，钩子写入 flush 后才开始 Provider 和 `js_generation_started`。停止或断开正在等待的宿主必须释放 Core 等待；已经进入网络阶段的独立任务保持既有生命周期。本阶段先接助手纯文本请求；原生发送事件链与多模态/工具消息钩子仍需实际映射，不伪造支持。
+
+已接入真实默认 macro-like 监听器，移除上一阶段对自定义回调和 raw JSON/YAML 变量宏的临时拒绝。`eventMakeFirst` 可以在默认宏展开前修改变量/提示词；后续异步监听器按注册顺序等待。每次替换重置 RegExp.lastIndex，传入真实消息 role，支持字符串和 text parts，沿用现有变量投影、深层 `$` 字段过滤与实际 YAML 库。自定义回调的生命周期仍绑定注册 iframe 的 pagehide。当前提示词钩子仅接受 system/user/assistant 的纯文本内容（包括 text 数组）；图片、工具及未知字段明确拒绝，不能静默丢弃。普通 generate 的预设/历史依赖预检尚未全部解除。
+
+Core 在等待回调前持有自己的会话与取消 token，不持数据库锁。桥在 Core 请求回调时确认任务已接受，因此等待用户异步监听器不受普通桥调用的 15 秒响应超时限制；此确认不是 js_generation_started。离开聊天或桥断开会取消仍在准备的任务，释放一次性通道；终态仍通过原有 generations 表事务保存。回调不能修改保存的聊天，须显式调用消息 API；最终预算重新校验，超限拒绝请求而不是裁剪回调结果。
+
+实际 API 37 Gecko 验收：真实消息 iframe 内的合成按钮调用 generateRaw，事件顺序为 commands → first → 自定义宏 → waiting。异步监听器等待超过 15 秒时，无桥错误、无 HTTP 请求。释放后依次为 last → started → ended；确定性 Provider 验证收到 `EARLY:3|CUSTOM_system|a: 1`、`P:HOOK_INPUT`、异步追加的 `HOOK_AFTER_WAIT`，结果写入原消息 data.promptHookReply。强停重启后 hookSeen、hookCancelled、原始含 `$private` 的变量对象与消息结果恢复；`$private` 仅从格式化输出移除，未修改原变量。
+
+实际面板 Stop 取消等待中的任务，仅观察到 waiting 与 generation_cancelled，没有 started/ended 或额外 HTTP 请求。另一次永不完成的监听器在离开聊天后正常保存为 cancelled；直接读取仍运行 App 的 SQLite 副本确认没有 running 任务，聊天仍为 3 条。上述是实际 APK/Gecko/HTTP/SQLite 链路，尚不代表完整社区角色卡或真实模型验收。
+
+本阶段 Web 20 项、Core 定向 17 passed / 2 ignored、完整 534 passed / 7 ignored、严格 Clippy、Flutter analyze 与 FRB 重新生成通过。既有 Flutter 生成生命周期/消息修改回归 28 项通过，钩子本身以上述实际 APK 验收为据。debug APK 完成上述实际验收；arm64 release 构建成功，243,253,813 bytes，SHA-256 `333ac1fa764f7bc7f1fc86826542912b62ddd2d964c5bade108997c4fbbc6964`。17 个 arm64 原生库包含 Gecko，全部 ELF LOAD 对齐至少 16 KB，zipalign 检查通过。该包仍未发布、未做 HyperOS 真机安装。
+
+### 2026-09-08：raw 聊天历史槽位
+
+上游 `processChatHistory` 按时间顺序先执行 USER_INPUT/AI_OUTPUT 的 prompt 正则，depth=有效历史长度-index-1；`setOpenAIMessages` 移除 CR 并倒序保存，raw 组装再反转回时间顺序逐条展开经典宏。没有 user_input 槽位时，临时输入放在 chat_history 集合末尾；有显式槽位时使用该位置。经典宏与助手后期 macro-like 属于不同阶段，不能以一个最终 replace 混代。
+
+从 Core 当前 active variants 和既有 ContextProjection 读取完整历史，只在请求中变换文字，加入 `chat_history` 槽位、new_chat_prompt、send_if_empty 与明确的预算策略。进一步核对 ST `MessageCollection.add` / `ChatCompletion.canAfford` 后确认：上游 raw 路径按最旧到最新检查单条是否可负担，首次不足就停止；但集合在这段循环中没有逐条扣减预算，最后还会因整组总量超限而失败。不能把它改成逐条累计裁剪，或套用 Kevera 普通发送的最新后缀策略。token 数继续使用已有 Core 估算器，无法承诺与 ST tokenizer 完全相同的边界。预设/历史中的写入宏仍需后续接同步投影与原子提交，接入前明确拒绝；不在预算试算中悄悄多次持久化。
+
+已从导入角色卡原始 `data.extensions.depth_prompt` 接入自动深度备注，默认 depth=4、role=system；按上游对反序历史的插入位置转换，超出当前历史长度时位于最前，隐式临时输入计入深度。保留 baseChatReplace 延迟角色字段替换、移除 CR、后续经典宏的阶段顺序；不把备注保存为聊天消息，也不建立扩展注入管理器。非法 depth/非字符串 prompt 明确拒绝；普通 generate 的深度备注路径仍拒绝，不能省略后继续生成。作者注释、世界书深度项、自定义 inject 和 persona 深度位置仍待接入。
+
+角色名支持 names_behavior=-1/0/2（内容前缀）；1 的 completion name 尚未实现，明确拒绝。当前历史采用 Core 完成的 active variants，NativeReasoning 不进入文本上下文；多模态 parts、历史写入宏、公开隐藏消息操作尚未支持。不能将这一步解释为整个默认 raw order、完整预设或 ST 所有历史语义已支持。
+
+实际 API 37 Gecko 按钮请求中，确定性 HTTP Provider 收到 HEAD → 原 canonical 三条消息 → P:HISTORY_INPUT → TAIL，确认输入正则未重复应用。按钮将结果写回原消息 data.rawHistoryReply，聊天仍三条。强停重启后，chat.rawHistoryToken=HISTORY_INPUT、message.data.rawHistoryReply=KEVERA_TEST_OK 和三条消息均恢复。角色深度备注另外通过导入卡 → canonical greeting → 实际 Core 捕获 Provider 的回归，覆盖显式/隐式输入位置、角色及重开原始备注恢复；尚未把这一结果标为 HyperOS 真机或整张真实前端卡验收。
+
+本阶段完整 Rust 测试 537 项通过、7 项忽略，共享 Web 20 项通过，严格 Clippy、Flutter analyze、git diff --check 通过。追加深度备注后重新安装最新 debug APK，实际按钮请求再次成功且 Provider 顺序一致。最新 arm64 分包 `app-arm64-v8a-release.apk` 为 243,253,945 bytes，SHA-256 `a7eb276c2a7a3870d94ce2add26e52cdec92f34e2ea67ebe4799c10c653a8f24`；包内 Rust 库包含本轮历史/深度组装代码，17 个 arm64 原生库含 Gecko，ELF LOAD 至少 16 KB、zipalign 检查通过。构建命令使用 `--release --target-platform android-arm64 --split-per-abi`；普通 universal APK 会带入 Gecko 的其他 ABI，不能拿它冒充单 arm64 分包。仍使用项目已有 debug 签名，未发布。
+
+### 2026-09-08：raw 历史宏的变量写入
+
+复用输入宏的同步投影与版本回执：Core 提供当前 canonical 历史和预算上下文，Web 用同源文本处理执行同步预演，将变量写入加入既有队列；生成请求携带结果和读取版本，Core 从当前数据重新计算、验证并原子提交。私有 history_prepared 回执仅推进变量版本，不覆盖较新的乐观值；之后才分发公开生成前钩子。Web 所需 token 估算只用于预演，与 Core 原有估算器做一致性验证，最终请求和预算仍由 Core 决定。
+
+预算失败、后续 Provider 失败或取消不得回滚已经发生的历史宏写入；宏计算只跑一次提交，不在预算裁剪中重复持久化。验收覆盖历史效果 → 钩子读取 → 后续变量写入交错 → 生成结果 → 重启，以及后续失败时的效果保留。普通 generate 的预设宏流水线仍单独推进。
+
+已完成上述事务与队列接入，解除前一阶段对 raw 历史写入宏的拒绝。进一步复核发现，`prepareAndOverrideData` 在 raw order 不包含 chat_history 时仍执行基础阶段：深度备注 baseChatReplace 两次、creator_notes 一次、历史 prompt 正则一次；只有集合阶段的历史经典宏随 chat_history 槽位执行。实现保留这个区别。角色其他字段的写入宏、完整预设/世界书/注入依赖仍受预检限制，不能把这一步解释为完整 raw 默认槽位已支持。
+
+Core 使用原有 token 估算器验证预演。回归覆盖 Unicode 计数边界、相同预算决策、过期变量/历史身份拒绝、宏提交后取消/预算失败以及重启原消息保持不变。新增私有 history_prepared 回执不作为 ST 公共事件发出，避免改变脚本事件序列。原子效果提交完成后才会进入 Provider 配置和最终请求阶段；后续失败不撤销效果。
+
+最新 debug APK 的真实 Gecko 连续验收：三个生成前钩子依次读到 chat/global 计数 1/1、2/2、3/3；第一个请求成功，第二个确定性 HTTP Provider 返回 500，第三个停在异步钩子中并通过公开 stopGenerationById 取消。Provider 总共只收到前两个请求，首个请求精确内容与顺序符合预期，第二个请求含计数 2/2。取消后结果仍写回原消息，聊天保持三条；在进程仍存活时读取 SQLite，quick_check=ok、运行中的 generation 为 0，验证不是依靠重启恢复补写取消状态。
+
+随后强停并重新启动 APK，读取到 chat.historyCount=3、global.historyGlobal=3、chat.historyHookSeen=3、原消息 data.historyEffectsCount=3 / historyEffectsReply=KEVERA_TEST_OK，消息仍三条。测试中的消息更新会重建对应 iframe，绑定的事件监听器按 pagehide 清理；连续取消用例在最终写回前执行，不依赖已经卸载的窗口监听器。
+
+验证：完整 Rust 539 项通过、7 项忽略；Web 21 项通过；相关 Flutter 28 项通过；严格 Clippy、analyze、FRB 重新生成、diff 检查通过。当前 arm64 分包 243,288,169 bytes，SHA-256 `7570bdf4c0bf208d6f2b555a5618168456b61d93bcc7cf0b241118e86ea057c3`；17 个原生库含 Gecko，ELF LOAD 至少 16 KB，zipalign 通过。该连续用例仍是合成前端与确定性 Provider，不能代替整张社区卡、真实模型或 HyperOS 真机验收。
+
+### 下一阶段：世界书的存储、API 与真实激活
+
+核对同一 ST revision 的 `world-info.js`：`convertCharacterBook` 将 CC 条目转成 ST entry，公开助手 `worldbook.ts` 再进行 API 字段/RegExp 转换；不能只保存 API 的 name/content。`getSortedEntries` 默认 chat → persona → character → global，组内按 order 降序；激活后的内容输出再按 order 反向排列。扫描默认深度 2、大小写不敏感、不强制整词、非递归；世界书预算为上下文的 25%。这些全局设置不是 CC character_book 元数据，不能把 recursive_scanning 等导入字段擅自当成运行设置。
+
+上游扫描先匹配主/次关键词、展开条目内容宏，再以 `>=` 检查世界书预算；超预算条目的已执行宏不会撤销。之后按 WORLD_INFO/prompt 执行正则，将内容放入 before/after 或按 depth/role 分组的注入。临时用户输入通过扫描注入参与关键词匹配，不冒充已保存聊天消息。WORLDINFO_ENTRIES_LOADED、WORLDINFO_SCAN_DONE、WORLD_INFO_ACTIVATED 是另外的可观察事件，接入前继续明确拒绝相关监听，不能把“扫描完成”当成完整事件兼容。
+
+实施采用 Rust 命名世界书库与明确的 global/character/chat 绑定；嵌入卡只作初始化来源，后续修改和导出从同一库读取。同名导入不得覆盖已有书，分配可辨识名称并保存实际角色绑定。复用上游 WorldbookEntry 转换与 CRUD 行为，替换文件服务和 ST 编辑器 DOM 依赖；Web 面板显示真实条目。生成上下文读取绑定书，仍经既有同步预演、Core 重算和宏事务，不建第二聊天表或扩展管理器。
+
+先纵向验证常驻/关键词（含次关键词逻辑）、WORLD_INFO 正则、before/after/depth 位置、预算与宏副作用，以及 API 修改后的生成/重启/导出。概率随机、sticky/cooldown/delay、包含组、向量检索和未接入位置不能被静默忽略；当前阶段不把这些规则标为已支持。模型上下文大小须来自 Core 的有效预算/预设数据，不能用无限世界书预算代替未知上限。
+
+
+### 2026-09-08：命名世界书与 raw 单次扫描
+
+本次落地比上一节计划更窄：先完成 **角色定义前/后** 两个位置，不把未实现的深度组合标为支持。
+
+- Rust `tavern_worldbooks` 是命名库，global/character/chat 绑定为版本化记录。CC 嵌入书按 ST `convertCharacterBook` 初始化一次，和角色绑定在同一事务提交；同名加 `(2)` 等后缀，绝不覆盖已有库。无嵌入书的 `extensions.world` 保留未解析引用，缺书明确报错。删除书同事务清除所有引用。完整应用 SQLite 备份包含该库；角色卡导出将**当前主书**覆写到 `character_book` 并保留未知原始字段。额外书/全局书不会被伪装成一份 CC 嵌入书。
+- `getWorldbookNames`、global/当前 char/当前 chat 绑定读取是同步投影；异步 rebind、get/create/createOrReplace/replace/updateWith/delete、条目创建/谓词删除和 getOrCreateChatWorldbook 使用现有串行队列与 Core CAS。重名 UID 沿上游碰撞规则分配，加安全整数/有界探测保护。当前库只接受 JS 数组索引键范围 `0..4294967294`；更大 UID 明确拒绝，避免 SQLite JSON 对象重排破坏同优先级激活顺序。条目转换直接选取助手源码，保留 RegExp 关键词、隐含字段和缺省值。异步 updater 不占住队列等待用户代码；并发改书以 revision 冲突拒绝，不能覆盖。
+- Web 面板提供实际书目、条目名称/内容/启用编辑和聊天绑定。`render:immediate/debounced` 刷新这个真实编辑器，不修改聊天 DOM。条目高级规则可经公开 API 设置；不能执行的规则在生成时明确拒绝。默认新建 UI 条目选常驻/角色定义前；公共 API 的缺省位置仍沿用上游 at_depth，当前会明确拒绝生成。
+- Core 取 canonical 活动历史，经过历史正则后送同一固定 JS 扫描器；浏览器同步预演，Core 有界重算。聊天书→角色书→全局书按源优先级扫描，同源 order 降序，跨作用域去重遵照 ST；主关键词、AND ANY/NOT ALL/NOT ANY/AND ALL 的替换和短路顺序保持。临时输入只作为扫描注入，不插入消息。
+- 特别保留上游助手在 `processWorldInfo` 再次 reverse 的实际行为：此 pin 将年代顺序传给期望深度顺序的 ST buffer，因此 scan_depth 从较早一端取值。没有擅自“修正”为最新消息。扫描分隔符、1000 深度上限、正则关键词及 JS 整词边界也依源码。
+- 单次扫描使用 ST 默认深度 2、含角色名、大小写不敏感、非整词、非递归、25% 世界书预算。上下文来自 Core 已知预算并扣回复预留；未知预算明确拒绝启用的书。token 边界采用已有 Core estimator，不声称与 ST tokenizer 逐 token 相同。条目内容宏在预算判断前执行；溢出条目不注入，但已执行变量效果保留；ignoreBudget 顺序沿上游。最终内容执行 WORLD_INFO prompt 正则，before/after 内 reverse-order 拼接，只有显式 raw 槽位进入请求。
+- Web 计划身份同时绑定 transcript、绑定 revisions、书 revisions。Core 接受后先提交宏效果，再进入既有 prompt hook / Provider / 取消流程。持久化回执只推进变量版本，不覆盖更新的同步写入。
+- 当前明确拒绝：世界书 depth/示例/作者备注/outlet 位置、概率非 100、vector、递归延迟、sticky/cooldown/delay、分组、自动命令、触发过滤、装饰器、角色过滤、额外字段扫描；世界书可变扫描事件仍未开放。Persona 书绑定、全局扫描参数设置、旧 lorebook 别名尚未实现。普通发送和助手 generate 的扫描尚未接入；绑定了启用条目时 Core 明确拒绝，避免漏注入。
+
+定向 Core 验证覆盖导入→改条目→实际 Provider 请求、同名隔离、过期 Web 计划拒绝、重启变量/书恢复、原始字段保留导出、删除解绑。Web 验证覆盖实际上游转换、异步 CRUD、关键词短路和溢出前宏效果。完整 Core 540 passed / 7 ignored；Web 23 passed；Flutter 生命周期/UI/国际化合同 34 passed；analyze 与严格 Clippy 通过。APK 运行验收仍以下续证据为准。
+
+本阶段 APK 验证：API 37 / x86_64 的实际 Gecko 调用 `getOrCreateChatWorldbook`、`replaceWorldbook`、`updateWorldbookWith`，再由真实 iframe 按钮执行 raw 生成。确定性 HTTP 端点逐消息核对 `system WORLD:1 → user P:WORLD_KEY → system WORLD_AFTER` 通过，回复 `KEVERA_TEST_OK` 与计数 1 写入原消息 data；编辑器确实显示新内容。强停重启后，聊天书绑定、编辑内容、chat 计数和原消息回复全部恢复，消息数仍为 3，SQLite quick_check 为 ok。此样本仍是合成按钮，不代替完整真实社区卡或真实 Provider/HyperOS 验收。
+
+最终 arm64 APK（release 构建、现有 debug 签名）为 243456941 bytes，SHA-256 `50ceed20f36c6f87b7a6968a6177ce2140ce21ad3def6d8d8c5c36aaffa958e8`，内含 17 个 arm64 原生库及 Gecko，ELF LOAD 与 APK ZIP 的 16 KB 对齐通过。最后 UID 上限回归已通过；模拟器运行发生在加 UID 上限前，两者主链一致，未声称设备运行验证了超界 UID 拒绝分支。
+
+
+### 2026-09-08：世界书深度组合
+
+沿已固定的 ST `checkWorldInfo` 和助手 `populationInjectionPrompts` 接入 at_depth：激活条目按深度/角色分组，同组按反向 order 拼接，WORLD_INFO 正则使用实际注入 depth。世界书组的宏替换发生在按深度合并之前；随后读取同位置 DEPTH_PROMPT，按 system/user/assistant 插入反向历史，再整体反转。特别保留同深度多角色最终显示为 assistant/user/system 的源行为；不能按 UI 看起来更顺而重排。
+
+深度计数以 canonical 历史及是否存在显式 user_input 槽位为准；不生成新的聊天消息。无 chat_history 槽位时仍扫描并执行激活阶段宏，但不执行组级注入替换，也不加入深度消息。范围 0..10000，非法 depth/role 明确报错。世界书预算仍先于组级替换；组级和最终历史替换后的合计预算失败保留已执行宏效果，经现有事务提交。公共 WorldbookEntry 默认 at_depth 现已能进入 raw 历史集合；其余高级规则和普通生成的未支持限制不变。
+
+Web 回归覆盖组/备注宏阶段计数、多个角色顺序、WORLD_INFO depth 正则、显式/隐式输入、无历史及预算失败。Core 捕获 Provider 请求验证两种输入摆放，重启后计数 6 保留，原始单条 OLD 消息未增加/改写；真实 APK 结果另列。
+
+深度阶段 APK 验证：真实 Gecko 的公开 `replaceWorldbook` 写入 system/depth=1 与 assistant/depth=0 条目，实际 iframe 按钮触发 raw 历史生成。确定性端点核对 canonical 三条历史 → `system DEPTH:1` → `user P:DEPTH_INPUT` → `assistant DEPTH_END` 的角色/内容顺序通过。回复和计数回写原消息，强停重启后 `worldDepth=1`、原消息 `worldbookDepthReply=KEVERA_TEST_OK`、两条编辑内容和消息总数 3 均恢复。
+
+### 下一验收样本：真实社区成品卡
+
+已定位 [bronie-honkai/red-thread-administration](https://github.com/bronie-honkai/red-thread-administration/tree/5bb2190d5ea7b82925dcd5fb7b05258507613c3c)，固定 revision `5bb2190d5ea7b82925dcd5fb7b05258507613c3c`。`dist/诸天红线管理局.json` 是 CCv3 成品卡，单条显示正则含约 300 KB 内联前端，带 63 个世界书条目；其中 62 个启用条目为 before 位置，没有当前未支持的概率/计时/分组/装饰器规则。此结论来自该 revision 的实际 JSON，不代表整卡已通过。
+
+`src/adapters/tavern.js` 的实际消费者明确依赖：同步聊天变量及 updater；`generate({preset_name:'in_use', should_stream:true, max_chat_history:'all'})`；候选/副本/结算生成使用 `overrides` 清空指定字段和历史、`max_chat_history:0`、静默非流式；格式修复用显式 raw order；世界书编辑可使用已有 `updateWorldbookWith`。它还含本地演示输出与浏览器存档回退，验收必须证明实际调用 Core/Provider 和 canonical 变量，不能将演示或镜像恢复算成功。
+
+下一阶段按这份真实依赖推进 helper generate 的预设准备、历史上限、overrides 和流式事件，再运行成品前端的实际按钮与重启。该卡有多人房间功能；验收使用单机路径，不加入或向公共房间发送测试内容。公开源码只保存在验证缓存，未把第三方成品卡或用户预设复制进 Kevera 仓库。其他搜索到的仓库只有初始 UI 或为空，不作为闭环样本。
+
+深度阶段最终验证：锁定 Rust 1.93.1 的 helper 定向套件 24 passed / 2 ignored，Web 24 passed，严格 Clippy 通过。最终 arm64 release APK 为 243457313 bytes，SHA-256 `6f7b56f364f2dcf5df53b98bb61ef632f3fb2d3673c226405b3136303d13bbc4`，17 个内置原生库及 Gecko、ELF LOAD/APK ZIP 16 KB 对齐检查通过；现有 debug 签名与真机未验收边界不变。
+
+### 2026-09-08：历史限制与覆盖参数的共享准备
+
+真实成品卡需要 `max_chat_history` 和 `overrides`。此阶段将参数贯穿 Web → FRB → Core 的准备上下文及最终请求，先开放在 `generateRaw`；普通 `generate` 后续进展见下一节。
+
+- `max_chat_history:'all'` 不截断；有限 number 按上游 JS `slice(0,limit)` 作用于反向历史，随后恢复年代顺序，包含其负数/小数截取行为。先执行所有 canonical 历史的 prompt 正则，再截取，因此 `0` 不会撤销已执行的宏效果，也不删除消息。
+- `overrides.chat_history.prompts` 为请求局部纯文本 role/content 数组，替换的是生成上下文。提供数组时绕过 canonical 历史正则，忽略 max_chat_history；空数组还过滤历史集合、跳过最初的角色深度备注设置，保留临时输入的既有放置规则。宏读取的 lastmessage/变量仍来自 canonical 会话，不创造新的聊天源。
+- `with_depth_entries:false` 关闭世界书深度组，仍执行世界书激活阶段；单独使用这个字段不会关闭角色 DEPTH_PROMPT。空 author_note 允许用于明确清除当前不存在的作者备注；非空作者备注仍拒绝。
+- `world_info_before/after` 覆盖的是扫描后的内容，空字符串移除对应块；扫描中的宏效果照常执行。raw 的角色描述等其他 override 字段尚未开放，不能静默吞掉。选项在 Web 与 Core 校验，绑定同一次预演/重算请求；异步工作不修改当前角色、预设、历史或绑定。
+
+验证：Core 捕获 Provider 请求覆盖 limit=0 和空历史覆盖的输入保留，重启后的宏计数为 9，原单条 OLD 消息不变；Web 26 项通过，包括请求参数捕获后不受调用方修改影响、截断前正则、空覆盖跳过正则、负数 limit、非空覆盖优先级和覆盖世界书时宏仍执行。FRB 已重生成，Flutter analyze、Core helper 24 passed / 2 ignored 通过。该参数阶段尚未更新 APK 运行证据；上节 APK 哈希对应深度阶段。
+
+### 2026-09-08：generate 的共享输入与原生预设字段覆盖
+
+`generate` 和 `generateRaw` 共用同步输入宏 → 空输入处理 → USER_INPUT prompt 正则 → Core CAS 提交。Web 在首次异步等待前捕获输入和覆盖对象；Core 独立调用时自行准备，收到内部 input_prepared 标志时不重复执行。公开 API 不接受该内部标志。停止发生在变量队列屏障期间，已经可见的宏写入仍提交，生成不会发往 Provider。
+
+当前 `generate` 新增 `preset_name:'in_use'`、`max_chat_history:'all'`，以及原生 Kevera 预设中的 `char_description`、`char_personality`、`persona_description`、`scenario`、`dialogue_examples` 请求级覆盖。空字符串清空对应内容；示例复用 Core 既有解析器。字段只修改本次 PromptConfiguration，交由现有 PromptAssembler、预算与上下文摘要流程处理，不转换为 raw order，不修改角色原始 JSON、预设绑定或 canonical 历史。scenario 覆盖替代原生配置中的场景输入，避免同一请求重复注入；系统提示与 post-history 指令不属于这些覆盖字段。
+
+兼容界限：ST 导入预设的上述字段覆盖仍明确拒绝。固定 Helper 的 handlePresetPath 传入 `Scenario`，固定 ST preparePromptsForChatCompletion 解构 `scenario`；personaDescription 也不是该 ST 函数的直接输入，ST 从宿主 persona 设置读取。不能只换字段名并把原生路径的测试当成上游预设兼容。后续须结合 getPromptCollection → preparePrompt → 源字段替换的实际宏执行顺序接入。普通 generate 的数值历史上限、history/worldbook overrides、非当前命名预设、should_stream:true 仍拒绝；启用世界书或尚未实现的历史正则依赖也仍拒绝。
+
+下一实施范围保持真实成品卡依赖：将原生预设的世界书、历史覆盖与裁剪接入同一次 Core 准备，再补流式清理与事件；ST 导入预设单独对齐其准备顺序。流式不能直接透传 delta：上游 StreamingProcessor 对增量执行 cleanUpMessage、临时 Markdown 平衡，并在最终回调再次发 full/incremental 事件；ended 使用清理后的文本，而 generate() 返回其保留的原始 result。这些差异必须有回归证据后再开放。
+
+本阶段验证：Core Tavern 定向 26 passed / 2 ignored，全 Core 543 passed / 7 ignored，Web 27 passed；严格 Clippy、Flutter analyze 与 diff 检查通过。新回归捕获了实际 Provider 输入、字段清空、示例角色文本、原生卡 system/post-history 保留；重开 Storage 后原角色配置和单条历史均不变。未运行真实成品卡按钮，也未更新 APK；最近 APK 运行证据仍是深度阶段，不能据此宣称真实卡或流式已打通。
+
+### 2026-09-08：原生预设的历史覆盖与来源边界
+
+继续接入真实卡所需的 `generate({max_chat_history:0, overrides:{chat_history:{prompts:[]}}})`。该参数不创建、删除或替换存储中的消息，仅选择本次请求的 canonical 上下文；仍走同一 Core PromptAssembler、预算和独立 helper generation。临时 user_input 保留为本次输入，不写入聊天。
+
+- 原生预设接受有限数值上限，按反向历史的 JS slice 语义选择最新消息，保留负数与小数截取行为。显式 prompts 数组优先于上限；空数组保留临时输入。角色仍限 system/user/assistant，内容为纯文本。
+- 原生 helper 历史支持 Core 已有静态字段宏；需要变量效果或其他未实现宏的历史明确拒绝，Provider 不接收未经执行的占位符。canonical prompt 正则依赖仍由原有严格检查拒绝，不能在 limit=0 时跳过其本应执行的效果。
+- 助手的全部历史使用 canonical 消息，不用原生聊天摘要替代；普通聊天仍使用其原有摘要。显式替换/限制历史时，还排除从原会话派生的 Scene State 快照，以免把被排除的上下文重新注入。摘要、快照、消息的持久化数据均不变。
+- 临时覆盖消息没有数据库 ID；Prompt 检查使用 Custom 来源，而非伪造 Conversation ID。真实消息继续携带原始 ID。仍不支持 ST 导入预设的历史准备、普通 generate 世界书、历史变量宏效果和流式；这些边界没有因数值/数组参数可接受而开放。
+
+验证：Provider 捕获验证原生普通聊天包含保存摘要，但 helper 默认/全部历史包含原消息；0、1.9、-5、空覆盖和覆盖优先于 max=0 的输出均正确，原生静态字段宏得到展开。未实现的历史变量宏导致显式错误且未调用 Provider。关闭并重开 Storage 后，8 条 canonical 消息及保存摘要逐项相同。全 Core 544 passed / 7 ignored，Tavern 定向 27 passed / 2 ignored，Web 28 passed，严格 Clippy、Flutter analyze 通过。本阶段未更新 APK，也尚未证明真实社区卡按钮闭环。
+
+下一步将上述 native preset 请求接入世界书扫描及其变量效果提交。复用已验证 scanner 和版本检查，保持世界书覆盖在扫描之后执行；不能因为真实卡传空字符串就跳过激活阶段。完成这条依赖后再接 StreamingProcessor 的真实输出清理和事件顺序。
+
+### 2026-09-08：原生预设的世界书准备与同步效果
+
+原生 generate 现在复用 raw 的 Web 同步预演 → Core 同源计算 → transcript/世界书/变量版本核对 → global/chat 原子提交 → generation prompt hook 流程。内部 historyContext 的 orderedPromptsJson=null 表示预设准备；公开脚本 API 仍只有 generate/generateRaw。没有新增聊天源、网络后端或扩展管理器。
+
+扫描使用受限的同一个世界书 scanner，canonical 历史 prompt 正则先于历史截取执行；显式 history.prompts 跳过原历史正则。creator_notes 与角色深度字段的 base 读取、世界书临时输入扫描也共享原有顺序。即使 world_info_before/after 被覆盖为空，已执行的变量效果仍会提交；之后的错误或取消不回滚它们。预设历史从同一准备结果接入 Core 组装器，不再二次读取并截取一份未经正则处理的历史。未实现的历史变量宏、预设深度注入仍明确拒绝。
+
+原生预设放置规则：world_info_before 在请求开头；world_info_after 位于已启用的 chat_history 锚点前，无该锚点时在剩余历史前；无显式布局时放在示例/历史前。Core 的临时 PromptConfiguration 保存扫描结果，参与原有预算检查，不创建伪造模块 ID 或写入保存的预设。ST 导入预设的世界书 marker/准备顺序仍待接入，不能把这些原生放置规则宣称为 ST 预设等价。普通发送的世界书与 source-ingestion 正则仍未开放。
+
+回归同时验证原生生成中的世界书宏、历史正则写入、creator_notes 效果、空世界书/空历史覆盖，以及过期计划拒绝。Provider 收到实际注入文本；重开 Storage 后 count=2、regexCount=1、notes=2，原消息和绑定不变。Web 也验证取消等待回执时已可见的世界书写入保留。此前测试的私有首事件改为 history_prepared 后再 started；内部 input_prepared 不阻止后续独立的世界书临时输入宏阶段。被拒绝的预设深度注入仍保留此前 base 阶段的写入。
+
+阶段检查：全 Core 545 passed / 7 ignored、Tavern 28 passed / 2 ignored、Web 29 passed、严格 Clippy 与 Flutter analyze 通过。x86_64 debug APK 已构建并安装到专用 API 37 模拟器，开始导入未改动的社区成品卡；此处尚不记录真实卡按钮成功，也未更新 arm64 release APK 验收。
+
+真实卡导入后的入口检查发现：CharacterHomePage 的“Start Chat”调用 createConversationWithProfile，仅绑定角色，未插入已有 first_mes，导致原卡启动标记缺失。现改用已有 Core createCharacterChat，并在有开场白时选择第一个；无开场白仍创建空聊天。没有改动已创建的空会话或卡 JSON。对应 widget 测试覆盖有/无开场白，8 项通过；继续以新 APK 验证原卡入口。
+
+### 2026-09-08：未改写社区卡的原生按钮、画面与重启
+
+使用上文固定 revision 的“诸天红线管理局”成品 CCv3 JSON，通过 Android SAF 原样导入。CharacterHome 的新聊天现在由已有 createCharacterChat 插入 `【诸天红线管理局·启动】`；在助手面板明确开启该角色的显示正则后，原卡 HTML 启动。使用单机模式，不加入公共房间。默认三本候选是卡片本地种子，不作为生成证据。
+
+实际按钮路径为“剧本池 → 生成新剧本 → 原创 → 生成一本并入池”。首次通过真实 DOM 按钮调用，随后在修正渲染后的 APK 中使用 Android 原生触摸再次调用；请求经 Gecko → 固定 native bridge → Flutter → Rust generation → 本地确定性 HTTP Provider。两次请求均为 system/user/system 三条文本，首尾分别严格等于原卡 system_prompt 和 post_history_instructions；临时输入包含卡片组装的本次任务。模型文本由测试服务返回，不是卡片 demo。原卡自行解析 redline_dungeon、校验并写入 chat 变量，库存实际从三本到四本再到五本，原生画面显示“钟楼来信 1/2”。
+
+强停后复制 app 私有 `files/kevera.sqlite3` 及 WAL/SHM，确认同一个 canonical 会话的 `tavern_variables` 包含五本库存，两次生成的 opening 各 912 字且内容哈希相同；两条 generations 均为 tavern/completed，user_message_id/assistant_message_id 均空。canonical 消息仍只有原始 assistant 开场白。重新打开应用后，Core 的 getVariables 投影和原卡实际剧本池恢复已有库存。原卡 adapter 在存在 helper getVariables 时从它读取会话，即使无值也不会改从浏览器镜像读档；SQLite 证据与此读取路径共同区分浏览器镜像回退。
+
+这次实跑暴露并修正两处渲染问题：默认 AndroidView 纹理路径曾在 DOM 更新后仍显示旧封面，现使用 PlatformViewLink/AndroidViewSurface 与明确的 Android hybrid composition，让 Gecko 的 SurfaceView 直接参与原生合成；浏览器区放在 Flutter SafeArea 内。该选择依据[Flutter 平台视图文档](https://docs.flutter.dev/platform-integration/android/platform-views)和项目实际 SDK 的 initExpensiveAndroidView 实现，不使用持续 invalidate/定时器假刷帧。iframe ResizeObserver 回调的高度写入移到下一动画帧，值相同不再写入，并在 pagehide 清理；实跑不再出现 ResizeObserver loop 错误。
+
+同时复用上游 replaceVhInContent：将 min-height 中的数值 vh 转为 `--TH-viewport-height`，在卡片执行前设置并随 native viewport resize 更新。原先重启后卡片被 200px 初始 iframe 视口限制，此后按真实宿主高度渲染。普通 height/vh/dvh 保持上游原有处理范围，不对所有 CSS 单位或动态外链样式做额外改写。Flutter 外层仍不是 ST DOM；卡片内是真实 Gecko DOM，未添加伪造的 ST 设置节点。
+
+验证材料位于 `/home/ss/.cache/kevera-tavern-validation/`：`community-provider.log`、`community-sqlite-before-restart.json`、`community-sqlite-after-native.json`、`community-pool-restored.png`、`community-native-generation.png` 及对应构建日志。Web 30 项通过，Flutter analyze 通过。此阶段为 x86_64/API 37/debug APK 验收；arm64 release 仍是前文深度阶段产物。测试 Provider 返回固定文本且不执行真实模型输出预算，不能替代真实服务与 HyperOS 设备证据。这张卡的该按钮只保存聊天变量；完整故事按钮的 should_stream:true、完整消息更新消费链及其余未开放 API 仍待完成，不把这一子路径说成全卡或总目标完成。
+
+最终 debug APK 重启检查恢复五本库存；`community-final-restart-rdp.json` 中两条新增 opening 长度均为 912，status 为空，竖屏视口与 iframe 高度均为 787 CSS px，原生底部按钮结束于系统手势区上方（见 `community-final-restored.png`）。横竖屏切换会更新 `--TH-viewport-height`（787 → 305 → 787），变量仍为五本；卡片自己使用的 height:100vh/dvh 仍相对 iframe，横屏可能保留较高内容并滚动，并未宣称所有视口单位都被改写或强制缩屏。隐藏面板后实际 Flutter 聊天页正常可见；再打开时 host/iframe performance.timeOrigin 均不变，未重建页面，库存和界面状态保留。
+
+本阶段最终 debug APK SHA-256：`ed91c1466e12dab5d9858f25aedbe06d52d1eb527d789de61298d28e809bd76e`。验证结束已关闭专用模拟器和本地测试 Provider，保存其数据与日志供后续阶段继续。
+
+### 2026-09-08：流式清理与 Core 输出回执
+
+`should_stream:true` 接入固定上游 StreamingProcessor 的文本行为：full 事件携带原始累计文本，incremental 使用 AI_OUTPUT source 正则和输出清理后的增量，再补齐不成对的星号、引号、代码围栏；终结时仍发一次 full/incremental，再以清理后的全文发 before_end/ended，而 generate 的 Promise 返回原始全文。流式 before_end 监听器对临时对象的修改不改变 ended/返回值；非流式继续保留其不同的同步修改行为。native Provider 的 chunk 仍先归一为 Core 事件，不把协议交给 Web。
+
+输出清理复用 ST cleanUpMessage 的 Chat Completion 默认路径：去除逐行尾随空格、错误用户名及其后文本、endoftext 后文本、角色名前缀，执行生成文本 Markdown 空格修正并 trim。AI_OUTPUT source 正则在格式修正前实际运行，promptOnly/markdownOnly 规则不会混入；不自动把模型正文中的所有宏当指令执行。ST 全局 power_user 配置尚未导入；当前固定为上游默认的 trim_spaces/auto_fix_generated_markdown 开、name display 关，无自定义停止串/prompt bias/句尾截断，也无 instruct/group-chat 状态。不能把这些宿主默认值宣称成所有 ST 个性化清理设置均兼容。
+
+Web 在事件前同步预演正则变量效果，复用现有有序队列；Core 用同一受限 JS 源码重算、核对 global/chat 版本和结果，事务提交后仅确认版本，避免覆盖之后的乐观写入。与 input 相同，已执行的输出宏提交不依赖生成仍活跃，取消不回滚已观察到的效果。Core 在 Provider 流结束后等待一次带 request_id 的输出队列回执，再持久化 completed 并发终态；错误/过期回执不完成任务。输出清理失败会取消 Provider 并持久化 failed；用户取消仍是 cancelled。Flutter 跟踪依赖 Web 输出的生成，在宿主断连/销毁时取消，避免无接收者的终结等待。
+
+当前验证：Web 32 项通过，其中新增真实共享清理函数的 full/incremental/ended/Promise 差异和取消期间版本确认；Core 终结回归覆盖完成、取消、清理失败、错误 request_id、重复宏计划拒绝与数据库重开。全 Core 546 passed / 7 ignored、严格 Clippy、Flutter analyze 通过。新 debug APK 已构建，真实社区卡故事按钮的 APK 验收正在继续；尚未以这些定向检查宣称完整故事路径通过。
+
+APK 实跑现已完成：未改写社区卡从现有池随机选出“钟楼来信 2”，通过原卡选择/确认进入押注阶段，原卡调用 writeDungeonWorldbook 成功；锁定押注后，原生触摸“推进下一轮”使用 should_stream:true。测试 Provider 收到六条 canonical 请求消息，返回 371 字符带 content 标签文本，原卡存档为 352 字正文。记录到 started → 九对 full/incremental → 最后一次重复 full/空 incremental → before_end → ended；原生截图在第二次 full、尚无 ended 时显示部分正文与 Stop 按钮，证明并非只有末尾整段更新。
+
+共完成两轮故事；第三次在两次 full 后用 Flutter Stop 取消，Provider 连接中止，未发成功 ended，原卡恢复第 2 轮。SQLite 中保留 912 字开场和两段各 352 字故事，最新 generation 为 tavern/cancelled，其余四次（两次剧本生成、两次故事生成）为 completed，均没有自动创建 user/assistant 消息。强停重启后 helper 投影中的轮次、故事数组和池数量与取消后逐项相同，真实卡界面恢复第 2 轮。这张卡仍把故事存在 chat 变量中，不能冒充另一个真实卡的 setChatMessages 消费链。
+
+证据：`community-story-first-rdp.json`、`community-story-midstream.png`、`community-story-before-cancel.png`、`community-story-cancel-rdp.json`、`community-story-sqlite.json`、`community-story-restored-rdp.json`、`community-story-restored.png`，以及 `stream-provider*.log`。以上真实卡实跑 APK SHA-256 为 `16d9d26d96bea05d8cab0c9dea2e5974c47fd594d9cd0bbd6fd0c326a3817839`。仍为 API 37 模拟器与本地确定性 Provider，不是外部真实模型或 HyperOS 真机验收。
+
+收尾的异常回归还补齐：输出清理的较晚正则抛错时，之前已经执行的宏写入同步可见并提交，再令生成失败；不发成功 token，不把已生效的写入丢掉。共享 Core/Web 函数都验证 count=1 重开可恢复，Web 队列在成功提交这些部分效果后仍可使用。这个异常分支改动发生在上述 APK 实跑之后，需与后续构建身份区分。
+
+异常分支补齐后的最终检查：全 Core 547 passed / 7 ignored、Web 33 passed、严格 Clippy、Flutter analyze、git diff --check 通过；FRB 已按新增的薄 output command 接口重生成。原卡和用户预设源文件没有修改，通用扩展安装/更新功能没有加入。验证结束后已关闭专用模拟器与本地测试 Provider。
+
+异常分支补齐后重新构建的 debug APK SHA-256：`0252b9a0179a5789806a0a33ed120bd14c28c70277448bbe76d1e61471db709f`，673627538 bytes；该最终构建通过，异常路径的证据为上述 Core/Web 回归，真实卡 APK 实跑对应前述 `16d9d26d...` 版本。
+
+### 追加阶段：创建消息的末尾追加路径
+
+`createChatMessages([{role, message, data?}], {insert_at:'end', insert_before:'end', refresh})` 接入现有 `messages/message_parts/tavern_variables`。缺省位置为末尾；`insert_at` 依上游优先于 `insert_before`。新消息完成态、独立 UUID、无 generation_id，不调用发送或生成函数。批量消息及其 data 同一事务提交；所有角色先后处理中的失败回滚整批；入口持有现有 conversation reservation，校验 runtime epoch 和 transcript fingerprint。保留原文空白，不改旧消息/附件/摘要覆盖前缀；纳入现有搜索索引和聊天活动时间。
+
+支持 user/assistant/system；data 省略时保留未初始化状态，显式 `{}` 则初始化。自定义 name/extra、`is_hidden:true`、数值位置/中间插入仍明确拒绝。native Core 数据域没有 ST 的任意 extra/swipe_info 字段，此阶段没有创建假的元数据存储。不能由创建成功推导其他 message mutation API 已完整实现。
+
+创建 Promise 等待 Core 提交，随后仅向共享投影追加新 UUID 及其变量，不以完整回执覆盖旧楼层、聊天变量或后续乐观写入。并发创建与 set/变量写入共用原有有序队列。默认 `affected` 在持久化后为每个新楼层依次 await `MESSAGE_SENT`（user）或 `MESSAGE_RECEIVED`（其余），参数为实际新楼层索引和 `extension`，再发送对应 rendered 事件。`none` 不发这些事件；`all` 走完整刷新，沿用普通 ST 路径的刷新分支。此处修正上游普通 surface 批量追加时 `insert_before - converted.length + index + 1` 的偏移错误，返回/事件中的楼层号始终对应真实 transcript；不照搬错误索引。Kevera 常规发送入口仍未提供完整 ST sent/received 事件链，本阶段事件支持限定助手创建入口。
+
+验证：新增一个 Core 回归验证批量失败回滚、未设置/显式空变量、canonical 消息与 UUID、陈旧 transcript/epoch 拒绝、关闭重开及零额外 generation；一个 Web 回归验证入参捕获、创建回执不覆盖后续旧楼层写入、队列顺序、持久化后事件和无副作用参数拒绝。当前 Core 全量 548 passed / 7 ignored；Web 全量 34 passed；FRB 已重生成，strict Clippy、Flutter analyze 和 diff 检查通过。APK 行为证据另列，不能用这些测试替代真实卡验收。
+
+APK 新增消息验收：debug x64 SHA-256 `4c1d2aedc9fcbfb22b29c6f1ce3b5b6b3d268dbc69779069e4b5c62ed6def182`，673,630,289 bytes；专用 `codex_tavern_api37` 模拟器。既有合成测试聊天 `ba5b13b7-5122-4239-ad2d-fdf4644dd422` 的 iframe 中临时加入验收按钮（没有修改用户预设或社区卡文件），真实 Android 触摸后调用原公开 API：读取 chat.createdFloors → generateRaw → createChatMessages(user + assistant/data) → 同步更新聊天变量 → setChatMessages 更新新增回复并充当提交屏障。确定性 HTTP Provider 收到请求、返回 `KEVERA_TEST_OK`；生成记录 tavern/completed/null message IDs。新增 user `62e7c6b2-ca26-4764-bd8e-7d66516fb620` 和 assistant `42dc14b7-b5a5-4323-9594-6d116381c9e7`，后者正文 `KEVERA_TEST_OK / APPENDED`，楼层变量与聊天变量 createdFloors 均为 1。事件按 sent(3), received(4), user-rendered(3), character-rendered(4) 记录；Flutter 主聊天真实显示新增两楼。
+
+强停后复制 SQLite/WAL/SHM，原有三条 canonical 消息逐字段不变，总数为五；重新启动，Flutter 仍显示新增楼层，Gecko 同步读取同样正文和变量，临时验收按钮已消失，说明恢复不依赖旧 realm。证据在 `/home/ss/.cache/kevera-tavern-validation/create-native-rdp.json`、`create-native-chat.png`、`create-native-sqlite.json`、`create-restored-rdp.json`、`create-provider.log` 和 `create-restart/`。结束后停止本任务模拟器及测试 Provider。此处仍是合成用例和确定性 Provider；公开社区卡只变量存档的实际路径、真实卡消息闭环缺口、HyperOS/真实模型未验收的界限保持不变。
+
+同一源码的 arm64 release APK 已更新：`build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`，243,657,081 bytes，SHA-256 `a63c0b1db2e0aa82b6b84283a5b80de84c79f1ea95ead1e3d54d1d803572cf2c`。包内只有 arm64-v8a，含 Gecko `libxul.so`；17 个 native libraries 的所有 PT_LOAD 对齐至少 16 KB，ZIP 16 KB 页面对齐检查通过，助手/ST/QuickJS 等许可仍在 assets 内。证据 `create-release-build.log`、`create-release-inspection.json`、`create-release-zipalign.log`。本次实际交互在 x64 debug APK，arm64 包仅构建及打包结构验证，仍未声称 HyperOS 真机通过。国际化生成及现有硬编码契约测试 6 项通过；未新增产品静态文案。
+
+### 默认 raw 提示词准备
+
+下一步按上游九个默认槽位补齐 generateRaw 缺省 order，公开 builtin_prompt_default_order。需要同时补上 getCharacterCardFields 的 eager 宏阶段：system → mesExamples → description → personality → persona → scenario → jailbreak → depth → creatorNotes → firstMessage → alternateGreetings；原字段先求值，再覆盖或过滤，副作用不能因省略槽位而跳过。这也纠正先前只计算两次 depth / 一次 creatorNotes 的不完整假设：普通路径还会在 eager fields 中各计算一次。
+
+继续采用锁定 ST 默认 host settings（prefer_character_prompt/jailbreak=true、collapse_newlines=false、persona_position=IN_PROMPT），不冒充导入了全套 power_user。实际非空示例对话保留 example_user/example_assistant 的 named system 消息；后续阶段已补齐 canonical、钩子和 OpenAI Chat Completions 的 name 路径。其他协议尚未映射，仍明确拒绝，详见下节。
+
+实现与定向验证已完成：省略 ordered_prompts 时 Web 捕获上游九个默认槽位送入 Core，五个字段 overrides 已接入；空示例及实际 named 示例槽位均可通过；名称映射的协议限制见下节。选中字段使用实际 token estimator 占用 raw 历史预算，最终仍由 Core 总预算校验。原生 Kevera 预设未配置 ST 的 new_chat_prompt/send_if_empty 时对应值为空；导入 ST 预设使用其实际值。这是明确的宿主配置映射，并非加载完整 ST 全局设置。
+
+新增 Core 回归核对 Provider 实际 canonical 内容、未入选的 system/jailbreak/greeting 宏副作用、失败前变量提交和重启恢复；Web 回归核对 eager field 顺序、原 persona 设置门控、override 不再展开以及失败前副作用。原 depth/notes 回归按源码增加的 eager 调用更新。Core 全量 549 passed / 7 ignored，Web 全量 35 passed，strict Clippy、Flutter analyze 和 diff 检查通过；本阶段无 public FRB 类型变更。
+
+APK 默认 raw 验收通过：x64 debug SHA-256 `8a42d1d0a8976d4d7a077965e197dd110570595f013e1c07b7d715625db14c8e`，673,630,289 bytes。专用 API 37 模拟器内，原合成测试会话 iframe 的临时按钮直接调用 `generateRaw({user_input, max_chat_history:0, overrides})`，完全省略 ordered_prompts。字段 override 保留 description、其余清空并以空 prompts 排除历史；确定性 HTTP Provider 实际收到 `[system: RAW_DEFAULT_DESCRIPTION, user: P:KEVERA_DEFAULT_RAW]`，回复 RAW_DEFAULT_OK。按钮写 chat.rawDefaultRuns=1，并通过 setChatMessages 更新现有第 4 楼及其变量；Flutter 原聊天页显示新正文。
+
+强停复制 SQLite/WAL/SHM 验证：消息数仍 5，所有消息 UUID 不变，前四条逐字段不变；末条 `42dc14b7-b5a5-4323-9594-6d116381c9e7` 正文 RAW_DEFAULT_OK，楼层及聊天 rawDefaultRuns=1。生成记录 tavern/completed/null message IDs。重启后的 Flutter 与 Gecko 读取一致，临时按钮消失，宿主没有错误状态。证据：`/home/ss/.cache/kevera-tavern-validation/raw-default-button.js`、`raw-default-provider.log`、`raw-default-native-rdp.json`、`raw-default-native-chat.png`、`raw-default-native-sqlite.json`、`raw-default-restored-rdp.json`、`raw-default-restart/`。这验证默认 order 的 APK 通路；不是新的真实卡或真实 LLM 验收。专用模拟器和测试 Provider 已停止。
+
+当前 arm64 release 同步更新为 243,641,485 bytes，SHA-256 `1c3790aec74c7757ec1ad3fb19693688a1fa343b6abcfc4f546bea495e3aabeb`。仍只有 arm64-v8a 的 17 个 native libraries，包含 Gecko libxul；所有 PT_LOAD 至少 16 KB 对齐及 APK ZIP 16 KB 对齐通过，许可文件仍打包。证据 raw-default-release-build.log / raw-default-release-inspection.json / raw-default-release-zipalign.log。该包未在 arm64/HyperOS 真机运行。
+
+### Named 示例消息
+
+raw 示例对话在现有 CanonicalMessage 请求 DTO 中增加可选 name；这不是持久消息域的新副本，也不增加数据库表。沿 parseExamples → raw assembly → GENERATE_AFTER_DATA → Provider 保留 name，命名 system 消息不能参与普通连续 system 合并，预算包含名字长度。OpenAI Chat Completions 直接序列化 name（[官方参数定义](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)）；现有 Responses/Gemini/Claude 适配器在对应语义尚未映射前明确拒绝命名消息，不能把名字写入正文或静默丢弃。验证同时覆盖 wire JSON、钩子往返、预算和不支持协议的失败路径。
+
+
+本阶段已验证：Core 554 项通过、7 项既有忽略；Web 35 项通过；严格 Clippy、Flutter analyze、本地化 6 项检查及 diff 检查通过。测试覆盖双角色解析、名称预算临界值、named/new-chat 的 system 合并屏障、默认槽位仅放置一次、生成前钩子名称往返和协议拒绝路径。同步预演、Core 重算和最终预算均计入名称；空内容示例仍按上游 setName 阶段占用预预算，最终 wire 过滤空消息。
+
+API 37 / 16 KB x64 模拟器中，已有合成 iframe 的临时原生触摸按钮调用默认 generateRaw，HTTP 捕获依次为：system `NAMED_DESCRIPTION`；system/name=example_user `NAMED_USER_EXAMPLE`；system/name=example_assistant `NAMED_ASSISTANT_EXAMPLE`；user `P:KEVERA_NAMED_INPUT`。P: 来自已有输入正则。响应 `NAMED_EXAMPLES_OK` 更新原第 5 条消息，chat.namedExampleRuns 和该楼层 data.namedExampleRuns 均为 1。SQLite 的 5 个 UUID 和前 4 条内容未改；generation 为 tavern/completed，user/assistant message ID 均为空。强停重启后 Flutter 与 Gecko 读取结果一致，临时按钮消失。本用例验证的是合成前端路径，仍不能替代未修改真实卡的消息更新闭环。
+
+证据在 `/home/ss/.cache/kevera-tavern-validation/`：`named-provider.log`、`named-native-rdp.json`、`named-native-sqlite.json`、`named-restored-rdp.json`、`named-restart/` 和 `named-native-chat.png`。提供端为确定性 HTTP fixture，无真实 LLM 结论。
+
+当前构建产物：x64 debug APK 673628501 字节，SHA-256 `a2b5b1cd98a8e47887acf61d6118c830ced34f2ff7f73a6d4af0877d9fc839c9`；arm64 release APK 243657893 字节，SHA-256 `e6a55f4908eb48b4694461f4ae2bcac06cc9482c4f89badd52e6c02bdb11b7e0`，包含 Gecko/libxul 和许可，17 个 arm64 原生库 ELF/ZIP 16 KB 对齐通过。release 仍为本地 debug 签名，未发布、未做 HyperOS 真机验收。
+
+
+### 真实消息闭环样本的进一步核对
+
+新增候选 [Cyberpunk2077](https://github.com/linxin1925/tavern_helper_template/tree/5ef30d34fe02951fc637db5ae24570dba64ce078/src/Cyberpunk2077) 已固定源码 revision。角色创建界面 App.vue 的“自定义出身”路径包含 getVariables、generateRaw、replaceVariables、createChatMessages 和 triggerSlash('/trigger')，满足寻找消息闭环消费者的条件。卡片使用远程加载的角色创建 HTML、MVU、变量结构、出身选择器和变量兜底脚本，并绑定 67 项世界书。未修改或执行卡片中的提示词指令。
+
+当前不能把此卡作为已兼容样本：界面启动等待真实 Mvu 和 message.stat_data；MVU revision `61010dab47bc3a08a1b626320bf7fc8c9573eca4` 源码直接依赖 SillyTavern.chat/saveChat、extensionSettings/saveSettingsDebounced、ST 面板与聊天生命周期事件。getTavernHelperVersion 仍缺失，/trigger 基础入口已在后续阶段接入，但完整普通生成前事件和提示词依赖仍需补齐；不能靠返回成功或注入空 Mvu 对象绕过。源码缓存仅用于依赖核对，未复制进产品或 Git；这项发现保留为真实兼容缺口。
+
+
+第二个真实消费者 [MGQ v4 frontend](https://github.com/ddfffss/mgq-v4-frontend/tree/bc6804b18c38827521d159256b0fc84802294321) 的发布 bundle 也直接使用 createChatMessages → triggerSlash('/trigger')；开局还调用 setChatMessages(0, refresh:none)。它同时依赖真实 Mvu/MGQController 和 ST 对象，不能把仅加载 HTML 当作可运行。核对文件位于缓存 `community-mgq/mgq-v4.js`、`message-loader.html`，只读获取发布源码，没有复制角色内容或资源到产品。
+
+#### 下一阶段：已有历史上的正常生成入口
+
+[锁定 ST slash-commands.js](https://github.com/SillyTavern/SillyTavern/blob/8172dcd0ee672d3cd9a5e5f7af134f91a45cd2b8/public/scripts/slash-commands.js#L4986) 的 triggerGenerationCallback 默认立即返回空 pipe，await=true 才等待生成完成；它清空输入草稿后调用 Generate('normal')，没有再次创建用户消息。忙时先有界等待解锁。助手 triggerSlash 返回该命令的 pipe，错误应传播。
+
+现有 Kevera start_generation 强制非空输入并写入 user + assistant；retry_generation 要求既有 assistant 目标。两者都不能直接代替 /trigger。最小实现应在既有 GenerationSession 内增加“从当前 transcript 生成下一条 assistant”的入口：Rust 事务只追加 assistant 与 generation，复用现有 prompt/provider/cancel/terminal persistence；Flutter 继续通过既有观察流显示，Web 只转发命令和等待真实事件。需要校验 epoch、当前会话、排队变量/消息写入、忙时行为、终结错误和 iframe 关闭，默认非等待与 await=true 的差异必须实测。slash 的其他命令、组合/管道和群组参数未实现时继续明确拒绝，不建立通用命令或扩展安装框架。原生普通生成中的世界书、ST 事件顺序仍需随该入口补齐，不能通过直接绕过现有拒绝分支来宣称成功。
+
+本段记录候选核对阶段；当时尚未实现 /trigger。后续实现和 APK 证据见下节，不据此扩大整卡兼容结论。
+
+
+#### /trigger 默认入口实现进度
+
+已接入单条 `/trigger` 及 `await=true/false`（同时接受 ST 布尔值 on/off、yes/no、1/0），另保留 triggerSlashWithResult 别名。默认 Promise 立即返回空 pipe，真正操作在后续任务先 flush 既有变量/消息队列；await=true 等待真实 Core 终结、消息投影刷新与接收/渲染事件。其他 slash 命令、组合/管道和群组参数明确拒绝。Core 的 busy 等待上限为 10 秒，不持锁等待，之后仍忙则明确报错。相较 ST 超时 toast 后返回空串，Kevera 保留结构化失败；默认非等待调用也由面板显示失败，不伪装成功。
+
+新增事务只追加 assistant 和 kind=trigger 的 generation，不设置 user_message_id，全部既有消息按历史原序投影；既有 user 内容、附件和变量保持原样。generation 使用原有正常 prompt/provider/tool/cancel/terminal pipeline 和 Flutter 观察流，操作分类仍为正常 send，不走 helper.generateRaw、不复制用户消息。生成由 Rust 原生会话拥有，助手 stopAllGeneration 不会取消它；离开 iframe 不终止已启动的原生生成。Flutter 在实际 Started 通知清空自己的输入草稿，没有构造 #send_textarea 假 DOM。
+
+成功或已持久化的取消/失败回执先刷新同一 canonical snapshot，再按实际 UUID 定位楼层，await MESSAGE_RECEIVED(index, 'normal') 后触发渲染事件；等待回执若有错误再向调用者抛出。持久化失败不冒充保存成功，也不以旧 SQLite 覆盖 Core 的实时错误展示。完整 ST 普通生成事件链、真实 worldinfo_entries_loaded 扫描事件和其他依赖仍未接通，依赖相应缺失能力的卡仍会明确报错；此入口不代表 Cyberpunk/MGQ 或完整 slash 已兼容。
+
+Core 全量 555 项通过、7 项既有忽略；新增专项覆盖已有 user、busy 等待、epoch、完成/取消、楼层变量和重启恢复。Web 37 项通过，包含默认/await 返回差异、提交屏障、组合命令拒绝、错误传播和取消后的投影刷新。APK 行为验收待本阶段构建后进行。
+
+
+首次 /trigger APK 实跑已证明只生成一条 assistant、变量/消息写入正常，但发现普通 Flutter 刷新抢先发出 CHARACTER_MESSAGE_RENDERED，真实顺序不符合要求，因此未作为通过证据。修复采用 Web 临时待处理计数：命令进入 Core 后，普通快照刷新（包括已发出的快照请求）延后到命令终结；命令自己合并快照、await 接收/渲染监听器，再放行普通刷新。计数不承载聊天业务数据，也不替代 Rust generation。终结的取消/失败/中断消息允许渲染已保存 HTML，生成中仍不执行不完整前端。正在重跑原生时序与取消用例。
+
+
+事件顺序修复后的 APK 实跑已得到 received(1, normal) → rendered(1, normal) → resolved，且只有一条 user、一条 assistant；接收监听器写变量在 await 返回前生效。随后长生成取消测试发现通用 bridge 的 15 秒请求超时错误地截断 awaited trigger。本次仅对 trigger 等待移除传输计时器，继续由 Core 终结或真实断连结束；其他普通读写保留超时。新增 Web 回归在触发普通读取超时后验证 trigger 仍待处理、可接受后续持久化回执。Web 当前 38 项通过；长于 15 秒的原生取消正在重跑。
+
+
+长于 36 秒的原生取消已通过，接收/渲染事件顺序、取消错误、partial HTML 和监听器变量均正确。HTTP 捕获进一步发现原入口把“最后 user ID”传给 normal send 的新输入投影，导致旧 user 被移动到历史末尾。已改为 trigger generation 的 user_message_id=NULL，让全部既有消息保持历史原序；新增包含两对 user/assistant 的 Provider 捕获回归，避免只有一条 user 的测试漏掉此错误。该根因与普通 send 的新输入语义不同，不能通过重新排序 Web 消息修补。
+
+
+/trigger 本阶段最终验收：Core 556 项通过、7 项既有忽略；Web 38 项通过；strict Clippy、Flutter analyze、本地化 6 项和 diff 检查通过。最终 x64 APK 上 HTTP 捕获顺序为 system → 原 user TRIGGER_NATIVE_INPUT → 原 assistant TRIGGER_NATIVE_OK PERSISTED；native 接收/渲染/等待返回顺序为 received(4, normal) → rendered(4, normal) → resolved。旧 4 条消息全文、变量和顺序不变，只新增第 5 条回复。SQLite 最新 generation 为 trigger/completed、user_message_id=NULL；末条正文经公开 setChatMessages 保存为 TRIGGER_NATIVE_OK HISTORY_ORDER_OK，楼层 data.historyOrderVerified=true，聊天变量 receivedTriggers=2、triggeredRuns=2、cancelledTriggers=1。强停重启后 Flutter 和 Gecko 读取完全一致，两个已取消 HTML 前端也实际恢复，临时测试按钮消失。
+
+证据目录仍为 `/home/ss/.cache/kevera-tavern-validation/`：`trigger-native-rdp.json`、`trigger-over-15s-rdp.json`、`trigger-cancel-rdp.json`、`trigger-partial-ui.txt`、`trigger-history-provider.log`、`trigger-history-rdp.json`、`trigger-native-sqlite.json`、`trigger-restored-rdp.json`、`trigger-restart/`。新建的专用会话 ID 为 5a78272f-ece1-4a20-8e29-98e4f44f0127。全部使用明确标注的合成按钮和确定性 HTTP fixture，尚未使依赖 MVU 的真实候选整卡可运行。
+
+本阶段当时的剩余边界（后续历史投影及准备链修复见下节）：本入口的上下文筛选仍沿用现有 Core 只纳入 complete 历史的规则；已取消/失败/中断的部分文本保存在 canonical 消息并可显示，但尚未按 ST 历史语义加入 trigger 请求。普通生成世界书、历史宏/正则准备和完整生成前事件链仍有缺口。上述限制没有通过改变卡片或伪造宿主对象绕过，目标仍未完成。
+
+最终 x64 debug APK：673634121 字节，SHA-256 `702e5697fdad32913b9bf635145fd1178388b0fcb0a8a506d3c72fda43a6fc2d`。最终 arm64 release APK：243674889 字节，SHA-256 `43261784d0b5be2b17745f231ccf47003f53937273912532a8307d2379581f83`，17 个 arm64 原生库及 ZIP 的 16 KB 对齐通过，保留内置 Gecko 与许可。arm64 未运行、仍沿用本地 debug 签名，未发布；没有真实 LLM 或 HyperOS 真机结论。
+
+
+### 世界书准备前的历史输入修正
+
+锁定 helper dataProcessor.ts 的 coreChat 筛选仅排除 ST is_system，没有把已保存的部分回复从历史移除。Kevera 的通用 ContextProjection 目前只接受 Complete，因此助手 raw/native-preset 的历史预演、实际生成与 /trigger 都会遗漏 Cancelled/Failed/Interrupted 正文。这会影响下一步世界书扫描，先修正该依赖。
+
+增加局部 Tavern 投影入口，仍读取原有 Rust Message，使用相同 parts 转换，只扩大可选终结状态；生成中占位继续排除，NativeReasoning/TaggedDraft/工具协议/错误信息继续不进入正文。通用原生聊天投影保持现有规则。/trigger 使用明确 operation=trigger（提示词触发类型映射为 normal），并避免原生摘要替换其公开历史；助手原有历史预演与 Core 重算调用同一个投影。无新表、无新消息域、无 Web 历史副本。验证 Provider 中的 UUID/内容原序、部分内容和私密数据过滤，以及取消后再生成。
+
+
+### /trigger 共享历史与世界书准备
+
+在原生 GenerationSession 前复用助手 `prepare_tavern_history`，Web 侧也调用已有 `createHistoryPreparation`。`GENERATION_AFTER_COMMANDS` 的异步监听器与前序写入先完成，然后预演历史正则、字段和世界书宏。Core 校验相同 epoch、transcript（包括绑定依赖）和 global/chat revision，独立重算并比较结果，事务提交宏副作用，发送 history_prepared 回执，再开始原生生成。回执释放变量队列；最终完成或取消通过单独的 trigger_result 到达，`await=true` 仍等待消息刷新及接收/渲染事件。回执先于结果或晚于结果均不会丢失终结状态。无新持久化表、任务注册表或聊天数据源。
+
+本次支持 Kevera 原生预设下既有世界书常驻/选择扫描、before/after、WORLD_INFO 正则和宏，以及历史 prompt 正则与已支持的静态字段展开。历史筛选纳入已保存的 cancelled/failed/interrupted 公开文本，原始 UUID、parts 和顺序不变；普通 Flutter send 仍使用自己的既有投影。Core 回归验证世界书通过历史正则结果命中、宏写入在创建新回复前持久化、旧变量版本拒绝且不新增消息、Provider 实际收到处理结果，以及关闭重开后正文/变量一致。
+
+明确限制：原生预设历史中的动态变量宏仍拒绝；导入 ST 预设的世界书布局、多模态助手历史、完整 generate_after_data/输出清理事件链尚未接入此入口。Kevera 原生预设 depth 注入的后续实现见下节。普通 Flutter send 的世界书准备仍未实现，会显式拒绝；不因 `/trigger` 可用而宣称所有原生生成已兼容。这些后续依赖应继续复用现有纯准备模块，并分别核对锁定上游的处理顺序。
+
+本节验收完成：Core 558 项通过、7 项既有忽略；Web 38 项通过；strict Clippy、Flutter analyze、gen-l10n 与本地化 6 项、diff 检查通过。已重新生成 FRB，未新增 native bridge 的业务所有权。
+
+API 37 x64 专用模拟器的原生触摸测试：既有 5 条 canonical 消息中的两条 cancelled HTML 正文进入请求；聊天绑定的新测试世界书以其中的 TRIGGER_PARTIAL_FRONTEND 命中，Provider 收到 PARTIAL_WORLD 1。既有 USER_INPUT prompt 正则也实际把临时投影变成 P:TRIGGER_NATIVE_INPUT，原文未改。事件为 GENERATION_AFTER_COMMANDS(normal) → received(5,normal) → rendered(5,normal) → resolved；前 5 条完整公开消息数据不变，新增第 6 条正文经 setChatMessages 保存为 TRIGGER_NATIVE_OK WORLD_HISTORY_OK，楼层 data.triggerWorldClosedLoop=true。第二次原生 Stop 保存第 7 条部分回复，接收/渲染后 await 才报 generation_cancelled，世界书宏写入保持 triggerWorldRuns=2。
+
+强停重启后，7 条消息与全部聊天变量逐值相等，世界书绑定 TriggerPreparationAudit 保持，3 个 cancelled HTML iframe 实际 body 文本均为 TRIGGER_PARTIAL_FRONTEND，临时测试按钮消失。最终聊天变量为 cancelledTriggers=2、receivedTriggers=4、triggerWorldRuns=2、triggeredRuns=3。仍为专用会话 5a78272f-ece1-4a20-8e29-98e4f44f0127，使用合成按钮与确定性 HTTP fixture；不构成真实 MVU 整卡或真实模型/HyperOS 设备验收。
+
+证据位于 `/home/ss/.cache/kevera-tavern-validation/`：`trigger-preparation-provider.log`、`trigger-preparation-rdp.json`、`trigger-preparation-cancel-rdp.json`、`trigger-preparation-before-restart.json`、`trigger-preparation-restored-rdp.json`、`trigger-preparation-sqlite.json`、`trigger-preparation-restart/`。测试后已关闭专用模拟器和 fixture 服务。
+
+当前 x64 debug APK 为 673635071 字节，SHA-256 `74f437aa9fadc7eaef512e239c67588605d4e8b91331265dc552c6a3c260ab68`；arm64 release 为 243707981 字节，SHA-256 `53b2da352d603254e2bc1f5dd775f2066ed990d6b3503a2c3c3111bb577af97e`。release 包内 17 个原生库通过 ELF/ZIP 16 KB 对齐检查，包含 Gecko 与许可证。仍为本地构建、debug 签名，未发布；arm64 包未运行于 HyperOS 设备。
+
+
+### 原生预设 depth 注入依赖
+
+当前真实 Cyberpunk2077 候选的 character_book 有 9 个 extensions.position=4 条目（全书 67 个、启用 54 个）。MVU 本身还直接依赖 ST chat/settings、原生面板和工具注册；不会通过假宿主或空 Mvu 对象绕过。先补助手 generate 与 /trigger 在 Kevera 原生预设下的 depth 条目：复用 raw 已核对的世界书/角色备注分组和宏处理，再交给既有 PromptAssembler 的 in-chat 深度插入及预算流程。prepared 内容不得再作为未处理模块二次宏展开；不增加世界书存储或消息数据源。导入 ST 预设布局仍单独拒绝，直到其 PromptManager 顺序完整接入。
+
+上游依据为锁定 ST openai.js 的 populationInjectionPrompts：按 depth 升序、order 降序、system/user/assistant 分组，向逆序历史插入后翻回正常顺序；同深度最后展示顺序与分组遍历相反。必须用同深度多 role、超过现有历史深度、临时 user_input、空历史覆盖和宏次数验证，不能只以不再报错作为验收。
+
+
+本轮另外核对的公开候选：four-nine49/jianbian-card `796e7067295b32582aba39edcd9d9fcb1e1a85d1` 是依赖 ST 主页面/context/settings 的原生扩展；anaka123987-cmd/kassel-phone `b8f6d9c414f07a1bd52234d745309031093c9b60` 在入口等待 Mvu 且生成调用含 custom_api；kencuo/vocab-break `d671261833c7f108b199492a923629b33b6cffce` 也是主页面扩展。均仅在本地缓存只读审计，未复制进产品、未通过改写脚本或隐藏失败纳入兼容名单。
+
+已实现：Web 与 Core 共享的 depth 准备函数先完成世界书各组及角色备注的宏处理；RawHistory 返回已准备的深度条目。Core 将它们交给现有 PromptAssembler 的 in-chat 插入，不再经过普通预设模块的宏展开，也不写入持久化预设。静态字段名不进入模型正文。原生预设与 raw 的回归共同覆盖三种 role 的同深度顺序、备注合并、临时 INPUT、max_chat_history=0 和空覆盖；随后用两层 getvar 生成迟到的 incvar 检查原生收集阶段的第二次宏处理，变量 stage 恰为 18，重开后唯一原始 OLD 消息保持不变。原先要求角色备注失败的测试已改为检查 Provider 真正收到 `10 FIELD | Depth` 的 assistant 注入。
+
+
+首轮 APK 在 depth=10000 发现真实失败：Web/QuickJS 已提交世界书宏副作用，但 prepared depth 被错误送入 Kevera 普通可编辑预设模块的 9999 校验，Provider 未被调用。已将助手 prepared depth 校验保持为锁定上游的 0..10000，不改变原生编辑器范围，也不钳制为较小值；现有 raw/native 联合回归新增 depth=10000 的 FAR_DEPTH，检查真实 Provider 顺序。失败轮已经持久化的 depthAudit=3 会在重试时保留，不能为了通过测试清零它。
+
+
+宏顺序修正依据：ST `getExtensionPrompt` 按 key 排序，将 DEPTH_PROMPT 放在 customDepthWI 前，对合并文本调用 substituteParams；随后 `populateChatHistory` 从最新侧调用 PromptManager.preparePrompt，再执行一次 substituteParams。raw 则预先处理所有世界书分组，并在正文收集阶段展开。共享函数仅复用分组和深度计算，按已存在的 preset/raw 语义选择各自宏阶段；不得为了复用把两个公开行为混为一谈。嵌套回归中原生末尾 depth=0 文本为 16，depth=1 系统组为 `17\nsame\n18`，证明注入并非只返回结构而遗漏第二次处理。当前普通历史内的动态宏仍明确拒绝，尚未宣称实现完整 PromptManager。
+
+
+最终 API 37 x64 APK 验证：在同一专用会话上重试，保留首轮失败写入的 depthAudit=3。原生 preset `generate({user_input:'DEPTH_INPUT'})` 返回 PRESET_DEPTH_OK，Provider 顺序为默认 system → depth=10000 的 OLDEST_DEPTH → 原有历史 → depth=1 的 assistant 6/user 5/system 4 → 临时 P:DEPTH_INPUT；宏计数为 6，调用前后 7 条 canonical 消息逐值不变。随后脚本显式 createChatMessages 追加第 8 条带 data.nativePresetDepth=true 的回复，再 await `/trigger`；其请求同样在原历史正确深度注入 assistant 9/user 8/system 7，并生成第 9 条回复。received(8,normal) → rendered(8,normal) → resolved；公开 setChatMessages 将末条保存为 TRIGGER_DEPTH_OK DEPTH_CLOSED_LOOP、data.triggerDepthClosedLoop=true。最终 depthAudit=9，证明既未丢弃失败阶段已确认的写入，也未额外执行宏。
+
+强停重启后，9 条消息、完整聊天变量及 PresetDepthAudit 绑定逐值一致，原有 7 条内容/变量不变，临时按钮消失。证据目录 `/home/ss/.cache/kevera-tavern-validation/`：`preset-depth-provider.log`、`preset-depth-native-rdp.json`、`preset-depth-before-restart.json`、`preset-depth-restored-rdp.json`、`preset-depth-sqlite.json`、`preset-depth-restart/`、`preset-depth-native-ui.txt`。仍为明确标注的合成按钮和确定性 Provider fixture，不是未修改的 MVU 整卡或真实模型测试。专用模拟器和 fixture 服务已关闭。
+
+本阶段最终检查：Core 558 项通过、7 项既有忽略，Web 38 项通过；strict Clippy、Flutter analyze、diff 检查通过。gen-l10n 与本地化 6 项通过。当前 x64 debug APK 为 673635071 字节、SHA-256 `e60139f86443684086e35c36afd28970c8f083bd7a4fa9b22bfb40a160be8a74`；arm64 release 为 243806473 字节、SHA-256 `7bef4fddef6fbb3e9d79a490715ea169c77f52545d022ae05995791243f72cd4`。release 内 17 个原生库通过 ELF/ZIP 16 KB 对齐检查，含 Gecko 内核及许可证；仍为 debug 签名、本地未发布，也未在 HyperOS 真机运行。
+
+### MVU 宿主设置和面板：已完成的基础片段
+
+源码依据：MagicalAstrogy/MagVarUpdate `61010dab47bc3a08a1b626320bf7fc8c9573eca4` 的 `src/store.ts`、`src/main.ts`、`src/panel/index.ts`、`util/script.ts`。卡引用的远端 bundle 已下载至工作缓存核对，SHA-256 `be149c7fb531c9f8755bde722931b3389ac8470218248fec12440d2b2a9b9c89`；不随应用冒充完整可用 MVU 分发。
+
+最小实施：在现有 `business_settings` 保存 `mvu_settings` 的可写 Web 投影，Core 校验 runtime epoch 和全局 settings revision；共享写入屏障覆盖防抖保存、生成、刷新和卸载。只支持已核对命名空间，非空 `密钥` 显式拒绝，自定义模型密钥管理尚未接入，不能写入普通业务数据库。提供真实当前会话 UUID、Flutter 语言和带移植后缀的助手版本。
+
+渲染改动：`#tavern_helper` 和 `div[data-script-id]` 对应实际脚本管理列表；编辑器独立于列表，防止编辑时 MVU 唯一实例检查丢失身份。`#extensions_settings2` 是助手中可见的脚本设置区域。它们不是隐藏占位 DOM；ST 聊天页 DOM、完整 ST 样式和完整可写 chat/context 仍不支持。完整 MVU 还依赖生成配置事件、世界书事件及函数工具接口，本片段不宣称 MVU 或其角色卡已能完整运行。
+
+验收：设置写入次序及保存屏障、过期版本拒绝、关闭重开恢复；脚本列表身份和真实面板的原生 Gecko 交互。
+
+
+实施结果：增加集中 `tavern/st_host.ts`，公开 `SillyTavern.extensionSettings`、`saveSettingsDebounced`、`getCurrentChatId`、`getCurrentLocale` 和助手 `getTavernHelperVersion`。设置使用现有业务表中的单个记录及 UUID revision，未增加聊天数据源或扩展管理器。Web 防抖保存进入现有有序写入队列，生成、刷新、页面返回和卸载共用其屏障；早期回执只更新版本，不覆盖后续编辑。刷新同时校验变量队列和设置编辑序号。当前不提供完整 `SillyTavern.getContext`/可写 chat，不模拟 `/version` 的 ST 版本，也不提供通用安装更新 API。
+
+API 37 x64 Gecko 验收：专用脚本通过父窗口 jQuery 在真实 `#extensions_settings2` 挂载按钮，原生点击后立即返回（两次 input 调用间约 26 ms，早于 1 s 防抖）再强停；SQLite 保存 `mvu_settings.keveraHostAcceptance=1`，重启自动加载脚本显示该值、正确会话 UUID、`en` 和 `4.9.5-kevera.1`。原有 9 条 canonical 消息未增加。打开真实脚本编辑器并更新脚本 data 后，列表 `data-script-id` 和未保存草稿仍在。专用测试脚本、测试设置字段均已通过公开接口移除，pagehide 清理了实际面板；未修改任何 MVU 代码来伪造完成。证据为缓存 `host-settings-{before-restart,restored-rdp,editor-rdp,editor-refresh-rdp,cleanup-rdp}.json` 与 `host-settings-restart/settings.json`。模拟器已关闭。
+
+Core 新增最小联合回归覆盖设置重开、跨会话一致、旧 revision/旧 epoch、非空密钥与未知命名空间拒绝；Web 新增两项覆盖防抖合并、保存期间再次编辑、共用屏障和失败传播。这些证据只证明宿主设置和挂载入口，MVU 的 ST 抽屉交互/样式、chat/context、工具注册、世界书及生成配置事件仍需分别实现和验收。
+
+
+本片段验证结果：Core 559 通过、7 既有忽略；Web 40 通过；strict Clippy、Flutter analyze、本地化 6 项和 diff 检查通过。x64 debug APK 为 673636311 字节，SHA-256 `b04f830f5266b6bd1f1ab969a8594c72a62d441830445ceac9bddaa175443a38`；arm64 release 为 243807077 字节，SHA-256 `9a344a0fb69ef26090d9277c3d7a8ce9290b6f501b113ce60b6cc84ce233fabc`，17 个原生库和 ZIP 均通过 16 KB 对齐检查。仅 x64 模拟器执行过本片段交互，arm64/HyperOS 实机仍未验收，release 仍为 debug 签名且未发布。
+
+
+### MVU saveChat 与 swipe 变量：已实现的变量保存路径
+
+卡引用 bundle 在模块初始化执行 `_.debounce(SillyTavern.saveChat, 1000)`，故缺少 saveChat 会在 DOM ready 前失败。已核对 MVU `src/function/cleanup/cleanup_variables.ts`、`src/button.ts`：真实写入包括替换整个楼层 variables 数组、修改非活动 swipe 的 snapshot 标志及清理变量字段。下一片段将支持这些写入，由现有变量 Web 投影承载，通过 Core 一次事务保存所有变化；每条写入同时校验当前活动消息 UUID、目标 variant UUID 和变量 revision。普通助手 message 变量 API 的活动楼层约束保持原有行为。
+
+宿主 chat 提供真实消息文本、swipes 与可写 variables，结构和其他消息字段暂时只读并明确拒绝修改；不得用空 saveChat 或独立 ST 消息数组掩盖缺口。已有变量 API 与 chat.variables 必须即时互相可见，保存回执不得覆盖随后编辑。生成/刷新/关闭的共享屏障还须保存尚未触发 MVU 自身防抖函数的变量变化。验收覆盖活动与非活动 swipe、跨接口可见、事务回滚、活动身份变化和关闭重开。
+
+
+首次 APK 运行原卡 `import 'https://testingcf.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate/artifact/bundle.js'`：已挂载 MVU 英文设置面板，`Mvu` 对象由实际脚本创建；启动/错误处理在 `toastr is not defined` 处失败。为解除实际依赖，随 APK 复用锁定 ST revision 中的 Toastr 2.1.3 JS/CSS 与既有父 jQuery，保留 MIT 许可证和来源 hash，不定义通知空函数。默认通知选项与 ST 一致；未复制 ST dialog 的容器挂钩，ST Popup 仍是未支持项。[上游 Toastr 文件](https://raw.githubusercontent.com/SillyTavern/SillyTavern/8172dcd0ee672d3cd9a5e5f7af134f91a45cd2b8/public/lib/toastr.min.js)。
+
+
+实现边界补充：`SillyTavern.chat` 是现有 transcript 的实时 Array 视图，持有引用后仍能观察追加/刷新；楼层 `variables` 使用现有变量投影，所有 swipe 的读取与 helper 的 include_swipes 保持一致。视图使用 Proxy 拒绝当前未支持的结构/文本写入；JSON、lodash/klona 的普通读取可用，原生 structuredClone 不能克隆 Proxy，直接 structuredClone(chat) 不在本片段支持范围内。helper 公共 getChatMessages/getVariables 仍返回普通深拷贝数据。
+
+
+已实现 `SillyTavern.chat` 的 mes/name/is_user/is_system/swipe_id/swipes 读取与楼层 variables 写入、`saveChat` 事务及共享屏障。Core snapshot 返回真实 variant UUID 和各自变量版本；一次 saveChat 校验 transcript、当前活动 UUID、所属 variant、runtime epoch 和 revision，整体事务失败时不留部分变量写入。原有 helper message API 对非活动消息的限制未放宽。测试覆盖旧 swipe snapshot 标记、活动 swipe stat_data 更新、整组清理赋值、helper 与宿主双向同步读取、保存中再次编辑、保留实时 chat 引用、过期整批回滚、错误楼层归属和活动切换。
+
+原卡 MVU import 的实际 APK 进展：可挂载真实 MVU 面板，由原脚本创建 Mvu，对应 bundle UI 显示 Build `2026-08-31 14:20 (7fe9ae7)`。加入真实 Toastr 后，订阅库自身通知记录发现 `[MVU] Reinitialization failed: ReferenceError: getLorebookSettings is not defined`，随后仍会显示 `[MVU] Script loaded`。因此加载通知/Mvu 对象均不能证明初始化成功。下一项明确依赖是旧世界书设置 API，须按上游 `src/function/lorebook.ts` 与实际 Core 世界书设置语义实现，不能返回空默认对象。证据 `mvu-startup-state.json`、`mvu-startup-toastr-state.json`、`mvu-observed-reload.json` 位于验证缓存。
+
+API 37 保存/重启验收：合成按钮直接修改最后一条消息的 variables，并将真实 saveChat 放入 1 s 防抖。首个试验在点击返回后尚未确认屏障完成就强停，值未保存；该结果保留在 `mvu-save-chat-before-restart.json`、`mvu-save-chat-restart/`，不把未确认的写入声称为 durable。随后记录明确顺序：checkpoint 在 Web 时间 42565 ms 到达、saveChat 请求 42570 ms、Core 回执和 flushed 均为 42830 ms、脚本防抖回调直到 43492 ms 才触发。返回 Flutter 聊天页后再强停，SQLite 与重启 Web 均恢复 `mvuSaveChatRuns=1`；9 条原消息及所有其他变量逐值不变。证据 `mvu-save-chat-return-events.json`、`mvu-save-chat-return-ui.txt`、`mvu-save-chat-completed-restart/`、`mvu-save-chat-restored.json`。之后通过公开接口清除了测试字段、审计脚本和测试产生的宿主设置，`mvu-save-chat-cleanup.json` 确认完成。模拟器已关闭。此处是宿主保存链路的定向验收，仍不是完整 MVU 卡的生成闭环。
+
+
+本片段验证：Core 全套 560 通过、7 既有忽略，新增保存接口的最终定向回归通过；Web 41 通过；strict Clippy、Flutter analyze、gen-l10n、本地化 6 项与 diff 检查通过。最终 x64 debug APK 为 673637925 字节、SHA-256 `946ec0e7c981d7c79a7c80de6e2fcd0187c68a174fb07b29376fbd5a49dee7a1`，已进行上述模拟器交互；arm64 release 为 243749453 字节、SHA-256 `fce0d21054241da0208b2ee9e0469e5a1a8d808526a3f5c6c42db00393aaab38`，含 Toastr JS/CSS/许可证及 Gecko，17 个原生库与 ZIP 通过 16 KB 对齐。arm64/HyperOS 真机和真实模型均未进行本阶段验收，release 仍为 debug 签名、未发布。
+
+
+### MVU 世界书设置与开场白变量（2026-09-09）
+
+已实现旧版 getLorebookSettings/setLorebookSettings、getCharLorebooks/getCurrentCharPrimaryLorebook、getLorebooks/getLorebookEntries。全局配置使用现有 business_settings，选中全局书仍用绑定表，两者同一事务 CAS；同步 setter 的投影即时可读，并进入生成/关闭的共享屏障。排队期间其他读取回执不能借用新的配置 revision 覆盖并发更改。配置快照也进入生成输入身份校验。
+
+实际扫描支持深度、预算百分比/上限、递归/递归步数、大小写/整词、三种插入策略；Gecko 和 Core 使用同一代码。最低激活数量、名称扫描、分组评分、预算通知尚未实现，启用时明确拒绝。Core 回归验证真实 Provider 请求包含递归激活条目、预算上限能将其排除、宏变量只执行预期次数、重启保留配置、准备期间配置变化拒绝旧请求。
+
+原版 Cyberpunk 卡已通过 Flutter/SAF 导入独立新会话并启用其原有角色脚本。首次实际运行越过旧设置 API，停在 worldinfo_updated 订阅；加入真实保存事件后，进一步暴露 SillyTavern.loadWorldInfo、generation_started 和 setChatMessages.swipes_data。缓存证据：cyberpunk-world-settings-startup.json、cyberpunk-world-event-startup.json。Mvu 对象和脚本加载通知并不代表初始化成功。
+
+已接 WORLDINFO_UPDATED：成功保存后发出书名及实际 raw entries，监听器在写入队列外执行，可以 await 读取；没有保存成功就不发事件。loadWorldInfo 读取同一 Core 世界书，缺省名称返回 undefined，不存在的名称返回 null；返回对象是深拷贝，直接修改该对象不会保存。与 ST 的缓存对象共享、保存防抖时点不同，本宿主按 Core 完成回执发出事件。
+
+/trigger 现在按 GENERATION_STARTED → 保存屏障 → GENERATION_AFTER_COMMANDS → 保存屏障 → 原生准备/生成执行，监听器逐个 await。独立 helper generate 仍保留自身 js_generation_started 语义，不把它伪造成普通生成。
+
+setChatMessages.swipes_data 支持替换当前楼层已有全部变体的数据，复用 saveChat 的 UUID/归属/epoch/revision 校验，并与同批文本更改一起事务提交。已有 message 或 data 字段时按上游选择普通消息分支。变体数量变化、切换活动 swipe 及 swipes 文本批量改写尚未实现，明确拒绝；本片段不创建新消息域。测试验证旧 swipe 与活动 swipe 同时初始化、保存中后续编辑不会被旧回执覆盖，以及任何过期变量导致同批文本回滚。
+
+API 37 实际验收：原卡脚本初始化 55,281 字节楼层数据（initialized_lorebooks/schema/stat_data），关闭回到 Flutter 后强停，SQLite SHA-256 与重启后 Web 全量变量摘要一致：`7305f7b55f2775de2ed64fcd4740ef740fbb74d3b3e8be3a7161997ac73d061d`。预算 100%、recursive=true 同时恢复，原“角色创建”页面重新显示。证据 cyberpunk-swipes-startup.json、cyberpunk-swipes-restart/evidence.json、cyberpunk-swipes-restored.json/png。新会话 `76450ed5-fda8-437a-8875-742815fd8057` 与原有验收会话分开，原卡脚本未改写。
+
+随后原生触摸完成属性分配并点击“进入夜之城”。卡写入角色变量与第二条 user 档案消息；卡自身在失败时也设置 submitted，因此页面“档案已同步”不能当作 Provider 成功证据。等待生成时发现宿主错误处理死锁：trigger 准备在变量队列内等待桥回执，桥拒绝后的 wrapper 又调用 refreshFromCore，后者等待同一队列。已删除这个队列内刷新，保留 pendingTriggers 计数清理与原错误返回；尚未收到 history_prepared 的请求不需要在队列内刷新。死锁证据 cyberpunk-trigger-queue-deadlock.json；这次受阻关闭未获得保存屏障回执，不声称未确认的写入已经持久化。
+
+
+死锁修复后的 APK 重试：/trigger 返回 invalid_input，紧随其后的 getWorldbook 正常返回 67 条，关闭可返回 Flutter；证据 cyberpunk-trigger-queue-fixed.json。进一步用实际 119,065 字节计划验证反序列化成功，再在数据库副本运行 Core 准备，稳定触发原 250 ms 执行期限；临时 5 s 限制下同一输入约 0.96 s 成功。诊断测试只读取缓存副本，结束后已移除，不把原卡/会话数据纳入 Git。最终仅 prepareHistory 使用 5 s 上限，其他宏调用仍 250 ms；64 MiB、输入/输出大小与取消检查不变。此前段落中的统一 250 ms 描述仅适用于该调整前。
+
+
+5 s 历史准备在 API 37 实际通过。验证用的确定性 HTTP/SSE Provider 收到 5 条消息、37,568 字符请求并返回，Core 保存第三条 assistant 消息；该重试直接调用同一 /trigger API，是故障定位重试，不替代从原卡按钮重新开始的闭环验收。请求仍含 1 个 `{{format_message_variable...}}`，新回复未产生 MVU 变量，因此这次结果判定为不兼容，不能称作成功闭环。证据 cyberpunk-provider-request-1.json、cyberpunk-provider-result.json。没有使用真实模型。
+
+已将原先仅独立助手生成使用的宏检测复用到原生 trigger：在其 Web 提示词钩子尚未接通时，对含 get/format_*_variable 的实际请求明确返回 tavern_unsupported，Provider 不接收占位符；Stage A 已创建的 generation 按既有失败事务终结，原消息保留。定向 Core 回归同时验证 Provider 调用为零和失败消息已持久化。宿主角色名投影已接入；原生 `/trigger` prompt hook、`chat_completion_settings_ready` 和 `worldinfo_entries_loaded` 仍未接通。独立助手 generate/generateRaw 的 `generate_after_data` 钩子不等于原生 `/trigger` 钩子。此前补丁发送了与 Core 参数无关的固定设置，且事件未被允许，会导致 prompt 阶段直接失败；现已移除该补丁，保持缺失能力显式拒绝。世界书条目事件需要在扫描前提供真实可修改条目，不能发送空数组。MVU 的完整响应链仍待实现和设备验证；源码 main.ts 显示 initRequest 位于 initResponse 前，任一初始化异常都会撤销之前的监听器，不能只补 name2 就宣称变量回复处理可用。
+
+### 2026-09-10：支线暂停记录
+
+本支线在 `codex/builtin-tavern-helper` 暂停。已落地的范围包括：固定 revision 的 JS-Slash-Runner/Tavern Helper 适配层、真实 GeckoView 155 内核与 APK 内置资源、真实 iframe 渲染、变量/脚本/正则/宏/世界书/消息 swipe 持久化、Core 生成生命周期和取消/失败终态，以及独立 `generate`/`generateRaw` 的 Web hook。通用扩展安装、更新、重装、卸载和管理能力没有加入；缺失宿主 API 均显式报 `tavern_unsupported`。
+
+已完成的静态和自动化验证：Rust 全量单元测试 562 passed / 7 ignored，严格 Clippy 和 rustfmt 通过；Tavern Web 测试 45 passed；Flutter analyze 和本地化检查通过；`git diff --check` 通过；release APK 已确认包含 arm64 Gecko `libxul.so` 与 `tavern-host/runtime.js`。已有 API 37 合成/部分真实卡证据记录在本文件前文及 `/home/ss/.cache/kevera-tavern-validation/`，不把合成卡或故障定位重试当作完整社区卡兼容。
+
+暂停时仍未满足的验收项：原生 `/trigger` 的完整 ST/MVU prompt request/response 事件生命周期和真实 `worldinfo_entries_loaded` 扫描投影尚未实现；`format_message_variable` 在原生 `/trigger` 中仍会被明确拒绝而不会发送占位符；Cyberpunk 真实卡的 assistant 回复变量更新及退出/重启后的 canonical 消息变量闭环没有最终证据。`ke_api37`、`ke_api37_16k`、`codex_tavern_api37` 三个本地 AVD 均在启动初始化后退出，`adb devices` 为空，因此设备级证据无法补齐。恢复工作需要先获得稳定的 Android 运行目标，再实现真实事件投影并重新执行 Cyberpunk 卡的消息、变量、Provider 请求和重启检查；不得用空事件、假 DOM 或固定 payload 替代。

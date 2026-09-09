@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/core.dart';
+import 'api/interop.dart';
 import 'api/logging.dart';
 import 'api/model_tasks.dart';
 import 'api/providers.dart';
@@ -17,6 +18,8 @@ import 'frb_generated.dart';
 import 'moments/domain.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
+
+import 'tavern.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustLibApiImplPlatform({
@@ -50,6 +53,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
     dynamic raw,
   );
+
+  @protected
+  RustStreamSink<String> dco_decode_StreamSink_String_Sse(dynamic raw);
 
   @protected
   RustStreamSink<GenerationWatchUpdate>
@@ -86,6 +92,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
+  CharacterCardEditInput dco_decode_box_autoadd_character_card_edit_input(
+    dynamic raw,
+  );
 
   @protected
   CharacterView dco_decode_box_autoadd_character_view(dynamic raw);
@@ -132,6 +143,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PersonaView dco_decode_box_autoadd_persona_view(dynamic raw);
 
   @protected
+  PromptInteropView dco_decode_box_autoadd_prompt_interop_view(dynamic raw);
+
+  @protected
+  PromptModuleEditInput dco_decode_box_autoadd_prompt_module_edit_input(
+    dynamic raw,
+  );
+
+  @protected
   PromptPresetInput dco_decode_box_autoadd_prompt_preset_input(dynamic raw);
 
   @protected
@@ -162,6 +181,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SupplierInput dco_decode_box_autoadd_supplier_input(dynamic raw);
 
   @protected
+  TavernVariableScope dco_decode_box_autoadd_tavern_variable_scope(dynamic raw);
+
+  @protected
+  TavernVariableVersion dco_decode_box_autoadd_tavern_variable_version(
+    dynamic raw,
+  );
+
+  @protected
   ToolStateView dco_decode_box_autoadd_tool_state_view(dynamic raw);
 
   @protected
@@ -169,6 +196,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  CharacterCardEditInput dco_decode_character_card_edit_input(dynamic raw);
 
   @protected
   CharacterRuntimeStateView dco_decode_character_runtime_state_view(
@@ -242,6 +272,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ImageToolPresetView dco_decode_image_tool_preset_view(dynamic raw);
 
   @protected
+  ImportPreviewView dco_decode_import_preview_view(dynamic raw);
+
+  @protected
+  InteropWarningView dco_decode_interop_warning_view(dynamic raw);
+
+  @protected
   LayoutEntryKindView dco_decode_layout_entry_kind_view(dynamic raw);
 
   @protected
@@ -292,6 +328,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<GenerationSnapshot> dco_decode_list_generation_snapshot(dynamic raw);
+
+  @protected
+  List<InteropWarningView> dco_decode_list_interop_warning_view(dynamic raw);
 
   @protected
   List<LogEntryView> dco_decode_list_log_entry_view(dynamic raw);
@@ -496,6 +535,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PersonaView? dco_decode_opt_box_autoadd_persona_view(dynamic raw);
 
   @protected
+  PromptInteropView? dco_decode_opt_box_autoadd_prompt_interop_view(
+    dynamic raw,
+  );
+
+  @protected
   PromptPresetView? dco_decode_opt_box_autoadd_prompt_preset_view(dynamic raw);
 
   @protected
@@ -535,10 +579,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PromptInspectionView dco_decode_prompt_inspection_view(dynamic raw);
 
   @protected
+  PromptInteropView dco_decode_prompt_interop_view(dynamic raw);
+
+  @protected
   PromptLayoutEntryView dco_decode_prompt_layout_entry_view(dynamic raw);
 
   @protected
   PromptMessageRoleView dco_decode_prompt_message_role_view(dynamic raw);
+
+  @protected
+  PromptModuleEditInput dco_decode_prompt_module_edit_input(dynamic raw);
 
   @protected
   PromptModulePlacementView dco_decode_prompt_module_placement_view(
@@ -618,6 +668,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SwipeVariantView dco_decode_swipe_variant_view(dynamic raw);
 
   @protected
+  TavernVariableScope dco_decode_tavern_variable_scope(dynamic raw);
+
+  @protected
+  TavernVariableSnapshot dco_decode_tavern_variable_snapshot(dynamic raw);
+
+  @protected
+  TavernVariableVersion dco_decode_tavern_variable_version(dynamic raw);
+
+  @protected
   ToolStateView dco_decode_tool_state_view(dynamic raw);
 
   @protected
@@ -653,6 +712,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   KeveraCore
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<String> sse_decode_StreamSink_String_Sse(
     SseDeserializer deserializer,
   );
 
@@ -695,6 +759,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  CharacterCardEditInput sse_decode_box_autoadd_character_card_edit_input(
+    SseDeserializer deserializer,
+  );
 
   @protected
   CharacterView sse_decode_box_autoadd_character_view(
@@ -757,6 +826,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PersonaView sse_decode_box_autoadd_persona_view(SseDeserializer deserializer);
 
   @protected
+  PromptInteropView sse_decode_box_autoadd_prompt_interop_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PromptModuleEditInput sse_decode_box_autoadd_prompt_module_edit_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PromptPresetInput sse_decode_box_autoadd_prompt_preset_input(
     SseDeserializer deserializer,
   );
@@ -797,6 +876,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  TavernVariableScope sse_decode_box_autoadd_tavern_variable_scope(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TavernVariableVersion sse_decode_box_autoadd_tavern_variable_version(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ToolStateView sse_decode_box_autoadd_tool_state_view(
     SseDeserializer deserializer,
   );
@@ -806,6 +895,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  CharacterCardEditInput sse_decode_character_card_edit_input(
+    SseDeserializer deserializer,
+  );
 
   @protected
   CharacterRuntimeStateView sse_decode_character_runtime_state_view(
@@ -899,6 +993,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ImportPreviewView sse_decode_import_preview_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  InteropWarningView sse_decode_interop_warning_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   LayoutEntryKindView sse_decode_layout_entry_kind_view(
     SseDeserializer deserializer,
   );
@@ -963,6 +1067,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<GenerationSnapshot> sse_decode_list_generation_snapshot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<InteropWarningView> sse_decode_list_interop_warning_view(
     SseDeserializer deserializer,
   );
 
@@ -1229,6 +1338,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PromptInteropView? sse_decode_opt_box_autoadd_prompt_interop_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PromptPresetView? sse_decode_opt_box_autoadd_prompt_preset_view(
     SseDeserializer deserializer,
   );
@@ -1278,12 +1392,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PromptInteropView sse_decode_prompt_interop_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PromptLayoutEntryView sse_decode_prompt_layout_entry_view(
     SseDeserializer deserializer,
   );
 
   @protected
   PromptMessageRoleView sse_decode_prompt_message_role_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PromptModuleEditInput sse_decode_prompt_module_edit_input(
     SseDeserializer deserializer,
   );
 
@@ -1391,6 +1515,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SwipeVariantView sse_decode_swipe_variant_view(SseDeserializer deserializer);
 
   @protected
+  TavernVariableScope sse_decode_tavern_variable_scope(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TavernVariableSnapshot sse_decode_tavern_variable_snapshot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TavernVariableVersion sse_decode_tavern_variable_version(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ToolStateView sse_decode_tool_state_view(SseDeserializer deserializer);
 
   @protected
@@ -1432,6 +1571,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
     KeveraCore self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_String_Sse(
+    RustStreamSink<String> self,
     SseSerializer serializer,
   );
 
@@ -1488,6 +1633,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_character_card_edit_input(
+    CharacterCardEditInput self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_character_view(
@@ -1571,6 +1722,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_prompt_interop_view(
+    PromptInteropView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_prompt_module_edit_input(
+    PromptModuleEditInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_prompt_preset_input(
     PromptPresetInput self,
     SseSerializer serializer,
@@ -1619,6 +1782,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_tavern_variable_scope(
+    TavernVariableScope self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_tavern_variable_version(
+    TavernVariableVersion self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_tool_state_view(
     ToolStateView self,
     SseSerializer serializer,
@@ -1629,6 +1804,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_character_card_edit_input(
+    CharacterCardEditInput self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_character_runtime_state_view(
@@ -1751,6 +1932,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_import_preview_view(
+    ImportPreviewView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_interop_warning_view(
+    InteropWarningView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_layout_entry_kind_view(
     LayoutEntryKindView self,
     SseSerializer serializer,
@@ -1828,6 +2021,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_generation_snapshot(
     List<GenerationSnapshot> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_interop_warning_view(
+    List<InteropWarningView> self,
     SseSerializer serializer,
   );
 
@@ -2177,6 +2376,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_prompt_interop_view(
+    PromptInteropView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_prompt_preset_view(
     PromptPresetView? self,
     SseSerializer serializer,
@@ -2234,6 +2439,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_prompt_interop_view(
+    PromptInteropView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_prompt_layout_entry_view(
     PromptLayoutEntryView self,
     SseSerializer serializer,
@@ -2242,6 +2453,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_prompt_message_role_view(
     PromptMessageRoleView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_prompt_module_edit_input(
+    PromptModuleEditInput self,
     SseSerializer serializer,
   );
 
@@ -2383,6 +2600,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_swipe_variant_view(
     SwipeVariantView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tavern_variable_scope(
+    TavernVariableScope self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tavern_variable_snapshot(
+    TavernVariableSnapshot self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tavern_variable_version(
+    TavernVariableVersion self,
     SseSerializer serializer,
   );
 

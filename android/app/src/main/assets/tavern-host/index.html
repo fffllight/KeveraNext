@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="toastr.min.css">
+  <style>
+    body { margin: 0; color-scheme: light dark; font-family: sans-serif; }
+    iframe { display: block; width: 100%; border: 0; min-height: 200px; }
+    #status { padding: 16px; white-space: pre-wrap; }
+    #scripts, #script-settings { padding: 12px; }
+    #script-list > section > div { display: flex; align-items: center; gap: 8px; }
+    #regexes, #worldbooks { padding: 12px; }
+    #worldbooks textarea { display: block; width: 100%; box-sizing: border-box; min-height: 180px; }
+    #regexes label { display: block; margin: 8px 0; }
+    #scripts label { display: block; margin: 8px 0; }
+    #scripts textarea { display: block; width: 100%; box-sizing: border-box; min-height: 180px; }
+    #scripts input[type=text] { width: 100%; box-sizing: border-box; }
+    #script-buttons { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }
+    #script-runtimes iframe { display: none; }
+  </style>
+  <script src="lodash.min.js"></script>
+  <script src="jquery.min.js"></script>
+  <script src="toastr.min.js"></script>
+  <script src="variables.js"></script>
+  <script src="runtime.js"></script>
+  <script defer src="host.js"></script>
+</head>
+<body><div id="status" role="status"></div><div id="tavern_helper"><details id="scripts"><summary></summary><div id="script-list"></div><div id="script-editor"></div></details></div><details id="script-settings"><summary></summary><div id="extensions_settings2"></div></details><details id="regexes"><summary></summary><div></div></details><details id="worldbooks"><summary></summary><div></div></details><div id="script-buttons"></div><div id="script-runtimes"></div><main id="frontends"></main></body>
+</html>

@@ -5127,7 +5127,7 @@ fn prompt_module_injection_depth_is_bounded() {
         "content",
         crate::prompt::PromptModuleRole::System,
         crate::prompt::PromptModulePlacement::InChat,
-        65,
+        10000,
         vec![],
     );
     assert!(too_deep.is_err());
@@ -5139,11 +5139,11 @@ fn prompt_module_injection_depth_is_bounded() {
             "content",
             crate::prompt::PromptModuleRole::System,
             crate::prompt::PromptModulePlacement::InChat,
-            64,
+            9999,
             vec![],
         )
         .unwrap();
-    assert_eq!(bounded.injection_depth, 64);
+    assert_eq!(bounded.injection_depth, 9999);
 
     let updated_too_deep = storage.update_custom_prompt_in_preset_v2(
         &preset.id,
@@ -5153,7 +5153,7 @@ fn prompt_module_injection_depth_is_bounded() {
         true,
         crate::prompt::PromptModuleRole::System,
         crate::prompt::PromptModulePlacement::InChat,
-        65,
+        10000,
         vec![],
     );
     assert!(updated_too_deep.is_err());

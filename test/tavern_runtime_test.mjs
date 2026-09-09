@@ -1,0 +1,549 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { test } from 'node:test';
+import { webcrypto as crypto } from 'node:crypto';
+
+function runtime() {
+  const window = new EventTarget();
+  const context = { window, console, Event, EventTarget, setTimeout, clearTimeout, crypto, structuredClone };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  return context.KeveraRuntime;
+}
+function frame(name) { const value = new EventTarget(); value.name = name; return value; }
+function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
+
+test('frontend minimum viewport height follows the host while ordinary viewport units remain native', () => {
+  const { replaceVhInContent } = runtime();
+  const content = '<style>body{min-height:100vh}.app{height:100dvh}.dialog{min-height:50vh}</style>';
+  assert.equal(replaceVhInContent(content), '<style>body{min-height:var(--TH-viewport-height)}.app{height:100dvh}.dialog{min-height:calc(var(--TH-viewport-height) * 0.5)}</style>');
+  assert.equal(replaceVhInContent('<style>.app{height:100dvh}</style>'), '<style>.app{height:100dvh}</style>');
+});
+
+test('fixed native bridge carries heterogeneous JSON arrays as strings in both directions', () => {
+  let listener; let receive; let transmitted; let response;
+  const window = { addEventListener: (_event, fn) => { listener = fn; }, postMessage: value => { response = value; } };
+  const port = {
+    postMessage: value => { assert.equal(typeof value.json, 'string'); transmitted = JSON.parse(value.json); },
+    onMessage: { addListener: fn => { receive = fn; } },
+    onDisconnect: { addListener: () => {} }, disconnect: assert.fail,
+  };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-bridge/bridge.js', import.meta.url), 'utf8'), {
+    window, browser: { runtime: { connectNative: () => port } },
+  });
+  const payload = { id: 'r', args: { ordered_prompts: [{ role: 'system', content: 'A' }, 'user_input'], data: [1, null, { nested: [false, 'x'] }] } };
+  listener({ source: window, data: { channel: 'kevera-request', payload } });
+  assert.deepEqual(transmitted, payload);
+  receive({ json: JSON.stringify({ id: 'r', result: payload.args.data }) });
+  assert.equal(response.channel, 'kevera-response');
+  assert.deepEqual(JSON.parse(JSON.stringify(response.payload)), { id: 'r', result: payload.args.data });
+});
+
+test('upstream script API shares persisted trees, scoped buttons and script data', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const calls = []; const notifications = [];
+  const queue = globalThis.createTavernVariables({}, [], () => { throw Error('wrong storage owner'); }, assert.fail, lodash);
+  const scripts = host.initializeScripts({ character: {
+    scope: 'character', owner: 'character:c', revision: 'r0', epoch: 'e', enabled: false,
+    trees: [{ type: 'script', id: 's', enabled: true, name: 'Counter', content: '// source', data: { count: 0 } }],
+  } }, queue, async (method, args) => {
+    assert.equal(method, 'replaceScripts');
+    assert.equal(args.change.revision, `r${calls.length}`);
+    calls.push(structuredClone(args)); return { revision: `r${calls.length}` };
+  }, () => notifications.push('changed'), lodash);
+  const iframe = frame('TH-script--Counter--s');
+  queue.attachScripts(scripts);
+  const api = host.bindScripts(iframe, 's');
+  assert.equal(scripts.enabledScripts().length, 0);
+  scripts.stores.character.enabled = true;
+  assert.equal(api.getScriptName(), 'Counter');
+  const event = api.getButtonEvent('Increment');
+  api.replaceScriptButtons([{ name: 'Increment', visible: true }]);
+  const events = host.bind(iframe); let clicked = 0;
+  events.eventOnButton('Increment', () => clicked++);
+  await host.eventSource.emit(event); assert.equal(clicked, 1);
+  queue.api.replaceVariables({ count: 1 }, { type: 'script', script_id: 's' });
+  const cloned = queue.api.getVariables({ type: 'script', script_id: 's' }); cloned.count = 99;
+  assert.equal(queue.api.getVariables({ type: 'script', script_id: 's' }).count, 1);
+  await queue.flush();
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].change.trees[0].data.count, 1);
+  assert.equal(calls[1].change.trees[0].button.buttons[0].name, 'Increment');
+  assert.equal(api.getAllEnabledScriptButtons().s[0].button_id, event);
+  iframe.dispatchEvent(new Event('pagehide'));
+  await host.eventSource.emit(event); assert.equal(clicked, 1);
+  scripts.stores.character.enabled = false; await queue.flush();
+  assert.equal(scripts.enabledScripts().length, 0);
+  assert.equal(api.getScriptButtons().length, 0);
+  assert.equal(notifications.length, 4);
+});
+
+// These tests exercise the actual adapted event API, not a DOM compatibility shim.
+test('upstream events preserve awaited/synchronous dispatch and frame cleanup', async () => {
+  const host = runtime(); const a = frame('a'); const b = frame('b');
+  const api = host.bind(a); const other = host.bind(b); const gate = deferred(); const order = [];
+  api.eventOn('custom', async () => { order.push('a'); await gate.promise; order.push('after'); });
+  other.eventOn('custom', () => order.push('b'));
+  const emitted = api.eventEmit('custom');
+  assert.deepEqual(order, ['a']); gate.resolve(); await emitted;
+  assert.deepEqual(order, ['a', 'after', 'b']); order.length = 0;
+  assert.equal(api.eventEmitAndWait('custom'), undefined);
+  assert.deepEqual(order, ['a', 'b']); await Promise.resolve();
+  a.dispatchEvent(new Event('pagehide')); order.length = 0;
+  await other.eventEmit('custom'); assert.deepEqual(order, ['b']);
+  assert.throws(() => api.eventOn(host.tavern_events.WORLD_INFO_ACTIVATED, () => {}), /tavern_unsupported/);
+  let calls = 0;
+  const registration = other.eventOn('stoppable', () => calls++);
+  registration.stop(); await other.eventEmit('stoppable'); assert.equal(calls, 0);
+  const once = other.eventOnce('one', () => calls++);
+  once.stop(); await other.eventEmit('one'); assert.equal(calls, 0);
+  other.eventOnce('one', () => calls++);
+  await other.eventEmit('one'); await other.eventEmit('one'); assert.equal(calls, 1);
+});
+
+test('global initialization shares the actual library and exposes a live iframe getter', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const host = runtime(); host.initializeScripts({}, {}, assert.fail, assert.fail, lodash);
+  host.bindGlobalMessages(() => [{ stat_data: { hp: 1 } }]);
+  const producer = host.bind(frame('producer'));
+  const consumer = frame('consumer'); const api = host.bind(consumer);
+  let ready = false;
+  const waiting = api.waitGlobalInitialized('Library').then(() => { ready = true; });
+  await Promise.resolve(); assert.equal(ready, false); assert.equal('Library' in consumer, false);
+  const library = { compute: value => value + 1 };
+  producer.initializeGlobal('Library', library);
+  await waiting; assert.equal(consumer.Library, library); assert.equal(consumer.Library.compute(2), 3);
+  const replacement = { version: 2 }; producer.initializeGlobal('Library', replacement);
+  assert.equal(consumer.Library, replacement);
+  producer.initializeGlobal('Mvu', library);
+  await api.waitGlobalInitialized('Mvu'); assert.equal(consumer.Mvu, library);
+  const removed = frame('removed'); const removedApi = host.bind(removed);
+  void removedApi.waitGlobalInitialized('Later'); removed.dispatchEvent(new Event('pagehide'));
+  producer.initializeGlobal('Later', library); await Promise.resolve();
+  assert.equal('Later' in removed, false);
+});
+
+test('generate waits for variable commits and returns a result without sending a chat turn', async () => {
+  const host = runtime(); const api = host.bind(frame('a')); const gate = deferred(); const calls = [];
+  const engine = host.createGenerations(async (method, args) => { calls.push({ method, args }); return {}; },
+    () => gate.promise, 'epoch', error => { throw error; }, async input => input, async (_input,_order,_stopped,dispatch)=>dispatch());
+  const order = [];
+  api.eventOn(host.iframe_events.GENERATION_STARTED, id => order.push(`started:${id}`));
+  api.eventOn('js_generation_before_end', value => { value.message += '!'; order.push('before'); });
+  api.eventOn(host.iframe_events.GENERATION_ENDED, text => order.push(text));
+  const result = engine.api.generate({ generation_id: 'g', user_input: 'temporary' });
+  assert.equal(calls.length, 0); gate.resolve(); await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.map(call => call.method), ['generate']);
+  assert.equal(calls[0].args.user_input, 'temporary');
+  engine.onEvent({ type: 'started', generation_id: 'g' });
+  engine.onEvent({ type: 'completed', generation_id: 'g', text: 'reply' });
+  assert.equal(await result, 'reply!');
+  assert.deepEqual(order, ['started:g', 'before', 'reply!']);
+  assert.equal(engine.api.stopGenerationById('g'), false);
+});
+
+test('stop during the variable barrier prevents native generation and unsupported options fail explicitly', async () => {
+  const host = runtime(); const gate = deferred(); const calls = [];
+  const engine = host.createGenerations(async method => { calls.push(method); }, () => gate.promise, 'epoch', error => { throw error; }, async input => input, async (_input,_order,_stopped,dispatch)=>dispatch());
+  const result = engine.api.generate({ generation_id: 'cancelled' });
+  assert.equal(engine.api.stopGenerationById('cancelled'), true);
+  gate.resolve(); await assert.rejects(result, /generation_cancelled/);
+  assert.deepEqual(calls, []);
+  await assert.rejects(engine.api.generate({ generation_id: 'unsupported', custom_api: {} }), /tavern_unsupported/);
+  await assert.rejects(engine.api.generate({ generation_id: 'stream', should_stream: 1 }), /tavern_unsupported/);
+});
+
+test('preset field overrides are captured before input preparation and leave unsupported dependencies explicit', async () => {
+  const host=runtime(), gate=deferred(), calls=[];
+  const engine=host.createGenerations(async (method,args)=>{calls.push({method,args});},()=>gate.promise,'e',assert.fail,async input=>input, async (_input,_order,_stopped,dispatch)=>dispatch());
+  const options={generation_id:'fields',preset_name:'in_use',max_chat_history:'all',overrides:{
+    char_description:'REQUEST',char_personality:'',persona_description:'PERSONA',scenario:'SCENE',dialogue_examples:'',
+  }};
+  const response=engine.api.generate(options);
+  options.overrides.char_description='MUTATED';
+  gate.resolve(); await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls[0].args.preparation.overrides.char_description,'REQUEST');
+  assert.equal(calls[0].args.input_prepared,true);
+  assert.equal('ordered_prompts' in calls[0].args,false);
+  engine.onEvent({type:'completed',generation_id:'fields',text:'done'});
+  assert.equal(await response,'done');
+  await assert.rejects(engine.api.generate({preset_name:'another'}),/named preset/);
+  await assert.rejects(engine.api.generate({max_chat_history:NaN}),/tavern_invalid_history_limit/);
+  await assert.rejects(engine.api.generate({overrides:{world_info_before:1}}),/tavern_invalid_overrides/);
+  await assert.rejects(engine.api.generateRaw({ordered_prompts:[],overrides:{char_description:1}}),/tavern_invalid_overrides/);
+});
+
+test('raw generation carries an immutable explicit order through the same lifecycle', async () => {
+  const host = runtime(); const gate = deferred(); const calls = [];
+  const engine = host.createGenerations(async (method, args) => { calls.push({ method, args }); }, () => gate.promise, 'e', assert.fail, async input => input,
+    async (_input, _order, _stopped, dispatch) => dispatch());
+  const options = { generation_id: 'raw', user_input: 'temporary', ordered_prompts: [{ role: 'system', content: 'A' }, 'user_input', { role: 'assistant', content: 'B' }] };
+  const result = engine.api.generateRaw(options);
+  options.ordered_prompts[0].content = 'changed'; options.user_input = 'changed';
+  gate.resolve(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls[0].method, 'generate'); assert.equal(calls[0].args.user_input, 'temporary');
+  assert.equal(calls[0].args.ordered_prompts[0].content, 'A');
+  engine.onEvent({ type: 'started', generation_id: 'raw' });
+  engine.onEvent({ type: 'completed', generation_id: 'raw', text: 'raw reply' });
+  assert.equal(await result, 'raw reply');
+  const defaultResponse = engine.api.generateRaw({ generation_id: 'default', overrides: {char_description:'OVERRIDE'} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([...calls[1].args.ordered_prompts], ['world_info_before','persona_description','char_description','char_personality','scenario','world_info_after','dialogue_examples','chat_history','user_input']);
+  assert.deepEqual([...host.builtin_prompt_default_order], [...calls[1].args.ordered_prompts]);
+  assert.equal(calls[1].args.preparation.overrides.char_description, 'OVERRIDE');
+  engine.onEvent({type:'completed',generation_id:'default',text:'default reply'});
+  assert.equal(await defaultResponse, 'default reply');
+  await assert.rejects(engine.api.generateRaw({ordered_prompts:null}), /must be an array/);
+});
+
+test('preset history options keep empty overrides and numeric limits in the native request', async () => {
+  const host=runtime(), gate=deferred(), calls=[];
+  const engine=host.createGenerations(async (method,args)=>{calls.push({method,args});},()=>gate.promise,'e',assert.fail,async input=>input, async (_input,_order,_stopped,dispatch)=>dispatch());
+  const options={generation_id:'history-options',max_chat_history:0,overrides:{chat_history:{prompts:[],with_depth_entries:false,author_note:''}}};
+  const response=engine.api.generate(options);
+  options.overrides.chat_history.prompts.push({role:'system',content:'MUTATED'});
+  gate.resolve(); await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls[0].args.preparation.max_chat_history,0);
+  assert.equal(calls[0].args.preparation.overrides.chat_history.prompts.length,0);
+  engine.onEvent({type:'completed',generation_id:'history-options',text:'done'});
+  assert.equal(await response,'done');
+});
+
+test('stopping an awaited prompt listener cancels Core and prevents its late reply', async () => {
+  const host = runtime(); const api = host.bind(frame('prompt')); const gate = deferred(); const calls = [];
+  api.eventOn(host.tavern_events.GENERATE_AFTER_DATA, async () => { await gate.promise; });
+  const engine = host.createGenerations(async method => { calls.push(method); }, async () => {}, 'e', assert.fail, async input => input,
+    async (_input, _order, _stopped, dispatch) => dispatch());
+  const request = engine.api.generateRaw({generation_id:'waiting',ordered_prompts:[],user_input:'input'});
+  await new Promise(resolve => setImmediate(resolve));
+  engine.onEvent({type:'prompt',generation_id:'waiting',request_id:'old',data:{prompt:[]}});
+  assert.equal(engine.api.stopGenerationById('waiting'), true);
+  engine.onEvent({type:'failed',generation_id:'waiting',code:'cancelled',message:'localized cancellation'});
+  await assert.rejects(request, /generation_cancelled/);
+  gate.resolve(); await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['generate','stopGeneration']);
+});
+
+test('message batches share the variable queue and keep later optimistic writes', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const lodash = require('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const calls = [];
+  const version = { owner: 'message:m', scope: { type: 'message', message_id: 'm' }, revision: 'r0', epoch: 'e' };
+  const snapshot = { epoch: 'e', transcript: 't0',
+    variables: { 'message:m': { version, variables_json: '{"hp":0}' } },
+    messages: [{ id: 'm', text: 'original', role: 'assistant', name: 'Character', status: 'complete', is_hidden: false,
+      swipe_id: 0, swipe_ids: ['m'], swipes: ['original'], swipes_data: [{}], extra: {} }] };
+  const send = async (method, args) => {
+    calls.push({ method, args: structuredClone(args) });
+    if (method === 'replaceVariables') {
+      assert.equal(args.expected.revision, 'r1');
+      return { version: { ...version, revision: 'r2' } };
+    }
+    const first = calls.length === 1;
+    assert.equal(args.expected_transcript, first ? 't0' : 't1');
+    return { transcript: first ? 't1' : 't2', updated_variables: first ? { m: { version: { ...version, revision: 'r1' } } } : {} };
+  };
+  const vars = globalThis.createTavernVariables(snapshot.variables, snapshot.messages, send, assert.fail, lodash);
+  const api = host.createMessages(snapshot, vars, send, async () => {}, lodash);
+  const first = api.setChatMessages([{ message_id: 0, message: 'first', data: { hp: 1 } }], { refresh: 'none' });
+  assert.equal(api.getChatMessages(0)[0].data.hp, 1);
+  vars.api.replaceVariables({ hp: 2 }, { type: 'message', message_id: 0 });
+  const second = api.setChatMessages([{ message_id: -1, message: 'second' }], { refresh: 'none' });
+  await Promise.all([first, second]); await vars.flush();
+  assert.equal(api.getChatMessages('0-{{lastMessageId}}')[0].message, 'second');
+  assert.equal(api.getChatMessages(-1)[0].data.hp, 2);
+  assert.equal(calls[0].args.changes[0].text, 'first');
+  assert.equal(JSON.parse(calls[0].args.changes[0].variables.variables_json).hp, 1);
+  await assert.rejects(api.setChatMessages([{ message_id: 0, message: 'invalid', data: [] }]), /tavern_variables_must_be_object/);
+  assert.equal(api.getChatMessages(0)[0].message, 'second');
+});
+
+test('native transcript refresh updates synchronous floors and the next write revision', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime();
+  const message = (id, text) => ({ id, text, role: 'assistant', name: 'C', status: 'complete', is_hidden: false,
+    swipe_id: 0, swipe_ids: [id], swipes: [text], swipes_data: [{}], extra: {} });
+  const slot = (id, count) => ({ version: { scope: { type: 'message', message_id: id }, owner: `message:${id}`, revision: `r${count}`, epoch: 'e' }, variables_json: JSON.stringify({ count }) });
+  const original = { epoch: 'e', transcript: 'before', messages: [message('m0', 'first')], variables: { 'message:m0': slot('m0', 0) } };
+  const vars = globalThis.createTavernVariables(original.variables, original.messages, () => {}, assert.fail, lodash);
+  let sent;
+  const api = host.createMessages(original, vars, async (method, args) => { sent = { method, args }; return { transcript: 'written', updated_variables: {} }; }, async () => {}, lodash);
+  const incoming = { epoch: 'e', transcript: 'after-native', messages: [message('m0', 'first'), message('m1', 'native reply')], variables: { 'message:m0': slot('m0', 0), 'message:m1': slot('m1', 1) } };
+  await vars.flush(); vars.replaceSnapshots(incoming.variables); api.replaceSnapshot(incoming);
+  assert.equal(api.getChatMessages(-1)[0].message, 'native reply');
+  assert.equal(vars.api.getVariables({ type: 'message', message_id: 1 }).count, 1);
+  await api.setChatMessages([{ message_id: -1, message: 'edited reply' }], { refresh: 'none' });
+  assert.equal(sent.args.expected_transcript, 'after-native');
+  assert.equal(sent.args.changes[0].id, 'm1');
+  assert.throws(() => api.replaceSnapshot({ ...incoming, epoch: 'restored' }), /epoch changed/);
+});
+
+test('created floors merge after persistence without overwriting later writes and emit before rendering', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const gate = deferred(); const events = []; const calls = [];
+  const version = id => ({ owner: `message:${id}`, scope: { type: 'message', message_id: id }, revision: 'r0', epoch: 'e' });
+  const floor = (id, role, text) => ({ id, role, text, name: role, status: 'complete', is_hidden: false,
+    swipe_id: 0, swipe_ids: [id], swipes: [text], swipes_data: [{}], extra: {} });
+  const snapshot = { epoch: 'e', transcript: 't0', messages: [floor('old', 'assistant', 'original')],
+    variables: { 'message:old': { version: version('old'), variables_json: '{"score":0}' } } };
+  const send = async (method, args) => {
+    calls.push({method, args: structuredClone(args)});
+    if (method === 'createMessages') {
+      await gate.promise;
+      return { transcript: 't1', messages: [floor('new', 'user', args.messages[0].message)],
+        variables: { 'message:new': { version: version('new'), variables_json: JSON.stringify(args.messages[0].data) } } };
+    }
+    if (method === 'replaceVariables') return { version: { ...args.expected, revision: 'r1' } };
+    assert.equal(args.expected_transcript, 't1');
+    return { transcript: 't2', updated_variables: {} };
+  };
+  const vars = createTavernVariables(snapshot.variables, snapshot.messages, send, error => { throw error; }, lodash);
+  let api;
+  host.eventSource.on('message_sent', async (index, source) => {
+    events.push(['sent', index, source]);
+    assert.equal(api.getChatMessages(index)[0].data.score, 1);
+    await Promise.resolve();
+  });
+  api = host.createMessages(snapshot, vars, send, async (indices, mode) => { events.push(['render', [...indices], mode]); }, lodash);
+  const input = [{ role: 'user', message: 'new input', data: { score: 1 } }];
+  const created = api.createChatMessages(input);
+  input[0].data.score = 999;
+  vars.api.replaceVariables({ score: 9 }, { type: 'message', message_id: 0 });
+  const edited = api.setChatMessages([{ message_id: 0, message: 'later edit' }], {refresh:'none'});
+  assert.equal(api.getChatMessages(0)[0].data.score, 9);
+  gate.resolve(); await Promise.all([created, edited]); await vars.flush();
+  assert.equal(api.getChatMessages(0)[0].message, 'later edit');
+  assert.equal(api.getChatMessages(0)[0].data.score, 9);
+  assert.equal(api.getChatMessages(-1)[0].data.score, 1);
+  assert.deepEqual(events.filter(e => e[0] === 'sent' || e[2] === 'affected'), [['sent',1,'extension'],['render',[1],'affected']]);
+  assert.deepEqual(calls.map(c => c.method), ['createMessages','replaceVariables','setMessages']);
+  const count = calls.length;
+  await assert.rejects(api.createChatMessages([{role:'assistant',message:'bad',data:[]}]), /variables_must_be_object/);
+  await assert.rejects(api.createChatMessages([{role:'assistant',message:'bad',extra:{}}]), /unsupported/);
+  await assert.rejects(api.createChatMessages([], {insert_before:0}), /insertion position/);
+  assert.equal(calls.length, count);
+  assert.equal(api.getChatMessages(0)[0].data.score, 9);
+});
+
+
+test('trigger prepares variables before awaiting native terminal and distinguishes await from immediate return', async () => {
+  const { createSlash, eventSource } = runtime();
+  const order=[];const failures=[];let request;
+  eventSource.on('generation_started',async(type,options,dryRun)=>{
+    assert.equal(type,'normal');assert.equal(dryRun,false);assert.equal(options.force_chid,undefined);
+    await Promise.resolve();order.push('started');
+  });
+  eventSource.on('GENERATION_AFTER_COMMANDS',()=>order.push('after_commands'));
+  const prepare=async(input,ordered,stopped,dispatch)=>{
+    assert.equal(input,'');assert.equal(ordered,undefined);assert.equal(stopped(),false);
+    const receipt=await dispatch({transcript:'identity'});
+    assert.equal(receipt.variables.chat.revision,'1');
+    order.push('accepted');
+  };
+  const slash=createSlash(async(method,args)=>{
+    request=args;order.push([method,args.epoch,args.history_plan.transcript]);
+    return {variables:{chat:{revision:'1'}}};
+  },async()=>order.push('flush'),'epoch',async id=>order.push(['refresh',id]),error=>failures.push(String(error)),prepare);
+  assert.equal(await slash.api.triggerSlash('/trigger'),'');
+  assert.deepEqual(order,[]);
+  await new Promise(resolve=>setTimeout(resolve,5));
+  assert.deepEqual(order,['flush','started','flush','after_commands','flush',['trigger','epoch','identity'],'accepted']);
+  slash.onEvent({type:'trigger_result',trigger_id:request.trigger_id,assistant_message_id:'assistant'});
+  await new Promise(resolve=>setTimeout(resolve,5));
+  assert.deepEqual(order.at(-1),['refresh','assistant']);
+  assert.deepEqual(failures,[]);
+  let finished=false;
+  const pending=slash.api.triggerSlash('/trigger await=true').then(value=>{finished=true;return value;});
+  await new Promise(resolve=>setTimeout(resolve,5));assert.equal(finished,false);
+  slash.onEvent({type:'trigger_result',trigger_id:'unrelated',assistant_message_id:'wrong'});
+  assert.equal(finished,false);
+  slash.onEvent({type:'trigger_result',trigger_id:request.trigger_id,assistant_message_id:'second'});
+  assert.equal(await pending,'');
+  assert.deepEqual(order.at(-1),['refresh','second']);
+  await assert.rejects(slash.api.triggerSlash('/trigger | /send duplicate'),/tavern_unsupported/);
+  const failing=createSlash(async()=>{throw new Error('provider_failure');},async()=>{},'epoch',assert.fail,error=>failures.push(String(error)),prepare);
+  await assert.rejects(failing.api.triggerSlashWithResult('/trigger await=true'),/provider_failure/);
+  assert.equal(await failing.api.triggerSlash('/trigger'),'');
+  await new Promise(resolve=>setTimeout(resolve,5));assert.deepEqual(failures,['Error: provider_failure']);
+});
+
+
+test('trigger keeps a terminal arriving before preparation acknowledgement and refreshes partial text before rejecting', async()=>{
+  const {createSlash}=runtime();const order=[];
+  const slash=createSlash(async(_method,args)=>{
+    slash.onEvent({type:'trigger_result',trigger_id:args.trigger_id,assistant_message_id:'partial',code:'cancelled',message:'Cancelled'});
+    await new Promise(resolve=>setTimeout(resolve,5));order.push('ack');return {variables:{}};
+  },async()=>{},'epoch',async id=>order.push(id),assert.fail,
+  async(_input,_order,_stopped,dispatch)=>{await dispatch({});order.push('variables');});
+  await assert.rejects(slash.api.triggerSlash('/trigger await=true'),/cancelled/);
+  assert.deepEqual(order,['ack','variables','partial']);
+});
+
+
+test('native trigger waits beyond the ordinary bridge request timeout', async()=>{
+  const source=readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js',import.meta.url),'utf8');
+  const send=source.match(/function send\(method, args = \{\}\) \{[\s\S]*?\n\}/)[0];
+  const requests=new Map();const timers=[];let id=0;const posts=[];
+  const context={requests,crypto:{randomUUID:()=>String(++id)},window:{postMessage:message=>posts.push(message)},
+    setTimeout:(callback,delay)=>{timers.push({callback,delay});return timers.length;}};
+  runInNewContext(send+';globalThis.send=send;',context);
+  const trigger=context.send('trigger');const ordinary=context.send('bootstrap');
+  assert.equal(timers.length,1);assert.equal(timers[0].delay,15000);
+  const failed=assert.rejects(ordinary,/tavern_request_timeout/);timers[0].callback();await failed;
+  assert.equal(requests.has('1'),true);requests.get('1').resolve({assistant_message_id:'persisted'});
+  assert.equal((await trigger).assistant_message_id,'persisted');assert.equal(posts.length,2);
+});
+
+
+test('host settings debounce flushes before generation and preserves edits during acknowledgments', async () => {
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const calls = []; const started = deferred(); const release = deferred();
+  const queue = globalThis.createTavernVariables({}, [], assert.fail, assert.fail, {});
+  const host = runtime().createStHost({ epoch: 'e', conversation_id: 'chat', locale: 'zh',
+    host_settings: { revision: '', settings: {} } }, queue, async (method, args) => {
+    calls.push({ method, ...structuredClone(args) });
+    if (calls.length === 1) { started.resolve(); await release.promise; }
+    return { revision: `r${calls.length}` };
+  }, assert.fail);
+  const settings = host.context.extensionSettings;
+  settings.mvu_settings = { value: 1 }; host.context.saveSettingsDebounced();
+  settings.mvu_settings.value = 2; host.context.saveSettingsDebounced();
+  assert.equal(calls.length, 0);
+  const flushed = queue.flush(); await started.promise;
+  assert.equal(JSON.parse(calls[0].settings_json).mvu_settings.value, 2);
+  settings.mvu_settings.value = 3; host.context.saveSettingsDebounced();
+  release.resolve(); await flushed;
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].expected_revision, 'r1');
+  assert.equal(JSON.parse(calls[1].settings_json).mvu_settings.value, 3);
+  assert.equal(settings.mvu_settings.value, 3);
+  assert.equal(host.context.getCurrentChatId(), 'chat');
+  assert.equal(host.context.getCurrentLocale(), 'zh');
+  assert.equal(await host.api.getTavernHelperVersion(), '4.9.5-kevera.1');
+  host.replaceSnapshot({ revision: 'r3', settings: { mvu_settings: { value: 4 } } });
+  assert.equal(host.context.extensionSettings, settings);
+  assert.equal(settings.mvu_settings.value, 4);
+});
+
+test('failed host settings persistence rejects the shared barrier', async () => {
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const errors = [];
+  const queue = globalThis.createTavernVariables({}, [], assert.fail, error => errors.push(error), {});
+  const failure = new Error('tavern_conflict');
+  const host = runtime().createStHost({ epoch: 'e', host_settings: { revision: 'old', settings: {} } },
+    queue, async () => { throw failure; }, assert.fail);
+  host.context.extensionSettings.mvu_settings = { value: 1 };
+  host.context.saveSettingsDebounced();
+  await assert.rejects(queue.flush(), failure);
+  assert.equal(errors[0], failure);
+  assert.throws(host.context.saveSettingsDebounced, failure);
+});
+
+
+test('setChatMessages initializes all existing swipes and preserves later variable edits', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const snapshot = {epoch:'e',transcript:'t',messages:[{id:'new',text:'NEW',name:'C',role:'assistant',
+    swipe_id:1,swipe_ids:['old','new'],swipes:['OLD','NEW'],is_hidden:false}],variables:{}};
+  for (const id of ['old','new']) snapshot.variables[`message:${id}`] = {
+    version:{owner:`message:${id}`,scope:{type:'message',message_id:id},revision:'r0',epoch:'e'},variables_json:'{}',
+  };
+  const entered = deferred(), release = deferred(); const calls = []; let refreshed = 0;
+  const send = async (method,args) => {
+    calls.push({method,args:structuredClone(args)});
+    if (method === 'replaceVariables') return {version:{...args.expected,revision:'r2'}};
+    entered.resolve(); await release.promise;
+    return {transcript:'t',updated_variables:Object.fromEntries(args.changes[0].swipe_variables.map(write => [
+      write.expected.scope.message_id,{version:{...write.expected,revision:'r1'}}]))};
+  };
+  const vars = globalThis.createTavernVariables(snapshot.variables,snapshot.messages,send,assert.fail,lodash);
+  const messages = runtime().createMessages(snapshot,vars,send,async () => refreshed++,lodash);
+  await assert.rejects(messages.setChatMessages([{message_id:0,swipes_data:[{}]}]),/swipe count change/);
+  await assert.rejects(messages.setChatMessages([{message_id:0,swipes_data:[{},'invalid']}]),/must_be_object/);
+  assert.equal(calls.length,0);
+  const saving = messages.setChatMessages([{message_id:0,swipes_data:[{stat_data:{hp:1}},{stat_data:{hp:2}}]}]);
+  assert.equal(vars.api.getVariables({type:'message',message_id:0}).stat_data.hp,2);
+  await entered.promise;
+  vars.api.replaceVariables({stat_data:{hp:3}},{type:'message',message_id:0});
+  release.resolve(); await saving; await vars.flush();
+  assert.equal(refreshed,1);
+  assert.equal(calls[0].method,'setMessages');
+  assert.equal(calls[0].args.changes[0].swipe_variables.length,2);
+  assert.equal(calls[1].args.expected.revision,'r1');
+  const result = messages.getChatMessages(0,{include_swipes:true})[0];
+  assert.equal(result.swipes_data[0].stat_data.hp,1);
+  assert.equal(result.swipes_data[1].stat_data.hp,3);
+  assert.equal(result.swipes.join(','),'OLD,NEW');
+});
+
+test('ST chat shares mutable variables with helper APIs and saves every swipe through one barrier', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const runtimeApi = runtime(); const calls = []; const entered = deferred(); const release = deferred();
+  const version = id => ({ owner: `message:${id}`, scope: { type: 'message', message_id: id }, revision: 'r0', epoch: 'e' });
+  const snapshot = { epoch: 'e', transcript: 't', messages: [{ id: 'new', text: 'NEW', name: 'C', role: 'assistant',
+    swipe_id: 1, swipe_ids: ['old', 'new'], swipes: ['OLD', 'NEW'], is_hidden: false }], variables: {
+    'message:old': { version: version('old'), variables_json: '{"stat_data":{"hp":1}}' },
+    'message:new': { version: version('new'), variables_json: '{"stat_data":{"hp":2}}' },
+  } };
+  const send = async (method, args) => {
+    calls.push({ method, args: structuredClone(args) });
+    if (method === 'replaceVariables') return { version: { ...args.expected, revision: 'helper-write' } };
+    if (calls.length === 1) { entered.resolve(); await release.promise; }
+    return Object.fromEntries(args.changes.map(change => [change.write.expected.scope.message_id,
+      { version: { ...change.write.expected, revision: `r${calls.length}` } }]));
+  };
+  const vars = globalThis.createTavernVariables(snapshot.variables, snapshot.messages, send, assert.fail, lodash);
+  const messages = runtimeApi.createMessages(snapshot, vars, send, async () => {}, lodash);
+  const context = runtimeApi.createStChat(snapshot, vars, messages, send, lodash);
+  const heldChat = context.chat;
+  const row = heldChat[0];
+  assert.deepEqual(Object.keys(heldChat), ['0']);
+  assert.equal(Array.from(heldChat)[0], row);
+  row.variables[0].snapshot = true;
+  row.variables[1].stat_data.hp = 3;
+  assert.equal(vars.api.getVariables({ type: 'message', message_id: 0 }).stat_data.hp, 3);
+  assert.equal(messages.getChatMessages(0, { include_swipes: true })[0].swipes_data[0].snapshot, true);
+  assert.equal(context.hasPendingWrites(), true);
+  const saving = context.saveChat(); await entered.promise;
+  row.variables[1].stat_data.hp = 4;
+  release.resolve(); await saving;
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].method, 'saveChat');
+  assert.equal(calls[0].args.changes.length, 2);
+  assert.equal(calls[0].args.changes[0].active_id, 'new');
+  assert.equal(calls[1].args.changes[0].write.expected.revision, 'r1');
+  assert.equal(JSON.parse(calls[1].args.changes[0].write.variables_json).stat_data.hp, 4);
+  row.variables = row.variables.map(value => lodash.omit(value, 'stat_data'));
+  assert.equal(vars.api.getVariables({ type: 'message', message_id: 0 }).stat_data, undefined);
+  await vars.flush(); // Flush catches the script's own not-yet-fired debounce.
+  assert.equal(calls.length, 3);
+  assert.equal(context.hasPendingWrites(), false);
+  vars.api.replaceVariables({ stat_data: { hp: 9 } }, { type: 'message', message_id: 0 });
+  assert.equal(row.variables[1].stat_data.hp, 9);
+  await vars.flush();
+  assert.equal(calls.length, 4);
+  const before = JSON.stringify(row.variables);
+  assert.throws(() => { row.variables = new Array(2); }, /tavern_unsupported/);
+  assert.equal(JSON.stringify(row.variables), before);
+  assert.throws(() => { row.mes = 'discarded edit'; }, /tavern_unsupported/);
+  assert.throws(() => { row.variables.length = 10; }, /tavern_unsupported/);
+  assert.throws(() => context.chat.push(row), /tavern_unsupported/);
+  assert.equal(row.mes, 'NEW');
+  snapshot.messages.splice(0, 1);
+  assert.equal(context.chat, heldChat);
+  assert.equal(heldChat.length, 0);
+  assert.equal(heldChat.slice().length, 0);
+  assert.throws(() => row.variables, /tavern_conflict/);
+});

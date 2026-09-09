@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import '../android/app/src/main/assets/tavern-host/variables.js';
+
+const require = createRequire(import.meta.url);
+const lodash = require('../android/app/src/main/assets/tavern-host/lodash.min.js');
+const snapshot = { version: { owner: 'chat:c', revision: 'r0', epoch: 'e' }, variables_json: '{"hp":1,"items":[1,2]}' };
+
+test('synchronous reads share ordered writes; acknowledgements advance the revision', async () => {
+  const writes = [];
+  const variables = globalThis.createTavernVariables({ chat: snapshot }, [], async (method, args) => {
+    writes.push({ method, ...structuredClone(args) });
+    return { version: { ...args.expected, revision: `r${writes.length}` } };
+  }, assert.fail, lodash);
+  const { api } = variables;
+  const returned = api.getVariables();
+  returned.hp = 99;
+  assert.equal(api.getVariables().hp, 1);
+  const replacement = { hp: 2, items: [1, 2] };
+  assert.equal(api.replaceVariables(replacement), undefined);
+  replacement.hp = 99;
+  assert.equal(api.getVariables().hp, 2);
+  const updated = api.insertOrAssignVariables({ hp: 3, items: [3] });
+  assert.deepEqual(updated, { hp: 3, items: [3] });
+  assert.equal(updated instanceof Promise, false);
+  await variables.flush();
+  assert.equal(writes[0].expected.revision, 'r0');
+  assert.equal(writes[1].expected.revision, 'r1');
+  assert.equal(JSON.parse(writes[0].variables_json).hp, 2);
+  assert.deepEqual(JSON.parse(writes[1].variables_json), { hp: 3, items: [3] });
+  assert.deepEqual(api.insertVariables({ hp: 10, items: [4, 5], added: true }), { hp: 3, items: [3], added: true });
+  assert.deepEqual(api.deleteVariable('hp'), { variables: { items: [3], added: true }, delete_occurred: true });
+  await variables.flush();
+});
+
+test('merged variables follow upstream shallow precedence and iframe scope', () => {
+  const values = {
+    global: { key: 'global', nested: { global: 1 }, globalOnly: 1 },
+    preset: { presetOnly: 1 },
+    character: { key: 'character', characterOnly: 1 },
+    chat: { key: 'chat', nested: { chat: 1 } },
+    'message:m0': { key: 'first', nested: { message: 1 } },
+    'message:m1': { key: 'second' },
+    'message:m2': { future: 1 },
+  };
+  const snapshots = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, {
+    version: { ...snapshot.version, owner: key }, variables_json: JSON.stringify(value),
+  }]));
+  const variables = globalThis.createTavernVariables(snapshots, ['m0', 'm1', 'm2'].map(id => ({ id })), assert.fail, assert.fail, lodash);
+  variables.attachScripts({ getScriptData: id => { assert.equal(id, 's'); return { key: 'script', scriptOnly: 1 }; } });
+  const message = variables.bindFrame(undefined, 1);
+  const merged = message.getAllVariables();
+  assert.deepEqual(merged, { key: 'second', nested: { message: 1 }, globalOnly: 1, characterOnly: 1 });
+  merged.nested.message = 99;
+  assert.equal(message.getAllVariables().nested.message, 1);
+  const script = variables.bindFrame('s');
+  assert.deepEqual(script.getAllVariables(), { key: 'chat', nested: { chat: 1 }, globalOnly: 1, characterOnly: 1, scriptOnly: 1 });
+  assert.deepEqual(script.getVariables({ type: 'script', script_id: 'another' }), { key: 'script', scriptOnly: 1 });
+});
+
+test('failed persistence poisons dependent work and is observable through flush', async () => {
+  const failure = new Error('tavern_conflict');
+  const errors = [];
+  let calls = 0;
+  const variables = globalThis.createTavernVariables({ chat: snapshot }, [], async () => {
+    calls++;
+    throw failure;
+  }, error => errors.push(error), lodash);
+  variables.api.replaceVariables({ hp: 2 });
+  variables.api.replaceVariables({ hp: 3 });
+  await assert.rejects(variables.flush(), { message: 'tavern_conflict' });
+  assert.equal(calls, 1);
+  assert.deepEqual(errors, [failure]);
+  assert.throws(() => variables.api.getVariables(), { message: 'tavern_conflict' });
+});

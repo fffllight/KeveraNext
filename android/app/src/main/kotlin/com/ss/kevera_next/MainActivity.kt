@@ -21,6 +21,10 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         DiagnosticJournal.bind(flutterEngine.dartExecutor.binaryMessenger)
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "kevera/tavern",
+            TavernPlatformViewFactory(this, flutterEngine.dartExecutor.binaryMessenger)
+        )
         generationPlatformChannel = GenerationPlatformChannel(
             this,
             flutterEngine.dartExecutor.binaryMessenger

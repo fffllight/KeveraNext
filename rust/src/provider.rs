@@ -37,6 +37,7 @@ pub(crate) enum CanonicalMessageRole {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CanonicalMessage {
+    pub name: Option<String>,
     pub source_message_id: Option<String>,
     pub role: CanonicalMessageRole,
     pub parts: Vec<CanonicalMessagePart>,
@@ -66,8 +67,18 @@ pub(crate) trait AssetResolver: Send + Sync {
     ) -> Result<(crate::asset::Asset, std::path::PathBuf), CoreError>;
 }
 
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct SamplingParameters {
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub frequency_penalty: Option<f64>,
+    pub presence_penalty: Option<f64>,
+    pub max_output_tokens: Option<u64>,
+}
+
 #[derive(Clone)]
 pub(crate) struct CanonicalGenerationRequest {
+    pub sampling: Option<SamplingParameters>,
     pub messages: Vec<CanonicalMessage>,
     pub continuations: Vec<ProviderContinuation>,
     pub tool_definitions: Vec<ToolDefinition>,
@@ -314,6 +325,7 @@ mod unconfigured_tests {
     async fn unconfigured_provider_rejects_generation() {
         let result = UnconfiguredProvider
             .generate(CanonicalGenerationRequest {
+                sampling: None,
                 messages: vec![],
                 continuations: vec![],
                 tool_definitions: vec![],

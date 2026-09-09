@@ -10,8 +10,56 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get tavernWorldbookEntryName => 'Entry name';
+
+  @override
+  String get tavernWorldbooks => 'Worldbooks';
+
+  @override
+  String get tavernNewWorldbook => 'New worldbook';
+
+  @override
+  String get tavernNewWorldbookEntry => 'New entry';
+
+  @override
+  String get tavernWorldbookName => 'Worldbook name';
+
+  @override
+  String get tavernWorldbookContent => 'Entry content';
+
+  @override
+  String get tavernBindChatWorldbook => 'Bind to this chat';
+
+  @override
   String get restoreCommittedReinitialize =>
       'Backup restored, but runtime initialization failed. Restart the app before generating again.';
+
+  @override
+  String get tavernScriptSettings => 'Script settings';
+
+  @override
+  String get tavernScripts => 'Assistant scripts';
+
+  @override
+  String get tavernRegexes => 'Tavern regular expressions';
+
+  @override
+  String get tavernGlobalRegexes => 'Global regular expressions';
+
+  @override
+  String get tavernUnnamedRegex => 'Unnamed';
+
+  @override
+  String get tavernGlobalScripts => 'Global scripts';
+
+  @override
+  String get tavernNewScript => 'New script';
+
+  @override
+  String get tavernScriptName => 'Script name';
+
+  @override
+  String get tavernScriptSource => 'JavaScript source';
 
   @override
   String get appTitle => 'Kevera Next';
@@ -222,6 +270,33 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorInvalidInput => 'The provided information is invalid.';
+
+  @override
+  String get errorTavernConflict =>
+      'The script state has changed. Reload the assistant before continuing.';
+
+  @override
+  String get tavernHelper => 'Tavern Helper';
+
+  @override
+  String get tavernNoFrontend =>
+      'This conversation has no complete frontend HTML blocks.';
+
+  @override
+  String get tavernEngineFailed =>
+      'The built-in browser or assistant connection failed.';
+
+  @override
+  String get tavernFlushFailed =>
+      'Script changes could not be saved. Keep this panel open and retry.';
+
+  @override
+  String get tavernUnsupported =>
+      'This Tavern Helper capability is not supported yet.';
+
+  @override
+  String get namedMessagesUnsupported =>
+      'This connection does not support messages with participant names. Use an OpenAI Chat Completions connection.';
 
   @override
   String get errorPromptBudgetExceeded =>
@@ -3001,4 +3076,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noMatchingOptions => 'No matching options';
+
+  @override
+  String get tavernCloseUnsaved =>
+      'Close and discard unsaved assistant changes';
 }

@@ -492,6 +492,7 @@ fn sync_current_response_message(
         message.parts = canonical_parts;
     } else {
         request.messages.push(CanonicalMessage {
+            name: None,
             source_message_id: Some(request.response_message_id.clone()),
             role: CanonicalMessageRole::Assistant,
             parts: canonical_parts,
@@ -630,7 +631,9 @@ mod tests {
     #[test]
     fn tool_turn_sync_preserves_the_existing_continue_response() {
         let mut request = CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![CanonicalMessage {
+                name: None,
                 source_message_id: Some("assistant-1".to_owned()),
                 role: CanonicalMessageRole::Assistant,
                 parts: vec![CanonicalMessagePart::Text("original reply".to_owned())],

@@ -17,9 +17,8 @@ class _FakeHomeCore implements KeveraCore {
 
   CharacterView character;
   List<ConversationSummaryView> summaries;
-  String? lastCreatedTitle;
   String? lastCreatedCharId;
-  bool? lastAutoTitle;
+  int? lastGreetingIndex;
   String? lastAlbumPhotoCharId;
 
   @override
@@ -41,19 +40,15 @@ class _FakeHomeCore implements KeveraCore {
   }
 
   @override
-  Future<ConversationView> createConversationWithProfile({
-    required String title,
-    String? characterId,
-    String? personaId,
-    String? promptPresetId,
-    bool? autoTitle,
+  Future<ConversationView> createCharacterChat({
+    required String characterId,
+    int? greetingIndex,
   }) async {
-    lastCreatedTitle = title;
     lastCreatedCharId = characterId;
-    lastAutoTitle = autoTitle;
+    lastGreetingIndex = greetingIndex;
     return ConversationView(
       id: 'conv-new-1',
-      title: title,
+      title: character.name,
       isPinned: false,
       isArchived: false,
       createdAtMs: 1000,
@@ -177,13 +172,15 @@ void main() {
       },
     );
 
-    testWidgets(
-      'Continue Chat creates conversation bound to character if none exists',
-      (tester) async {
+    for (final greeting in [null, 'FRONTEND_START']) {
+      testWidgets('Start Chat selects the available greeting: $greeting', (
+        tester,
+      ) async {
         final char = CharacterView(
           id: 'char-102',
           name: 'Marcus',
           definition: 'A loyal knight.',
+          firstMessage: greeting,
           createdAtMs: 100,
           updatedAtMs: 200,
           alternateGreetings: const [],
@@ -206,10 +203,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(core.lastCreatedCharId, equals('char-102'));
-        expect(core.lastCreatedTitle, equals('Marcus'));
-        expect(core.lastAutoTitle, isTrue);
-      },
-    );
+        expect(core.lastGreetingIndex, greeting == null ? null : 0);
+      });
+    }
 
     testWidgets('Character Home has exactly one Edit Character affordance', (
       tester,
