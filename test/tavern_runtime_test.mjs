@@ -97,7 +97,12 @@ test('upstream events preserve awaited/synchronous dispatch and frame cleanup', 
   assert.deepEqual(order, ['a', 'b']); await Promise.resolve();
   a.dispatchEvent(new Event('pagehide')); order.length = 0;
   await other.eventEmit('custom'); assert.deepEqual(order, ['b']);
-  assert.throws(() => api.eventOn(host.tavern_events.WORLD_INFO_ACTIVATED, () => {}), /tavern_unsupported/);
+  // WORLDINFO_SCAN_DONE stays refused: ST emits it from its recursion loop with a
+  // payload listeners may mutate to steer the scan, and Kevera's scan is a
+  // different implementation, so a listener here would be dead or lying.
+  assert.throws(() => api.eventOn(host.tavern_events.WORLDINFO_SCAN_DONE, () => {}), /tavern_unsupported/);
+  // WORLD_INFO_ACTIVATED is a real projection, so registering it is allowed.
+  api.eventOn(host.tavern_events.WORLD_INFO_ACTIVATED, () => {});
   let calls = 0;
   const registration = other.eventOn('stoppable', () => calls++);
   registration.stop(); await other.eventEmit('stoppable'); assert.equal(calls, 0);

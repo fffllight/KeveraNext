@@ -6562,6 +6562,18 @@ async fn trigger_applies_the_web_worldbook_entry_removal_to_its_own_scan() {
         )
         .unwrap()
     };
+    // The Web adapter publishes the scan's activation and strips it before the
+    // plan crosses to Core, so the plan Core compares has the stripped shape.
+    let evaluate_plan = |result: Value| {
+        assert!(
+            result["activated"]
+                .as_array()
+                .is_some_and(|value| !value.is_empty())
+        );
+        let mut result = result;
+        result.as_object_mut().unwrap().remove("activated");
+        result
+    };
     let context = core
         .tavern_history_context(&chat.id, &epoch, "", None, &Default::default())
         .unwrap();
@@ -6583,7 +6595,7 @@ async fn trigger_applies_the_web_worldbook_entry_removal_to_its_own_scan() {
     let result = evaluate(&filtered);
     assert_eq!(result["worldbook"]["after"].as_str().unwrap(), "KEEP_ENTRY");
     let plan = json!({"transcript":context["transcript"], "expected":expected,
-        "result":result, "worldbook_removed":[key]});
+        "result":evaluate_plan(result), "worldbook_removed":[key]});
     let captured = Arc::new(Mutex::new(Vec::new()));
     struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
     impl Provider for Capture {
@@ -6631,7 +6643,7 @@ async fn trigger_applies_the_web_worldbook_entry_removal_to_its_own_scan() {
             prompt_sink(core, &chat.id, Some(identity_prompt)),
             Some(
                 serde_json::from_value(json!({"transcript":context["transcript"],
-                    "expected":expected, "result":unknown_result,
+                    "expected":expected, "result":evaluate_plan(unknown_result),
                     "worldbook_removed":[{"world":"FilterLore","uid":9999}]}))
                 .unwrap()
             ),

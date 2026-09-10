@@ -36,7 +36,7 @@ export function bindScripts(frame: Window, scriptId?: string) {
     .map(([name, value]) => [name.startsWith('_') ? name.slice(1) : name, name.startsWith('_') ? value.bind(frame) : value]));
 }
 
-export { initializeWorldbooks, notifyWorldbookEntriesLoaded, loadedWorldbookLores } from './worldbook_host';
+export { initializeWorldbooks, notifyWorldbookEntriesLoaded, notifyWorldInfoActivated, loadedWorldbookLores } from './worldbook_host';
 
 export { createSlash } from './slash';
 export { createStHost } from './st_host';

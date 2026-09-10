@@ -714,7 +714,7 @@ API 37 实际验收：原卡脚本初始化 55,281 字节楼层数据（initiali
 - 释放等待：从不回答的宿主由原生取消释放 Core 等待（Provider 零调用、generation 终结为 failed），Web 侧写入屏障失败时发送 `cancelTrigger` 并把真实原因抛给调用者。
 - 事件投影：真实分组、去重、删除集进入两侧扫描，未支持条目被删除后不再阻止激活；`chat_completion_settings_ready` 暴露真实 model/stream/采样并把监听器改动回传，不支持的键使回调显式失败。
 
-**设备验收见下节**。`codex_tavern_api37` 在本环境实际启动并保持存活（`emulator-5554`，之前“启动初始化后退出”的现象未复现），本轮已安装新构建并在真实 Gecko/SQLite 上验证上述三项；真实 MVU 整卡、真实模型与 HyperOS 真机仍未验收。`worldinfo_entries_loaded` 只覆盖“删除条目”的监听器行为，添加/替换条目仍不支持；persona 书绑定、`WORLDINFO_SCAN_DONE`/`WORLD_INFO_ACTIVATED` 事件仍未接入；`chat_completion_settings_ready` 不投影 ST 的全部采样键（top_k/min_p/top_a/repetition_penalty 等），使用这些键的代码会明确失败而不是被忽略。`tools` 投影见下节，`tool_choice` 因 Core 无对应值仍未投影。
+**设备验收见下节**。`codex_tavern_api37` 在本环境实际启动并保持存活（`emulator-5554`，之前“启动初始化后退出”的现象未复现），本轮已安装新构建并在真实 Gecko/SQLite 上验证上述三项；真实 MVU 整卡、真实模型与 HyperOS 真机仍未验收。`worldinfo_entries_loaded` 只覆盖“删除条目”的监听器行为，添加/替换条目仍不支持；`WORLD_INFO_ACTIVATED` 与 persona 组的当前状态见 2026-09-11 两节；`chat_completion_settings_ready` 不投影 ST 的全部采样键（top_k/min_p/top_a/repetition_penalty 等），使用这些键的代码会明确失败而不是被忽略。`tools` 投影见 2026-09-11 节，`tool_choice` 因 Core 无对应值仍未投影。
 
 ### 2026-09-10：API 37 设备验收（原生 /trigger prompt/request 生命周期）
 
@@ -777,4 +777,31 @@ adb forward tcp:6000 localabstract:com.ss.kevera_next/firefox-debugger-socket
 
 验证：Core 全量 571 passed / 7 ignored（新增 3 项），严格 Clippy 与 `cargo fmt` 通过；Web 57 passed（新增 3 项）。新增回归覆盖：真实解析出的工具集进入监听器并可原样保留、按监听器选择收缩 Provider 实际收到的定义、伪造/改写定义在 Provider 之前失败且 generation 持久化为 failed、助手路径投影为空集并拒绝添加；Web 侧覆盖 `tools` 往返、缺失设置时为 `[]`、`tool_choice` 被白名单拒绝。
 
-边界：本轮只有自动化验证，**没有** APK/设备证据——未在真实 Gecko 或模拟器上重跑 `/trigger`，也没有以真实卡片读取 `tools` 的行为作为验收；`docs/tavern_helper.md` 上文 2026-09-10 记录的设备验收仍对应那一次的构建。ST 采样键（top_k/min_p/top_a/repetition_penalty 等）与 persona 书绑定、`WORLDINFO_SCAN_DONE`/`WORLD_INFO_ACTIVATED` 仍是未接入项。
+边界：本轮只有自动化验证，**没有** APK/设备证据——未在真实 Gecko 或模拟器上重跑 `/trigger`，也没有以真实卡片读取 `tools` 的行为作为验收；`docs/tavern_helper.md` 上文 2026-09-10 记录的设备验收仍对应那一次的构建。ST 采样键（top_k/min_p/top_a/repetition_penalty 等）仍是未接入项。
+
+### 2026-09-11：`world_info_activated` 投影与 `worldinfo_scan_done` 的决定
+
+固定 ST `world-info.js` 的 `getWorldInfoPrompt` 在 `checkWorldInfo` 之后、`allActivatedEntries.size > 0` 时发出 `WORLD_INFO_ACTIVATED`，payload 是**激活条目数组**（helper 把它标注为 `({world} & FlattenedWorldInfoEntry)[]`），dry run 不发。核对了本机缓存中的真实消费者：`community-qiyue` 的 `activation-monitor` 据此记录每轮激活了哪些条目，其余命中都只是 `@types` 声明。
+
+实现沿用既有边界，没有新增数据源：
+
+- 共享扫描 `scanWorldbooks` 现在额外返回 `activated`（真实激活集合，按激活顺序，与发往 Provider 的 `before/after/depth` 文本分开）。
+- `prepareHistory` 把它放在结果 JSON 顶层；**Web 适配层**（`createHistoryPreparation`）在 Core 接受计划、事务提交之后、Provider 之前调用注入的 `notifyWorldInfoActivated`，只有至少一条激活时才发事件——与 ST 的时点一致（条目宏已生效、请求尚未发出），计划被拒绝时不会报告激活。
+- 通知是**注入**的而不是 `import './host'`：`tavern/input.js` 同时被 Core 用 `include_str!` 在无宿主全局的 QuickJS 里求值，不能依赖 `eventSource`。这与既有的 `loadEntries` 注入是同一模式。
+- 事件载荷是扫描实际使用的条目对象，不是重建物。Core 只读 `worldbook`，plan 跨到 Core 之前 `activated` 已被移除，因此 `RawHistory` 两边仍然一致。这一条有实际风险：Core 用 `plan.result != history` 校验 Web 预演，若把 `activated` 留在 Rust 结构里，凡是激活了条目的请求都会误报 `tavern_conflict`；回归 `trigger_applies_the_web_worldbook_entry_removal_to_its_own_scan` 现在按 Web 的形状剥离该字段并断言 Core 重算仍然相等。
+
+`worldinfo_scan_done` **有意不实现**，仍保持注册时显式 `tavern_unsupported`：ST 从扫描循环内部发出它，payload 含 `state.current/next/loopCount`、`new.all/successful`、`activated.entries/text`、`sortedEntries`、`recursionDelay`、`budget`、`timedEffects`，并且 emit 之后 ST 会读回 `args.state.next` 等字段来改变后续扫描行为。Kevera 的扫描是另一套实现（不支持 delay/sticky/cooldown/分组等），伪造这个 payload 只能给出“永远不发”或“语义不符”的监听器；核对的固定卡片与 MVU bundle 里也没有真实监听者（只有类型声明）。
+
+验证：Core 全量 571 passed / 7 ignored（上述回归按剥离形状改造），严格 Clippy 与 `cargo fmt` 通过；Web 58 passed（新增 1 项：真实激活列表 + 事件必须在 Core 接受计划之后发出；改造 1 项：原先断言 `WORLD_INFO_ACTIVATED` 被拒绝，改为断言 `WORLDINFO_SCAN_DONE` 被拒绝）。
+
+边界：本轮只有自动化验证，未在真实 Gecko/模拟器上观察该事件；事件在 Core 重算路径不发出（Core 无 Web 监听器），这是设计而非缺陷。
+
+### 2026-09-11：persona 书绑定维持未实现（有依据的取舍）
+
+上一轮把它列为缺口，本轮核对后判断它是**产品功能而非兼容缺口**，因此不实现：
+
+- 固定 helper 的公开世界书 API 只有 `getLorebooks`、`getCharLorebooks`、`getCurrentCharPrimaryLorebook`、`setCurrentCharLorebooks`、`getChatLorebook`、`setChatLorebook`、`getOrCreateChatLorebook`——**没有任何 persona 访问器**。卡片无法通过助手 API 绑定 persona 书；ST 里它来自用户自己的设置 UI。
+- Kevera 目前没有 persona 书绑定入口，所以 `worldinfo_entries_loaded` 投影里的 `personaLore` 为空是**真实**结果（“没有任何 persona 书被绑定”），而不是缺失实现。
+- MVU 的 `filter_entries.ts` 对四个组做同样的遍历（`remove_and_check`、`apply_comment_regex_filter`），空组可正常工作。
+
+因此要落地它，需要的是新增绑定存储、Flutter 设置入口与 ST 的 chat → persona → character → global 扫描位次，而不是补一个卡片已在调用的兼容点。当前不建这套面向未来的抽象；等真实卡片或真实需求出现时再按当时的证据实现。

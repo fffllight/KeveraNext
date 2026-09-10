@@ -5559,6 +5559,7 @@ var KeveraRuntime = (() => {
     initializeScripts: () => initializeScripts,
     initializeWorldbooks: () => initializeWorldbooks,
     loadedWorldbookLores: () => loadedWorldbookLores,
+    notifyWorldInfoActivated: () => notifyWorldInfoActivated,
     notifyWorldbookEntriesLoaded: () => notifyWorldbookEntriesLoaded,
     replaceVhInContent: () => replaceVhInContent,
     tavern_events: () => tavern_events2,
@@ -20527,6 +20528,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     "worldinfo_updated",
     "generation_started",
     "worldinfo_entries_loaded",
+    "world_info_activated",
     "chat_completion_settings_ready"
   ]);
   function setReservedEvents(names) {
@@ -21595,7 +21597,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         group.entries.unshift(text);
       } else (entry.position === 0 ? before : after).unshift(text);
     }
-    return { before: before.join("\n"), after: after.join("\n"), depth };
+    return { before: before.join("\n"), after: after.join("\n"), depth, activated: [...activated.values()] };
   }
 
   // macro_environment.js
@@ -21817,8 +21819,10 @@ ${block.trim()}
   function prepareHistory(serialized, tokens = globalThis.__keveraTextTokens) {
     const { snapshot: snapshot2, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset, worldbook_removed } = JSON.parse(serialized);
     const { substitute, baseSubstitute, rules, changed, variables } = textContext(snapshot2);
+    let activated = [];
     const result = (value) => JSON.stringify({
       ...value,
+      activated,
       variables: Object.fromEntries([...changed].map((scope) => [scope, variables[scope]]))
     });
     try {
@@ -21857,7 +21861,8 @@ ${block.trim()}
         };
       });
       if (!hasOverride && options?.max_chat_history != null) regexed = regexed.reverse().slice(0, options.max_chat_history).reverse();
-      const worldbook = scanWorldbooks(snapshot2.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens, worldbook_removed ?? []);
+      const { activated: worldbookActivated = [], ...worldbook } = scanWorldbooks(snapshot2.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens, worldbook_removed ?? []);
+      activated = worldbookActivated;
       if (overrides.world_info_before != null) worldbook.before = overrides.world_info_before;
       if (overrides.world_info_after != null) worldbook.after = overrides.world_info_after;
       if (historyOverride?.with_depth_entries === false) worldbook.depth = [];
@@ -21918,7 +21923,7 @@ ${block.trim()}
   function prepareHistoryPreview(serialized) {
     return prepareHistory(serialized, previewTextTokens);
   }
-  function createHistoryPreparation(epoch, variables, send, loadEntries) {
+  function createHistoryPreparation(epoch, variables, send, loadEntries, notifyActivated) {
     return async (user_input, ordered_prompts, stopped, generate, preparation = {}) => {
       const context = await send("historyContext", { epoch, user_input, ordered_prompts, preparation });
       if (stopped()) throw new Error("generation_cancelled");
@@ -21926,6 +21931,8 @@ ${block.trim()}
       variables.ensureReady();
       context.snapshot.variables = Object.fromEntries(["global", "chat"].map((scope) => [scope, { variables_json: JSON.stringify(variables.api.getVariables({ type: scope })) }]));
       const result = JSON.parse(prepareHistoryPreview(JSON.stringify(context)));
+      const activated = result.activated ?? [];
+      delete result.activated;
       const writes = Object.entries(result.variables).map(([scope, value]) => [scope, variables.prepareWrite(value, { type: scope })]);
       for (const [, write] of writes) write.apply();
       let rejected;
@@ -21944,6 +21951,7 @@ ${block.trim()}
         }
       });
       if (rejected) throw rejected;
+      await notifyActivated(activated);
     };
   }
   function createInputPreparation(snapshot2, variables, send, getRegexes) {
@@ -29353,6 +29361,10 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       else if (global2.has(entry.world)) lores.globalLore.push(entry);
     }
     return lores;
+  }
+  async function notifyWorldInfoActivated(entries) {
+    if (!Array.isArray(entries) || entries.length === 0) return;
+    await eventSource.emit("world_info_activated", entries);
   }
   async function notifyWorldbookEntriesLoaded(store) {
     const lores = loadedWorldbookLores(store);

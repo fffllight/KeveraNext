@@ -778,7 +778,11 @@ work, and worldbook activation projects the real bound entries to
 sampling and removals. `CHAT_COMPLETION_SETTINGS_READY` also carries the tool definitions
 the Core runtime resolved for that request, so a listener can drop a tool but cannot
 advertise one the runtime cannot execute; `tool_choice` stays unprojected because Core
-owns no such value. Device acceptance of that lifecycle is still outstanding.
+owns no such value. The scan's real activated entries reach `WORLD_INFO_ACTIVATED`
+through a host callback injected into the shared preparation, while
+`WORLDINFO_SCAN_DONE` stays unsupported because ST emits it from a scan loop whose
+mutable payload steers the scan. Device acceptance of that lifecycle is still
+outstanding.
 
 Assistant worldbook phase: named Core library, current bindings, public entry
 conversion/CRUD and actual Web editor; raw constant/selective before/after scan

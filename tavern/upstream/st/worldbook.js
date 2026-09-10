@@ -100,5 +100,10 @@ export function scanWorldbooks(store, history, input, context, substitute, rules
       group.entries.unshift(text);
     } else (entry.position === 0 ? before : after).unshift(text);
   }
-  return {before:before.join('\n'), after:after.join('\n'), depth};
+  // `activated` is the set ST publishes to WORLD_INFO_ACTIVATED listeners: the
+  // entries the scan actually kept, in activation order. It is scan metadata,
+  // not request content: the Web adapter strips it before the plan crosses to
+  // Core, which reads only `worldbook` (RawHistory ignores the extra key, so
+  // both sides still agree on the projection).
+  return {before:before.join('\n'), after:after.join('\n'), depth, activated:[...activated.values()]};
 }

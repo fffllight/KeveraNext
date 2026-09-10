@@ -93,7 +93,12 @@ tool execution belongs to the Core runtime, so an unknown definition fails befor
 Provider instead of being advertised and then failing at call time. Worldbook scanning
 projects the real bound lore
 groups to `WORLDINFO_ENTRIES_LOADED` before activation, and entries a listener removes
-are validated against the current binding and applied to Core's own scan.
+are validated against the current binding and applied to Core's own scan. After the
+scan, the real activated entries are published to `WORLD_INFO_ACTIVATED` through a host
+callback injected into the shared preparation, because that module is also evaluated by
+Core where no host event source exists; `WORLDINFO_SCAN_DONE` stays unsupported rather
+than being faked, since ST emits it from a scan loop whose mutable payload steers the
+scan.
 Imported preset preparation, preset history variable macros and ordinary-chat source-ingestion regexes remain incomplete
 and their dependencies fail explicitly before helper generation.
 The current partial implementation, Gecko 155 file-access configuration, API gaps and

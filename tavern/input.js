@@ -106,7 +106,11 @@ function prepareDepthEntries(worldbook, note, depthText, substitute, preset = fa
 export function prepareHistory(serialized, tokens = globalThis.__keveraTextTokens) {
   const { snapshot, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset, worldbook_removed } = JSON.parse(serialized);
   const { substitute, baseSubstitute, rules, changed, variables } = textContext(snapshot);
-  const result = value => JSON.stringify({...value,
+  // ST publishes what the scan activated. The Web adapter forwards this to the
+  // `world_info_activated` listeners and drops it before the plan reaches Core,
+  // which reads only `worldbook`.
+  let activated = [];
+  const result = value => JSON.stringify({...value, activated,
     variables:Object.fromEntries([...changed].map(scope => [scope, variables[scope]]))});
   try {
     const overrides = options?.overrides ?? {};
@@ -133,7 +137,8 @@ export function prepareHistory(serialized, tokens = globalThis.__keveraTextToken
         scan: `${snapshot.macro_environment[message.role === 'user' ? 'user' : 'char']}: ${content.replace(/\r/g, '')}` };
     });
     if (!hasOverride && options?.max_chat_history != null) regexed = regexed.reverse().slice(0,options.max_chat_history).reverse();
-    const worldbook = scanWorldbooks(snapshot.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens, worldbook_removed ?? []);
+    const { activated: worldbookActivated = [], ...worldbook } = scanWorldbooks(snapshot.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens, worldbook_removed ?? []);
+    activated = worldbookActivated;
     if (overrides.world_info_before != null) worldbook.before = overrides.world_info_before;
     if (overrides.world_info_after != null) worldbook.after = overrides.world_info_after;
     if (historyOverride?.with_depth_entries === false) worldbook.depth = [];
@@ -212,7 +217,10 @@ export function prepareHistoryPreview(serialized) {
 
 // `loadEntries` projects the loaded lore groups to the host listeners and
 // returns the entries they dropped; Core repeats that removal on its own scan.
-export function createHistoryPreparation(epoch, variables, send, loadEntries) {
+// `notifyActivated` publishes the scan's real activation to the host
+// `world_info_activated` listeners; both are injected because this module is
+// also evaluated by Core, where no host event source exists.
+export function createHistoryPreparation(epoch, variables, send, loadEntries, notifyActivated) {
   return async (user_input, ordered_prompts, stopped, generate, preparation = {}) => {
     const context = await send('historyContext', {epoch, user_input, ordered_prompts, preparation});
     if (stopped()) throw new Error('generation_cancelled');
@@ -221,6 +229,8 @@ export function createHistoryPreparation(epoch, variables, send, loadEntries) {
     context.snapshot.variables = Object.fromEntries(['global', 'chat'].map(scope =>
       [scope, {variables_json:JSON.stringify(variables.api.getVariables({type:scope}))}]));
     const result = JSON.parse(prepareHistoryPreview(JSON.stringify(context)));
+    const activated = result.activated ?? [];
+    delete result.activated;
     const writes = Object.entries(result.variables).map(([scope, value]) =>
       [scope, variables.prepareWrite(value, {type:scope})]);
     for (const [, write] of writes) write.apply();
@@ -239,6 +249,10 @@ export function createHistoryPreparation(epoch, variables, send, loadEntries) {
       }
     });
     if (rejected) throw rejected;
+    // ST emits this from prompt assembly, after the entry macros have taken
+    // effect and before the request leaves. A refused plan throws above, so a
+    // rejected preparation never reports activation.
+    await notifyActivated(activated);
   };
 }
 

@@ -18,7 +18,7 @@ function setup(send, report = assert.fail) {
   const variables = createTavernVariables(snapshot.variables, snapshot.messages, send, report, lodash);
   const prepare = runtime.createInputPreparation(snapshot, variables, send, () => snapshot.regexes);
   return {variables, snapshot, runtime, engine:runtime.createGenerations(send, variables.flush, 'epoch', report, prepare,
-    runtime.createHistoryPreparation('epoch', variables, send, runtime.notifyWorldbookEntriesLoaded),
+    runtime.createHistoryPreparation('epoch', variables, send, runtime.notifyWorldbookEntriesLoaded, runtime.notifyWorldInfoActivated),
     runtime.createOutputPreparation(snapshot, variables, send, () => snapshot.regexes))};
 }
 

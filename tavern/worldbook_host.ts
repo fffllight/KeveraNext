@@ -27,6 +27,15 @@ export function loadedWorldbookLores(store: any) {
   return lores;
 }
 
+/// Publishes what the scan actually activated, exactly as ST does from prompt
+/// assembly: only when at least one entry survived activation. The payload is
+/// the real activated entries, not a reconstruction, so a listener that records
+/// activations sees the same objects the scan used.
+export async function notifyWorldInfoActivated(entries: any[]) {
+  if (!Array.isArray(entries) || entries.length === 0) return;
+  await eventSource.emit('world_info_activated', entries);
+}
+
 /// Emits the real loaded entries and reports the ones the listeners removed, so
 /// Core can apply the same decision to its own scan. Only entries that were
 /// actually projected can be removed; anything outside the bound groups is not

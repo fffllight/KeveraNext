@@ -253,6 +253,48 @@ test('loaded lore groups expose real bound entries and listener removals reach t
   assert.equal(prepared.worldbook.before,'SELECTED\nCHAT\nCHAR');
 });
 
+test('the scan reports its real activation and the host publishes it before the provider', async () => {
+  const context = {window:new EventTarget(),Event,EventTarget,ErrorEvent:HostErrorEvent,console,setTimeout,clearTimeout};
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
+  const host = context.KeveraRuntime;
+  const store = {settings:{data:defaultSettings},
+    entries:[entry({world:'Book',uid:1,constant:true,content:'KEPT'}),entry({world:'Book',uid:2,key:['absent'],content:'IDLE'})],
+    bindings:{global:{data:{names:['Book']}},chat:{data:{name:null}},character:{data:{primary:null,additional:[]}}}};
+  const variables = {chat:{},global:{}};
+  const sub = text => evaluateClassicMacros(text,{},variables).text;
+  const scan = scanWorldbooks({entries:store.entries},[],'',4000,sub,[],previewTextTokens);
+  assert.deepEqual(scan.activated.map(value => `${value.world}.${value.uid}`), ['Book.1']);
+  assert.equal(scan.before,'KEPT');
+
+  const events = [];
+  host.eventSource.on('world_info_activated', entries => {
+    events.push(entries.map(value => `${value.world}.${value.uid}`));
+  });
+  const snapshot = {epoch:'epoch',messages:[],macro_environment:{char:'Character',user:'User'},regexes:{},
+    variables:{global:{variables_json:'{}'},chat:{variables_json:'{}'}},worldbooks:store};
+  const send = async (method, args) => {
+    assert.equal(method, 'historyContext');
+    return {snapshot, transcript:'t', user_input:args.user_input, history:[], settings:{}, include_history:false,
+      history_budget:100, worldbook_context:4000, worldbook_slots:['before']};
+  };
+  const calls = [];
+  const variablesApi = {ensureReady(){}, api:{getVariables:() => ({})}, version:() => ({}),
+    prepareWrite:() => ({apply(){},accept(){}}), enqueue:async work => { calls.push('transaction'); await work(); }};
+  const preparation = host.createHistoryPreparation('epoch', variablesApi, send,
+    async () => [], host.notifyWorldInfoActivated);
+  await preparation('input', [], () => false, async plan => {
+    // The event must not fire before Core accepted the plan.
+    assert.equal(events.length, 0);
+    calls.push('generate');
+    assert.equal(plan.result.activated, undefined);
+    return {variables:{global:{},chat:{}}};
+  });
+  assert.deepEqual(calls, ['transaction', 'generate']);
+  // The payload is built in the bundled realm, so compare primitives.
+  assert.equal(events.length, 1);
+  assert.equal(events[0].join(','), 'Book.1');
+});
+
 test('an unsupported entry a listener drops never blocks activation', async () => {
   const context = {window:new EventTarget(),Event,EventTarget,ErrorEvent:HostErrorEvent,console,setTimeout,clearTimeout};
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
