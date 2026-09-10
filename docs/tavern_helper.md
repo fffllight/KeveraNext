@@ -952,3 +952,18 @@ KEVERA_TAVERN_DB=<数据库副本目录> KEVERA_TAVERN_CONVERSATION=ba5b13b7-512
 - 判定依据：对本地缓存的 552 个社区卡/预设相关文件做宏名统计，实际用到的是 `{{user}}`/`{{char}}`（数千次，早已支持）、`{{random}}` 51、`{{time}}` 6、`{{pick}}` 5、`{{input}}`/`{{model}}`/`{{roll}}` 各 2、其余（含 `{{outlet::}}`、`{{idle_duration}}`、各预算宏、各卡片宏）各 1 次，且这些"各 1 次"集中在宏参考表而非卡片逻辑里。
 
 **验证**。Core 581 passed / 0 failed / 8 ignored（新增：预设字段里的 `charversion`/`creatornotes`/`chardepthprompt`/三个预算宏同时展开、无字面量）；Tavern Web 63 passed（新增：同一批宏的取值、`{{greeting::N}}` 索引与越界为空、缺少投影时仍拒绝）；`cargo fmt`、严格 Clippy 通过；`flutter analyze` 与 283 项 Flutter 测试通过；bundle 已重建。设备（`codex_tavern_api37`，`emulator-5554`，debug APK SHA-256 `cc06af8df0981e12a4e1929b7969c99f1a2184ae53ce4f16c29a8c7d899b1c41`）：把 Default 预设的 system prompt 设为 `BUDGET {{maxContext}} {{maxResponse}} {{maxPrompt}}`（会话无角色卡）后，Prompt Preview 显示 `BUDGET 128000 4096 123904`——正好是活动模型的上下文窗口、回复预留与两者之差，且全程无 `{{`、无 Provider 请求。同一会话若使用 `{{chardepthprompt}}`（无卡片运行时字段）预览则以 "Could not build prompt preview." 明确失败，即缺值路径仍然显式报错而不是渲染空串。验收后 Default 预设与 provider URL 均恢复。
+
+### 2026-09-11：缺陷审计三轮修复与五轮无缺陷复核
+
+本轮以"找缺陷、修复、最小验证"为节奏复核了共享宏、世界书扫描、原生生成路径、消息/变量 API 与宿主接线，共定位并修复三处真实缺陷（外加一处无行为影响的重复键）。
+
+**已修复**.
+
+- `{{time_UTC±N}}` 在**没有**每请求时间戳的路径（输入框宏）静默保留字面量，而 `{{time}}`/`{{date}}`/`{{weekday}}`/`{{isotime}}`/`{{isodate}}`/`{{datetimeformat}}` 都显式失败。原因是"已知宿主依赖"守卫的 `(?=[:\s]|$)` 前瞻不匹配 `+8`/`-5` 这类后缀形式，于是该 token 既没有注册成 pass 也没有进入拒绝名单。已把守卫改为 `time_utc(?:[-+]\d+)?`，与文档第 902 行"没有 stamp 时时钟宏仍拒绝"的既有契约一致。
+- 卡片只有 `alternate_greetings`、没有 `first_mes` 时，`{{greeting::N}}`（N ≥ 1）以 `tavern_unsupported` 中止整次生成，尽管要取的第 N 条问候确实存在。注册条件原先只检查 `typeof card.greeting === 'string'`，而替换函数本身已经按 `card.alternate[index - 1]` 取值。现改为"`first_mes` 是字符串或 alternates 非空"才注册，索引 0 用 `card.greeting ?? ''`，避免把 `null` 渲染成 `"null"`。
+- **原生（非助手）发送从不执行卡片 `creator_notes` 里的写入宏。** 原生装配把 JS 的 eager 字段 pass 传 `expand_fields=false`（"Core 自己渲染卡片字段"），而 Core 的 `native_macro_fields` 只覆盖会被渲染的六个卡片字段，`creator_notes` 不在其中；更糟的是 `expand_native_prompt_macros` 只在"某个字段含 `{{`"时才继续，因此当唯一带宏的字段就是 creator notes 时，整段 pass 直接早退。ST 的 eager pass 对 creator notes 只求效果（其文本不进请求），所以这是静默丢失副作用。修复：`CardPromptFields` 增加 `creator_notes`，`NativeMacroField` 增加只求效果的 `CardCreatorNotes`，`expand_native_prompt_macros` 新增 `eager_card_fields` 参数——只有原生装配传 `true`（助手 `generate` 与 `/trigger` 传 `false`，因为那里的 JS 字段 pass 已经执行过一次，重复执行会改变两侧宏计数并触发 `tavern_conflict`）。该字段追加在批次末尾，因此不影响此前各字段的既有计数。
+- `text_snapshot` 里 `"greetings"` 键重复出现两次（值相同，无行为影响，纯重复语句），已删除其中一处。
+
+**仍存在但本轮未改（有依据的记录）**. 同一 eager 语义下的 `first_mes` 与 `alternate_greetings` 写入宏在原生路径同样不会执行：`native_macro_fields` 也不包含它们。这与上一项同源，但文档此前未声明该行为，且问候语本身是已持久化的真实消息、其宏在插入时与每次请求时的执行次数需要单独判定（文档第 611 行仍明确"普通历史内的动态宏仍拒绝"），因此本轮只修文档已声明的 `creator_notes`，把问候语留作独立议题而不擅自扩大范围。
+
+**验证**. Core 583 passed / 0 failed / 8 ignored（新增 `native_generation_runs_card_creator_notes_macro_effects`：只有 creator notes 带写入宏时原生发送也必须提交该效果，修复前为 `Null`、修复后为 `1`）；`cargo fmt`、`cargo clippy --all-targets --all-features -- -D warnings` 通过；Tavern Web 63 passed（新增 `{{time_UTC+8}}` 在无 stamp 时仍拒绝、`first_mes` 缺失时 `{{greeting::N}}` 取到第 N 条 alternates）；`tavern && npm run build` 重建的 `runtime.js` 与源码重新构建的结果逐字节一致。修复后连续五轮复核（世界书扫描与 outlet、消息/变量/macro-like/正则宿主、`/trigger`/`st_host`/`generation`/`prompt_hook`、变量投影 `variables.js`、脚本树宿主与默认槽位顺序）未再发现新缺陷；这五轮均为自动化与源码比对，**没有**新的 APK/设备证据，HyperOS 真机与本轮改动对应的设备验收仍未进行。

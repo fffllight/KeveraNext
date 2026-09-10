@@ -46,6 +46,14 @@ default one, and `{{input}}` because Kevera's draft lives in Flutter rather than
 Core; a scan of 552 cached community card files shows the macros real cards use
 (`{{user}}`, `{{char}}`, `{{random}}`, `{{pick}}`, the time family, outlets) are
 covered.
+A defect audit round fixed three defects in this area: the signed clock form
+(`{{time_UTC±N}}`) leaked its literal text when no request stamp existed while every
+other clock macro failed, `{{greeting::N}}` failed for a card whose alternates exist
+without a `first_mes`, and a normal native send never evaluated the card's
+`creator_notes` for its effects because that eager field pass is switched off on the
+native path. The card field projection now carries `creator_notes` and native
+assembly asks for the unrendered card fields, so the notes' write macros apply while
+the helper and `/trigger` paths keep their single JS pass.
 World book outlet entries (position 7) activate like any other entry and reach the
 request only through `{{outlet::key}}`, matching SillyTavern's
 `extension_prompt_types.NONE` handling; the scan, the plan projection and the
