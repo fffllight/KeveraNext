@@ -70,6 +70,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _tavernVisible = false;
   bool _leaving = false;
   bool _allowPop = false;
+  // The composer's own PopScope consumes back while its actions menu is open, so
+  // leaving the chat must wait for the next back gesture.
+  bool _composerMenuOpen = false;
   final _composer = TextEditingController();
   final _composerFocus = FocusNode();
   final _scrollController = ScrollController();
@@ -1894,6 +1897,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           _pendingImagePaths.removeAt(i);
                         });
                       },
+                      onMenuVisibilityChanged: (open) {
+                        if (_composerMenuOpen != open) {
+                          setState(() => _composerMenuOpen = open);
+                        }
+                      },
                     ),
                   ],
                 ),
@@ -1925,9 +1933,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ),
     );
     return PopScope(
-      canPop: _allowPop || _conversation == null || !Platform.isAndroid,
+      canPop:
+          _allowPop ||
+          _conversation == null ||
+          (!Platform.isAndroid && !_composerMenuOpen),
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) unawaited(_leaveChat());
+        // An open composer menu closes on this same gesture; the chat stays.
+        if (!didPop && !_composerMenuOpen) unawaited(_leaveChat());
       },
       child: scaffold,
     );

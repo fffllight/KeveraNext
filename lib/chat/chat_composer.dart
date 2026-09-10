@@ -31,6 +31,7 @@ class ChatComposer extends StatelessWidget {
     required this.onCancelGeneration,
     required this.onRemoveRetainedAsset,
     required this.onRemovePendingImage,
+    this.onMenuVisibilityChanged,
     this.onImpersonate,
     super.key,
   });
@@ -52,6 +53,10 @@ class ChatComposer extends StatelessWidget {
   final ValueChanged<int> onRemoveRetainedAsset;
   final ValueChanged<int> onRemovePendingImage;
 
+  /// Reports the actions menu state so the page can let the menu consume the
+  /// back gesture instead of leaving the chat.
+  final ValueChanged<bool>? onMenuVisibilityChanged;
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
@@ -70,6 +75,7 @@ class ChatComposer extends StatelessWidget {
               enabled: !isGenerating && !isLoading,
               onPickImages: onPickImages,
               onImpersonate: isEditing ? null : onImpersonate,
+              onVisibilityChanged: onMenuVisibilityChanged,
             ),
           ),
         ),
@@ -335,11 +341,13 @@ class _ComposerMenu extends StatefulWidget {
     required this.enabled,
     required this.onPickImages,
     required this.onImpersonate,
+    this.onVisibilityChanged,
   });
 
   final bool enabled;
   final VoidCallback onPickImages;
   final VoidCallback? onImpersonate;
+  final ValueChanged<bool>? onVisibilityChanged;
 
   @override
   State<_ComposerMenu> createState() => _ComposerMenuState();
@@ -352,6 +360,12 @@ class _ComposerMenuState extends State<_ComposerMenu> {
   void didUpdateWidget(_ComposerMenu oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.enabled && _menu.isOpen) _menu.close();
+  }
+
+  @override
+  void dispose() {
+    widget.onVisibilityChanged?.call(false);
+    super.dispose();
   }
 
   void _run(VoidCallback action) {
@@ -368,8 +382,14 @@ class _ComposerMenuState extends State<_ComposerMenu> {
         if (!didPop) _menu.close();
       },
       child: RawMenuAnchor(
-        onOpen: () => setState(() {}),
-        onClose: () => setState(() {}),
+        onOpen: () {
+          widget.onVisibilityChanged?.call(true);
+          setState(() {});
+        },
+        onClose: () {
+          widget.onVisibilityChanged?.call(false);
+          setState(() {});
+        },
         controller: _menu,
         consumeOutsideTaps: true,
         overlayBuilder: (context, info) => Positioned(
