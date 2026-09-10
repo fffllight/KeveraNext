@@ -91,11 +91,11 @@ Gecko 155 的实际额外限制：`extensions.webextensions.fileSchemeAccess.req
 | --- | --- |
 | variables | global/preset/character/chat/message(script data 随脚本树)；同步 clone、replace、merge、schema、getAll 覆盖顺序；message 按真实 variant；extension scope 不开放任意宿主配置。 |
 | chat_message | get 范围/负索引/过滤/swipes；set/create/delete/rotate 逐项接现有消息域，保留附件/结构化 parts；不使用编辑用户消息的截断路径替代 set。 |
-| generate / generateRaw / stop | 独立 Core lifecycle；不隐式发消息；流、停止、原始顺序、临时 overrides 与工具结果按实际调用分阶段实现。custom_api 不能暴露保存的凭据。 |
+| generate / generateRaw / stop | 独立 Core lifecycle；不隐式发消息；流、停止、原始顺序、临时 overrides 与工具结果按实际调用分阶段实现。custom_api 不能暴露保存的凭据。生成前钩子自 2026-09-11 起投影 Core 解析出的 `tools`；`generate({tools})` 选项族与工具结果本身仍未实现。 |
 | event / global | 注册顺序、once/first/last、移除、初始化等待、pagehide 清理；已实现事件列白名单，未知宿主事件不假定可用。 |
 | script | 原 Script/Folder schema、global/preset/character 作用域、启停、按钮、导入导出；保存由 Rust 所有。 |
 | character / persona / preset / import_raw | 复用已存在导入/导出及 CRUD；ST 特有字段有明确映射或不支持。用户提供的预设扩展必须保留且不自动执行。 |
-| worldbook / lorebook aliases | worldbook 命名库 CRUD/当前绑定已接 Core；raw 与 Kevera 原生预设的常驻/选择扫描、角色定义前后及 depth/role 位置、WORLD_INFO 正则和预算已接请求。已接全局扫描配置与递归，以及当前绑定/设置/条目读取的旧 lorebook 别名；非 100 概率、计时、其他旧写入 API 和非当前角色查询仍未完成。 |
+| worldbook / lorebook aliases | worldbook 命名库 CRUD/当前绑定已接 Core；raw 与 Kevera 原生预设的常驻/选择扫描、角色定义前后及 depth/role 位置、WORLD_INFO 正则和预算已接请求。已接全局扫描配置与递归，以及当前绑定/设置/条目读取的旧 lorebook 别名；非 100 概率、计时、其他旧写入 API 和非当前角色查询仍未完成。扫描可观察事件：`world_info_activated` 自 2026-09-11 起按真实激活集合投影，`worldinfo_entries_loaded` 只支持监听器删除条目，`worldinfo_scan_done` 有意不实现。 |
 | tavern_regex / macro_like / substitudeMacros / inject | 真 JS 正则；prompt/display/source/depth/disabled 独立；保留拼写 substitudeMacros；补 ST 宏求值与临时注入作用域。 |
 | displayed_message | 真实 Web 面板内 DOM 可查；Flutter 消息无 JQuery DOM。retrieveDisplayedMessage 不返回假 .mes_text；须单列不支持。 |
 | slash | 已实现单条 `/trigger`、await 布尔值及 triggerSlashWithResult；复用原生生成，使用共享历史正则与世界书准备。`/send`、其他命令、管道和群组参数明确拒绝。 |
@@ -337,7 +337,7 @@ Core 使用原有 token 估算器验证预演。回归覆盖 Unicode 计数边�
 
 核对同一 ST revision 的 `world-info.js`：`convertCharacterBook` 将 CC 条目转成 ST entry，公开助手 `worldbook.ts` 再进行 API 字段/RegExp 转换；不能只保存 API 的 name/content。`getSortedEntries` 默认 chat → persona → character → global，组内按 order 降序；激活后的内容输出再按 order 反向排列。扫描默认深度 2、大小写不敏感、不强制整词、非递归；世界书预算为上下文的 25%。这些全局设置不是 CC character_book 元数据，不能把 recursive_scanning 等导入字段擅自当成运行设置。
 
-上游扫描先匹配主/次关键词、展开条目内容宏，再以 `>=` 检查世界书预算；超预算条目的已执行宏不会撤销。之后按 WORLD_INFO/prompt 执行正则，将内容放入 before/after 或按 depth/role 分组的注入。临时用户输入通过扫描注入参与关键词匹配，不冒充已保存聊天消息。WORLDINFO_ENTRIES_LOADED、WORLDINFO_SCAN_DONE、WORLD_INFO_ACTIVATED 是另外的可观察事件，接入前继续明确拒绝相关监听，不能把“扫描完成”当成完整事件兼容。
+上游扫描先匹配主/次关键词、展开条目内容宏，再以 `>=` 检查世界书预算；超预算条目的已执行宏不会撤销。之后按 WORLD_INFO/prompt 执行正则，将内容放入 before/after 或按 depth/role 分组的注入。临时用户输入通过扫描注入参与关键词匹配，不冒充已保存聊天消息。WORLDINFO_ENTRIES_LOADED、WORLDINFO_SCAN_DONE、WORLD_INFO_ACTIVATED 是另外的可观察事件，接入前继续明确拒绝相关监听，不能把“扫描完成”当成完整事件兼容。其当前状态见 2026-09-11 两节：前两者中的 `worldinfo_entries_loaded` 只支持删除，`world_info_activated` 与 `worldinfo_scan_done` 分别已投影与有意不实现。
 
 实施采用 Rust 命名世界书库与明确的 global/character/chat 绑定；嵌入卡只作初始化来源，后续修改和导出从同一库读取。同名导入不得覆盖已有书，分配可辨识名称并保存实际角色绑定。复用上游 WorldbookEntry 转换与 CRUD 行为，替换文件服务和 ST 编辑器 DOM 依赖；Web 面板显示真实条目。生成上下文读取绑定书，仍经既有同步预演、Core 重算和宏事务，不建第二聊天表或扩展管理器。
 
@@ -355,7 +355,7 @@ Core 使用原有 token 估算器验证预演。回归覆盖 Unicode 计数边�
 - 特别保留上游助手在 `processWorldInfo` 再次 reverse 的实际行为：此 pin 将年代顺序传给期望深度顺序的 ST buffer，因此 scan_depth 从较早一端取值。没有擅自“修正”为最新消息。扫描分隔符、1000 深度上限、正则关键词及 JS 整词边界也依源码。
 - 单次扫描使用 ST 默认深度 2、含角色名、大小写不敏感、非整词、非递归、25% 世界书预算。上下文来自 Core 已知预算并扣回复预留；未知预算明确拒绝启用的书。token 边界采用已有 Core estimator，不声称与 ST tokenizer 逐 token 相同。条目内容宏在预算判断前执行；溢出条目不注入，但已执行变量效果保留；ignoreBudget 顺序沿上游。最终内容执行 WORLD_INFO prompt 正则，before/after 内 reverse-order 拼接，只有显式 raw 槽位进入请求。
 - Web 计划身份同时绑定 transcript、绑定 revisions、书 revisions。Core 接受后先提交宏效果，再进入既有 prompt hook / Provider / 取消流程。持久化回执只推进变量版本，不覆盖更新的同步写入。
-- 当前明确拒绝：世界书 depth/示例/作者备注/outlet 位置、概率非 100、vector、递归延迟、sticky/cooldown/delay、分组、自动命令、触发过滤、装饰器、角色过滤、额外字段扫描；世界书可变扫描事件仍未开放。Persona 书绑定、全局扫描参数设置、旧 lorebook 别名尚未实现。普通发送和助手 generate 的扫描尚未接入；绑定了启用条目时 Core 明确拒绝，避免漏注入。
+- 当前明确拒绝：世界书 depth/示例/作者备注/outlet 位置、概率非 100、vector、递归延迟、sticky/cooldown/delay、分组、自动命令、触发过滤、装饰器、角色过滤、额外字段扫描；世界书可变扫描事件仍未开放（2026-09-11 节已按真实激活集合接入 `world_info_activated`，`worldinfo_scan_done` 仍明确拒绝）。Persona 书绑定、全局扫描参数设置、旧 lorebook 别名尚未实现。普通发送和助手 generate 的扫描尚未接入；绑定了启用条目时 Core 明确拒绝，避免漏注入。
 
 定向 Core 验证覆盖导入→改条目→实际 Provider 请求、同名隔离、过期 Web 计划拒绝、重启变量/书恢复、原始字段保留导出、删除解绑。Web 验证覆盖实际上游转换、异步 CRUD、关键词短路和溢出前宏效果。完整 Core 540 passed / 7 ignored；Web 23 passed；Flutter 生命周期/UI/国际化合同 34 passed；analyze 与严格 Clippy 通过。APK 运行验收仍以下续证据为准。
 
@@ -703,7 +703,7 @@ API 37 实际验收：原卡脚本初始化 55,281 字节楼层数据（initiali
 
 **trigger 侧的 Web 接线**。`lib/tavern/tavern_page.dart` 的 trigger 事件流把 `{"type":"prompt"}` 用 `_notify` 转发给 Web（附 `trigger_id` 以便与 Web 命令对应），并在宿主缺失/断开时用原生 `cancelGeneration` 释放 Core 的等待，新增内部请求 `cancelTrigger`。`tavern/slash.ts` 收到 prompt 后调用共享的 `tavern/prompt_hook.ts`：跑 `generate_after_data` → flush → `completePrompt`（使用原生 generation_id/request_id）。回调失败时记录真实原因并取消该原生生成；`await=true` 抛出该原因，而不是被随后到达的取消回执掩盖。等待语义与助手生成一致：trigger 命令仍无通用 15 秒传输超时，由 Core 终结或真实断连结束。`tavern/generation.ts` 的 prompt 分支改为同一共享函数，两份逻辑不再重复。
 
-**`chat_completion_settings_ready` 真实投影**。同一个回调在 prompt 之后再发出 `CHAT_COMPLETION_SETTINGS_READY`，`generate_data` 只包含 Core 真正拥有的值：`messages`（回调后的最终文本消息）、`model`、`stream`（Kevera 的 Provider 请求始终流式）与 `sampling.{temperature,top_p,frequency_penalty,presence_penalty,max_tokens}`。监听器可改 messages 与采样，Core 按白名单与数值范围重新解析后作用于本次请求；`tools`/`tool_choice`/`model`/`stream` 等无法兑现的字段不在投影里，监听器新增或修改它们时明确报 `tavern_unsupported`，不会静默忽略。
+**`chat_completion_settings_ready` 真实投影**。同一个回调在 prompt 之后再发出 `CHAT_COMPLETION_SETTINGS_READY`，`generate_data` 只包含 Core 真正拥有的值：`messages`（回调后的最终文本消息）、`model`、`stream`（Kevera 的 Provider 请求始终流式）与 `sampling.{temperature,top_p,frequency_penalty,presence_penalty,max_tokens}`。监听器可改 messages 与采样，Core 按白名单与数值范围重新解析后作用于本次请求；`tools`/`tool_choice`/`model`/`stream` 等无法兑现的字段当时不在投影里，监听器新增或修改它们时明确报 `tavern_unsupported`，不会静默忽略。其中 `tools` 已由 2026-09-11 节改为按 Core 解析出的真实集合投影，`tool_choice` 仍不投影。
 
 **`worldinfo_entries_loaded` 真实投影**。扫描/激活之前，`tavern/worldbook_host.ts` 用 Core 绑定快照构造真实的 `{globalLore, characterLore, chatLore, personaLore}`（条目为真实条目对象，含 `world`/`uid`；沿用 ST 的跨作用域去重：全局已选的书不再算 chat，全局或 chat 已选的书不再算 character；persona 组为空是因为 Kevera 尚无 persona 书绑定），交给监听器（MVU `filterEntries`）就地删改。被删条目以 `{world,uid}` 列表回传，写入历史计划的 `worldbook_removed`；Core 校验每个键确实属于当前绑定条目（否则 `tavern_conflict`，不把过期绑定当成过滤），再对同一份 JS 扫描施加相同删除，因此 Web 预览与 Core 重算结果一致后才提交宏效果。过滤发生在 `check()` 之前，所以被监听器移除的不支持条目不会再阻止激活——这与 ST 一致。plan 字段缺省为空，`completePrompt` 的 `sampling` 字段可选，因此没有公开签名变化，FRB 未重新生成。
 
