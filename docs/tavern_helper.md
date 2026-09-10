@@ -935,3 +935,20 @@ KEVERA_TAVERN_DB=<数据库副本目录> KEVERA_TAVERN_CONVERSATION=ba5b13b7-512
 设备（`codex_tavern_api37`，`emulator-5554`，debug APK SHA-256 `1efa48e5c7a3514b11faa46e1ba34b69c6e8c5c1684fe244b98441abf10c61e3`）：推送一张带 `character_book` 的合成卡（一条 `before_char`，一条 `after_char` + `extensions.position=7/outlet_name=main`）并从 Characters 导入；首绑定时 Core 按需把嵌入书写入 `tavern_worldbooks`（`OutletAuditLore`）并绑定为该角色的 primary，SQLite 中两条条目分别是 `position=0` 与 `position=7 / outletName=main`（存储回环确认）。该会话的 Prompt Preview（不发 Provider 请求）显示 `system · Character` 为 `AUDIT OUTLET_DEVICE`（卡片描述里的 `{{outlet::main}}` 展开为 outlet 条目内容）、`system · world_info_before` 为 `BEFORE_DEVICE`，且 `OUTLET_DEVICE` 在整份提示词中**只出现这一次**——与 ST 的 `NONE` 放置一致。验收后已删除该合成卡与两个审计世界书、解绑聊天、移除推送文件；本轮未新增真实 Provider 请求。设备端另确认：上游 helper 的条目模型（JS-Slash-Runner 4.9.5）没有 outlet 类型，帮助脚本无法创建 outlet 条目，这类条目只来自卡片内嵌世界书——因此该验证走真实导入路径。
 
 **仍未做**：嵌套宏（`{{setvar::x::{{getvar::y}}}}` 等）仍需核对 `MacroEngine`/`MacroEnvBuilder` 的展开次数与顺序；`{{idle_duration}}`、`{{input}}`、`{{model}}`、预算类宏仍显式失败。另有两处自动化产生的残留（一个只含开场白的 "Outlet Audit" 会话、一个 "Generation interrupted" 的 New chat），长按删除手势在本环境未被 UiAutomator 触发，留给用户手动删除。
+
+### 2026-09-11：卡片/预算宿主宏与"剩余未实现"的证据化判定
+
+**新增的宿主宏**（依据固定 revision 的 `script.js`/`macros.js`）：
+
+- `{{chardepthprompt}}`、`{{creatornotes}}`、`{{charversion}}`/`{{char_version}}`、`{{greeting}}`/`{{charfirstmessage}}`（含 `::N` 索引：0 = `first_mes`，N ≥ 1 = 第 N 条 `alternate_greetings`，越界为空串）——值来自 Core 已有的卡片运行时投影；`character_version` 由 `load_tavern_snapshot` 新增转发。
+- `{{maxPrompt}}`/`{{maxPromptTokens}}`、`{{maxContext}}`/`{{maxContextTokens}}`、`{{maxResponse}}`/`{{maxResponseTokens}}`——`script.js` 的 `getMaxPromptTokens()` 定义为 `getMaxContextTokens() - getMaxResponseTokens()`，因此分别取当前模型的上下文窗口、回复预留与两者之差；`history_context` 把它们放进同一份快照投影，字段 pass 也注入同一份值，Web 预览与 Core 重算因此一致。
+- 这些宏只在对应值存在时注册：没有卡片运行时字段或无预算的路径（输入框宏、未设置上下文窗口的会话）继续显式失败，不返回空串。
+
+**剩余未实现项的判定（有证据，不再当作缺口）**：
+
+- **嵌套宏**（`{{setvar::x::{{getvar::y}}}}`）：固定 revision 的 `script.js` 显示嵌套宏属于 `power_user.experimental_macro_engine` 才启用的实验引擎（`substituteParamsLegacy` 只在检测到嵌套/`{{if}}`/作用域宏等特征时弹出实验引擎引导，默认关闭；旧引擎用 `[^}]*` 捕获，遇到嵌套会产出残缺文本）。因此"显式拒绝"是与**默认** ST 一致的兼容行为，不是缺功能；实现它等于实现一个 ST 默认关闭的实验特性，本仓库不做（`docs/tavern_helper.md` 的边界保持不变）。
+- **`{{input}}`**：ST 取的是聊天输入框的当前文本（`$('#send_textarea').val()`）。Kevera 的草稿是 Flutter 本地状态，Core 不持有；用"已保存的上一条用户消息"冒充会在语义上写错，因此不实现（已在边界列出）。
+- **`{{idle_duration}}`**（需要消息时间戳的人类可读时长）、`{{roll}}`（骰子公式解析）、`{{banned}}`、`{{mesexamples}}`（需 ST 的 instruct 示例格式化）、`{{model}}`：仍显式失败。
+- 判定依据：对本地缓存的 552 个社区卡/预设相关文件做宏名统计，实际用到的是 `{{user}}`/`{{char}}`（数千次，早已支持）、`{{random}}` 51、`{{time}}` 6、`{{pick}}` 5、`{{input}}`/`{{model}}`/`{{roll}}` 各 2、其余（含 `{{outlet::}}`、`{{idle_duration}}`、各预算宏、各卡片宏）各 1 次，且这些"各 1 次"集中在宏参考表而非卡片逻辑里。
+
+**验证**。Core 581 passed / 0 failed / 8 ignored（新增：预设字段里的 `charversion`/`creatornotes`/`chardepthprompt`/三个预算宏同时展开、无字面量）；Tavern Web 63 passed（新增：同一批宏的取值、`{{greeting::N}}` 索引与越界为空、缺少投影时仍拒绝）；`cargo fmt`、严格 Clippy 通过；`flutter analyze` 与 283 项 Flutter 测试通过；bundle 已重建。设备（`codex_tavern_api37`，`emulator-5554`，debug APK SHA-256 `cc06af8df0981e12a4e1929b7969c99f1a2184ae53ce4f16c29a8c7d899b1c41`）：把 Default 预设的 system prompt 设为 `BUDGET {{maxContext}} {{maxResponse}} {{maxPrompt}}`（会话无角色卡）后，Prompt Preview 显示 `BUDGET 128000 4096 123904`——正好是活动模型的上下文窗口、回复预留与两者之差，且全程无 `{{`、无 Provider 请求。同一会话若使用 `{{chardepthprompt}}`（无卡片运行时字段）预览则以 "Could not build prompt preview." 明确失败，即缺值路径仍然显式报错而不是渲染空串。验收后 Default 预设与 provider URL 均恢复。

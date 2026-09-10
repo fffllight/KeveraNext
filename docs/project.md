@@ -37,6 +37,15 @@ creator notes and the card depth note is gone: the same evaluator decides, and t
 card depth note is injected even when no world book is bound. Emulator runs show
 `RUNS 1` then `RUNS 2` (the committed variable read back) with no literal braces in
 any request.
+Card runtime macros (`{{chardepthprompt}}`, `{{creatornotes}}`,
+`{{charversion}}`, `{{greeting::N}}`) and the model budget macros
+(`{{maxPrompt}}`/`{{maxContext}}`/`{{maxResponse}}` and their `Tokens` forms) render
+from the same per-request projection. Nested macros stay explicitly unsupported
+because they belong to SillyTavern's opt-in experimental macro engine, not its
+default one, and `{{input}}` because Kevera's draft lives in Flutter rather than
+Core; a scan of 552 cached community card files shows the macros real cards use
+(`{{user}}`, `{{char}}`, `{{random}}`, `{{pick}}`, the time family, outlets) are
+covered.
 World book outlet entries (position 7) activate like any other entry and reach the
 request only through `{{outlet::key}}`, matching SillyTavern's
 `extension_prompt_types.NONE` handling; the scan, the plan projection and the

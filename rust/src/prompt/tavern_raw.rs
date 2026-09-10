@@ -578,13 +578,26 @@ pub(crate) fn history_context(
         .interop
         .as_ref()
         .map(|runtime| &runtime.settings);
+    // ST's {{maxPrompt}}/{{maxContext}}/{{maxResponse}} read the active model's
+    // budget; both Web and Core evaluate this same projection.
+    let mut snapshot = snapshot.clone();
+    snapshot["host_budget"] = match budget {
+        Some(spec) => json!({
+            "max_prompt": spec
+                .context_window_tokens
+                .saturating_sub(spec.response_reserve_tokens),
+            "max_context": spec.context_window_tokens,
+            "max_response": spec.response_reserve_tokens,
+        }),
+        None => Value::Null,
+    };
     let settings = json!({
         "names_behavior": settings.and_then(|value| value.get("names_behavior")),
         "new_chat_prompt": settings.and_then(|value| value.get("new_chat_prompt")),
         "send_if_empty": settings.and_then(|value| value.get("send_if_empty")),
     });
     Ok(json!({
-        "snapshot":super::tavern_input::text_snapshot(snapshot), "transcript":history_identity(snapshot),
+        "snapshot":super::tavern_input::text_snapshot(&snapshot), "transcript":history_identity(&snapshot),
         "history":history,"settings":settings,"user_input":user_input,
         "worldbook_context":budget.map(|spec| spec.context_window_tokens.saturating_sub(response_reserve(configuration,spec))),
         "worldbook_slots":order.iter().filter_map(|item| match item {

@@ -304,6 +304,17 @@ impl CoreInner {
         // The scan already collected the outlets, so {{outlet::key}} can render
         // in this request's fields exactly as ST's prompt assembly does.
         snapshot["outlets"] = Value::Object(outlets.clone());
+        // The budget macros read the same values the history projection carries.
+        snapshot["host_budget"] = match self.get_prompt_budget()? {
+            Some(spec) => json!({
+                "max_prompt": spec
+                    .context_window_tokens
+                    .saturating_sub(spec.response_reserve_tokens),
+                "max_context": spec.context_window_tokens,
+                "max_response": spec.response_reserve_tokens,
+            }),
+            None => Value::Null,
+        };
         let expected = ["global", "chat"]
             .map(|scope| {
                 serde_json::from_value::<crate::tavern::TavernVariableVersion>(

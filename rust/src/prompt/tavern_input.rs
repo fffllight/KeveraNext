@@ -93,7 +93,11 @@ pub(crate) fn text_snapshot(snapshot: &Value) -> Value {
         "conversation_id": snapshot["conversation_id"],
         "macro_environment": snapshot["macro_environment"], "messages": messages,
         "depth_prompt": snapshot["depth_prompt"],
-        "creator_notes": snapshot["creator_notes"], "worldbooks": snapshot["worldbooks"],
+        "creator_notes": snapshot["creator_notes"],
+        "character_version": snapshot["character_version"],
+        "greetings": snapshot["greetings"],
+        "host_budget": snapshot["host_budget"],
+        "worldbooks": snapshot["worldbooks"],
         "outlets": snapshot["outlets"],
         "greetings": snapshot["greetings"],
         "regexes": snapshot["regexes"], "variables": {

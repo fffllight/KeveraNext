@@ -35,6 +35,22 @@ test('random stays rejected without a shared seed and resolves under one', () =>
   assert.ok(['a', 'b'].includes(pair), pair);
 });
 
+test('card runtime and budget host macros read the projection and stay rejected without it', () => {
+  const values = { chat: {}, global: {} };
+  assert.throws(() => evaluateClassicMacros('{{creatornotes}}', { char: 'A' }, values), /tavern_unsupported/);
+  assert.throws(() => evaluateClassicMacros('{{maxContext}}', { char: 'A' }, values), /tavern_unsupported/);
+  const env = {
+    char: 'A',
+    macro_card: { depth_prompt: 'DEEP', creator_notes: 'NOTES', version: '2.1', greeting: 'HI', alternate: ['ALT'] },
+    macro_budget: { max_prompt: 3840, max_context: 4096, max_response: 256 },
+  };
+  assert.equal(
+    evaluateClassicMacros('{{chardepthprompt}}|{{creatornotes}}|{{charversion}}|{{greeting}}|{{greeting::1}}|{{greeting::5}}|{{maxPreviewFallback}}', env, values).text,
+    'DEEP|NOTES|2.1|HI|ALT||{{maxPreviewFallback}}',
+  );
+  assert.equal(evaluateClassicMacros('{{maxPrompt}}/{{maxPromptTokens}}/{{maxContext}}/{{maxContextTokens}}/{{maxResponse}}/{{maxResponseTokens}}', env, values).text, '3840/3840/4096/4096/256/256');
+});
+
 test('pick is stable per chat and random keeps ST list semantics', () => {
   const values = { chat: {}, global: {} };
   assert.throws(() => evaluateClassicMacros('{{pick::a,b}}', { char: 'A' }, values), /tavern_unsupported/);

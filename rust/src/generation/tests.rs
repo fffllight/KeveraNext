@@ -615,6 +615,83 @@ async fn native_preset_classic_macros_expand_and_commit_variables() {
 }
 
 #[tokio::test]
+async fn native_preset_renders_card_and_budget_host_macros() {
+    use serde_json::json;
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Host","description":"CARD","first_mes":"HI",
+        "alternate_greetings":["ALT"],
+        "creator_notes":"NOTES", "character_version":"2.1",
+        "extensions":{"depth_prompt":{"prompt":"DEEP","depth":1,"role":"system"}},
+        "mes_example":""
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api
+        .create_character_chat(character.id.clone(), Some(0))
+        .unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let prompts = json!({"name":"Host preset",
+    "prompts":[
+        {"identifier":"main","content":"HOST {{charversion}} {{char_version}} {{creatornotes}} {{chardepthprompt}} {{maxContext}} {{maxResponse}} {{maxPrompt}}"},
+        {"identifier":"dialogueExamples","content":""},
+        {"identifier":"chatHistory","marker":true}
+    ],
+    "prompt_order":[{"character_id":100001,"order":[
+        {"identifier":"main","enabled":true},{"identifier":"dialogueExamples","enabled":true},
+        {"identifier":"chatHistory","enabled":true}
+    ]}]});
+    let preset = core
+        .storage
+        .import_st_preset(
+            crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "host").unwrap(),
+            true,
+        )
+        .unwrap();
+    core.storage
+        .update_conversation_profile(&chat.id, Some(&character.id), None, &preset)
+        .unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let texts = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        texts
+            .iter()
+            .any(|text| text == "HOST 2.1 2.1 NOTES DEEP 4096 256 3840"),
+        "{texts:?}"
+    );
+    assert!(!texts.iter().any(|text| text.contains("{{")), "{texts:?}");
+}
+
+#[tokio::test]
 async fn native_generation_exposes_worldbook_outlets_only_to_the_outlet_macro() {
     use serde_json::json;
     struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);

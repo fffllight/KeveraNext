@@ -196,6 +196,7 @@ fn chat_snapshot(
                     .filter(|data| data.is_object())
                     .unwrap_or(&raw);
             Ok::<_, CoreError>(json!({"depth_prompt":data.pointer("/extensions/depth_prompt"), "creator_notes":data.get("creator_notes"),
+                "character_version":data.get("character_version"),
                 "greetings":{"first_mes":data.get("first_mes"), "alternate_greetings":data.get("alternate_greetings")}}))
         })
         .transpose()?;
@@ -227,7 +228,7 @@ fn chat_snapshot(
     });
     let worldbooks = super::worldbooks::snapshot(connection, conversation_id)?;
     Ok(
-        json!({"conversation_id": conversation_id, "epoch": epoch, "transcript": fingerprint(&messages)?, "variables": variables, "messages": output, "scripts": scripts, "regexes": regexes, "macro_environment": macro_environment, "send_if_empty": send_if_empty, "depth_prompt": card_runtime["depth_prompt"], "creator_notes":card_runtime["creator_notes"], "greetings":card_runtime["greetings"], "worldbooks":worldbooks, "host_settings":super::host_settings::snapshot(connection)?}),
+        json!({"conversation_id": conversation_id, "epoch": epoch, "transcript": fingerprint(&messages)?, "variables": variables, "messages": output, "scripts": scripts, "regexes": regexes, "macro_environment": macro_environment, "send_if_empty": send_if_empty, "depth_prompt": card_runtime["depth_prompt"], "creator_notes":card_runtime["creator_notes"], "character_version":card_runtime["character_version"], "greetings":card_runtime["greetings"], "worldbooks":worldbooks, "host_settings":super::host_settings::snapshot(connection)?}),
     )
 }
 

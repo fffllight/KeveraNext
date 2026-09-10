@@ -185,6 +185,40 @@ export function evaluateClassicMacros(content, environment, variables, postProce
     const outlets = environment.macro_outlets;
     passes.push({ regex: /{{outlet::(.+?)}}/gi, replace: (_, key) => outlets[key.trim()] ?? '' });
   }
+  // Card runtime fields. ST reads these from its character card state; Kevera
+  // forwards the same values in the snapshot, and a missing field stays
+  // unsupported rather than rendering an empty string.
+  const card = environment.macro_card;
+  if (card && typeof card === 'object') {
+    if (typeof card.depth_prompt === 'string') {
+      passes.push({ regex: /{{chardepthprompt}}/gi, replace: () => card.depth_prompt });
+    }
+    if (typeof card.creator_notes === 'string') {
+      passes.push({ regex: /{{creatornotes}}/gi, replace: () => card.creator_notes });
+    }
+    if (typeof card.version === 'string') {
+      passes.push({ regex: /{{charversion}}|{{char_version}}/gi, replace: () => card.version });
+    }
+    if (typeof card.greeting === 'string') {
+      // ST indexes first_mes at 0 and the alternate greetings from 1.
+      passes.push({
+        regex: /{{greeting(?:::\d+)?}}|{{charfirstmessage(?:::\d+)?}}/gi,
+        replace: match => {
+          const index = Number(match.match(/::(\d+)/)?.[1] ?? 0);
+          return index === 0 ? card.greeting : (card.alternate?.[index - 1] ?? '');
+        },
+      });
+    }
+  }
+  // ST: getMaxPromptTokens() = maxContext - maxResponse.
+  const budget = environment.macro_budget;
+  if (budget && Number.isFinite(budget.max_context)) {
+    passes.push(
+      { regex: /{{maxPrompt(?:Tokens)?}}/gi, replace: () => String(budget.max_prompt) },
+      { regex: /{{maxContext(?:Tokens)?}}/gi, replace: () => String(budget.max_context) },
+      { regex: /{{maxResponse(?:Tokens)?}}/gi, replace: () => String(budget.max_response) },
+    );
+  }
   const clock = macroClock(environment);
   if (clock) {
     passes.push(

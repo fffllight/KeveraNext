@@ -21518,6 +21518,35 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       const outlets = environment.macro_outlets;
       passes.push({ regex: /{{outlet::(.+?)}}/gi, replace: (_4, key) => outlets[key.trim()] ?? "" });
     }
+    const card = environment.macro_card;
+    if (card && typeof card === "object") {
+      if (typeof card.depth_prompt === "string") {
+        passes.push({ regex: /{{chardepthprompt}}/gi, replace: () => card.depth_prompt });
+      }
+      if (typeof card.creator_notes === "string") {
+        passes.push({ regex: /{{creatornotes}}/gi, replace: () => card.creator_notes });
+      }
+      if (typeof card.version === "string") {
+        passes.push({ regex: /{{charversion}}|{{char_version}}/gi, replace: () => card.version });
+      }
+      if (typeof card.greeting === "string") {
+        passes.push({
+          regex: /{{greeting(?:::\d+)?}}|{{charfirstmessage(?:::\d+)?}}/gi,
+          replace: (match) => {
+            const index = Number(match.match(/::(\d+)/)?.[1] ?? 0);
+            return index === 0 ? card.greeting : card.alternate?.[index - 1] ?? "";
+          }
+        });
+      }
+    }
+    const budget = environment.macro_budget;
+    if (budget && Number.isFinite(budget.max_context)) {
+      passes.push(
+        { regex: /{{maxPrompt(?:Tokens)?}}/gi, replace: () => String(budget.max_prompt) },
+        { regex: /{{maxContext(?:Tokens)?}}/gi, replace: () => String(budget.max_context) },
+        { regex: /{{maxResponse(?:Tokens)?}}/gi, replace: () => String(budget.max_response) }
+      );
+    }
     const clock = macroClock(environment);
     if (clock) {
       passes.push(
@@ -21760,6 +21789,15 @@ ${text}` : text;
       macro_chat: typeof snapshot2.conversation_id === "string" ? snapshot2.conversation_id : "",
       // World book outlets reach the request only through {{outlet::key}}.
       macro_outlets: snapshot2.outlets && typeof snapshot2.outlets === "object" ? snapshot2.outlets : {},
+      // Card runtime fields and the active model budget feed their host macros.
+      macro_card: {
+        depth_prompt: snapshot2.depth_prompt?.prompt ?? null,
+        creator_notes: typeof snapshot2.creator_notes === "string" ? snapshot2.creator_notes : null,
+        version: typeof snapshot2.character_version === "string" ? snapshot2.character_version : null,
+        greeting: typeof snapshot2.greetings?.first_mes === "string" ? snapshot2.greetings.first_mes : null,
+        alternate: Array.isArray(snapshot2.greetings?.alternate_greetings) ? snapshot2.greetings.alternate_greetings : []
+      },
+      macro_budget: snapshot2.host_budget && typeof snapshot2.host_budget === "object" ? snapshot2.host_budget : null,
       lastmessage: last?.text ?? "",
       lastmessageid: lastIndex < 0 ? "" : String(lastIndex),
       lastusermessage: messages.findLast((message) => message.role === "user" && available(message))?.text ?? "",
