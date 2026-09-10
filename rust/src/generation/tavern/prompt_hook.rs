@@ -32,13 +32,93 @@ pub(crate) struct TavernPromptHook {
 }
 
 /// The real request data behind the ST `generate_data` projection. Only values
-/// Core owns are exposed: the model it selected, the sampling it resolved and
-/// whether the provider request streams. `tools` and provider-specific wire
-/// fields are deliberately absent instead of being faked.
+/// Core owns are exposed: the model it selected, the sampling it resolved,
+/// whether the provider request streams and the tools its runtime resolved.
+/// `tool_choice` and provider-specific wire fields are deliberately absent
+/// instead of being faked.
 #[derive(Clone)]
 pub(crate) struct PromptSettings {
     pub(crate) model: String,
     pub(crate) sampling: crate::provider::SamplingParameters,
+    pub(crate) tools: Vec<crate::tool::ToolDefinition>,
+}
+
+/// The ST/OpenAI `tools` shape. It is the same projection the OpenAI adapter
+/// serializes, so a listener reads what the provider would actually receive.
+fn project_tool(definition: &crate::tool::ToolDefinition) -> serde_json::Value {
+    serde_json::json!({
+        "type": "function",
+        "function": {
+            "name": definition.name,
+            "description": definition.description,
+            "parameters": definition.input_schema,
+        },
+    })
+}
+
+/// The tool set a listener allowed. Kevera executes tools through its own
+/// runtime, so a listener may drop a definition but never advertise one the
+/// runtime cannot run; the accepted entries are rebuilt from Core's definitions
+/// rather than from the listener payload.
+#[derive(Default)]
+pub(crate) struct ToolOverrides {
+    kept: Option<Vec<String>>,
+}
+
+impl ToolOverrides {
+    /// A missing or `null` `tools` value leaves the resolved set untouched; an
+    /// explicit array is the listener's decision, including an empty one.
+    fn parse(
+        tools: Option<Vec<serde_json::Value>>,
+        resolved: &[crate::tool::ToolDefinition],
+    ) -> Result<Self, CoreError> {
+        let Some(tools) = tools else {
+            return Ok(Self { kept: None });
+        };
+        let mut kept: Vec<String> = Vec::with_capacity(tools.len());
+        for tool in tools {
+            let name = tool
+                .get("function")
+                .and_then(|function| function.get("name"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let Some(definition) = resolved.iter().find(|definition| definition.name == name)
+            else {
+                return Err(CoreError::tavern_unsupported(format!(
+                    "Chat completion tool {name} is not owned by Kevera"
+                )));
+            };
+            if project_tool(definition) != tool {
+                return Err(CoreError::tavern_unsupported(format!(
+                    "Chat completion tool {name} cannot be redefined"
+                )));
+            }
+            if kept.iter().any(|existing| existing == name) {
+                return Err(CoreError::invalid_input(
+                    "Duplicate chat completion tool definition",
+                ));
+            }
+            kept.push(definition.name.clone());
+        }
+        Ok(Self { kept: Some(kept) })
+    }
+
+    pub(crate) fn apply(
+        self,
+        resolved: Vec<crate::tool::ToolDefinition>,
+    ) -> Vec<crate::tool::ToolDefinition> {
+        let Some(kept) = self.kept else {
+            return resolved;
+        };
+        kept.iter()
+            .filter_map(|name| {
+                resolved
+                    .iter()
+                    .find(|definition| &definition.name == name)
+                    .cloned()
+            })
+            .collect()
+    }
 }
 
 /// Sampling values a listener changed, keyed like ST `generate_data`. `None`
@@ -134,6 +214,9 @@ struct PromptData {
     /// Sampling values the Web listeners changed, keyed like ST `generate_data`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sampling: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Tools the Web listeners kept, in the ST/OpenAI wire shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tools: Option<Vec<serde_json::Value>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -169,6 +252,7 @@ enum PromptPart {
 fn project_prompt(messages: &[CanonicalMessage]) -> Result<PromptData, CoreError> {
     Ok(PromptData {
         sampling: None,
+        tools: None,
         prompt: messages
             .iter()
             .map(|message| {
@@ -257,14 +341,15 @@ impl TavernPromptHooks {
         settings: &PromptSettings,
         cancellation: &CancellationToken,
         sink: &dyn TavernGenerationSink,
-    ) -> Result<(Vec<CanonicalMessage>, SamplingOverrides), CoreError> {
+    ) -> Result<(Vec<CanonicalMessage>, SamplingOverrides, ToolOverrides), CoreError> {
         let data = project_prompt(&messages)?;
         let data = serde_json::to_value(data)
             .map_err(|_| CoreError::internal("Invalid prompt projection"))?;
         if data.to_string().len() > crate::preset::MAX_PRESET_BYTES {
             return Err(CoreError::prompt_expansion_limit());
         }
-        let settings = serde_json::json!({
+        let projected_tools = settings.tools.clone();
+        let projection = serde_json::json!({
             "model": settings.model,
             // Kevera always consumes the provider stream; the value is reported
             // for listeners that branch on it, not as a request option.
@@ -276,6 +361,7 @@ impl TavernPromptHooks {
                 "presence_penalty": settings.sampling.presence_penalty,
                 "max_tokens": settings.sampling.max_output_tokens,
             },
+            "tools": projected_tools.iter().map(project_tool).collect::<Vec<_>>(),
         });
         let request_id = uuid::Uuid::new_v4().to_string();
         let (reply, receiver) = oneshot::channel();
@@ -301,7 +387,7 @@ impl TavernPromptHooks {
         }
         sink.add(serde_json::json!({
             "type":"prompt", "generation_id":generation_id, "request_id":request_id,
-            "data":data, "settings":settings,
+            "data":data, "settings":projection,
         }));
         let result = tokio::select! {
             biased;
@@ -313,7 +399,8 @@ impl TavernPromptHooks {
         }
         let mut data = result?;
         let sampling = SamplingOverrides::parse(data.sampling.take())?;
-        Ok((into_messages(data, &messages), sampling))
+        let tools = ToolOverrides::parse(data.tools.take(), &projected_tools)?;
+        Ok((into_messages(data, &messages), sampling, tools))
     }
 
     pub(crate) fn complete(

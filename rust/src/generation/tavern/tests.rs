@@ -578,6 +578,9 @@ async fn prompt_hook_waits_for_valid_response_and_sends_modified_canonical_messa
     );
     assert_eq!(event["data"]["prompt"][0]["name"], "example_user");
     assert_eq!(event["data"]["prompt"][0]["content"], "original example");
+    // Helper generation advertises no tools, so the projection is an empty set
+    // rather than a missing value a listener could misread.
+    assert_eq!(event["settings"]["tools"], json!([]));
     assert!(captured.lock().unwrap().is_empty());
     assert!(events.try_recv().is_err());
     let id = event["request_id"].as_str().unwrap();
@@ -622,6 +625,45 @@ async fn prompt_hook_waits_for_valid_response_and_sends_modified_canonical_messa
     assert_eq!(messages[1].name, None);
     assert_eq!(messages[1].parts, [Text("inserted".into())]);
     assert!(core.storage.load_messages(&conv).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn prompt_hook_refuses_tools_helper_generation_never_advertises() {
+    let (_dir, core, conv) = core();
+    let epoch = core.tavern_epoch().unwrap();
+    let mut request = options("tools", "hello");
+    request.ordered_prompts = Some(vec![]);
+    request.prompt_hook = true;
+    let (sender, mut events) = mpsc::unbounded_channel();
+    let task_core = core.clone();
+    let task_conv = conv.clone();
+    let task_epoch = epoch.clone();
+    let task = tokio::spawn(async move {
+        task_core
+            .run_tavern_generation(task_conv, task_epoch, request, Arc::new(Sink(sender)))
+            .await
+    });
+    let event = loop {
+        let event = events.recv().await.unwrap();
+        if event["type"] == "prompt" {
+            break event;
+        }
+    };
+    // Helper generation resolves no tools, so its projection is an empty set and
+    // a listener can only keep it that way.
+    assert_eq!(event["settings"]["tools"], json!([]));
+    let data = json!({"prompt":[{"role":"user","content":"x"}],"tools":[{"type":"function",
+        "function":{"name":"invented","description":"","parameters":{}}}]})
+    .to_string();
+    core.complete_tavern_prompt(
+        &conv,
+        &epoch,
+        "tools",
+        event["request_id"].as_str().unwrap(),
+        &data,
+    )
+    .unwrap();
+    assert_eq!(task.await.unwrap().unwrap_err().code, "tavern_unsupported");
 }
 
 #[tokio::test]

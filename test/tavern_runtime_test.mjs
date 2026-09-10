@@ -289,6 +289,63 @@ test('an unsupported chat completion setting fails the callback instead of being
   assert.deepEqual(calls.map(call => call.method), ['generate', 'stopGeneration']);
 });
 
+test('the shared prompt callback projects the resolved tools and returns the kept set', async () => {
+  const host = runtime(); const api = host.bind(frame('tools')); const calls = []; const seen = [];
+  const tool = name => ({ type: 'function', function: { name, description: '', parameters: {} } });
+  api.eventOn(host.tavern_events.CHAT_COMPLETION_SETTINGS_READY, data => {
+    seen.push(data.tools.map(entry => entry.function.name));
+    data.tools = data.tools.slice(1);
+  });
+  const engine = host.createGenerations(async (method, args) => { calls.push({ method, args }); }, async () => {}, 'e', assert.fail,
+    async input => input, async (_input, _order, _stopped, dispatch) => dispatch());
+  const request = engine.api.generateRaw({ generation_id: 'tools', ordered_prompts: [], user_input: 'x' });
+  await new Promise(resolve => setImmediate(resolve));
+  engine.onEvent({ type: 'prompt', generation_id: 'tools', request_id: 'rq', data: { prompt: [{ role: 'user', content: 'U' }] },
+    settings: { model: 'ke-model', stream: true, sampling: {}, tools: [tool('echo'), tool('other')] } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(seen, [['echo', 'other']]);
+  const completion = calls.find(call => call.method === 'completePrompt');
+  assert.deepEqual(completion.args.data.tools.map(entry => entry.function.name), ['other']);
+  engine.onEvent({ type: 'completed', generation_id: 'tools', text: 'ok' });
+  assert.equal(await request, 'ok');
+});
+
+test('a request without resolved tools projects an empty set, not a missing one', async () => {
+  const host = runtime(); const api = host.bind(frame('no-tools')); const calls = []; const seen = [];
+  api.eventOn(host.tavern_events.CHAT_COMPLETION_SETTINGS_READY, data => { seen.push(data.tools); });
+  const engine = host.createGenerations(async (method, args) => { calls.push({ method, args }); }, async () => {}, 'e', assert.fail,
+    async input => input, async (_input, _order, _stopped, dispatch) => dispatch());
+  const request = engine.api.generateRaw({ generation_id: 'no-tools', ordered_prompts: [], user_input: 'x' });
+  await new Promise(resolve => setImmediate(resolve));
+  engine.onEvent({ type: 'prompt', generation_id: 'no-tools', request_id: 'rq', data: { prompt: [{ role: 'user', content: 'U' }] },
+    settings: { model: 'ke-model', stream: true, sampling: {} } });
+  await new Promise(resolve => setImmediate(resolve));
+  // The projection runs inside the bundled realm, so assertions stay on
+  // primitives instead of comparing arrays across realms.
+  assert.equal(seen.length, 1);
+  assert.equal(Array.isArray(seen[0]), true);
+  assert.equal(seen[0].length, 0);
+  const completion = calls.find(call => call.method === 'completePrompt');
+  assert.equal(Array.isArray(completion.args.data.tools), true);
+  assert.equal(completion.args.data.tools.length, 0);
+  engine.onEvent({ type: 'completed', generation_id: 'no-tools', text: 'ok' });
+  assert.equal(await request, 'ok');
+});
+
+test('a tool_choice Core cannot honour fails the callback instead of being ignored', async () => {
+  const host = runtime(); const api = host.bind(frame('tool-choice')); const calls = [];
+  api.eventOn(host.tavern_events.CHAT_COMPLETION_SETTINGS_READY, data => { data.tool_choice = 'auto'; });
+  const engine = host.createGenerations(async (method, args) => { calls.push({ method, args }); }, async () => {}, 'e', assert.fail,
+    async input => input, async (_input, _order, _stopped, dispatch) => dispatch());
+  const request = engine.api.generateRaw({ generation_id: 'tool-choice', ordered_prompts: [], user_input: 'x' });
+  await new Promise(resolve => setImmediate(resolve));
+  engine.onEvent({ type: 'prompt', generation_id: 'tool-choice', request_id: 'rq', data: { prompt: [{ role: 'user', content: 'U' }] },
+    settings: { model: 'ke-model', stream: true, sampling: {} } });
+  await assert.rejects(request, /tavern_unsupported: chat completion setting tool_choice/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.map(call => call.method), ['generate', 'stopGeneration']);
+});
+
 test('trigger hands its native prompt to the shared listeners and answers with the native identity', async () => {
   const { createSlash, eventSource } = runtime();
   const calls = []; const seen = [];

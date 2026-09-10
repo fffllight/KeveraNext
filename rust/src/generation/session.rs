@@ -70,8 +70,9 @@ pub(super) async fn run_session(
         let settings = super::tavern::PromptSettings {
             model: provider_model.clone(),
             sampling: request.sampling.clone().unwrap_or_default(),
+            tools: request.tool_definitions.clone(),
         };
-        let (messages, sampling) = match hook
+        let (messages, sampling, tools) = match hook
             .hooks
             .request(
                 &conversation_id,
@@ -125,6 +126,7 @@ pub(super) async fn run_session(
         }
         request.messages = messages;
         request.sampling = sampling;
+        request.tool_definitions = tools.apply(request.tool_definitions);
     }
     sink.add(GenerationEvent::Started {
         generation_id: generation_id.clone(),

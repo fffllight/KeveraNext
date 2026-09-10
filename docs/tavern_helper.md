@@ -714,7 +714,7 @@ API 37 实际验收：原卡脚本初始化 55,281 字节楼层数据（initiali
 - 释放等待：从不回答的宿主由原生取消释放 Core 等待（Provider 零调用、generation 终结为 failed），Web 侧写入屏障失败时发送 `cancelTrigger` 并把真实原因抛给调用者。
 - 事件投影：真实分组、去重、删除集进入两侧扫描，未支持条目被删除后不再阻止激活；`chat_completion_settings_ready` 暴露真实 model/stream/采样并把监听器改动回传，不支持的键使回调显式失败。
 
-**设备验收见下节**。`codex_tavern_api37` 在本环境实际启动并保持存活（`emulator-5554`，之前“启动初始化后退出”的现象未复现），本轮已安装新构建并在真实 Gecko/SQLite 上验证上述三项；真实 MVU 整卡、真实模型与 HyperOS 真机仍未验收。`worldinfo_entries_loaded` 只覆盖“删除条目”的监听器行为，添加/替换条目仍不支持；persona 书绑定、`WORLDINFO_SCAN_DONE`/`WORLD_INFO_ACTIVATED` 事件、工具调用类监听器（`overrideToolRequest` 需要的 `tools`/`tool_choice`）仍未接入；`chat_completion_settings_ready` 不投影 ST 的全部采样键（top_k/min_p/top_a/repetition_penalty 等），使用这些键的代码会明确失败而不是被忽略。
+**设备验收见下节**。`codex_tavern_api37` 在本环境实际启动并保持存活（`emulator-5554`，之前“启动初始化后退出”的现象未复现），本轮已安装新构建并在真实 Gecko/SQLite 上验证上述三项；真实 MVU 整卡、真实模型与 HyperOS 真机仍未验收。`worldinfo_entries_loaded` 只覆盖“删除条目”的监听器行为，添加/替换条目仍不支持；persona 书绑定、`WORLDINFO_SCAN_DONE`/`WORLD_INFO_ACTIVATED` 事件仍未接入；`chat_completion_settings_ready` 不投影 ST 的全部采样键（top_k/min_p/top_a/repetition_penalty 等），使用这些键的代码会明确失败而不是被忽略。`tools` 投影见下节，`tool_choice` 因 Core 无对应值仍未投影。
 
 ### 2026-09-10：API 37 设备验收（原生 /trigger prompt/request 生命周期）
 
@@ -765,3 +765,16 @@ adb forward tcp:6000 localabstract:com.ss.kevera_next/firefox-debugger-socket
 `{"from":"root","applicationType":"browser","traits":{...}}`；随后 `listTabs` 返回 root actor 集合（`addonsActor`、`deviceActor`、`screenshotActor`、`preferenceActor`、`perfActor` 等）。即真实页面 realm 完全可以被外部 DevTools 客户端附着，后续验收不必再借道 `fetch(...).then(eval)` 注入探针脚本。
 
 **未验证**：桌面 Firefox `about:debugging` 的图形化附着（其 USB 设备发现依赖 ADB helper 扩展）未实测；本轮只证明 RDP 传输层与 root actor 在真实 APK 上可用，不代表 HyperOS 真机同样通过。
+
+### 2026-09-11：`chat_completion_settings_ready` 的 tools 投影
+
+上一轮遗留的“工具调用类监听器仍未接入”指 `chat_completion_settings_ready` 不携带 `tools`：监听器读到的 `generate_data.tools` 是缺失值而不是真实集合。核对固定上游后确认消费方有三处——`responseGenerator.ts` 的内置 `optionsInjector`（仅在调用方传入 `generate({tools})` 时把 `effectiveToolOptions` 写回）、`macro_like.ts`（只读 messages）与 `PromptViewer.vue`（展示）。其中只有第一处会写 tools，而 Kevera 的助手 `generate` 仍未实现 `tools` 选项，因此本轮补的是**真实投影**：让监听器看到 Core 实际会发给 Provider 的工具集，而不是伪造 ST 的完整契约。
+
+- 原生 `/trigger` 复用正常生成路径，`chat_tool_definitions` 已经解析出真实定义（内置/MCP 工具，按场景状态决定是否保留 `update_scene_state`）；`PromptSettings` 现在把它们一并投影为 ST/OpenAI wire shape `{type:'function',function:{name,description,parameters}}`，与 OpenAI adapter 的序列化一致。`tool_choice` 不投影，因为 Core 没有对应值——监听器写入它会在 Web 白名单处显式失败。
+- 监听器可以**删减或重排**工具集：回传的每项必须与 Core 拥有的某个定义完全一致。名字不属于 Core（`is not owned by Kevera`）、定义被改写（`cannot be redefined`）或重复（`tavern_duplicate`）都明确失败，Provider 不会被调用；Core 用**自己的**定义重建被保留的集合，不从监听器 payload 取定义。缺省或 `null` 表示不变，空数组表示清空。这条边界的原因是实现归属：工具执行属于 Core 的 ToolRuntime，Web 只能决定不发送，不能凭空广告一个运行不了的函数。
+- 助手 `generate`/`generateRaw` 的 `tool_definitions` 仍为空，因此投影为 `[]`，那里的监听器只能保持为空；`settings.tools` 缺失时 Web 侧投影同样回退为 `[]`，不会留下 `undefined`。
+- `tool_choice` 之外的未支持键行为不变：Web 白名单仍显式报 `tavern_unsupported`。
+
+验证：Core 全量 571 passed / 7 ignored（新增 3 项），严格 Clippy 与 `cargo fmt` 通过；Web 57 passed（新增 3 项）。新增回归覆盖：真实解析出的工具集进入监听器并可原样保留、按监听器选择收缩 Provider 实际收到的定义、伪造/改写定义在 Provider 之前失败且 generation 持久化为 failed、助手路径投影为空集并拒绝添加；Web 侧覆盖 `tools` 往返、缺失设置时为 `[]`、`tool_choice` 被白名单拒绝。
+
+边界：本轮只有自动化验证，**没有** APK/设备证据——未在真实 Gecko 或模拟器上重跑 `/trigger`，也没有以真实卡片读取 `tools` 的行为作为验收；`docs/tavern_helper.md` 上文 2026-09-10 记录的设备验收仍对应那一次的构建。ST 采样键（top_k/min_p/top_a/repetition_penalty 等）与 persona 书绑定、`WORLDINFO_SCAN_DONE`/`WORLD_INFO_ACTIVATED` 仍是未接入项。

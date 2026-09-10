@@ -535,8 +535,9 @@ impl CoreInner {
                 let settings = PromptSettings {
                     model: summary_model.clone(),
                     sampling: request.sampling.clone().unwrap_or_default(),
+                    tools: request.tool_definitions.clone(),
                 };
-                let (messages, sampling) = self
+                let (messages, sampling, tools) = self
                     .tavern_prompt_hooks
                     .request(
                         &conversation_id,
@@ -549,6 +550,7 @@ impl CoreInner {
                     .await?;
                 request.messages = messages;
                 request.sampling = sampling.apply(request.sampling.clone())?;
+                request.tool_definitions = tools.apply(request.tool_definitions);
                 if let Some(budget) = budget {
                     budget.check_request(&request)?;
                 }

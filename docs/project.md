@@ -775,7 +775,10 @@ Native `/trigger` shares the helper prompt hook: the assembled request passes re
 `GENERATE_AFTER_DATA` and `CHAT_COMPLETION_SETTINGS_READY` callbacks before any Provider
 work, and worldbook activation projects the real bound entries to
 `WORLDINFO_ENTRIES_LOADED` so listeners can remove them; Core revalidates messages,
-sampling and removals. Device acceptance of that lifecycle is still outstanding.
+sampling and removals. `CHAT_COMPLETION_SETTINGS_READY` also carries the tool definitions
+the Core runtime resolved for that request, so a listener can drop a tool but cannot
+advertise one the runtime cannot execute; `tool_choice` stays unprojected because Core
+owns no such value. Device acceptance of that lifecycle is still outstanding.
 
 Assistant worldbook phase: named Core library, current bindings, public entry
 conversion/CRUD and actual Web editor; raw constant/selective before/after scan

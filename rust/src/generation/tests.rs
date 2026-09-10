@@ -40,12 +40,13 @@ struct SafeChannelSink {
 }
 
 /// Test-side stand-in for the Web prompt listeners. It answers the Core prompt
-/// request by rewriting `data`, or leaves the request unanswered when `None` is
-/// given so the caller can exercise cancellation.
+/// request by rewriting `data` from the projected `settings`, or leaves the
+/// request unanswered when `None` is given so the caller can exercise
+/// cancellation.
 struct PromptSink {
     core: Arc<CoreInner>,
     conversation_id: String,
-    rewrite: Option<fn(&mut serde_json::Value)>,
+    rewrite: Option<fn(&mut serde_json::Value, &serde_json::Value)>,
 }
 
 impl tavern::TavernGenerationSink for PromptSink {
@@ -61,7 +62,7 @@ impl tavern::TavernGenerationSink for PromptSink {
         let generation_id = event["generation_id"].as_str().unwrap().to_owned();
         let request_id = event["request_id"].as_str().unwrap().to_owned();
         let mut data = event["data"].clone();
-        rewrite(&mut data);
+        rewrite(&mut data, &event["settings"]);
         let data = data.to_string();
         // `add` is invoked from the Core session task, so the ambient runtime is
         // the same one the test drives.
@@ -79,7 +80,7 @@ impl tavern::TavernGenerationSink for PromptSink {
 fn prompt_sink(
     core: &Arc<CoreInner>,
     conversation_id: &str,
-    rewrite: Option<fn(&mut serde_json::Value)>,
+    rewrite: Option<fn(&mut serde_json::Value, &serde_json::Value)>,
 ) -> Arc<dyn tavern::TavernGenerationSink> {
     Arc::new(PromptSink {
         core: Arc::clone(core),
@@ -89,7 +90,7 @@ fn prompt_sink(
 }
 
 /// Accepts the prompt unchanged, like a Web hook whose filter passes it through.
-fn identity_prompt(_data: &mut serde_json::Value) {}
+fn identity_prompt(_data: &mut serde_json::Value, _settings: &serde_json::Value) {}
 
 impl EventSink for SafeChannelSink {
     fn add(&self, event: GenerationEvent) {
@@ -6317,7 +6318,7 @@ async fn trigger_prompt_hook_expands_macro_like_before_provider() {
 }
 
 /// Simulates the Web `demacroOnPrompt` pass that the real host registers.
-fn expand_macro_like(data: &mut serde_json::Value) {
+fn expand_macro_like(data: &mut serde_json::Value, _settings: &serde_json::Value) {
     const MACRO: &str = "{{format_message_variable::stat_data}}";
     if let Some(prompt) = data["prompt"].as_array_mut() {
         for message in prompt {
@@ -6347,7 +6348,7 @@ impl tavern::TavernGenerationSink for OrderedHostSink {
             return;
         }
         let mut data = event["data"].clone();
-        expand_macro_like(&mut data);
+        expand_macro_like(&mut data, &event["settings"]);
         let _ = self.core.tavern_prompt_hooks.complete(
             &self.conversation_id,
             event["generation_id"].as_str().unwrap(),
@@ -6645,13 +6646,43 @@ async fn trigger_applies_the_web_worldbook_entry_removal_to_its_own_scan() {
 
 /// Simulates the Web listener that overrides request sampling through
 /// CHAT_COMPLETION_SETTINGS_READY.
-fn override_sampling(data: &mut serde_json::Value) {
+fn override_sampling(data: &mut serde_json::Value, _settings: &serde_json::Value) {
     data["sampling"] = serde_json::json!({"temperature": 0.11, "max_tokens": 77});
 }
 
 /// Simulates a listener using a knob Core cannot honour.
-fn unsupported_sampling(data: &mut serde_json::Value) {
+fn unsupported_sampling(data: &mut serde_json::Value, _settings: &serde_json::Value) {
     data["sampling"] = serde_json::json!({"top_k": 40});
+}
+
+/// Simulates a listener that accepts every tool Core resolved for the request.
+fn keep_resolved_tools(data: &mut serde_json::Value, settings: &serde_json::Value) {
+    data["tools"] = settings["tools"].clone();
+}
+
+/// Simulates a listener that drops the first resolved tool.
+fn drop_first_tool(data: &mut serde_json::Value, settings: &serde_json::Value) {
+    let kept = settings["tools"]
+        .as_array()
+        .map(|tools| tools[1..].to_vec())
+        .unwrap_or_default();
+    data["tools"] = serde_json::Value::Array(kept);
+}
+
+/// Simulates a listener advertising a tool Kevera's runtime cannot execute.
+fn invent_tool(data: &mut serde_json::Value, _settings: &serde_json::Value) {
+    data["tools"] = serde_json::json!([{"type":"function","function":{
+        "name":"invented","description":"","parameters":{}
+    }}]);
+}
+
+/// Simulates a listener rewriting a definition Core owns.
+fn redefine_tool(data: &mut serde_json::Value, settings: &serde_json::Value) {
+    let mut tools = settings["tools"].as_array().cloned().unwrap_or_default();
+    if let Some(first) = tools.first_mut() {
+        first["function"]["description"] = serde_json::json!("hijacked");
+    }
+    data["tools"] = serde_json::Value::Array(tools);
 }
 
 #[tokio::test]
@@ -6738,4 +6769,121 @@ async fn trigger_rejects_unsupported_chat_completion_settings_before_provider() 
     let messages = core.storage.load_messages(&chat.id).unwrap();
     assert_eq!(messages.len(), 2);
     assert_eq!(messages[1].status, MessageStatus::Failed);
+}
+
+/// Captures the tool definitions the provider was actually asked to advertise.
+struct ToolCapture(Arc<Mutex<Vec<String>>>);
+
+impl Provider for ToolCapture {
+    fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+        *self.0.lock().unwrap() = request
+            .tool_definitions
+            .iter()
+            .map(|definition| definition.name.clone())
+            .collect();
+        crate::provider::MockProvider::default().generate(request)
+    }
+}
+
+fn tool_capture() -> (Arc<Mutex<Vec<String>>>, Arc<ToolCapture>) {
+    let names = Arc::new(Mutex::new(Vec::new()));
+    (names.clone(), Arc::new(ToolCapture(names)))
+}
+
+async fn start_trigger_with_prompt(
+    core: &Arc<CoreInner>,
+    chat_id: &str,
+    rewrite: fn(&mut serde_json::Value, &serde_json::Value),
+) -> mpsc::UnboundedReceiver<GenerationEvent> {
+    let (sender, receiver) = mpsc::unbounded_channel();
+    core.start_tavern_trigger(
+        chat_id.to_owned(),
+        core.tavern_epoch().unwrap(),
+        Arc::new(ChannelSink(sender)),
+        prompt_sink(core, chat_id, Some(rewrite)),
+        None,
+        |_| {},
+    )
+    .await
+    .unwrap();
+    receiver
+}
+
+#[tokio::test]
+async fn trigger_prompt_hook_projects_the_resolved_tools_and_applies_a_filter() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Tool fixture","description":"","personality":"","scenario":"",
+        "first_mes":"Plain greeting","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    let resolved = core.chat_tool_definitions(&chat.id).unwrap();
+    assert!(!resolved.is_empty(), "fixture expects a runtime tool");
+    let (names, capture) = tool_capture();
+    core.provider.lock().unwrap().instance = capture;
+
+    // A listener that keeps every projected tool leaves the request untouched.
+    let mut receiver = start_trigger_with_prompt(core, &chat.id, keep_resolved_tools).await;
+    run_to_completion(&mut receiver).await;
+    assert_eq!(
+        *names.lock().unwrap(),
+        resolved
+            .iter()
+            .map(|definition| definition.name.clone())
+            .collect::<Vec<_>>()
+    );
+
+    // A listener that drops the first projected tool shrinks the advertised set.
+    let mut receiver = start_trigger_with_prompt(core, &chat.id, drop_first_tool).await;
+    run_to_completion(&mut receiver).await;
+    assert_eq!(
+        *names.lock().unwrap(),
+        resolved[1..]
+            .iter()
+            .map(|definition| definition.name.clone())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test]
+async fn trigger_rejects_tools_kevera_does_not_own_before_provider() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Tool rejection","description":"","personality":"","scenario":"",
+        "first_mes":"Plain greeting","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let core = &api.inner;
+    struct Observe(Arc<AtomicUsize>);
+    impl Provider for Observe {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    core.provider.lock().unwrap().instance = Arc::new(Observe(calls.clone()));
+    for rewrite in [invent_tool, redefine_tool] {
+        let chat = api
+            .create_character_chat(character.id.clone(), Some(0))
+            .unwrap();
+        let mut receiver = start_trigger_with_prompt(core, &chat.id, rewrite).await;
+        assert!(matches!(
+            next_event(&mut receiver).await,
+            GenerationEvent::Failed { error, .. } if error.code == "tavern_unsupported"
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        let messages = core.storage.load_messages(&chat.id).unwrap();
+        assert_eq!(messages[1].status, MessageStatus::Failed);
+    }
 }

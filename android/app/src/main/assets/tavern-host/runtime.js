@@ -21034,7 +21034,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 
   // prompt_hook.ts
   var sampling_keys = ["temperature", "top_p", "frequency_penalty", "presence_penalty", "max_tokens"];
-  var settings_keys = ["model", "stream", ...sampling_keys];
+  var settings_keys = ["model", "stream", "tools", ...sampling_keys];
   function createPromptHook(send, flush, epoch) {
     return async function completePrompt(event, stopped) {
       await eventSource.emit("generate_after_data", event.data, false);
@@ -21042,7 +21042,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       const generate_data = {
         messages: event.data.prompt,
         model: settings.model,
-        stream: settings.stream
+        stream: settings.stream,
+        // The tools Core's runtime resolved for this request, in the ST wire shape.
+        tools: settings.tools ?? []
       };
       for (const key of sampling_keys) generate_data[key] = settings.sampling?.[key] ?? null;
       await eventSource.emit("chat_completion_settings_ready", generate_data);
@@ -21055,6 +21057,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         throw new Error("tavern_unsupported: chat completion model or stream override");
       }
       if (!Array.isArray(generate_data.messages)) throw new Error("tavern_invalid_prompt_messages");
+      if (!Array.isArray(generate_data.tools)) throw new Error("tavern_unsupported: chat completion tools must be an array");
       await flush();
       if (stopped()) return;
       await send("completePrompt", {
@@ -21063,7 +21066,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         request_id: event.request_id,
         data: {
           prompt: generate_data.messages,
-          sampling: Object.fromEntries(sampling_keys.map((key) => [key, generate_data[key] ?? null]))
+          sampling: Object.fromEntries(sampling_keys.map((key) => [key, generate_data[key] ?? null])),
+          tools: generate_data.tools
         }
       });
     };

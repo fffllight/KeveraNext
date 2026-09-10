@@ -1,7 +1,7 @@
 import { eventSource } from './host';
 
 const sampling_keys = ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'max_tokens'];
-const settings_keys = ['model', 'stream', ...sampling_keys];
+const settings_keys = ['model', 'stream', 'tools', ...sampling_keys];
 
 // A helper `generate`/`generateRaw` request and a native `/trigger` session both
 // hand their assembled prompt to the same GENERATE_AFTER_DATA listeners (the
@@ -17,6 +17,8 @@ export function createPromptHook(send: (method: string, args?: any) => Promise<a
     // Provider wire fields Core cannot honour are absent rather than faked.
     const generate_data: any = {
       messages: event.data.prompt, model: settings.model, stream: settings.stream,
+      // The tools Core's runtime resolved for this request, in the ST wire shape.
+      tools: settings.tools ?? [],
     };
     for (const key of sampling_keys) generate_data[key] = settings.sampling?.[key] ?? null;
     await eventSource.emit('chat_completion_settings_ready', generate_data);
@@ -29,6 +31,7 @@ export function createPromptHook(send: (method: string, args?: any) => Promise<a
       throw new Error('tavern_unsupported: chat completion model or stream override');
     }
     if (!Array.isArray(generate_data.messages)) throw new Error('tavern_invalid_prompt_messages');
+    if (!Array.isArray(generate_data.tools)) throw new Error('tavern_unsupported: chat completion tools must be an array');
     await flush();
     if (stopped()) return;
     await send('completePrompt', {
@@ -36,6 +39,7 @@ export function createPromptHook(send: (method: string, args?: any) => Promise<a
       data: {
         prompt: generate_data.messages,
         sampling: Object.fromEntries(sampling_keys.map(key => [key, generate_data[key] ?? null])),
+        tools: generate_data.tools,
       },
     });
   };

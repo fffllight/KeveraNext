@@ -85,9 +85,13 @@ Helper generation and native `/trigger` now share one Core-level prompt hook own
 assembled request reaches the Web `GENERATE_AFTER_DATA` listeners before `Started`, and a
 failed or still-macro-like prompt is refused instead of reaching the Provider. The same
 callback publishes the real request data through `CHAT_COMPLETION_SETTINGS_READY`
-(model, stream and the sampling values Core resolved) and accepts listener changes to
-messages and sampling after revalidation; values Kevera cannot honour fail explicitly
-rather than being faked or ignored. Worldbook scanning projects the real bound lore
+(model, stream, the sampling values Core resolved and the tools its runtime resolved)
+and accepts listener changes to messages, sampling and the tool set after revalidation;
+values Kevera cannot honour fail explicitly rather than being faked or ignored. A
+listener may drop a tool from the advertised set, but it cannot invent or redefine one:
+tool execution belongs to the Core runtime, so an unknown definition fails before the
+Provider instead of being advertised and then failing at call time. Worldbook scanning
+projects the real bound lore
 groups to `WORLDINFO_ENTRIES_LOADED` before activation, and entries a listener removes
 are validated against the current binding and applied to Core's own scan.
 Imported preset preparation, preset history variable macros and ordinary-chat source-ingestion regexes remain incomplete
