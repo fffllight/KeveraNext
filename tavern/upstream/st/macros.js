@@ -179,6 +179,12 @@ export function evaluateClassicMacros(content, environment, variables, postProce
       replace: (_, body, offset) => pickChoice(body, `${chat}\u0000${rawContent}\u0000${offset}`),
     });
   }
+  // ST exposes outlet entries as extension prompts and only this macro reads
+  // them; an unknown key renders empty, exactly like a missing outlet there.
+  if (environment.macro_outlets && typeof environment.macro_outlets === 'object') {
+    const outlets = environment.macro_outlets;
+    passes.push({ regex: /{{outlet::(.+?)}}/gi, replace: (_, key) => outlets[key.trim()] ?? '' });
+  }
   const clock = macroClock(environment);
   if (clock) {
     passes.push(

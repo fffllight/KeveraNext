@@ -550,7 +550,13 @@ impl CoreInner {
         history.ensure_valid()?;
         history.apply_preset_worldbook(&mut configuration)?;
         history.apply_expanded_fields(&mut configuration);
-        self.expand_native_prompt_macros(&conversation_id, &mut configuration, true, &macro_stamp)?;
+        self.expand_native_prompt_macros(
+            &conversation_id,
+            &mut configuration,
+            true,
+            &macro_stamp,
+            &history.outlets,
+        )?;
         let (provider, summary) = self.snapshot_active_provider()?;
         let provider_name = summary.kind.as_str();
         let started = self
@@ -1244,7 +1250,7 @@ impl CoreInner {
                 // Native chat has no Web prompt hook, so Core evaluates the shared
                 // worldbook scan itself. Prompt inspection passes `false` and must
                 // not write the scan's entry macro effects.
-                self.apply_native_worldbook(
+                let outlets = self.apply_native_worldbook(
                     conversation_id,
                     &mut configuration,
                     current_user_input,
@@ -1259,6 +1265,7 @@ impl CoreInner {
                     &mut configuration,
                     commit_tavern_effects,
                     &macro_stamp,
+                    &outlets,
                 )?;
                 (configuration, None, None)
             }

@@ -14,6 +14,28 @@ class HostErrorEvent extends Event { constructor(type, init = {}) { super(type);
 const entry = values => ({world:'Book',uid:1,disable:false,position:0,constant:false,selective:true,key:['KEY'],keysecondary:[],selectiveLogic:0,scanDepth:null,
   order:100,content:'content',triggers:[],useProbability:true,probability:100,...values});
 
+test('outlet entries stay out of every injection slot and serve the outlet macro', () => {
+  const variables = {chat:{},global:{}};
+  const sub = text => evaluateClassicMacros(text,{},variables).text;
+  const result = scanWorldbooks({entries:[
+    entry({uid:1,constant:true,position:7,outletName:'main',order:100,content:'OUTLET_ONE'}),
+    entry({uid:2,constant:true,position:7,outletName:'main',order:50,content:'OUTLET_TWO'}),
+    entry({uid:3,constant:true,position:7,outletName:'',order:10,content:'UNNAMED'}),
+    entry({uid:4,constant:true,position:0,order:1,content:'BEFORE'}),
+  ]},[],'input',4000,sub,[],previewTextTokens);
+  // ST keeps outlets out of before/after/depth; an unnamed outlet is unreachable.
+  assert.equal(result.before,'BEFORE');
+  assert.equal(result.after,'');
+  assert.deepEqual(result.depth,[]);
+  assert.deepEqual(result.outlets,{main:'OUTLET_ONE\nOUTLET_TWO'});
+  assert.deepEqual(result.activated.map(entry => entry.uid),[1,2,3,4]);
+  const outlets = {macro_outlets:result.outlets};
+  assert.equal(evaluateClassicMacros('A{{outlet::main}}B',outlets,variables).text,'AOUTLET_ONE\nOUTLET_TWOB');
+  assert.equal(evaluateClassicMacros('{{outlet::absent}}',outlets,variables).text,'');
+  // A position Kevera does not implement still fails instead of guessing.
+  assert.throws(() => scanWorldbooks({entries:[entry({position:8})]},[],'input',4000,sub,[],previewTextTokens), /tavern_unsupported/);
+});
+
 test('worldbook selective matching and overflow preserve macro order and explicit limits', () => {
   const variables = {chat:{},global:{}};
   const sub = text => evaluateClassicMacros(text,{},variables).text;

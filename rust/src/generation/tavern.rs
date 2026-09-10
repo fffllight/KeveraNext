@@ -221,14 +221,14 @@ impl CoreInner {
         current_user_input: &str,
         commit_effects: bool,
         macro_stamp: &crate::prompt::tavern_raw::MacroStamp,
-    ) -> Result<(), CoreError> {
+    ) -> Result<serde_json::Map<String, Value>, CoreError> {
         // A card depth note is injected by the same scan, but it needs no
         // context budget, so it alone never demands a model context window.
         let scan_worldbook = self
             .storage
             .tavern_worldbook_scan_required(conversation_id)?;
         if !scan_worldbook && !self.storage.has_tavern_depth_note(conversation_id)? {
-            return Ok(());
+            return Ok(serde_json::Map::new());
         }
         // Activated entries are measured against the model's context window, the
         // same input ST takes from its context-size setting. Without one there is
@@ -268,7 +268,8 @@ impl CoreInner {
             macro_stamp,
         )?;
         history.ensure_valid()?;
-        history.apply_preset_worldbook(configuration)
+        history.apply_preset_worldbook(configuration)?;
+        Ok(history.outlets)
     }
 
     /// Classic macros over the fields native assembly renders. Without this the
@@ -283,6 +284,7 @@ impl CoreInner {
         configuration: &mut crate::prompt::PromptConfiguration,
         commit_effects: bool,
         macro_stamp: &crate::prompt::tavern_raw::MacroStamp,
+        outlets: &serde_json::Map<String, Value>,
     ) -> Result<(), CoreError> {
         let fields = native_macro_fields(configuration);
         let pending = fields
@@ -298,7 +300,10 @@ impl CoreInner {
             .map(|(_, text)| text.clone())
             .collect::<Vec<_>>();
         let epoch = self.tavern_epoch()?;
-        let snapshot = self.storage.load_tavern_snapshot(conversation_id, &epoch)?;
+        let mut snapshot = self.storage.load_tavern_snapshot(conversation_id, &epoch)?;
+        // The scan already collected the outlets, so {{outlet::key}} can render
+        // in this request's fields exactly as ST's prompt assembly does.
+        snapshot["outlets"] = Value::Object(outlets.clone());
         let expected = ["global", "chat"]
             .map(|scope| {
                 serde_json::from_value::<crate::tavern::TavernVariableVersion>(
@@ -648,6 +653,7 @@ impl CoreInner {
                     &mut configuration,
                     true,
                     &macro_stamp,
+                    &history.outlets,
                 )?;
                 self.assemble_prompt_with_summary(
                     &conversation_id,

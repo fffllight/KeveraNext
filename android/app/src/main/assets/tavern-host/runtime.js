@@ -21514,6 +21514,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         replace: (_4, body, offset) => pickChoice(body, `${chat}\0${rawContent}\0${offset}`)
       });
     }
+    if (environment.macro_outlets && typeof environment.macro_outlets === "object") {
+      const outlets = environment.macro_outlets;
+      passes.push({ regex: /{{outlet::(.+?)}}/gi, replace: (_4, key) => outlets[key.trim()] ?? "" });
+    }
     const clock = macroClock(environment);
     if (clock) {
       passes.push(
@@ -21635,7 +21639,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     throw new Error(`tavern_unsupported: worldbook ${detail}`);
   }
   function check3(entry) {
-    if (![0, 1, 4].includes(entry.position)) unsupported("injection position");
+    if (![0, 1, 4, 7].includes(entry.position)) unsupported("injection position");
     if (entry.vectorized || entry.delayUntilRecursion || entry.sticky > 0 || entry.cooldown > 0 || entry.delay > 0 || entry.useProbability && entry.probability !== 100 || entry.group || entry.automationId || entry.triggers.length || entry.content.startsWith("@@") || entry.characterFilter?.names?.length || entry.characterFilter?.tags?.length || [
       "matchPersonaDescription",
       "matchCharacterDescription",
@@ -21723,11 +21727,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         allActivatedText = text + "\n" + allActivatedText;
       }
     }
-    const before = [], after = [], depth = [];
+    const before = [], after = [], depth = [], outlets = {};
     for (const entry of [...activated.values()].sort((a, b) => b.order - a.order)) {
       const text = getRegexedString(entry.content, rules, 5, { depth: entry.position === 4 ? entry.depth : null, isPrompt: true }, substitute);
       if (!text) continue;
-      if (entry.position === 4) {
+      if (entry.position === 7) {
+        if (typeof entry.outletName !== "string" || entry.outletName.length === 0) continue;
+        outlets[entry.outletName] = Object.hasOwn(outlets, entry.outletName) ? `${outlets[entry.outletName]}
+${text}` : text;
+      } else if (entry.position === 4) {
         let group = depth.find((group2) => group2.depth === entry.depth && group2.role === (entry.role ?? 0));
         if (!group) {
           group = { depth: entry.depth, role: entry.role ?? 0, entries: [] };
@@ -21736,7 +21744,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         group.entries.unshift(text);
       } else (entry.position === 0 ? before : after).unshift(text);
     }
-    return { before: before.join("\n"), after: after.join("\n"), depth, activated: [...activated.values()] };
+    return { before: before.join("\n"), after: after.join("\n"), depth, outlets, activated: [...activated.values()] };
   }
 
   // macro_environment.js
@@ -21750,6 +21758,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       ...snapshot2.macro_environment,
       // ST keys {{pick}} on the chat file; snaphots without one keep it unsupported.
       macro_chat: typeof snapshot2.conversation_id === "string" ? snapshot2.conversation_id : "",
+      // World book outlets reach the request only through {{outlet::key}}.
+      macro_outlets: snapshot2.outlets && typeof snapshot2.outlets === "object" ? snapshot2.outlets : {},
       lastmessage: last?.text ?? "",
       lastmessageid: lastIndex < 0 ? "" : String(lastIndex),
       lastusermessage: messages.findLast((message) => message.role === "user" && available(message))?.text ?? "",
@@ -22009,21 +22019,21 @@ ${block.trim()}
         };
       });
       if (!hasOverride && options?.max_chat_history != null) regexed = regexed.reverse().slice(0, options.max_chat_history).reverse();
-      const { activated: worldbookActivated = [], ...worldbook } = scanWorldbooks(snapshot2.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens, worldbook_removed ?? []);
+      const { activated: worldbookActivated = [], outlets: worldbookOutlets = {}, ...worldbook } = scanWorldbooks(snapshot2.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens, worldbook_removed ?? []);
       activated = worldbookActivated;
       if (overrides.world_info_before != null) worldbook.before = overrides.world_info_before;
       if (overrides.world_info_after != null) worldbook.after = overrides.world_info_after;
       if (historyOverride?.with_depth_entries === false) worldbook.depth = [];
       if (preset) {
         const depth_prompts = skip_history ? [] : prepareDepthEntries(worldbook, note, depthText, substitute, true);
-        return result({ worldbook, depth_prompts, skip_history, source_history: regexed.map(({ scan, ...message }) => message) });
+        return result({ worldbook, outlets: worldbookOutlets, depth_prompts, skip_history, source_history: regexed.map(({ scan, ...message }) => message) });
       }
       const exampleTokens = field_slots?.includes("dialogue_examples") ? examples.reduce((sum, message) => sum + Math.max(4, tokens(message.content)) + Math.max(0, tokens(message.name) - 4), 0) : 0;
       const worldbookTokens = (worldbook_slots ?? []).reduce((sum, slot) => sum + tokens(worldbook[slot]), 0);
       const fieldTokens = (field_slots ?? []).filter((slot) => slot !== "dialogue_examples").reduce((sum, slot) => sum + tokens(fields[slot]), 0);
       const remainingBudget = history_budget === null ? null : history_budget - worldbookTokens - fieldTokens - exampleTokens;
       if (budget_exceeded || remainingBudget !== null && remainingBudget < 0) return result({ error: "prompt_budget_exceeded" });
-      if (!include_history || skip_history) return result({ worldbook, skip_history, fields, examples });
+      if (!include_history || skip_history) return result({ worldbook, outlets: worldbookOutlets, skip_history, fields, examples });
       const separator = substitute(settings.new_chat_prompt ?? "");
       const capacity = remainingBudget === null ? Infinity : remainingBudget - tokens(separator);
       const candidates = input_inside_history ? [...regexed, { id: null, role: "user", content: user_input }] : regexed;
@@ -22049,7 +22059,7 @@ ${block.trim()}
       if (remainingBudget !== null && collectionTokens + (input_inside_history ? 0 : tokens(user_input)) > remainingBudget) {
         return result({ error: "prompt_budget_exceeded" });
       }
-      return result({ separator, messages, empty_input, worldbook, fields, examples });
+      return result({ separator, messages, empty_input, worldbook, outlets: worldbookOutlets, fields, examples });
     } catch (error51) {
       for (const scope of Object.keys(variables)) {
         if (JSON.stringify(variables[scope]) !== JSON.stringify(JSON.parse(snapshot2.variables[scope].variables_json))) changed.add(scope);

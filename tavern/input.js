@@ -168,14 +168,14 @@ export function prepareHistory(serialized, tokens = globalThis.__keveraTextToken
         scan: `${snapshot.macro_environment[message.role === 'user' ? 'user' : 'char']}: ${content.replace(/\r/g, '')}` };
     });
     if (!hasOverride && options?.max_chat_history != null) regexed = regexed.reverse().slice(0,options.max_chat_history).reverse();
-    const { activated: worldbookActivated = [], ...worldbook } = scanWorldbooks(snapshot.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens, worldbook_removed ?? []);
+    const { activated: worldbookActivated = [], outlets: worldbookOutlets = {}, ...worldbook } = scanWorldbooks(snapshot.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens, worldbook_removed ?? []);
     activated = worldbookActivated;
     if (overrides.world_info_before != null) worldbook.before = overrides.world_info_before;
     if (overrides.world_info_after != null) worldbook.after = overrides.world_info_after;
     if (historyOverride?.with_depth_entries === false) worldbook.depth = [];
     if (preset) {
       const depth_prompts = skip_history ? [] : prepareDepthEntries(worldbook, note, depthText, substitute, true);
-      return result({worldbook,depth_prompts,skip_history,source_history:regexed.map(({scan,...message})=>message)});
+      return result({worldbook,outlets:worldbookOutlets,depth_prompts,skip_history,source_history:regexed.map(({scan,...message})=>message)});
     }
     // setName recounts even an empty example's framing. Empty content is omitted
     // only by getChat, after its collection has consumed budget.
@@ -186,7 +186,7 @@ export function prepareHistory(serialized, tokens = globalThis.__keveraTextToken
       .reduce((sum, slot) => sum + tokens(fields[slot]), 0);
     const remainingBudget = history_budget === null ? null : history_budget - worldbookTokens - fieldTokens - exampleTokens;
     if (budget_exceeded || (remainingBudget !== null && remainingBudget < 0)) return result({error:'prompt_budget_exceeded'});
-    if (!include_history || skip_history) return result({worldbook,skip_history,fields,examples});
+    if (!include_history || skip_history) return result({worldbook,outlets:worldbookOutlets,skip_history,fields,examples});
     const separator = substitute(settings.new_chat_prompt ?? '');
     const capacity = remainingBudget === null ? Infinity : remainingBudget - tokens(separator);
     const candidates = input_inside_history ? [...regexed, {id:null,role:'user',content:user_input}] : regexed;
@@ -213,7 +213,7 @@ export function prepareHistory(serialized, tokens = globalThis.__keveraTextToken
     if (remainingBudget !== null && collectionTokens + (input_inside_history ? 0 : tokens(user_input)) > remainingBudget) {
       return result({error:'prompt_budget_exceeded'});
     }
-    return result({ separator, messages, empty_input, worldbook, fields, examples });
+    return result({ separator, messages, empty_input, worldbook, outlets:worldbookOutlets, fields, examples });
   } catch (error) {
     // Earlier field/regex writes survive a later preparation error, including a
     // partial macro pass that threw before returning its changed-scope list.

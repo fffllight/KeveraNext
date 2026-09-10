@@ -9,6 +9,8 @@ export function macroEnvironment(snapshot, overrides = {}) {
     ...snapshot.macro_environment,
     // ST keys {{pick}} on the chat file; snaphots without one keep it unsupported.
     macro_chat: typeof snapshot.conversation_id === 'string' ? snapshot.conversation_id : '',
+    // World book outlets reach the request only through {{outlet::key}}.
+    macro_outlets: snapshot.outlets && typeof snapshot.outlets === 'object' ? snapshot.outlets : {},
     lastmessage: last?.text ?? '',
     lastmessageid: lastIndex < 0 ? '' : String(lastIndex),
     lastusermessage: messages.findLast((message) => message.role === 'user' && available(message))?.text ?? '',

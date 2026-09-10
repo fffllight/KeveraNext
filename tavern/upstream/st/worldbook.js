@@ -18,7 +18,7 @@ export function parseRegexFromString(input) {
 
 function unsupported(detail) { throw new Error(`tavern_unsupported: worldbook ${detail}`); }
 function check(entry) {
-  if (![0, 1, 4].includes(entry.position)) unsupported('injection position');
+  if (![0, 1, 4, 7].includes(entry.position)) unsupported('injection position');
   if (entry.vectorized || entry.delayUntilRecursion || entry.sticky > 0 || entry.cooldown > 0 || entry.delay > 0 ||
       (entry.useProbability && entry.probability !== 100) || entry.group || entry.automationId || entry.triggers.length ||
       entry.content.startsWith('@@') || entry.characterFilter?.names?.length || entry.characterFilter?.tags?.length ||
@@ -90,11 +90,18 @@ export function scanWorldbooks(store, history, input, context, substitute, rules
     const text = next.map(entry => entry.content).join('\n');
     if (text) { recursive.push(text); allActivatedText = text + '\n' + allActivatedText; }
   }
-  const before = [], after = [], depth = [];
+  const before = [], after = [], depth = [], outlets = {};
   for (const entry of [...activated.values()].sort((a,b) => b.order - a.order)) {
     const text = getRegexedString(entry.content, rules, 5, {depth:entry.position === 4 ? entry.depth : null, isPrompt:true}, substitute);
     if (!text) continue;
-    if (entry.position === 4) {
+    if (entry.position === 7) {
+      // ST collects outlet content per name and exposes it to {{outlet::key}}
+      // only: it is never injected by position. An entry without a name is
+      // unreachable, so ST warns and drops it; there is nothing to omit.
+      if (typeof entry.outletName !== 'string' || entry.outletName.length === 0) continue;
+      outlets[entry.outletName] = Object.hasOwn(outlets, entry.outletName)
+        ? `${outlets[entry.outletName]}\n${text}` : text;
+    } else if (entry.position === 4) {
       let group = depth.find(group => group.depth === entry.depth && group.role === (entry.role ?? 0));
       if (!group) { group = {depth:entry.depth,role:entry.role ?? 0,entries:[]}; depth.push(group); }
       group.entries.unshift(text);
@@ -105,5 +112,5 @@ export function scanWorldbooks(store, history, input, context, substitute, rules
   // not request content: the Web adapter strips it before the plan crosses to
   // Core, which reads only `worldbook` (RawHistory ignores the extra key, so
   // both sides still agree on the projection).
-  return {before:before.join('\n'), after:after.join('\n'), depth, activated:[...activated.values()]};
+  return {before:before.join('\n'), after:after.join('\n'), depth, outlets, activated:[...activated.values()]};
 }

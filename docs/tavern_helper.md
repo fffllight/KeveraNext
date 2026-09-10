@@ -915,3 +915,23 @@ KEVERA_TAVERN_DB=<数据库副本目录> KEVERA_TAVERN_CONVERSATION=ba5b13b7-512
 **验证**。Core 580 passed / 0 failed / 8 ignored（`{{pick}}` 用例覆盖：同一聊天两次生成选择相同、结果属于列表、`{{random::1-5}}` 保持字面量、`{{outlet::}}` 仍失败且 Provider 零调用）；`cargo fmt`、严格 Clippy 通过；Tavern Web 61 passed（新增 pick 稳定/无身份拒绝/区间形态用例）；bundle 已重建（`runtime.js` 含 `pickChoice`）。设备证据见本节后的验收小节（同一次会话两次生成的 pick 值一致）。
 
 **仍未验收**：HyperOS 真机；`{{idle_duration}}`、`{{outlet}}`、`{{input}}`、`{{model}}`、`{{if}}`、嵌套宏仍显式失败。
+
+### 2026-09-11：世界书 outlet 位置与 `{{outlet::key}}`
+
+**语义核对**. 取回固定 revision `8172dcd0ee672d3cd9a5e5f7af134f91a45cd2b8` 的 `public/scripts/world-info.js`、`script.js`、`openai.js`、`macros.js` 后确认：
+
+- outlet 条目（`position: 7`）与其它条目走**同一套激活逻辑**（constant/关键词/递归都适用），激活后按同一 `sortFn` 排序，内容同样先过 `getRegexedString(..., WORLD_INFO, {depth: atDepth ? entry.depth : null, isPrompt:true})`，空内容直接丢弃。
+- 位置分发阶段 outlet 走独立分支：`WIOutletEntries[entry.outletName].push(content)`，没有 `outletName` 的条目在 ST 里只 `console.warn` 并跳过（它无法被任何宏引用）。
+- `script.js` 扫描后把它写成 `setExtensionPrompt(CUSTOM_WI_OUTLET(key), value.join('\n'), extension_prompt_types.NONE, 0)`——**`NONE` 表示不做任何位置注入**，只供宏读取；`macros.js` 的 `{{outlet::(.+?)}}` 读 `getOutletPrompt(key)`，未知名返回空串。
+
+**实现**.
+
+- `tavern/upstream/st/worldbook.js`：`check()` 接受 position 7；最终分组循环里 outlet 条目按 `outletName` 归并（`\n` 连接，顺序与 ST 的 push 顺序一致），无名字的条目按 ST 行为跳过；扫描结果新增 `outlets`。
+- `tavern/input.js` 把它带出 `prepareHistory`（`RawHistory` 增加可选的 `outlets`，因此 plan 的 Web/Core 逐字比较也覆盖它）；`macro_environment.js` 以 `macro_outlets` 暴露给宏求值器，`macros.js` 在存在该映射时注册 `{{outlet::key}}`（未知 key → 空串，与 ST 一致）。
+- Core 侧：`apply_native_worldbook` 把扫描得到的 outlets 返回给调用方，原生发送、原生 `/trigger` 与助手预设路径都把它们注入字段求值用的快照，因此在**卡片描述或预设模块**里的 `{{outlet::key}}` 与 ST 一样能读到本次扫描激活的 outlet 内容（ST 的字段渲染发生在扫描之后，因此两者一致）；outlet 内容本身从不按位置注入。
+
+**验证**. Core 581 passed / 0 failed / 8 ignored（新增：outlet 只经宏出现、内容恰好两处、无字面量）；Tavern Web 62 passed（新增：outlet 不进 before/after/depth、未命名条目被跳过、仍激活计数、未知 key 为空、position 8 仍失败）；`cargo fmt`、严格 Clippy 通过；bundle 已重建。
+
+设备（`codex_tavern_api37`，`emulator-5554`，debug APK SHA-256 `1efa48e5c7a3514b11faa46e1ba34b69c6e8c5c1684fe244b98441abf10c61e3`）：推送一张带 `character_book` 的合成卡（一条 `before_char`，一条 `after_char` + `extensions.position=7/outlet_name=main`）并从 Characters 导入；首绑定时 Core 按需把嵌入书写入 `tavern_worldbooks`（`OutletAuditLore`）并绑定为该角色的 primary，SQLite 中两条条目分别是 `position=0` 与 `position=7 / outletName=main`（存储回环确认）。该会话的 Prompt Preview（不发 Provider 请求）显示 `system · Character` 为 `AUDIT OUTLET_DEVICE`（卡片描述里的 `{{outlet::main}}` 展开为 outlet 条目内容）、`system · world_info_before` 为 `BEFORE_DEVICE`，且 `OUTLET_DEVICE` 在整份提示词中**只出现这一次**——与 ST 的 `NONE` 放置一致。验收后已删除该合成卡与两个审计世界书、解绑聊天、移除推送文件；本轮未新增真实 Provider 请求。设备端另确认：上游 helper 的条目模型（JS-Slash-Runner 4.9.5）没有 outlet 类型，帮助脚本无法创建 outlet 条目，这类条目只来自卡片内嵌世界书——因此该验证走真实导入路径。
+
+**仍未做**：嵌套宏（`{{setvar::x::{{getvar::y}}}}` 等）仍需核对 `MacroEngine`/`MacroEnvBuilder` 的展开次数与顺序；`{{idle_duration}}`、`{{input}}`、`{{model}}`、预算类宏仍显式失败。另有两处自动化产生的残留（一个只含开场白的 "Outlet Audit" 会话、一个 "Generation interrupted" 的 New chat），长按删除手势在本环境未被 UiAutomator 触发，留给用户手动删除。

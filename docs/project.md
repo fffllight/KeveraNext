@@ -37,6 +37,11 @@ creator notes and the card depth note is gone: the same evaluator decides, and t
 card depth note is injected even when no world book is bound. Emulator runs show
 `RUNS 1` then `RUNS 2` (the committed variable read back) with no literal braces in
 any request.
+World book outlet entries (position 7) activate like any other entry and reach the
+request only through `{{outlet::key}}`, matching SillyTavern's
+`extension_prompt_types.NONE` handling; the scan, the plan projection and the
+native field pass all carry them, and a device import confirmed the storage
+round-trip plus a preview where the outlet content appeared exactly once.
 Host clock macros (`{{time}}`, `{{date}}`, `{{weekday}}`, `{{isotime}}`,
 `{{isodate}}`, `{{datetimeformat}}`, `{{time_UTC±N}}`) render from one timestamp
 Core stamps per request, and the same stamp travels through the helper plan so the

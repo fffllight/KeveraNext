@@ -287,6 +287,10 @@ pub(crate) struct RawHistory {
     messages: Vec<HistoryMessage>,
     #[serde(default)]
     worldbook: Value,
+    /// Activated world book outlet content by name. ST exposes it only to the
+    /// `{{outlet::key}}` macro, never as an injection of its own.
+    #[serde(default)]
+    pub outlets: serde_json::Map<String, Value>,
     #[serde(default)]
     fields: serde_json::Map<String, Value>,
     #[serde(default)]
