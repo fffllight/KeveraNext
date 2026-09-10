@@ -11,6 +11,7 @@ import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/src/rust/tavern.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 /// A rendering/transport boundary. All reads and writes go to the existing Core.
 class TavernPage extends StatefulWidget {
@@ -567,14 +568,22 @@ class TavernPageState extends State<TavernPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      leading: BackButton(onPressed: _close),
-      title: Text(context.l10n.tavernHelper),
+    appBar: KeAppBar(
+      // The panel is embedded in the chat page rather than pushed as its own
+      // route, so the leading action closes the panel instead of popping.
+      leading: KeIconButton(
+        icon: Icons.chevron_left,
+        size: 24,
+        tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+        onPressed: _close,
+      ),
+      title: context.l10n.tavernHelper,
       actions: [
         if (_boundGenerations.isNotEmpty)
-          TextButton(
+          KeButton(
+            role: KeButtonRole.plain,
+            label: context.l10n.stop,
             onPressed: () => _channel?.invokeMethod<void>('stopBound'),
-            child: Text(context.l10n.stop),
           ),
       ],
     ),
@@ -583,9 +592,10 @@ class TavernPageState extends State<TavernPage> {
         if (_error != null)
           Padding(padding: const EdgeInsets.all(16), child: Text(_error!)),
         if (_flushFailed)
-          TextButton(
+          KeButton(
+            role: KeButtonRole.plain,
+            label: context.l10n.tavernCloseUnsaved,
             onPressed: widget.onDiscard,
-            child: Text(context.l10n.tavernCloseUnsaved),
           ),
         Expanded(
           child: SafeArea(
