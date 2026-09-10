@@ -859,3 +859,27 @@ KEVERA_TAVERN_DB=<数据库副本目录> KEVERA_TAVERN_CONVERSATION=ba5b13b7-512
 证据文件：`/home/ss/.cache/kevera-tavern-validation/native-worldbook-provider.py`、`native-worldbook-provider-requests.jsonl`、`native-worldbook-provider.log`。三条链接收时安装的 debug APK 为 813,610,671 bytes：内容链与 depth 链在 `e699307c4592e61ac114f59f3d2bdbae49306d1ccac261e97ca025c214002fec` 上，真实 Provider 链与最后一次 fixture 复跑在 `943fc1a72850ae34270fdbfeb39541a3ea7cb2eb3847403c688689b5764d0702`（即加入 `worldbook_context_unknown` 与激活预算前置检查之后的源）上；两次之间只有错误码与文案差异，扫描路径未变。此后又修掉两处与本轮同源（均来自 `c84e00a`）的红灯门：`lib/tavern/tavern_page.dart` 未完成的 Ke 化（`AppBar`/`TextButton` → `KeAppBar`/`KeButton`/`KeIconButton`，触碰 `ui_kit_controls_test` 的退役控件守卫），以及 `ChatPage` 的 `PopScope` 在组合输入框菜单打开时仍执行离开聊天（`ChatComposer` 现在上报菜单可见性，页面据此让菜单消费该次返回；`chat_overlay_layout_test`）。最终 debug APK 为 `ea35384c0bbdfd550dfc0d6e8e6b5b0ecb720e339ae0fd707d24e20d0e934718`，已装入模拟器并完成助手面板开关与聊天渲染的冒烟检查；Flutter 全量 283 项通过。模拟器上该 provider 的 API Root URL 已恢复为 `https://gcli.ggchan.dev/`，活跃模型仍是 `gemini-3-flash-preview-search`（本轮为其写入 128000/4096 的上下文预算），本地 fixture 已停止。
 
 **仍未验收**：HyperOS 真机；Cyberpunk/MVU 那张卡的原生整卡流程（本轮只用它的世界书做绑定面证据，没有跑它自己的 macro-like 与响应链）；`world_info_activated` 与 `tools` 投影的设备证据仍只有自动化回归（见上一节）。条目宏在每次生成都会重算（与 ST 一致）；扫描失败不提交部分效果，但已提交的历史效果不会因随后失败而回滚。
+
+### 2026-09-11：原生生成的预设经典宏与深度备注
+
+**问题（有实测证据）**。绑定导入预设后，原生装配把预设/卡片的字段原样交给 Provider：Core 探针显示请求里出现字面量 `MAIN {{getvar::mood}} {{random::a,b}}`，`mood=calm` 从未生效；上一节的 `check_tavern_prompt_dependencies` 只对助手/trigger 路径硬拒绝，普通发送则是静默泄漏模板文本。用户自己的两份预设（`双人成行v10.0—青云上`、`三人逆行v10.0`）在**启用**的条目里就用了 494 次 `{{getvar}}/{{setvar}}/{{incvar}}` 与 46 次 `{{random}}`，因此这条路径直接影响它们。
+
+**实现**.
+
+- 新增 `tavern/input.js` 的 `evaluatePromptTexts(serialized)`：复用与助手完全相同的 `textContext`（`evaluateClassicMacros`）对一批文本求值，返回 `{texts, variables}`；`tavern_unsupported` 时返回 `{unsupported:true}` 且**不提交任何变量**（与输入路径一致）。
+- `CoreInner::expand_native_prompt_macros`（`generation/tavern.rs`）把 `PromptConfiguration` 中会被渲染的字段（system prompt、scenario、character definition（无卡片时）、persona、启用的模块、示例对话、卡片的 description/personality/scenario/mes_example/system_prompt/post_history_instructions，以及卡片 creator_notes —— 后者只为效果求值）批量求值并写回；效果经 `commit_tavern_macro_effects` 按作用域版本提交。只有含 `{{` 的字段才触发 JS 求值，普通会话零开销。prompt 预览传 `commit_effects=false`，只算不写。
+- `{{random}}` / `{{random::a::b}}`（ST 的两种写法等价，也支持 `1-5` 区间）在**有 seed 时**才注册为受支持宏；`Core` 为每次请求生成一个 seed，因此一次请求内的每次求值一致，而未提供 seed 的助手/Web 路径继续显式拒绝 `random`（两侧必须一致，不能各掷一次骰子）。
+- 字段归属只有一处：`RawHistory::apply_expanded_fields` 把扫描已经展开过的卡片字段写回配置，`prepare_history` 的 `expand_fields` 在渲染字段的路径上传 `false`（Core 自己展开）——ST 的 base 字段 pass 仍然只在助手 raw/preset 路径执行一次，`creator_notes`/深度备注的既有计数不变。
+- 删除整段 `check_tavern_prompt_dependencies`（含"预设扩展依赖"、"Prompt requires unsupported macros"、"creator-note macros"、"character depth injection" 四项硬拒绝，共约 4 KB）：字段由上面的 pass 真正求值，无法求值的宏由 evaluator 显式失败；预设 `extensions` 里的未知键（例如 `SPreset.ChatSquash/MacroNest/RegexBinding/ToolBindings`）是宿主元数据，导入时已作为 inert 报告，不再阻断生成。深度备注的注入不再要求绑定世界书：`tavern_worldbook_scan_required` 为假时 `has_tavern_depth_note` 仍会让同一次扫描运行（深度备注不需要上下文预算，因此也不需要模型上下文窗口）。
+
+**边界**. 未注册表达式（Vue 模板等）仍按 ST 保留字面量；已知宿主依赖（`{{time}}`、`{{pick}}`、`{{outlet}}`、`{{if}}`、嵌套宏等）在任何路径都显式失败，Provider 不会被调用；`{{pick}}` 尚未实现（ST 语义按聊天稳定，Kevera 的 seed 是每请求的，不冒充）。深度备注的 base 读取仍是两次（与 ST `prepareAndOverrideData` 相同的计数，写宏因此执行两次）。被卡片 `system_prompt` 覆盖的预设 system prompt 仍会执行其宏效果，但文本不进入请求。
+
+**验证**。Core 578 passed / 0 failed / 8 ignored（新增 3 项：宏展开与提交、seed 下 `random`/`{{time}}` 的两侧行为、扩展元数据 + 无世界书深度备注）；`cargo fmt`、严格 Clippy 通过；Tavern Web 59 passed（新增 seeded random 用例）；Flutter analyze 与 283 项测试通过；`tavern && npm run build` 已重建 APK 内 bundle（`runtime.js` 含新的 `seededRoll`）。
+
+设备（`codex_tavern_api37` / API 37 / x86_64，`emulator-5554`，debug APK 813,610,671 bytes，SHA-256 `f5018367c9014b416f42c4cc76ff8938f35ad1823bd16c81a4314c5f49e2f843`）：在预设编辑器里把 Default 预设的 system prompt 设为 `NATIVE MACRO PROBE RUNS {{incvar::presetRuns}} PICK {{random::alpha,beta,gamma}}`，用 fixture Provider（`http://10.0.2.2:19081/v1`）捕获原生发送：
+
+- 第一次请求首条为 `NATIVE MACRO PROBE RUNS 1 PICK beta`，全部消息中**没有任何 `{{`**；同一次会话的第二次请求为 `NATIVE MACRO PROBE RUNS 2 PICK gamma`（读回上一次提交的 `presetRuns=1` 后自增，`random` 因每请求 seed 重新掷出）。
+- SQLite 中 `chat:<conversation>` 的 `tavern_variables` 分别为 `presetRuns:1`（两个不同会话各自独立），与请求文本一致。
+- 验收后 Default 预设的 system prompt 已恢复为 `You are a helpful assistant.`，provider 的 API Root URL 已恢复 `https://gcli.ggchan.dev/`，本地 fixture 已停止。
+
+**仍未验收**：HyperOS 真机；用户那份 1.2 MB 真实预设的整份导入（未在设备上导入，只用等价的可求值宏集合做了设备验证）；`{{pick}}`、`{{time}}` 等宿主宏；`world_info_activated` 与 `tools` 投影的设备证据。

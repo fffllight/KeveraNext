@@ -23,6 +23,20 @@ test('classic variable macros retain upstream pass order, coercions and array ad
   assert.throws(() => evaluateClassicMacros('{{addvar::count::Infinity}}', {}, values), /nonfinite/);
 });
 
+test('random stays rejected without a shared seed and resolves under one', () => {
+  const values = { chat: {}, global: {} };
+  assert.throws(() => evaluateClassicMacros('{{random::a,b}}', { char: 'A' }, values), /tavern_unsupported/);
+  const seeded = environment => evaluateClassicMacros('{{random::alpha,beta,gamma}}', { char: 'A', macro_seed: environment }, values).text;
+  const first = seeded('request-1');
+  assert.ok(['alpha', 'beta', 'gamma'].includes(first), first);
+  assert.equal(seeded('request-1'), first, 'one seed reproduces the same draw');
+  // ST splits the body into arguments, so the :: form is equivalent to commas.
+  const pair = evaluateClassicMacros('{{random::a::b}}', { char: 'A', macro_seed: 'request-2' }, values).text;
+  assert.ok(['a', 'b'].includes(pair), pair);
+  const roll = Number(evaluateClassicMacros('{{random::1-1}}', { char: 'A', macro_seed: 'request-3' }, values).text);
+  assert.equal(roll, 1);
+});
+
 function host() {
   const context = { window: new EventTarget(), console, Event, EventTarget, setTimeout, clearTimeout };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);

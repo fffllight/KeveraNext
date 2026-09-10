@@ -90,11 +90,129 @@ impl Drop for TavernGenerationSession {
     }
 }
 
+/// A configuration field that native assembly renders. The scan's own card-field
+/// pass is turned off on this path, so each text here has exactly one owner.
+#[derive(Clone, Copy)]
+enum NativeMacroField {
+    SystemPrompt,
+    Scenario,
+    CharacterDefinition,
+    Persona,
+    Module(usize),
+    Example(usize),
+    CardDescription,
+    CardPersonality,
+    CardScenario,
+    CardExamples,
+    CardSystemPrompt,
+    CardInstructions,
+}
+
+/// The card fields win over the character record when a card is present, exactly
+/// like the assembler reads them, so no text is expanded twice.
+fn native_macro_fields(
+    configuration: &crate::prompt::PromptConfiguration,
+) -> Vec<(NativeMacroField, String)> {
+    let mut fields = vec![
+        (
+            NativeMacroField::SystemPrompt,
+            configuration.system_prompt.clone(),
+        ),
+        (NativeMacroField::Scenario, configuration.scenario.clone()),
+    ];
+    if let Some(character) = &configuration.character
+        && configuration.card.is_none()
+    {
+        fields.push((
+            NativeMacroField::CharacterDefinition,
+            character.definition.clone(),
+        ));
+    }
+    if let Some(persona) = &configuration.persona {
+        fields.push((NativeMacroField::Persona, persona.content.clone()));
+    }
+    if let Some(card) = &configuration.card {
+        for (field, text) in [
+            (NativeMacroField::CardDescription, &card.description),
+            (NativeMacroField::CardPersonality, &card.personality),
+            (NativeMacroField::CardScenario, &card.scenario),
+            (NativeMacroField::CardExamples, &card.mes_example),
+            (NativeMacroField::CardSystemPrompt, &card.system_prompt),
+            (
+                NativeMacroField::CardInstructions,
+                &card.post_history_instructions,
+            ),
+        ] {
+            fields.push((field, text.clone()));
+        }
+    }
+    for (index, module) in configuration.custom_modules.iter().enumerate() {
+        if module.enabled {
+            fields.push((NativeMacroField::Module(index), module.content.clone()));
+        }
+    }
+    for (index, turn) in configuration.example_dialogue.iter().enumerate() {
+        fields.push((NativeMacroField::Example(index), turn.content.clone()));
+    }
+    fields
+}
+
+fn apply_native_macro_fields(
+    configuration: &mut crate::prompt::PromptConfiguration,
+    pending: Vec<(NativeMacroField, String)>,
+    texts: Vec<String>,
+) {
+    for ((field, _), text) in pending.into_iter().zip(texts) {
+        match field {
+            NativeMacroField::SystemPrompt => configuration.system_prompt = text,
+            NativeMacroField::Scenario => configuration.scenario = text,
+            NativeMacroField::CharacterDefinition => {
+                if let Some(character) = configuration.character.as_mut() {
+                    character.definition = text;
+                }
+            }
+            NativeMacroField::Persona => {
+                if let Some(persona) = configuration.persona.as_mut() {
+                    persona.content = text;
+                }
+            }
+            NativeMacroField::Module(index) => {
+                if let Some(module) = configuration.custom_modules.get_mut(index) {
+                    module.content = text;
+                }
+            }
+            NativeMacroField::Example(index) => {
+                if let Some(turn) = configuration.example_dialogue.get_mut(index) {
+                    turn.content = text;
+                }
+            }
+            NativeMacroField::CardDescription
+            | NativeMacroField::CardPersonality
+            | NativeMacroField::CardScenario
+            | NativeMacroField::CardExamples
+            | NativeMacroField::CardSystemPrompt
+            | NativeMacroField::CardInstructions => {
+                if let Some(card) = configuration.card.as_mut() {
+                    match field {
+                        NativeMacroField::CardDescription => card.description = text,
+                        NativeMacroField::CardPersonality => card.personality = text,
+                        NativeMacroField::CardScenario => card.scenario = text,
+                        NativeMacroField::CardExamples => card.mes_example = text,
+                        NativeMacroField::CardSystemPrompt => card.system_prompt = text,
+                        _ => card.post_history_instructions = text,
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl CoreInner {
     /// Native chat has no Web hook, so Core evaluates the same shared scan the
     /// helper raw path uses and hands its `before`/`after`/depth blocks to the
-    /// existing worldbook assembly path. Entry macro effects commit under the
-    /// usual scope version check; a rejected scan leaves the chat untouched.
+    /// existing assembly path: bound worldbook entries and the card's extension
+    /// depth note both arrive that way. Entry macro effects commit under the usual
+    /// scope version check; a rejected scan leaves the chat untouched.
     /// `commit_effects` is false for prompt inspection, which must not write.
     pub(super) fn apply_native_worldbook(
         &self,
@@ -103,17 +221,19 @@ impl CoreInner {
         current_user_input: &str,
         commit_effects: bool,
     ) -> Result<(), CoreError> {
-        if !self
+        // A card depth note is injected by the same scan, but it needs no
+        // context budget, so it alone never demands a model context window.
+        let scan_worldbook = self
             .storage
-            .tavern_worldbook_scan_required(conversation_id)?
-        {
+            .tavern_worldbook_scan_required(conversation_id)?;
+        if !scan_worldbook && !self.storage.has_tavern_depth_note(conversation_id)? {
             return Ok(());
         }
-        // The scan measures entries against the model's context window, the same
-        // input ST takes from its context-size setting. Without one there is no
-        // honest budget, so say which setting is missing instead of reporting a
+        // Activated entries are measured against the model's context window, the
+        // same input ST takes from its context-size setting. Without one there is
+        // no honest budget, so say which setting is missing instead of reporting a
         // generic unsupported dependency.
-        if self.get_prompt_budget()?.is_none() {
+        if scan_worldbook && self.get_prompt_budget()?.is_none() {
             return Err(CoreError::worldbook_context_unknown(
                 "Worldbook activation requires the model's context window",
             ));
@@ -142,9 +262,65 @@ impl CoreInner {
             &preparation,
             None,
             commit_effects,
+            // Core's assembly renders the card fields itself right after this.
+            false,
         )?;
         history.ensure_valid()?;
         history.apply_preset_worldbook(configuration)
+    }
+
+    /// Classic macros over the fields native assembly renders. Without this the
+    /// provider receives template text such as a literal `{{getvar::x}}`, and the
+    /// variable the preset expects never applies. Only fields that contain `{{`
+    /// are evaluated, so the common path stays free of a JS evaluation.
+    /// `commit_effects` is false for prompt inspection, which must not write, and
+    /// a failed evaluation submits nothing.
+    pub(super) fn expand_native_prompt_macros(
+        &self,
+        conversation_id: &str,
+        configuration: &mut crate::prompt::PromptConfiguration,
+        commit_effects: bool,
+    ) -> Result<(), CoreError> {
+        let fields = native_macro_fields(configuration);
+        let pending = fields
+            .iter()
+            .filter(|(_, text)| text.contains("{{"))
+            .cloned()
+            .collect::<Vec<_>>();
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let texts = pending
+            .iter()
+            .map(|(_, text)| text.clone())
+            .collect::<Vec<_>>();
+        let epoch = self.tavern_epoch()?;
+        let snapshot = self.storage.load_tavern_snapshot(conversation_id, &epoch)?;
+        let expected = ["global", "chat"]
+            .map(|scope| {
+                serde_json::from_value::<crate::tavern::TavernVariableVersion>(
+                    snapshot["variables"][scope]["version"].clone(),
+                )
+                .map_err(|_| CoreError::internal("Invalid prompt macro snapshot"))
+            })
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?;
+        let expanded = crate::prompt::tavern_input::evaluate_prompt_texts(
+            &snapshot,
+            &texts,
+            // One seed per request keeps {{random}} stable for this request only.
+            &uuid::Uuid::new_v4().to_string(),
+            &CancellationToken::new(),
+        )?;
+        if commit_effects {
+            self.storage.commit_tavern_macro_effects(
+                conversation_id,
+                &expected,
+                &expanded.variables,
+            )?;
+        }
+        apply_native_macro_fields(configuration, pending, expanded.texts);
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -158,6 +334,7 @@ impl CoreInner {
         preparation: &crate::prompt::tavern_raw::PreparationOptions,
         plan: Option<&crate::prompt::tavern_raw::HistoryPlan>,
         commit_effects: bool,
+        expand_fields: bool,
     ) -> Result<(crate::prompt::tavern_raw::RawHistory, Value), CoreError> {
         let budget = self.get_prompt_budget()?;
         let mut snapshot = self.storage.load_tavern_snapshot(conversation_id, epoch)?;
@@ -214,6 +391,7 @@ impl CoreInner {
             // The Web preview already applied these effects. A stop
             // still commits them before cancelling the awaited hook.
             &CancellationToken::new(),
+            expand_fields,
         )?;
         if plan.is_some_and(|plan| plan.result != history) {
             return Err(CoreError::tavern_conflict(
@@ -246,7 +424,6 @@ impl CoreInner {
         } else {
             preparation.apply_preset_fields(&mut configuration)?;
         }
-        self.check_tavern_prompt_dependencies(conversation_id, &configuration, order.is_some())?;
         let mut snapshot = self.storage.load_tavern_snapshot(conversation_id, epoch)?;
         snapshot["generation_options"] = serde_json::to_value(preparation)
             .map_err(|_| CoreError::invalid_input("Invalid preparation options"))?;
@@ -261,6 +438,7 @@ impl CoreInner {
             projected.messages,
             self.get_prompt_budget()?,
             order.is_none(),
+            true,
         )
     }
 
@@ -318,112 +496,6 @@ impl CoreInner {
             .any(|session| session.conversation_id == conversation_id)
         {
             return Err(CoreError::conversation_busy());
-        }
-        Ok(())
-    }
-
-    pub(super) fn check_tavern_prompt_dependencies(
-        &self,
-        conversation_id: &str,
-        configuration: &crate::prompt::PromptConfiguration,
-        raw: bool,
-    ) -> Result<(), CoreError> {
-        if configuration.interop.as_ref().is_some_and(|runtime| {
-            runtime
-                .settings
-                .get("extensions")
-                .and_then(Value::as_object)
-                .is_some_and(|extensions| {
-                    extensions
-                        .keys()
-                        .any(|key| !["regex_scripts", "tavern_helper"].contains(&key.as_str()))
-                })
-        }) {
-            return Err(CoreError::tavern_unsupported(
-                "Preset extension prompt dependencies are not yet implemented",
-            ));
-        }
-        let mut warnings = Vec::new();
-        if raw {
-            // Raw fields are evaluated by the shared bounded ST text preparation.
-            // Native preset modules are not part of this request.
-            return Ok(());
-        }
-        let mut check = |text: &str| crate::preset::macro_warnings(text, &mut warnings);
-        check(&configuration.system_prompt);
-        check(&configuration.scenario);
-        if configuration.card.is_none()
-            && let Some(character) = &configuration.character
-        {
-            check(&character.definition);
-        }
-        if let Some(persona) = &configuration.persona {
-            check(&persona.content);
-        }
-        for module in configuration
-            .custom_modules
-            .iter()
-            .filter(|module| module.enabled)
-        {
-            check(&module.content);
-        }
-        for turn in &configuration.example_dialogue {
-            check(&turn.content);
-        }
-        if let Some(card) = &configuration.card {
-            for value in [
-                &card.description,
-                &card.personality,
-                &card.scenario,
-                &card.mes_example,
-                &card.system_prompt,
-                &card.post_history_instructions,
-            ] {
-                check(value);
-            }
-        }
-        if !warnings.is_empty() {
-            return Err(CoreError::tavern_unsupported(
-                "Prompt requires unsupported macros",
-            ));
-        }
-        if let Some(character) = self
-            .storage
-            .get_conversation(conversation_id)?
-            .and_then(|conversation| conversation.character_id)
-            && let Some(card_bytes) = self.storage.get_character_card_raw(&character)?
-        {
-            let card_raw: Value = serde_json::from_slice(&card_bytes)
-                .map_err(|_| CoreError::storage("Invalid stored character card"))?;
-            let data = card_raw
-                .get("data")
-                .filter(|value| value.is_object())
-                .unwrap_or(&card_raw);
-            if !raw
-                && configuration.interop.is_some()
-                && let Some(notes) = data.get("creator_notes").and_then(Value::as_str)
-            {
-                let mut warnings = Vec::new();
-                crate::preset::macro_warnings(notes, &mut warnings);
-                if !warnings.is_empty() {
-                    return Err(CoreError::tavern_unsupported(
-                        "Preset generation creator-note macros are not yet implemented",
-                    ));
-                }
-            }
-            if !raw
-                && configuration.interop.is_some()
-                && data
-                    .pointer("/extensions/depth_prompt/prompt")
-                    .is_some_and(|prompt| {
-                        !prompt.is_null()
-                            && prompt.as_str().is_none_or(|text| !text.trim().is_empty())
-                    })
-            {
-                return Err(CoreError::tavern_unsupported(
-                    "Preset generation character depth injection is not yet implemented",
-                ));
-            }
         }
         Ok(())
     }
@@ -521,11 +593,6 @@ impl CoreInner {
             } else {
                 None
             };
-            self.check_tavern_prompt_dependencies(
-                &conversation_id,
-                &configuration,
-                options.ordered_prompts.is_some(),
-            )?;
             let budget = self.get_prompt_budget()?;
             let input = prepared_input.as_deref().unwrap_or(&options.user_input);
             let (history, variables) = self.prepare_tavern_history(
@@ -536,6 +603,7 @@ impl CoreInner {
                 input,
                 &options.preparation,
                 options.history_plan.as_ref(),
+                true,
                 true,
             )?;
             sink.add(json!({"type":"history_prepared", "generation_id":options.generation_id,"variables":variables}));
@@ -550,6 +618,9 @@ impl CoreInner {
                 )?
             } else {
                 history.apply_preset_worldbook(&mut configuration)?;
+                history.apply_expanded_fields(&mut configuration);
+                // This branch renders the preset, so its macro pass runs here.
+                self.expand_native_prompt_macros(&conversation_id, &mut configuration, true)?;
                 self.assemble_prompt_with_summary(
                     &conversation_id,
                     prepared_input.as_deref().unwrap_or(&options.user_input),

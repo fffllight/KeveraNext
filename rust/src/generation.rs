@@ -530,7 +530,6 @@ impl CoreInner {
         let mut configuration = self
             .storage
             .resolve_prompt_configuration(&conversation_id)?;
-        self.check_tavern_prompt_dependencies(&conversation_id, &configuration, false)?;
         let preparation = crate::prompt::tavern_raw::PreparationOptions::default();
         let (history, variables) = self.prepare_tavern_history(
             &conversation_id,
@@ -541,10 +540,13 @@ impl CoreInner {
             &preparation,
             plan.as_ref(),
             true,
+            true,
         )?;
         prepared(serde_json::json!({"type":"history_prepared", "variables":variables}));
         history.ensure_valid()?;
         history.apply_preset_worldbook(&mut configuration)?;
+        history.apply_expanded_fields(&mut configuration);
+        self.expand_native_prompt_macros(&conversation_id, &mut configuration, true)?;
         let (provider, summary) = self.snapshot_active_provider()?;
         let provider_name = summary.kind.as_str();
         let started = self
@@ -1239,6 +1241,14 @@ impl CoreInner {
                     conversation_id,
                     &mut configuration,
                     current_user_input,
+                    commit_tavern_effects,
+                )?;
+                // Preset fields reach the provider as assembled text, so the
+                // classic macro pass runs here too: without it the request would
+                // carry template text such as a literal `{{getvar::x}}`.
+                self.expand_native_prompt_macros(
+                    conversation_id,
+                    &mut configuration,
                     commit_tavern_effects,
                 )?;
                 (configuration, None, None)

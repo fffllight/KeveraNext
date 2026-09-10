@@ -318,6 +318,34 @@ impl RawHistory {
             })
             .collect()
     }
+    /// The projection's base field pass already expanded these texts in ST
+    /// order. Rendering the raw values again would execute every write macro in a
+    /// description twice, so the assembler takes the expanded text from here.
+    pub(crate) fn apply_expanded_fields(&self, configuration: &mut PromptConfiguration) {
+        let read = |key: &str| self.fields.get(key).and_then(Value::as_str);
+        if let Some(card) = configuration.card.as_mut() {
+            for (key, target) in [
+                ("char_description", &mut card.description),
+                ("char_personality", &mut card.personality),
+                ("scenario", &mut card.scenario),
+                ("dialogue_examples", &mut card.mes_example),
+            ] {
+                if let Some(text) = read(key) {
+                    target.clone_from(&text.to_owned());
+                }
+            }
+        } else if let Some(character) = configuration.character.as_mut()
+            && let Some(text) = read("char_description")
+        {
+            character.definition = text.to_owned();
+        }
+        if let Some(persona) = configuration.persona.as_mut()
+            && let Some(text) = read("persona_description")
+        {
+            persona.content = text.to_owned();
+        }
+    }
+
     pub(crate) fn apply_preset_worldbook(
         &self,
         configuration: &mut PromptConfiguration,
@@ -427,6 +455,10 @@ fn response_reserve(
         .max(spec.response_reserve_tokens)
 }
 
+/// `expand_fields` runs ST's base field pass in this projection. Core's own
+/// assembly expands those same fields after this call, so a caller that renders
+/// them asks for `false` and no text is expanded twice.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_history(
     configuration: &PromptConfiguration,
     order: Option<&[RawPrompt]>,
@@ -435,6 +467,7 @@ pub(crate) fn prepare_history(
     history: Vec<CanonicalMessage>,
     budget: Option<super::budget::PromptBudgetSpec>,
     cancellation: &CancellationToken,
+    expand_fields: bool,
 ) -> Result<RawHistory, CoreError> {
     let context = history_context(
         configuration,
@@ -444,6 +477,7 @@ pub(crate) fn prepare_history(
         history,
         budget,
         order.is_none(),
+        expand_fields,
     )?;
     serde_json::from_value(super::tavern_input::evaluate_serialized(
         &context.to_string(),
@@ -453,6 +487,7 @@ pub(crate) fn prepare_history(
     .map_err(|_| CoreError::internal("Invalid prepared raw history"))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn history_context(
     configuration: &PromptConfiguration,
     order: &[RawPrompt],
@@ -461,6 +496,7 @@ pub(crate) fn history_context(
     history: Vec<CanonicalMessage>,
     budget: Option<super::budget::PromptBudgetSpec>,
     preset: bool,
+    expand_fields: bool,
 ) -> Result<Value, CoreError> {
     let uses_canonical = !snapshot
         .pointer("/generation_options/overrides/chat_history/prompts")
@@ -521,7 +557,7 @@ pub(crate) fn history_context(
             RawPrompt::Placeholder(name) if ["persona_description", "char_description", "char_personality", "scenario"].contains(&name.as_str()) => Some(name.as_str()),
             _ => None,
         }).collect::<Vec<_>>(),
-        "options":snapshot["generation_options"],"preset":preset,
+        "options":snapshot["generation_options"],"preset":preset,"expand_fields":expand_fields,
         "include_history":wants_history(order), "budget_exceeded":budget_exceeded,
         "input_inside_history":!has_slot(order,"user_input"),"history_budget":remaining,
         "worldbook_removed":snapshot["worldbook_removed"],
@@ -854,6 +890,7 @@ mod tests {
             history(["a", "b", "c"]),
             None,
             &cancellation,
+            true,
         )
         .unwrap();
         assert_eq!(prepared.separator, "NEW User");
@@ -880,6 +917,7 @@ mod tests {
             history(["old", &oversized, "{{incvar::skipped}}"]),
             budget,
             &cancellation,
+            true,
         )
         .unwrap();
         assert_eq!(prepared.messages.len(), 1);
@@ -897,7 +935,8 @@ mod tests {
                     &individually_affordable
                 ]),
                 budget,
-                &cancellation
+                &cancellation,
+                true
             )
             .and_then(|history| history.ensure_valid())
             .err()
@@ -913,7 +952,8 @@ mod tests {
                 &snapshot,
                 history(["{{incvar::count}}", "b", "c"]),
                 None,
-                &cancellation
+                &cancellation,
+                true
             )
             .unwrap()
             .variables["chat"]["count"],

@@ -369,6 +369,46 @@ fn replace_owned(
 }
 
 impl Storage {
+    /// Whether the bound character card carries an extension depth note. Native
+    /// assembly injects it at depth like ST, independent of any bound worldbook,
+    /// so it decides on its own whether that scan has to run.
+    pub(crate) fn has_tavern_depth_note(&self, conversation: &str) -> Result<bool, CoreError> {
+        let connection = self.lock()?;
+        let character: Option<String> = connection
+            .query_row(
+                "SELECT character_id FROM conversations WHERE id=?1",
+                [conversation],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        let Some(character) = character else {
+            return Ok(false);
+        };
+        let raw: Option<String> = connection
+            .query_row(
+                "SELECT raw_json FROM character_card_raw WHERE character_id=?1",
+                [&character],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(raw) = raw else {
+            return Ok(false);
+        };
+        let card: serde_json::Value = serde_json::from_str(&raw)
+            .map_err(|_| CoreError::storage("Invalid stored character card"))?;
+        let data = card
+            .get("data")
+            .filter(|value| value.is_object())
+            .unwrap_or(&card);
+        Ok(data
+            .pointer("/extensions/depth_prompt/prompt")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty()))
+    }
+}
+
+impl Storage {
     pub(crate) fn load_tavern_variables(
         &self,
         conversation_id: &str,

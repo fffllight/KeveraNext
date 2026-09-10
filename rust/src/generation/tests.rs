@@ -512,6 +512,282 @@ async fn native_worldbook_activation_names_the_missing_context_window() {
 }
 
 #[tokio::test]
+async fn native_preset_classic_macros_expand_and_commit_variables() {
+    use serde_json::{Value, json};
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let conversation = core.storage.create_conversation("Macros").unwrap().id;
+    let epoch = core.tavern_epoch().unwrap();
+    let variables = core
+        .storage
+        .load_tavern_variables(
+            &conversation,
+            crate::tavern::TavernVariableScope::Chat,
+            &epoch,
+        )
+        .unwrap();
+    core.storage
+        .replace_tavern_variables(&conversation, &variables.version, r#"{"mood":"calm"}"#)
+        .unwrap();
+    let prompts = json!({"name":"Macro preset",
+    "prompts":[
+        {"identifier":"main","content":"MAIN {{getvar::mood}} RUNS {{incvar::runs}}"},
+        {"identifier":"chatHistory","marker":true}
+    ],
+    "prompt_order":[{"character_id":100001,"order":[
+        {"identifier":"main","enabled":true},{"identifier":"chatHistory","enabled":true}
+    ]}]});
+    let preset = core
+        .storage
+        .import_st_preset(
+            crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "macro").unwrap(),
+            true,
+        )
+        .unwrap();
+    core.storage
+        .update_conversation_profile(&conversation, None, None, &preset)
+        .unwrap();
+    // Prompt inspection renders the same fields without writing them.
+    let inspected = core
+        .inspect_prompt(&conversation, "USER_INPUT")
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.content)
+        .collect::<Vec<_>>();
+    assert_eq!(inspected[0], "MAIN calm RUNS 1", "{inspected:?}");
+    let after_preview = core
+        .storage
+        .load_tavern_variables(
+            &conversation,
+            crate::tavern::TavernVariableScope::Chat,
+            &epoch,
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&after_preview.variables_json).unwrap(),
+        json!({"mood":"calm"}),
+        "prompt inspection must not commit macro effects"
+    );
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        conversation.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let texts = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(!texts.iter().any(|text| text.contains("{{")), "{texts:?}");
+    let generation = core
+        .storage
+        .load_tavern_variables(
+            &conversation,
+            crate::tavern::TavernVariableScope::Chat,
+            &epoch,
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&generation.variables_json).unwrap(),
+        json!({"mood":"calm","runs":1}),
+        "only the generation commits its effects"
+    );
+}
+
+#[tokio::test]
+async fn native_preset_accepts_extension_metadata_and_card_depth_note() {
+    use serde_json::{Value, json};
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    // No character book: the depth note decides on its own that the scan runs.
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"DepthOnly","description":"CARD","personality":"","scenario":"","first_mes":"OLD","mes_example":"",
+        "extensions":{"depth_prompt":{"prompt":"CARD_DEEP {{incvar::deepRuns}}","depth":1,"role":"system"}}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api
+        .create_character_chat(character.id.clone(), Some(0))
+        .unwrap();
+    // Extension metadata such as SPreset carries no prompt dependency; the import
+    // already reports it as inert, so it must not block generation.
+    let prompts = json!({"name":"Metadata preset",
+    "extensions":{"SPreset":{"MacroNest":true},"tavern_helper":{"scripts":[]}},
+    "prompts":[
+        {"identifier":"main","content":"MAIN {{getglobalvar::line}}"},
+        {"identifier":"chatHistory","marker":true}
+    ],
+    "prompt_order":[{"character_id":100001,"order":[
+        {"identifier":"main","enabled":true},{"identifier":"chatHistory","enabled":true}
+    ]}]});
+    let preset = core
+        .storage
+        .import_st_preset(
+            crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "metadata").unwrap(),
+            true,
+        )
+        .unwrap();
+    let epoch = core.tavern_epoch().unwrap();
+    let globals = core
+        .storage
+        .load_tavern_variables(&chat.id, crate::tavern::TavernVariableScope::Global, &epoch)
+        .unwrap();
+    core.storage
+        .replace_tavern_variables(&chat.id, &globals.version, r#"{"line":"FIRST"}"#)
+        .unwrap();
+    core.storage
+        .update_conversation_profile(&chat.id, Some(&character.id), None, &preset)
+        .unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let texts = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(texts[0], "MAIN FIRST", "{texts:?}");
+    // Depth 1 counts from the end, so the note lands after the greeting.
+    assert_eq!(
+        &texts[texts.len() - 3..],
+        ["OLD", "CARD_DEEP 1", "USER_INPUT"],
+        "{texts:?}"
+    );
+    drop(api);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let variables = reopened
+        .load_tavern_variables(&chat.id, crate::tavern::TavernVariableScope::Chat, "reopen")
+        .unwrap();
+    // The base pass reads the depth note twice, the same count ST's
+    // prepareAndOverrideData produces, so a write macro there runs twice.
+    assert_eq!(
+        serde_json::from_str::<Value>(&variables.variables_json).unwrap()["deepRuns"],
+        2
+    );
+}
+
+#[tokio::test]
+async fn native_preset_random_macro_expands_only_with_a_request_seed() {
+    use serde_json::json;
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let conversation = core.storage.create_conversation("Random").unwrap().id;
+    for (content, expect_failure) in [
+        ("PICK {{random::alpha,beta,gamma}}", false),
+        ("CLOCK {{time}}", true),
+    ] {
+        let prompts = json!({"name":"Random preset",
+        "prompts":[
+            {"identifier":"main","content":content},
+            {"identifier":"chatHistory","marker":true}
+        ],
+        "prompt_order":[{"character_id":100001,"order":[
+            {"identifier":"main","enabled":true},{"identifier":"chatHistory","enabled":true}
+        ]}]});
+        let preset = core
+            .storage
+            .import_st_preset(
+                crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "random").unwrap(),
+                true,
+            )
+            .unwrap();
+        core.storage
+            .update_conversation_profile(&conversation, None, None, &preset)
+            .unwrap();
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_text_generation(
+            conversation.clone(),
+            "USER_INPUT".into(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+        if expect_failure {
+            let error = loop {
+                match next_event(&mut receiver).await {
+                    GenerationEvent::Failed { error, .. } => break error,
+                    GenerationEvent::Completed { .. } => panic!("{{{{time}}}} was accepted"),
+                    _ => {}
+                }
+            };
+            assert_eq!(error.code, "tavern_unsupported");
+            assert!(captured.lock().unwrap().is_empty());
+            continue;
+        }
+        run_to_completion(&mut receiver).await;
+        let first = captured
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|message| &message.parts)
+            .filter_map(|part| match part {
+                crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+                _ => None,
+            })
+            .next()
+            .unwrap();
+        assert!(
+            ["PICK alpha", "PICK beta", "PICK gamma"].contains(&first.as_str()),
+            "{first}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn tavern_trigger_preserves_existing_turn_order_in_provider_request() {
     struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
     impl Provider for Capture {

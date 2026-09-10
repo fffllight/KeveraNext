@@ -20,6 +20,31 @@ pub(crate) struct InputPlan {
     pub result: PreparedInput,
 }
 
+#[derive(Debug, serde::Deserialize, serde::Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PreparedTexts {
+    pub texts: Vec<String>,
+    pub variables: serde_json::Map<String, Value>,
+}
+
+/// Classic macros for native prompt fields. `seed` makes `{{random}}`
+/// reproducible across every evaluation of one request; without it the
+/// evaluator keeps rejecting that macro.
+pub(crate) fn evaluate_prompt_texts(
+    snapshot: &Value,
+    texts: &[String],
+    seed: &str,
+    cancellation: &CancellationToken,
+) -> Result<PreparedTexts, CoreError> {
+    serde_json::from_value(evaluate(
+        snapshot,
+        json!({"texts": texts, "seed": seed}),
+        "evaluatePromptTexts",
+        cancellation,
+    )?)
+    .map_err(|_| CoreError::internal("Invalid expanded prompt fields"))
+}
+
 pub(crate) fn prepare(
     snapshot: &Value,
     text: &str,

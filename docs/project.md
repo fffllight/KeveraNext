@@ -29,6 +29,14 @@ before block and its depth group, with entry macro effects committed) and one li
 run against the real provider; the same pass also finished the helper panel's Ke
 control migration and let the composer menu consume the back gesture instead of
 leaving the chat, which restored the Flutter test gate to green.
+Native assembly now runs the shared classic macro pass over the preset and card
+fields it renders, so `{{getvar}}`/`{{setvar}}`/`{{incvar}}` apply instead of
+reaching the provider as template text, and a seeded `{{random}}` re-rolls once per
+request. The dependency precheck that hard-rejected preset extension metadata,
+creator notes and the card depth note is gone: the same evaluator decides, and the
+card depth note is injected even when no world book is bound. Emulator runs show
+`RUNS 1` then `RUNS 2` (the committed variable read back) with no literal braces in
+any request.
 
 ## Provider/model management update
 

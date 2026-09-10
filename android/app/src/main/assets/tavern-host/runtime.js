@@ -21307,6 +21307,34 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
 
   // upstream/st/macros.js
+  function seededRoll(seed) {
+    if (typeof seed !== "string" || seed.length === 0) return null;
+    let state = 2166136261;
+    for (const char of seed) {
+      state ^= char.codePointAt(0);
+      state = Math.imul(state, 16777619);
+    }
+    return () => {
+      state = state + 1831565813 | 0;
+      let value = Math.imul(state ^ state >>> 15, 1 | state);
+      value = value + Math.imul(value ^ value >>> 7, 61 | value) ^ value;
+      return ((value ^ value >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  function randomChoice(body, roll) {
+    const args = body.split("::").map((value) => value.trim()).filter((value) => value.length > 0);
+    const values = args.length > 1 ? args : (args[0] ?? "").split(",").map((value) => value.trim());
+    if (values.length === 1) {
+      const range = /^(-?\d+)-(-?\d+)$/.exec(values[0]);
+      if (range) {
+        const low = Math.min(Number(range[1]), Number(range[2]));
+        const high = Math.max(Number(range[1]), Number(range[2]));
+        return String(low + Math.floor(roll() * (high - low + 1)));
+      }
+    }
+    const index = Math.floor(roll() * values.length);
+    return values[Math.min(index, values.length - 1)] ?? "";
+  }
   function evaluateClassicMacros(content, environment, variables, postProcess = (value) => value) {
     if (typeof content !== "string") throw new TypeError("tavern_macro_text_required");
     const changed = /* @__PURE__ */ new Set();
@@ -21392,6 +21420,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       { regex: /{{reverse:(.+?)}}/gi, replace: (_4, text) => Array.from(text).reverse().join("") },
       { regex: /\{\{\/\/([\s\S]*?)\}\}/gm, replace: () => "" }
     );
+    const roll = seededRoll(environment.macro_seed);
+    if (roll) passes.push({ regex: /{{random::([^}]*)}}/gi, replace: (_4, body) => randomChoice(body, roll) });
     const unsupported2 = /^(?:setvar|addvar|incvar|decvar|getvar|setglobalvar|addglobalvar|incglobalvar|decglobalvar|getglobalvar|random|pick|roll|time|date|weekday|isotime|isodate|datetimeformat|idle_duration|time_utc|timediff|outlet|banned|maxprompt(?:tokens)?|maxcontext(?:tokens)?|maxresponse(?:tokens)?|firstincludedmessageid|firstdisplayedmessageid|input|model|mesexamples|charversion|char_version|chardepthprompt|creatornotes|original|lastgenerationtype|if|else|greeting|charfirstmessage|instruct[a-z_]*)(?=[:\s]|$)/i;
     const source = content.replace(/\{\{\/\/([\s\S]*?)\}\}/gm, "");
     for (const match of source.matchAll(/{{([\s\S]*?)}}/g)) {
@@ -21721,8 +21751,8 @@ ${block.trim()}
   }
 
   // input.js
-  function textContext(snapshot2) {
-    const environment = macroEnvironment(snapshot2);
+  function textContext(snapshot2, overrides = {}) {
+    const environment = macroEnvironment(snapshot2, overrides);
     const variables = Object.fromEntries(["chat", "global"].map((scope) => [scope, JSON.parse(snapshot2.variables[scope].variables_json)]));
     const changed = /* @__PURE__ */ new Set();
     const evaluate = (text, values, postProcess) => {
@@ -21730,7 +21760,7 @@ ${block.trim()}
       for (const scope of result.changed) changed.add(scope);
       return result.text;
     };
-    const substitute = (text, overrides = {}, postProcess) => evaluate(text, { ...environment, ...overrides }, postProcess);
+    const substitute = (text, overrides2 = {}, postProcess) => evaluate(text, { ...environment, ...overrides2 }, postProcess);
     const baseSubstitute = (text) => {
       const values = { ...environment };
       for (const key of [
@@ -21817,7 +21847,7 @@ ${block.trim()}
     return entries;
   }
   function prepareHistory(serialized, tokens = globalThis.__keveraTextTokens) {
-    const { snapshot: snapshot2, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset, worldbook_removed } = JSON.parse(serialized);
+    const { snapshot: snapshot2, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset, expand_fields, worldbook_removed } = JSON.parse(serialized);
     const { substitute, baseSubstitute, rules, changed, variables } = textContext(snapshot2);
     let activated = [];
     const result = (value) => JSON.stringify({
@@ -21832,10 +21862,11 @@ ${block.trim()}
       const skip_history = hasOverride && historyOverride.prompts.length === 0;
       const note = snapshot2.depth_prompt;
       if (note?.prompt != null && typeof note.prompt !== "string") throw new Error("tavern_unsupported: invalid depth prompt");
+      const expandFields = expand_fields !== false;
       const depthText = note?.prompt && !skip_history ? baseSubstitute(note.prompt.trim()) : "";
       if (note?.prompt) baseSubstitute(note.prompt.trim());
-      if (snapshot2.creator_notes) baseSubstitute(snapshot2.creator_notes.trim());
-      const fields = prepareCharacterFields(snapshot2, overrides, baseSubstitute);
+      if (expandFields && snapshot2.creator_notes) baseSubstitute(snapshot2.creator_notes.trim());
+      const fields = expandFields ? prepareCharacterFields(snapshot2, overrides, baseSubstitute) : {};
       const examples = parseExamples(fields.dialogue_examples, snapshot2.macro_environment.user, snapshot2.macro_environment.char);
       const names = settings.names_behavior ?? 0;
       if (![-1, 0, 2].includes(names) && (include_history || names !== 1)) throw new Error("tavern_unsupported: completion message names");

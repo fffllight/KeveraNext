@@ -5,8 +5,8 @@ import { macroEnvironment } from './macro_environment.js';
 import { cleanUpMessage, balanceIncrement } from './upstream/st/output.js';
 import { prepareCharacterFields, parseExamples } from './upstream/st/character_fields.js';
 
-function textContext(snapshot) {
-  const environment = macroEnvironment(snapshot);
+function textContext(snapshot, overrides = {}) {
+  const environment = macroEnvironment(snapshot, overrides);
   const variables = Object.fromEntries(['chat', 'global'].map(scope =>
     [scope, JSON.parse(snapshot.variables[scope].variables_json)]));
   const changed = new Set();
@@ -103,8 +103,26 @@ function prepareDepthEntries(worldbook, note, depthText, substitute, preset = fa
   return entries;
 }
 
+// Native assembly renders preset modules and card fields straight into the
+// request, so the classic pass has to run before the provider sees them: a
+// literal `{{getvar::x}}` would ship template text and drop the variable.
+// `seed` makes {{random}} reproducible for every evaluation of one request.
+export function evaluatePromptTexts(serialized) {
+  const { snapshot, texts, seed } = JSON.parse(serialized);
+  const { substitute, changed, variables } = textContext(snapshot, seed ? { macro_seed: seed } : {});
+  try {
+    const expanded = texts.map(text => substitute(text));
+    return JSON.stringify({ texts: expanded, variables: Object.fromEntries([...changed].map(scope => [scope, variables[scope]])) });
+  } catch (error) {
+    // A failed evaluation submits nothing: the caller may have rendered an
+    // earlier field, but no variable change reaches storage.
+    if (error.message?.startsWith('tavern_unsupported:')) return JSON.stringify({ unsupported: true });
+    throw error;
+  }
+}
+
 export function prepareHistory(serialized, tokens = globalThis.__keveraTextTokens) {
-  const { snapshot, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset, worldbook_removed } = JSON.parse(serialized);
+  const { snapshot, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset, expand_fields, worldbook_removed } = JSON.parse(serialized);
   const { substitute, baseSubstitute, rules, changed, variables } = textContext(snapshot);
   // ST publishes what the scan activated. The Web adapter forwards this to the
   // `world_info_activated` listeners and drops it before the plan reaches Core,
@@ -119,12 +137,16 @@ export function prepareHistory(serialized, tokens = globalThis.__keveraTextToken
     const skip_history = hasOverride && historyOverride.prompts.length === 0;
     const note = snapshot.depth_prompt;
     if (note?.prompt != null && typeof note.prompt !== 'string') throw new Error('tavern_unsupported: invalid depth prompt');
+    // Native assembly renders the card fields itself with the same pass, so it
+    // asks for the history projection only; running them here too would execute
+    // every write macro in a description a second time.
+    const expandFields = expand_fields !== false;
     const depthText = note?.prompt && !skip_history ? baseSubstitute(note.prompt.trim()) : '';
     // prepareAndOverrideData reads this field again after handleCharDepthPrompt.
     // Even a raw order without chat_history runs these base-data macro effects.
     if (note?.prompt) baseSubstitute(note.prompt.trim());
-    if (snapshot.creator_notes) baseSubstitute(snapshot.creator_notes.trim());
-    const fields = prepareCharacterFields(snapshot, overrides, baseSubstitute);
+    if (expandFields && snapshot.creator_notes) baseSubstitute(snapshot.creator_notes.trim());
+    const fields = expandFields ? prepareCharacterFields(snapshot, overrides, baseSubstitute) : {};
     const examples = parseExamples(fields.dialogue_examples, snapshot.macro_environment.user, snapshot.macro_environment.char);
     const names = settings.names_behavior ?? 0;
     if (![-1, 0, 2].includes(names) && (include_history || names !== 1)) throw new Error('tavern_unsupported: completion message names');
