@@ -883,3 +883,20 @@ KEVERA_TAVERN_DB=<数据库副本目录> KEVERA_TAVERN_CONVERSATION=ba5b13b7-512
 - 验收后 Default 预设的 system prompt 已恢复为 `You are a helpful assistant.`，provider 的 API Root URL 已恢复 `https://gcli.ggchan.dev/`，本地 fixture 已停止。
 
 **仍未验收**：HyperOS 真机；用户那份 1.2 MB 真实预设的整份导入（未在设备上导入，只用等价的可求值宏集合做了设备验证）；`{{pick}}`、`{{time}}` 等宿主宏；`world_info_activated` 与 `tools` 投影的设备证据。
+
+### 2026-09-11：宿主时间宏与每请求宏戳
+
+**问题**. 上一节把预设字段交给了共享宏求值器，于是**已知宿主依赖从"泄漏字面量"变成"显式失败"**：Core 探针确认卡片描述里的 `{{time}}` 让整次原生生成以 `tavern_unsupported` 结束（探针输出 `PROBE FAILED: tavern_unsupported`）。ST 用 moment 在浏览器 locale 下渲染这些宏，卡片与预设里都很常见，因此这条路径仍然会中断生成。
+
+**实现**.
+
+- `tavern/upstream/st/macros.js` 新增 `{{time}}`、`{{date}}`、`{{weekday}}`、`{{isotime}}`、`{{isodate}}`、`{{datetimeformat <format>}}`、`{{time_UTC±N}}`，语义按固定 revision `8172dcd0ee672d3cd9a5e5f7af134f91a45cd2b8` 的 `public/scripts/macros.js` 核对（该文件已临时取回比对，未 vendor）。`datetimeformat` 支持 moment 记号子集（YYYY/YY/MMMM/MMM/MM/M/DD/D/dddd/ddd/HH/H/hh/h/mm/m/ss/s/A/a），`time_UTC±N` 打印该偏移下的墙上时间。
+- **只有拿到 stamp 时才注册这些 pass**：Core 每次请求生成一个 `MacroStamp { seed, time }`（seed 为 UUID，time 为 SQLite `strftime('%Y-%m-%dT%H:%M:%SZ','now')` 的 UTC 时间戳），随 context 进入 JS；JS 用设备本地时区字段渲染。没有 stamp（例如输入框宏路径）时这些宏仍显式失败。
+- **两侧一致**：助手历史的 context 携带 `macro_seed`/`macro_time`，Web 预览把这两个值原样回传进 plan（`HistoryPlan.macro_seed/macro_time`，均为可选字段），Core 重算使用同一份值；没有 plan 的原生路径由 Core 自己盖戳。因此"Web 预览 vs Core 重算"仍然逐字节一致，`{{random}}` 与时钟宏不再各掷一次骰子。原生路径的扫描与字段 pass 共用同一个 stamp。
+- Core 的 QuickJS **没有 Intl**（实测 `typeof Intl === 'undefined'`），所以 `{{time}}`/`{{date}}`/`{{weekday}}` 用固定形式（`HH:mm`、`YYYY-MM-DD`、英文星期名）而不是 moment 的 locale 串（`LT`/`LL`/`dddd`），这是有意的偏差并已记录；本地时区解析正常（实测 `getTimezoneOffset()` 随设备返回 -480）。
+
+**验证**。Core 580 passed / 0 failed / 8 ignored（新增 2 项：stamp 下的时钟宏与 seeded random 在同一请求内一致、助手 plan 回传 stamp 后扫描仍与 Web 预演一致）；`cargo fmt`、`cargo clippy --all-targets --all-features -- -D warnings` 通过；Tavern Web 60 passed（新增时钟宏用例，含"无 stamp 仍拒绝"）；Flutter analyze 与 283 项测试通过；bundle 已重建（`runtime.js` 含 `stampOverrides`/`momentFormat`）。
+
+设备（`codex_tavern_api37`，`emulator-5554`，debug APK 813,610,671 bytes，SHA-256 `a95d5a2f0475f8124e392474625dc95a03d95773a68fd0f66acfb4a2c2b059fa`）：把 Default 预设的 system prompt 设为 `CLOCK PROBE {{isotime}} {{isodate}} {{weekday}} {{time_UTC+0}}`，fixture Provider 捕获到的请求首条为 `CLOCK PROBE 03:19 2026-09-11 Friday 19:19`——设备本地时间（+08）、本地日期、英文星期名与 UTC+0 墙上时间都与宿主 `date` 输出一致，且所有消息中没有任何 `{{`。验收后 Default 预设与 provider URL 均已恢复（`You are a helpful assistant.` / `https://gcli.ggchan.dev/`），本地 fixture 已停止。
+
+**仍未验收 / 已知偏差**：`{{time}}`/`{{date}}`/`{{weekday}}` 的格式与 moment 的 locale 串不同（Core 无 Intl、无浏览器 locale）；`{{idle_duration}}`（需要消息时间戳）、`{{pick}}`（ST 按聊天稳定，Kevera 的 seed 是每请求的）、`{{outlet}}`、`{{input}}`、`{{model}}`、`{{if}}`、嵌套宏仍显式失败；输入框宏路径（`prepare`）没有 stamp，其中的 `{{random}}`/时钟宏仍拒绝；HyperOS 真机未验收。

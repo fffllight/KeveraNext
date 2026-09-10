@@ -239,6 +239,32 @@ impl PreparationOptions {
     }
 }
 
+/// One seed and one UTC timestamp per request. Both Web and Core evaluations of
+/// the same request use these values, so a seeded macro cannot diverge and the
+/// host clock macros render one consistent time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MacroStamp {
+    pub seed: String,
+    pub time: String,
+}
+
+impl MacroStamp {
+    pub(crate) fn from_plan(
+        plan: Option<&HistoryPlan>,
+        fresh: impl Fn() -> Result<MacroStamp, CoreError>,
+    ) -> Result<MacroStamp, CoreError> {
+        match plan.and_then(|plan| {
+            Some(MacroStamp {
+                seed: plan.macro_seed.clone()?,
+                time: plan.macro_time.clone()?,
+            })
+        }) {
+            Some(stamp) => Ok(stamp),
+            None => fresh(),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 struct PreparedDepthPrompt {
     depth: u32,
@@ -295,6 +321,12 @@ pub(crate) struct HistoryPlan {
     pub transcript: String,
     pub expected: Vec<crate::tavern::TavernVariableVersion>,
     pub result: RawHistory,
+    /// The Web echoes the stamps it evaluated with so Core's recompute renders the
+    /// same request; absent fields mean Core picks fresh ones.
+    #[serde(default)]
+    pub macro_seed: Option<String>,
+    #[serde(default)]
+    pub macro_time: Option<String>,
     /// Entries the Web listeners dropped before activation. Core repeats the
     /// same removal on its own scan; the decisions cannot be recomputed in Rust
     /// because they come from user scripts.
@@ -468,6 +500,7 @@ pub(crate) fn prepare_history(
     budget: Option<super::budget::PromptBudgetSpec>,
     cancellation: &CancellationToken,
     expand_fields: bool,
+    macro_stamp: &MacroStamp,
 ) -> Result<RawHistory, CoreError> {
     let context = history_context(
         configuration,
@@ -478,6 +511,7 @@ pub(crate) fn prepare_history(
         budget,
         order.is_none(),
         expand_fields,
+        macro_stamp,
     )?;
     serde_json::from_value(super::tavern_input::evaluate_serialized(
         &context.to_string(),
@@ -497,6 +531,7 @@ pub(crate) fn history_context(
     budget: Option<super::budget::PromptBudgetSpec>,
     preset: bool,
     expand_fields: bool,
+    macro_stamp: &MacroStamp,
 ) -> Result<Value, CoreError> {
     let uses_canonical = !snapshot
         .pointer("/generation_options/overrides/chat_history/prompts")
@@ -557,7 +592,8 @@ pub(crate) fn history_context(
             RawPrompt::Placeholder(name) if ["persona_description", "char_description", "char_personality", "scenario"].contains(&name.as_str()) => Some(name.as_str()),
             _ => None,
         }).collect::<Vec<_>>(),
-        "options":snapshot["generation_options"],"preset":preset,"expand_fields":expand_fields,
+        "options":snapshot["generation_options"],"preset":preset,
+        "expand_fields":expand_fields,"macro_seed":macro_stamp.seed,"macro_time":macro_stamp.time,
         "include_history":wants_history(order), "budget_exceeded":budget_exceeded,
         "input_inside_history":!has_slot(order,"user_input"),"history_budget":remaining,
         "worldbook_removed":snapshot["worldbook_removed"],
@@ -799,6 +835,13 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn test_stamp() -> MacroStamp {
+        MacroStamp {
+            seed: "seed".into(),
+            time: "2026-09-11T15:04:05Z".into(),
+        }
+    }
+
     #[test]
     fn named_examples_and_chat_separator_are_system_squash_barriers() {
         let config = PromptConfiguration {
@@ -891,6 +934,7 @@ mod tests {
             None,
             &cancellation,
             true,
+            &test_stamp(),
         )
         .unwrap();
         assert_eq!(prepared.separator, "NEW User");
@@ -918,6 +962,7 @@ mod tests {
             budget,
             &cancellation,
             true,
+            &test_stamp(),
         )
         .unwrap();
         assert_eq!(prepared.messages.len(), 1);
@@ -936,7 +981,8 @@ mod tests {
                 ]),
                 budget,
                 &cancellation,
-                true
+                true,
+                &test_stamp()
             )
             .and_then(|history| history.ensure_valid())
             .err()
@@ -953,7 +999,8 @@ mod tests {
                 history(["{{incvar::count}}", "b", "c"]),
                 None,
                 &cancellation,
-                true
+                true,
+                &test_stamp()
             )
             .unwrap()
             .variables["chat"]["count"],

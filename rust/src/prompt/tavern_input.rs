@@ -27,18 +27,19 @@ pub(crate) struct PreparedTexts {
     pub variables: serde_json::Map<String, Value>,
 }
 
-/// Classic macros for native prompt fields. `seed` makes `{{random}}`
-/// reproducible across every evaluation of one request; without it the
-/// evaluator keeps rejecting that macro.
+/// Classic macros for native prompt fields. One `seed` and one `time` stamp per
+/// request keep `{{random}}` and the host clock macros reproducible across every
+/// evaluation of that request; without them the evaluator keeps rejecting them.
 pub(crate) fn evaluate_prompt_texts(
     snapshot: &Value,
     texts: &[String],
     seed: &str,
+    time: &str,
     cancellation: &CancellationToken,
 ) -> Result<PreparedTexts, CoreError> {
     serde_json::from_value(evaluate(
         snapshot,
-        json!({"texts": texts, "seed": seed}),
+        json!({"texts": texts, "seed": seed, "time": time}),
         "evaluatePromptTexts",
         cancellation,
     )?)

@@ -615,6 +615,96 @@ async fn native_preset_classic_macros_expand_and_commit_variables() {
 }
 
 #[tokio::test]
+async fn native_host_clock_and_seeded_macros_share_one_request_stamp() {
+    use serde_json::json;
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    // The card field is expanded by the worldbook scan path, the module by the
+    // configuration pass: both must render the same clock and the same draw.
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Clock","description":"CARD {{isotime}} {{random::alpha,beta,gamma}}","personality":"","scenario":"","first_mes":"OLD","mes_example":""
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api
+        .create_character_chat(character.id.clone(), Some(0))
+        .unwrap();
+    let prompts = json!({"name":"Clock preset",
+    "prompts":[
+        {"identifier":"main","content":"MAIN {{isotime}} {{random::alpha,beta,gamma}} {{isodate}}"},
+        {"identifier":"charDescription","content":""},
+        {"identifier":"chatHistory","marker":true}
+    ],
+    "prompt_order":[{"character_id":100001,"order":[
+        {"identifier":"main","enabled":true},{"identifier":"charDescription","enabled":true},
+        {"identifier":"chatHistory","enabled":true}
+    ]}]});
+    let preset = core
+        .storage
+        .import_st_preset(
+            crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "clock").unwrap(),
+            true,
+        )
+        .unwrap();
+    core.storage
+        .update_conversation_profile(&chat.id, Some(&character.id), None, &preset)
+        .unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let texts = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(!texts.iter().any(|text| text.contains("{{")), "{texts:?}");
+    let card_text = texts.iter().find(|text| text.starts_with("CARD ")).unwrap();
+    let main_text = texts.iter().find(|text| text.starts_with("MAIN ")).unwrap();
+    let clock = |text: &str| text.split(' ').nth(1).unwrap().to_owned();
+    let draw = |text: &str| text.split(' ').nth(2).unwrap().to_owned();
+    assert_eq!(clock(card_text), clock(main_text), "one clock per request");
+    assert!(
+        clock(card_text).len() == 5 && clock(card_text).as_bytes()[2] == b':',
+        "{card_text}"
+    );
+    assert_eq!(
+        draw(card_text),
+        draw(main_text),
+        "one seeded draw per request"
+    );
+    assert!(
+        ["alpha", "beta", "gamma"].contains(&draw(card_text).as_str()),
+        "{card_text}"
+    );
+    let date = main_text.split(' ').nth(3).unwrap();
+    assert_eq!(date.len(), 10, "{main_text}");
+    assert_eq!(date.as_bytes()[4], b'-', "{main_text}");
+}
+
+#[tokio::test]
 async fn native_preset_accepts_extension_metadata_and_card_depth_note() {
     use serde_json::{Value, json};
     struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
@@ -710,7 +800,7 @@ async fn native_preset_accepts_extension_metadata_and_card_depth_note() {
 }
 
 #[tokio::test]
-async fn native_preset_random_macro_expands_only_with_a_request_seed() {
+async fn native_preset_seeded_and_host_macros_expand_inside_one_request() {
     use serde_json::json;
     struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
     impl Provider for Capture {
@@ -725,9 +815,12 @@ async fn native_preset_random_macro_expands_only_with_a_request_seed() {
     let core = &api.inner;
     core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
     let conversation = core.storage.create_conversation("Random").unwrap().id;
-    for (content, expect_failure) in [
+    // `{{outlet::}}` is a world book dependency Kevera does not implement, so it
+    // keeps failing before the provider instead of shipping a placeholder.
+    for (content, unsupported) in [
         ("PICK {{random::alpha,beta,gamma}}", false),
-        ("CLOCK {{time}}", true),
+        ("CLOCK {{time}}", false),
+        ("OUTLET {{outlet::key}}", true),
     ] {
         let prompts = json!({"name":"Random preset",
         "prompts":[
@@ -756,11 +849,13 @@ async fn native_preset_random_macro_expands_only_with_a_request_seed() {
             Arc::new(ChannelSink(sender)),
         )
         .unwrap();
-        if expect_failure {
+        if unsupported {
             let error = loop {
                 match next_event(&mut receiver).await {
                     GenerationEvent::Failed { error, .. } => break error,
-                    GenerationEvent::Completed { .. } => panic!("{{{{time}}}} was accepted"),
+                    GenerationEvent::Completed { .. } => {
+                        panic!("{{{{outlet}}}} was accepted as a placeholder")
+                    }
                     _ => {}
                 }
             };
@@ -780,10 +875,18 @@ async fn native_preset_random_macro_expands_only_with_a_request_seed() {
             })
             .next()
             .unwrap();
-        assert!(
-            ["PICK alpha", "PICK beta", "PICK gamma"].contains(&first.as_str()),
-            "{first}"
-        );
+        assert!(!first.contains("{{"), "{first}");
+        match unsupported {
+            _ if first.starts_with("PICK ") => assert!(
+                ["PICK alpha", "PICK beta", "PICK gamma"].contains(&first.as_str()),
+                "{first}"
+            ),
+            _ => {
+                let clock = first.trim_start_matches("CLOCK ");
+                assert_eq!(clock.len(), 5, "{first}");
+                assert_eq!(&clock[2..3], ":", "{first}");
+            }
+        }
     }
 }
 

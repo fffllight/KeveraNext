@@ -38,6 +38,57 @@ function randomChoice(body, roll) {
   return values[Math.min(index, values.length - 1)] ?? '';
 }
 
+// ST formats {{time}}/{{date}}/{{weekday}}/{{isotime}}/{{isodate}} with moment in
+// the browser's locale. Core's QuickJS has no Intl and no browser locale, so the
+// caller stamps one timestamp per request (`macro_time`, RFC 3339 UTC) and these
+// macros read its device-local fields. `datetimeformat` keeps moment's token
+// names; `time`/`date`/`weekday` use fixed numeric/English forms where ST would
+// print the locale's short time, long date and weekday name.
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'];
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const FORMAT_TOKENS = /(YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|hh|h|mm|m|ss|s|A|a)/g;
+
+function pad(value, width = 2) { return String(value).padStart(width, '0'); }
+function named(list, index) { return list[((index % list.length) + list.length) % list.length]; }
+
+function momentFormat(at, format, useUtc = false) {
+  const year = useUtc ? at.getUTCFullYear() : at.getFullYear();
+  const month = useUtc ? at.getUTCMonth() : at.getMonth();
+  const day = useUtc ? at.getUTCDate() : at.getDate();
+  return format.replace(FORMAT_TOKENS, token => {
+    const hours = useUtc ? at.getUTCHours() : at.getHours();
+    switch (token) {
+      case 'YYYY': return String(year);
+      case 'YY': return pad(year % 100);
+      case 'MMMM': return named(MONTH_NAMES, month);
+      case 'MMM': return named(MONTH_NAMES, month).slice(0, 3);
+      case 'MM': return pad(month + 1);
+      case 'M': return String(month + 1);
+      case 'DD': return pad(day);
+      case 'D': return String(day);
+      case 'dddd': return named(DAY_NAMES, useUtc ? at.getUTCDay() : at.getDay());
+      case 'ddd': return named(DAY_NAMES, useUtc ? at.getUTCDay() : at.getDay()).slice(0, 3);
+      case 'HH': return pad(hours);
+      case 'H': return String(hours);
+      case 'hh': return pad((hours % 12) || 12);
+      case 'h': return String((hours % 12) || 12);
+      case 'mm': return pad(useUtc ? at.getUTCMinutes() : at.getMinutes());
+      case 'm': return String(useUtc ? at.getUTCMinutes() : at.getMinutes());
+      case 'ss': return pad(useUtc ? at.getUTCSeconds() : at.getSeconds());
+      case 's': return String(useUtc ? at.getUTCSeconds() : at.getSeconds());
+      case 'A': return hours < 12 ? 'AM' : 'PM';
+      default: return hours < 12 ? 'am' : 'pm';
+    }
+  });
+}
+
+function macroClock(environment) {
+  if (typeof environment.macro_time !== 'string' || environment.macro_time.length === 0) return null;
+  const at = new Date(environment.macro_time);
+  return Number.isNaN(at.getTime()) ? null : at;
+}
+
 export function evaluateClassicMacros(content, environment, variables, postProcess = value => value) {
   if (typeof content !== 'string') throw new TypeError('tavern_macro_text_required');
   const changed = new Set();
@@ -104,6 +155,22 @@ export function evaluateClassicMacros(content, environment, variables, postProce
   // the token, so an unseeded {{random}} keeps failing visibly.
   const roll = seededRoll(environment.macro_seed);
   if (roll) passes.push({ regex: /{{random::([^}]*)}}/gi, replace: (_, body) => randomChoice(body, roll) });
+  const clock = macroClock(environment);
+  if (clock) {
+    passes.push(
+      { regex: /{{time}}/gi, replace: () => momentFormat(clock, 'HH:mm') },
+      { regex: /{{date}}/gi, replace: () => momentFormat(clock, 'YYYY-MM-DD') },
+      { regex: /{{weekday}}/gi, replace: () => momentFormat(clock, 'dddd') },
+      { regex: /{{isotime}}/gi, replace: () => momentFormat(clock, 'HH:mm') },
+      { regex: /{{isodate}}/gi, replace: () => momentFormat(clock, 'YYYY-MM-DD') },
+      { regex: /{{datetimeformat +([^}]*)}}/gi, replace: (_, format) => momentFormat(clock, format.trim()) },
+      {
+        regex: /{{time_UTC([-+]\d+)}}/gi,
+        // ST prints the wall clock at that offset, not the device's.
+        replace: (_, offset) => momentFormat(new Date(clock.getTime() + Number(offset) * 3600000), 'HH:mm', true),
+      },
+    );
+  }
   // Unregistered expressions are literal text in ST (including Vue templates).
   // Known host dependencies and nested macros must not silently pretend to work.
   const unsupported = /^(?:setvar|addvar|incvar|decvar|getvar|setglobalvar|addglobalvar|incglobalvar|decglobalvar|getglobalvar|random|pick|roll|time|date|weekday|isotime|isodate|datetimeformat|idle_duration|time_utc|timediff|outlet|banned|maxprompt(?:tokens)?|maxcontext(?:tokens)?|maxresponse(?:tokens)?|firstincludedmessageid|firstdisplayedmessageid|input|model|mesexamples|charversion|char_version|chardepthprompt|creatornotes|original|lastgenerationtype|if|else|greeting|charfirstmessage|instruct[a-z_]*)(?=[:\s]|$)/i;

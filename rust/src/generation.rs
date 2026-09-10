@@ -531,6 +531,9 @@ impl CoreInner {
             .storage
             .resolve_prompt_configuration(&conversation_id)?;
         let preparation = crate::prompt::tavern_raw::PreparationOptions::default();
+        let macro_stamp = crate::prompt::tavern_raw::MacroStamp::from_plan(plan.as_ref(), || {
+            self.fresh_macro_stamp()
+        })?;
         let (history, variables) = self.prepare_tavern_history(
             &conversation_id,
             &epoch,
@@ -541,12 +544,13 @@ impl CoreInner {
             plan.as_ref(),
             true,
             true,
+            &macro_stamp,
         )?;
         prepared(serde_json::json!({"type":"history_prepared", "variables":variables}));
         history.ensure_valid()?;
         history.apply_preset_worldbook(&mut configuration)?;
         history.apply_expanded_fields(&mut configuration);
-        self.expand_native_prompt_macros(&conversation_id, &mut configuration, true)?;
+        self.expand_native_prompt_macros(&conversation_id, &mut configuration, true, &macro_stamp)?;
         let (provider, summary) = self.snapshot_active_provider()?;
         let provider_name = summary.kind.as_str();
         let started = self
@@ -1234,6 +1238,9 @@ impl CoreInner {
             None => {
                 let mut configuration =
                     self.storage.resolve_prompt_configuration(conversation_id)?;
+                // One stamp for both passes, so a card description and a preset
+                // module render the same clock and the same seeded draw.
+                let macro_stamp = self.fresh_macro_stamp()?;
                 // Native chat has no Web prompt hook, so Core evaluates the shared
                 // worldbook scan itself. Prompt inspection passes `false` and must
                 // not write the scan's entry macro effects.
@@ -1242,6 +1249,7 @@ impl CoreInner {
                     &mut configuration,
                     current_user_input,
                     commit_tavern_effects,
+                    &macro_stamp,
                 )?;
                 // Preset fields reach the provider as assembled text, so the
                 // classic macro pass runs here too: without it the request would
@@ -1250,6 +1258,7 @@ impl CoreInner {
                     conversation_id,
                     &mut configuration,
                     commit_tavern_effects,
+                    &macro_stamp,
                 )?;
                 (configuration, None, None)
             }

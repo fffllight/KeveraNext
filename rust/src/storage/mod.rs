@@ -336,6 +336,16 @@ impl Storage {
     }
 }
 
+/// One UTC stamp for prompt macros. SQLite supplies the calendar fields so no
+/// date arithmetic lives here; Core's JS side converts it to device-local time.
+pub(crate) fn now_rfc3339(connection: &rusqlite::Connection) -> Result<String, CoreError> {
+    connection
+        .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .map_err(Into::into)
+}
+
 pub(crate) fn now_ms() -> Result<i64, CoreError> {
     let duration = SystemTime::now()
         .duration_since(UNIX_EPOCH)

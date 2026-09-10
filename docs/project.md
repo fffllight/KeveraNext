@@ -37,6 +37,12 @@ creator notes and the card depth note is gone: the same evaluator decides, and t
 card depth note is injected even when no world book is bound. Emulator runs show
 `RUNS 1` then `RUNS 2` (the committed variable read back) with no literal braces in
 any request.
+Host clock macros (`{{time}}`, `{{date}}`, `{{weekday}}`, `{{isotime}}`,
+`{{isodate}}`, `{{datetimeformat}}`, `{{time_UTC±N}}`) render from one timestamp
+Core stamps per request, and the same stamp travels through the helper plan so the
+Web preview and Core's recompute agree. Core's QuickJS has no Intl, so these use
+fixed numeric/English forms instead of moment's locale strings; a device run read
+`CLOCK PROBE 03:19 2026-09-11 Friday 19:19` for the local and UTC forms.
 
 ## Provider/model management update
 

@@ -37,6 +37,21 @@ test('random stays rejected without a shared seed and resolves under one', () =>
   assert.equal(roll, 1);
 });
 
+test('host clock macros read the request stamp and stay rejected without one', () => {
+  const values = { chat: {}, global: {} };
+  assert.throws(() => evaluateClassicMacros('{{time}}', { char: 'A' }, values), /tavern_unsupported/);
+  const stamp = { char: 'A', macro_time: '2026-09-11T15:04:05Z' };
+  const format = text => evaluateClassicMacros(text, stamp, values).text;
+  // UTC-offset forms are device independent, so they pin the stamp parsing.
+  assert.equal(format('{{time_UTC+0}}|{{time_UTC+9}}'), '15:04|00:04');
+  // Token formatting shares the stamp, so the local forms agree with each other.
+  assert.equal(format('{{datetimeformat HH:mm}}'), format('{{isotime}}'));
+  assert.equal(format('{{datetimeformat YYYY-MM-DD}}'), format('{{isodate}}'));
+  assert.ok(['Thursday', 'Friday'].includes(format('{{weekday}}')), format('{{weekday}}'));
+  assert.match(format('{{date}}'), /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(format('{{time}}'), /^\d{2}:\d{2}$/);
+});
+
 function host() {
   const context = { window: new EventTarget(), console, Event, EventTarget, setTimeout, clearTimeout };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);

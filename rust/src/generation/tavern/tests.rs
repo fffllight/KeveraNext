@@ -1497,6 +1497,110 @@ async fn preset_worldbook_scan_commits_before_empty_overrides_and_preserves_sour
 }
 
 #[tokio::test]
+async fn helper_plan_stamps_reach_the_scan_and_keep_the_web_projection_valid() {
+    use crate::{api::core::KeveraCore, prompt::tavern_raw::MacroStamp};
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    use crate::provider::CanonicalMessagePart::Text;
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Stamped","description":"CARD {{isotime}} {{random::alpha,beta,gamma}}","first_mes":"OLD",
+        "character_book":{"name":"StampedLore","entries":[
+            {"id":1,"enabled":true,"constant":true,"content":"ENTRY {{isodate}}","position":"before_char"}
+        ]}
+    }});
+    let character = core
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = core.create_character_chat(character.id, Some(0)).unwrap();
+    core.inner
+        .configure_prompt_budget(Some(4096), Some(256))
+        .unwrap();
+    let epoch = core.inner.tavern_epoch().unwrap();
+    // The Web previews with the stamps Core stamps into its context, then echoes
+    // them back; Core's recompute must use exactly those values.
+    let stamp = MacroStamp {
+        seed: "web-seed".into(),
+        time: "2026-01-02T03:04:05Z".into(),
+    };
+    let preparation = crate::prompt::tavern_raw::PreparationOptions::default();
+    let context = core
+        .inner
+        .storage
+        .load_tavern_snapshot(&chat.id, &epoch)
+        .map(|snapshot| {
+            crate::prompt::tavern_raw::history_context(
+                &core
+                    .inner
+                    .storage
+                    .resolve_prompt_configuration(&chat.id)
+                    .unwrap(),
+                &[],
+                "",
+                &snapshot,
+                crate::context_projection::ContextProjection::project_tavern(
+                    core.inner.storage.load_messages(&chat.id).unwrap(),
+                )
+                .unwrap()
+                .messages,
+                core.inner.get_prompt_budget().unwrap(),
+                true,
+                true,
+                &stamp,
+            )
+            .unwrap()
+        })
+        .unwrap();
+    assert_eq!(context["macro_time"], "2026-01-02T03:04:05Z");
+    let preview = crate::prompt::tavern_input::evaluate_serialized(
+        &context.to_string(),
+        "prepareHistoryPreview",
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let plan = json!({
+        "transcript": context["transcript"],
+        "expected": [context["snapshot"]["variables"]["global"]["version"], context["snapshot"]["variables"]["chat"]["version"]],
+        "result": preview,
+        "macro_seed": stamp.seed,
+        "macro_time": stamp.time,
+    });
+    let captured = Arc::new(std::sync::Mutex::new(Vec::new()));
+    core.inner.provider.lock().unwrap().instance = Arc::new(CaptureRawProvider {
+        messages: captured.clone(),
+    });
+    let mut request = options("stamped", "INPUT");
+    request.preparation = preparation;
+    request.history_plan = Some(serde_json::from_value(plan).unwrap());
+    let (sender, mut events) = mpsc::unbounded_channel();
+    core.inner
+        .run_tavern_generation(
+            chat.id.clone(),
+            epoch.clone(),
+            request,
+            Arc::new(Sink(sender)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(events.recv().await.unwrap()["type"], "history_prepared");
+    let texts: Vec<_> = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| message.parts.iter())
+        .filter_map(|part| match part {
+            Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    // 03:04 UTC renders as 11:04 on this device, and both the entry and the card
+    // field use that one stamp.
+    let contains = |needle: &str| texts.iter().any(|text: &String| text.contains(needle));
+    assert!(contains("CARD 11:04"), "{texts:?}");
+    assert!(contains("ENTRY 2026-01-02"), "{texts:?}");
+    assert!(!texts.iter().any(|text| text.contains("{{")), "{texts:?}");
+}
+
+#[tokio::test]
 async fn worldbook_edit_enters_raw_provider_and_survives_export_and_restart() {
     use crate::{api::core::KeveraCore, provider::CanonicalMessagePart::Text};
     let directory = tempfile::tempdir().unwrap();

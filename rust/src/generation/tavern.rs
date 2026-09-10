@@ -220,6 +220,7 @@ impl CoreInner {
         configuration: &mut crate::prompt::PromptConfiguration,
         current_user_input: &str,
         commit_effects: bool,
+        macro_stamp: &crate::prompt::tavern_raw::MacroStamp,
     ) -> Result<(), CoreError> {
         // A card depth note is injected by the same scan, but it needs no
         // context budget, so it alone never demands a model context window.
@@ -264,6 +265,7 @@ impl CoreInner {
             commit_effects,
             // Core's assembly renders the card fields itself right after this.
             false,
+            macro_stamp,
         )?;
         history.ensure_valid()?;
         history.apply_preset_worldbook(configuration)
@@ -280,6 +282,7 @@ impl CoreInner {
         conversation_id: &str,
         configuration: &mut crate::prompt::PromptConfiguration,
         commit_effects: bool,
+        macro_stamp: &crate::prompt::tavern_raw::MacroStamp,
     ) -> Result<(), CoreError> {
         let fields = native_macro_fields(configuration);
         let pending = fields
@@ -308,8 +311,8 @@ impl CoreInner {
         let expanded = crate::prompt::tavern_input::evaluate_prompt_texts(
             &snapshot,
             &texts,
-            // One seed per request keeps {{random}} stable for this request only.
-            &uuid::Uuid::new_v4().to_string(),
+            &macro_stamp.seed,
+            &macro_stamp.time,
             &CancellationToken::new(),
         )?;
         if commit_effects {
@@ -335,6 +338,7 @@ impl CoreInner {
         plan: Option<&crate::prompt::tavern_raw::HistoryPlan>,
         commit_effects: bool,
         expand_fields: bool,
+        macro_stamp: &crate::prompt::tavern_raw::MacroStamp,
     ) -> Result<(crate::prompt::tavern_raw::RawHistory, Value), CoreError> {
         let budget = self.get_prompt_budget()?;
         let mut snapshot = self.storage.load_tavern_snapshot(conversation_id, epoch)?;
@@ -392,6 +396,7 @@ impl CoreInner {
             // still commits them before cancelling the awaited hook.
             &CancellationToken::new(),
             expand_fields,
+            macro_stamp,
         )?;
         if plan.is_some_and(|plan| plan.result != history) {
             return Err(CoreError::tavern_conflict(
@@ -439,6 +444,7 @@ impl CoreInner {
             self.get_prompt_budget()?,
             order.is_none(),
             true,
+            &self.fresh_macro_stamp()?,
         )
     }
 
@@ -500,6 +506,16 @@ impl CoreInner {
         Ok(())
     }
 
+    /// One seed and one UTC timestamp for a request Core evaluates on its own.
+    pub(super) fn fresh_macro_stamp(
+        &self,
+    ) -> Result<crate::prompt::tavern_raw::MacroStamp, CoreError> {
+        Ok(crate::prompt::tavern_raw::MacroStamp {
+            seed: uuid::Uuid::new_v4().to_string(),
+            time: self.storage.now_rfc3339()?,
+        })
+    }
+
     pub(crate) fn stop_tavern_generation(
         &self,
         conversation_id: &str,
@@ -539,6 +555,12 @@ impl CoreInner {
                 "Assistant runtime epoch changed",
             ));
         }
+        // The Web preview fixes the stamps this request evaluates with; without a
+        // plan Core picks them, so every evaluation of this request still agrees.
+        let macro_stamp = crate::prompt::tavern_raw::MacroStamp::from_plan(
+            options.history_plan.as_ref(),
+            || self.fresh_macro_stamp(),
+        )?;
         let cancellation = CancellationToken::new();
         {
             let mut sessions = self
@@ -605,6 +627,7 @@ impl CoreInner {
                 options.history_plan.as_ref(),
                 true,
                 true,
+                &macro_stamp,
             )?;
             sink.add(json!({"type":"history_prepared", "generation_id":options.generation_id,"variables":variables}));
             history.ensure_valid()?;
@@ -620,7 +643,12 @@ impl CoreInner {
                 history.apply_preset_worldbook(&mut configuration)?;
                 history.apply_expanded_fields(&mut configuration);
                 // This branch renders the preset, so its macro pass runs here.
-                self.expand_native_prompt_macros(&conversation_id, &mut configuration, true)?;
+                self.expand_native_prompt_macros(
+                    &conversation_id,
+                    &mut configuration,
+                    true,
+                    &macro_stamp,
+                )?;
                 self.assemble_prompt_with_summary(
                     &conversation_id,
                     prepared_input.as_deref().unwrap_or(&options.user_input),

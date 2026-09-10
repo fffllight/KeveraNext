@@ -5,6 +5,15 @@ import { macroEnvironment } from './macro_environment.js';
 import { cleanUpMessage, balanceIncrement } from './upstream/st/output.js';
 import { prepareCharacterFields, parseExamples } from './upstream/st/character_fields.js';
 
+// Core stamps one seed and one timestamp per request; a missing stamp keeps the
+// matching macro unsupported instead of guessing.
+function stampOverrides(seed, time) {
+  const overrides = {};
+  if (seed) overrides.macro_seed = seed;
+  if (time) overrides.macro_time = time;
+  return overrides;
+}
+
 function textContext(snapshot, overrides = {}) {
   const environment = macroEnvironment(snapshot, overrides);
   const variables = Object.fromEntries(['chat', 'global'].map(scope =>
@@ -108,8 +117,8 @@ function prepareDepthEntries(worldbook, note, depthText, substitute, preset = fa
 // literal `{{getvar::x}}` would ship template text and drop the variable.
 // `seed` makes {{random}} reproducible for every evaluation of one request.
 export function evaluatePromptTexts(serialized) {
-  const { snapshot, texts, seed } = JSON.parse(serialized);
-  const { substitute, changed, variables } = textContext(snapshot, seed ? { macro_seed: seed } : {});
+  const { snapshot, texts, seed, time } = JSON.parse(serialized);
+  const { substitute, changed, variables } = textContext(snapshot, stampOverrides(seed, time));
   try {
     const expanded = texts.map(text => substitute(text));
     return JSON.stringify({ texts: expanded, variables: Object.fromEntries([...changed].map(scope => [scope, variables[scope]])) });
@@ -122,8 +131,8 @@ export function evaluatePromptTexts(serialized) {
 }
 
 export function prepareHistory(serialized, tokens = globalThis.__keveraTextTokens) {
-  const { snapshot, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset, expand_fields, worldbook_removed } = JSON.parse(serialized);
-  const { substitute, baseSubstitute, rules, changed, variables } = textContext(snapshot);
+  const { snapshot, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset, expand_fields, macro_seed, macro_time, worldbook_removed } = JSON.parse(serialized);
+  const { substitute, baseSubstitute, rules, changed, variables } = textContext(snapshot, stampOverrides(macro_seed, macro_time));
   // ST publishes what the scan activated. The Web adapter forwards this to the
   // `world_info_activated` listeners and drops it before the plan reaches Core,
   // which reads only `worldbook`.
@@ -263,6 +272,8 @@ export function createHistoryPreparation(epoch, variables, send, loadEntries, no
         // The generation's prompt hook prevents provider work until it is accepted.
         const receipt = await generate({transcript:context.transcript, result,
           worldbook_removed: context.worldbook_removed,
+          // Core recomputes this request, so it needs the stamps this preview used.
+          macro_seed: context.macro_seed, macro_time: context.macro_time,
           expected:['global', 'chat'].map(scope => variables.version({type:scope}))});
         for (const [scope, write] of writes) write.accept(receipt.variables[scope]);
       } catch (error) {

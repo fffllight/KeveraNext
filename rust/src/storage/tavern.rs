@@ -369,6 +369,10 @@ fn replace_owned(
 }
 
 impl Storage {
+    pub(crate) fn now_rfc3339(&self) -> Result<String, CoreError> {
+        super::now_rfc3339(&*self.lock()?)
+    }
+
     /// Whether the bound character card carries an extension depth note. Native
     /// assembly injects it at depth like ST, independent of any bound worldbook,
     /// so it decides on its own whether that scan has to run.

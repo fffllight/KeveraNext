@@ -4616,7 +4616,7 @@ var KeveraRuntime = (() => {
             return result2 + (index ? " " : "") + word.toLowerCase();
           });
           var lowerFirst = createCaseFirst("toLowerCase");
-          function pad(string5, length, chars) {
+          function pad2(string5, length, chars) {
             string5 = toString(string5);
             length = toInteger(length);
             var strLength = length ? stringSize(string5) : 0;
@@ -5300,7 +5300,7 @@ var KeveraRuntime = (() => {
           lodash2.noConflict = noConflict;
           lodash2.noop = noop;
           lodash2.now = now;
-          lodash2.pad = pad;
+          lodash2.pad = pad2;
           lodash2.padEnd = padEnd;
           lodash2.padStart = padStart;
           lodash2.parseInt = parseInt2;
@@ -21335,6 +21335,83 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const index = Math.floor(roll() * values.length);
     return values[Math.min(index, values.length - 1)] ?? "";
   }
+  var MONTH_NAMES = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December"
+  ];
+  var DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  var FORMAT_TOKENS = /(YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|hh|h|mm|m|ss|s|A|a)/g;
+  function pad(value, width = 2) {
+    return String(value).padStart(width, "0");
+  }
+  function named(list, index) {
+    return list[(index % list.length + list.length) % list.length];
+  }
+  function momentFormat(at, format, useUtc = false) {
+    const year = useUtc ? at.getUTCFullYear() : at.getFullYear();
+    const month = useUtc ? at.getUTCMonth() : at.getMonth();
+    const day = useUtc ? at.getUTCDate() : at.getDate();
+    return format.replace(FORMAT_TOKENS, (token) => {
+      const hours = useUtc ? at.getUTCHours() : at.getHours();
+      switch (token) {
+        case "YYYY":
+          return String(year);
+        case "YY":
+          return pad(year % 100);
+        case "MMMM":
+          return named(MONTH_NAMES, month);
+        case "MMM":
+          return named(MONTH_NAMES, month).slice(0, 3);
+        case "MM":
+          return pad(month + 1);
+        case "M":
+          return String(month + 1);
+        case "DD":
+          return pad(day);
+        case "D":
+          return String(day);
+        case "dddd":
+          return named(DAY_NAMES, useUtc ? at.getUTCDay() : at.getDay());
+        case "ddd":
+          return named(DAY_NAMES, useUtc ? at.getUTCDay() : at.getDay()).slice(0, 3);
+        case "HH":
+          return pad(hours);
+        case "H":
+          return String(hours);
+        case "hh":
+          return pad(hours % 12 || 12);
+        case "h":
+          return String(hours % 12 || 12);
+        case "mm":
+          return pad(useUtc ? at.getUTCMinutes() : at.getMinutes());
+        case "m":
+          return String(useUtc ? at.getUTCMinutes() : at.getMinutes());
+        case "ss":
+          return pad(useUtc ? at.getUTCSeconds() : at.getSeconds());
+        case "s":
+          return String(useUtc ? at.getUTCSeconds() : at.getSeconds());
+        case "A":
+          return hours < 12 ? "AM" : "PM";
+        default:
+          return hours < 12 ? "am" : "pm";
+      }
+    });
+  }
+  function macroClock(environment) {
+    if (typeof environment.macro_time !== "string" || environment.macro_time.length === 0) return null;
+    const at = new Date(environment.macro_time);
+    return Number.isNaN(at.getTime()) ? null : at;
+  }
   function evaluateClassicMacros(content, environment, variables, postProcess = (value) => value) {
     if (typeof content !== "string") throw new TypeError("tavern_macro_text_required");
     const changed = /* @__PURE__ */ new Set();
@@ -21422,6 +21499,22 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     );
     const roll = seededRoll(environment.macro_seed);
     if (roll) passes.push({ regex: /{{random::([^}]*)}}/gi, replace: (_4, body) => randomChoice(body, roll) });
+    const clock = macroClock(environment);
+    if (clock) {
+      passes.push(
+        { regex: /{{time}}/gi, replace: () => momentFormat(clock, "HH:mm") },
+        { regex: /{{date}}/gi, replace: () => momentFormat(clock, "YYYY-MM-DD") },
+        { regex: /{{weekday}}/gi, replace: () => momentFormat(clock, "dddd") },
+        { regex: /{{isotime}}/gi, replace: () => momentFormat(clock, "HH:mm") },
+        { regex: /{{isodate}}/gi, replace: () => momentFormat(clock, "YYYY-MM-DD") },
+        { regex: /{{datetimeformat +([^}]*)}}/gi, replace: (_4, format) => momentFormat(clock, format.trim()) },
+        {
+          regex: /{{time_UTC([-+]\d+)}}/gi,
+          // ST prints the wall clock at that offset, not the device's.
+          replace: (_4, offset) => momentFormat(new Date(clock.getTime() + Number(offset) * 36e5), "HH:mm", true)
+        }
+      );
+    }
     const unsupported2 = /^(?:setvar|addvar|incvar|decvar|getvar|setglobalvar|addglobalvar|incglobalvar|decglobalvar|getglobalvar|random|pick|roll|time|date|weekday|isotime|isodate|datetimeformat|idle_duration|time_utc|timediff|outlet|banned|maxprompt(?:tokens)?|maxcontext(?:tokens)?|maxresponse(?:tokens)?|firstincludedmessageid|firstdisplayedmessageid|input|model|mesexamples|charversion|char_version|chardepthprompt|creatornotes|original|lastgenerationtype|if|else|greeting|charfirstmessage|instruct[a-z_]*)(?=[:\s]|$)/i;
     const source = content.replace(/\{\{\/\/([\s\S]*?)\}\}/gm, "");
     for (const match of source.matchAll(/{{([\s\S]*?)}}/g)) {
@@ -21751,6 +21844,12 @@ ${block.trim()}
   }
 
   // input.js
+  function stampOverrides(seed, time3) {
+    const overrides = {};
+    if (seed) overrides.macro_seed = seed;
+    if (time3) overrides.macro_time = time3;
+    return overrides;
+  }
   function textContext(snapshot2, overrides = {}) {
     const environment = macroEnvironment(snapshot2, overrides);
     const variables = Object.fromEntries(["chat", "global"].map((scope) => [scope, JSON.parse(snapshot2.variables[scope].variables_json)]));
@@ -21847,8 +21946,8 @@ ${block.trim()}
     return entries;
   }
   function prepareHistory(serialized, tokens = globalThis.__keveraTextTokens) {
-    const { snapshot: snapshot2, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset, expand_fields, worldbook_removed } = JSON.parse(serialized);
-    const { substitute, baseSubstitute, rules, changed, variables } = textContext(snapshot2);
+    const { snapshot: snapshot2, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset, expand_fields, macro_seed, macro_time, worldbook_removed } = JSON.parse(serialized);
+    const { substitute, baseSubstitute, rules, changed, variables } = textContext(snapshot2, stampOverrides(macro_seed, macro_time));
     let activated = [];
     const result = (value) => JSON.stringify({
       ...value,
@@ -21973,6 +22072,9 @@ ${block.trim()}
             transcript: context.transcript,
             result,
             worldbook_removed: context.worldbook_removed,
+            // Core recomputes this request, so it needs the stamps this preview used.
+            macro_seed: context.macro_seed,
+            macro_time: context.macro_time,
             expected: ["global", "chat"].map((scope) => variables.version({ type: scope }))
           });
           for (const [scope, write] of writes) write.accept(receipt.variables[scope]);
