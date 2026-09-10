@@ -91,6 +91,62 @@ impl Drop for TavernGenerationSession {
 }
 
 impl CoreInner {
+    /// Native chat has no Web hook, so Core evaluates the same shared scan the
+    /// helper raw path uses and hands its `before`/`after`/depth blocks to the
+    /// existing worldbook assembly path. Entry macro effects commit under the
+    /// usual scope version check; a rejected scan leaves the chat untouched.
+    /// `commit_effects` is false for prompt inspection, which must not write.
+    pub(super) fn apply_native_worldbook(
+        &self,
+        conversation_id: &str,
+        configuration: &mut crate::prompt::PromptConfiguration,
+        current_user_input: &str,
+        commit_effects: bool,
+    ) -> Result<(), CoreError> {
+        if !self
+            .storage
+            .tavern_worldbook_scan_required(conversation_id)?
+        {
+            return Ok(());
+        }
+        // The scan measures entries against the model's context window, the same
+        // input ST takes from its context-size setting. Without one there is no
+        // honest budget, so say which setting is missing instead of reporting a
+        // generic unsupported dependency.
+        if self.get_prompt_budget()?.is_none() {
+            return Err(CoreError::worldbook_context_unknown(
+                "Worldbook activation requires the model's context window",
+            ));
+        }
+        // The user turn is already persisted when a native send assembles, so an
+        // empty current input scans the projected history the way trigger
+        // matching does instead of pretending there is no input at all.
+        let input = if current_user_input.trim().is_empty() {
+            crate::prompt::trigger_text(
+                &crate::context_projection::ContextProjection::project_tavern(
+                    self.storage.load_messages(conversation_id)?,
+                )?,
+                "",
+            )
+        } else {
+            current_user_input.to_owned()
+        };
+        let epoch = self.tavern_epoch()?;
+        let preparation = crate::prompt::tavern_raw::PreparationOptions::default();
+        let (history, _) = self.prepare_tavern_history(
+            conversation_id,
+            &epoch,
+            configuration,
+            None,
+            &input,
+            &preparation,
+            None,
+            commit_effects,
+        )?;
+        history.ensure_valid()?;
+        history.apply_preset_worldbook(configuration)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare_tavern_history(
         &self,
@@ -101,6 +157,7 @@ impl CoreInner {
         input: &str,
         preparation: &crate::prompt::tavern_raw::PreparationOptions,
         plan: Option<&crate::prompt::tavern_raw::HistoryPlan>,
+        commit_effects: bool,
     ) -> Result<(crate::prompt::tavern_raw::RawHistory, Value), CoreError> {
         let budget = self.get_prompt_budget()?;
         let mut snapshot = self.storage.load_tavern_snapshot(conversation_id, epoch)?;
@@ -163,11 +220,15 @@ impl CoreInner {
                 "History macro projection differs from Core",
             ));
         }
-        let variables = self.storage.commit_tavern_macro_effects(
-            conversation_id,
-            &expected,
-            &history.variables,
-        )?;
+        let variables = if commit_effects {
+            self.storage.commit_tavern_macro_effects(
+                conversation_id,
+                &expected,
+                &history.variables,
+            )?
+        } else {
+            Value::Object(serde_json::Map::new())
+        };
         Ok((history, variables))
     }
 
@@ -267,9 +328,6 @@ impl CoreInner {
         configuration: &crate::prompt::PromptConfiguration,
         raw: bool,
     ) -> Result<(), CoreError> {
-        if !raw && configuration.interop.is_some() {
-            self.storage.ensure_no_tavern_worldbooks(conversation_id)?;
-        }
         if configuration.interop.as_ref().is_some_and(|runtime| {
             runtime
                 .settings
@@ -478,6 +536,7 @@ impl CoreInner {
                 input,
                 &options.preparation,
                 options.history_plan.as_ref(),
+                true,
             )?;
             sink.add(json!({"type":"history_prepared", "generation_id":options.generation_id,"variables":variables}));
             history.ensure_valid()?;
@@ -502,6 +561,7 @@ impl CoreInner {
                     "normal",
                     Some((configuration, &options.preparation, &history)),
                     options.prompt_hook,
+                    false,
                 )?
             };
             let (provider, summary) = self.snapshot_active_provider()?;

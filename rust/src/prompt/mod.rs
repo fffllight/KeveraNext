@@ -278,7 +278,14 @@ impl PromptAssembler {
         let configuration = &resolved;
         let mut messages = Vec::new();
         let mut inspection = Vec::new();
-        if let Some(worldbook) = &configuration.tavern_worldbook {
+        // An imported preset carries its own worldInfoBefore/After slots, so the
+        // resolved modules already hold this text; the standalone blocks belong
+        // to the native layout only.
+        let native_worldbook = configuration
+            .tavern_worldbook
+            .as_ref()
+            .filter(|_| configuration.interop.is_none());
+        if let Some(worldbook) = native_worldbook {
             push_system_block(
                 &mut messages,
                 &mut inspection,
@@ -288,10 +295,7 @@ impl PromptAssembler {
                 &worldbook.before,
             );
         }
-        let mut worldbook_after = configuration
-            .tavern_worldbook
-            .as_ref()
-            .map(|worldbook| worldbook.after.as_str());
+        let mut worldbook_after = native_worldbook.map(|worldbook| worldbook.after.as_str());
 
         let trigger_context = trigger_context
             .map(str::to_owned)
@@ -307,7 +311,15 @@ impl PromptAssembler {
             {
                 return false;
             }
+            // The scan's depth entries are not preset entries: the worldbook
+            // decides whether they apply, so an imported preset cannot disable
+            // them by not listing them.
+            let scan_depth = configuration
+                .tavern_worldbook
+                .as_ref()
+                .is_some_and(|worldbook| worldbook.depth.iter().any(|depth| depth.id == m.id));
             if configuration.interop.is_some()
+                && !scan_depth
                 && !configuration.layout.iter().any(|e| {
                     e.entry_kind == LayoutEntryKind::Module && e.entry_id == m.id && e.enabled
                 })

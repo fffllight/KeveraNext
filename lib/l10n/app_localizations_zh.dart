@@ -282,6 +282,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tavernUnsupported => '暂不支持这项酒馆助手能力。';
 
   @override
+  String get worldbookContextUnknown =>
+      '激活世界书需要该模型的上下文窗口，请在模型设置中为该模型填写上下文窗口与回复预留。';
+
+  @override
   String get namedMessagesUnsupported =>
       '此连接暂不支持带发言者名称的消息，请使用 OpenAI Chat Completions 连接。';
 

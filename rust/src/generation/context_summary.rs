@@ -196,6 +196,8 @@ impl CoreInner {
             generation_type,
             None,
             false,
+            // A dry run selects the summary; it must not commit worldbook effects.
+            false,
         )?;
         if !prompt.inspection.iter().any(|e| matches!(&e.source, PromptSource::ContextSummary { fingerprint, .. } if *fingerprint == summary.fingerprint)) {
             return Err(CoreError::prompt_budget_exceeded("Summary and protected suffix do not fit the chat budget."));

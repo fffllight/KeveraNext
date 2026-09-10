@@ -242,6 +242,8 @@ pub(crate) fn parse(bytes: &[u8], file_name: &str) -> Result<ParsedPreset, CoreE
                 "personaDescription",
                 "dialogueExamples",
                 "chatHistory",
+                "worldInfoBefore",
+                "worldInfoAfter",
             ]
             .contains(&identifier)
         {

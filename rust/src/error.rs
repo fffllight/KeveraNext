@@ -35,6 +35,17 @@ impl CoreError {
         Self::new(CoreErrorKind::InvalidInput, "tavern_conflict", context)
     }
 
+    /// A worldbook scan measures entries against the model's context window. The
+    /// fix is a model setting, so this keeps its own code instead of reporting a
+    /// generic unsupported dependency.
+    pub(crate) fn worldbook_context_unknown(context: impl Into<String>) -> Self {
+        Self::new(
+            CoreErrorKind::InvalidInput,
+            "worldbook_context_unknown",
+            context,
+        )
+    }
+
     fn new(kind: CoreErrorKind, code: &'static str, debug_context: impl Into<String>) -> Self {
         Self {
             kind,

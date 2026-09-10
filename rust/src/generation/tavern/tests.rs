@@ -1636,13 +1636,12 @@ async fn worldbook_edit_enters_raw_provider_and_survives_export_and_restart() {
             vec![Text("AFTER".into())]
         ]
     );
-    assert_eq!(
+    // The enabled entry keeps native generation scanning instead of refusing.
+    assert!(
         core.inner
             .storage
-            .ensure_no_tavern_worldbooks(&chat.id)
-            .unwrap_err()
-            .code,
-        "tavern_unsupported"
+            .tavern_worldbook_scan_required(&chat.id)
+            .unwrap()
     );
     assert_eq!(core.inner.storage.load_messages(&chat.id).unwrap().len(), 1);
     drop(core);

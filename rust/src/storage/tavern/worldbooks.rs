@@ -346,23 +346,24 @@ fn update_binding(
 }
 
 impl Storage {
-    pub(crate) fn ensure_no_tavern_worldbooks(&self, conversation: &str) -> Result<(), CoreError> {
+    /// Whether the bound worldbooks can contribute anything. Native generation
+    /// scans only when a bound book exists and at least one entry is enabled, so
+    /// conversations without books never pay for a JS evaluation and a book with
+    /// every entry disabled stays inert exactly as it is in SillyTavern.
+    pub(crate) fn tavern_worldbook_scan_required(
+        &self,
+        conversation: &str,
+    ) -> Result<bool, CoreError> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
         let books = snapshot(&transaction, conversation)?;
         transaction.commit()?;
-        if !books["missing"].as_array().unwrap().is_empty()
+        Ok(!books["missing"].as_array().unwrap().is_empty()
             || books["entries"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|entry| entry["disable"] != true)
-        {
-            return Err(CoreError::tavern_unsupported(
-                "Worldbook activation outside helper raw generation is not yet implemented",
-            ));
-        }
-        Ok(())
+                .any(|entry| entry["disable"] != true))
     }
 
     pub(crate) fn tavern_worldbook_command(

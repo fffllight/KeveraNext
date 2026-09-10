@@ -91,6 +91,7 @@
   "tavernEngineFailed": "内置浏览器或酒馆助手连接失败。",
   "tavernFlushFailed": "无法保存脚本修改，请保持面板打开后重试。",
   "tavernUnsupported": "暂不支持这项酒馆助手能力。",
+  "worldbookContextUnknown": "激活世界书需要该模型的上下文窗口，请在模型设置中为该模型填写上下文窗口与回复预留。",
   "namedMessagesUnsupported": "此连接暂不支持带发言者名称的消息，请使用 OpenAI Chat Completions 连接。",
   "errorPromptBudgetExceeded": "Prompt 配置超出上下文预算，请提高上下文窗口、降低回复预留或精简 Prompt 模块。",
   "errorInternal": "Kevera 无法完成该操作。",

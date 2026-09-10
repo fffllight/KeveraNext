@@ -638,6 +638,12 @@ abstract class AppLocalizations {
   /// **'This Tavern Helper capability is not supported yet.'**
   String get tavernUnsupported;
 
+  /// No description provided for @worldbookContextUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Activating the World Book needs a context window for this model. Fill in the context window and response reserve in model settings.'**
+  String get worldbookContextUnknown;
+
   /// No description provided for @namedMessagesUnsupported.
   ///
   /// In en, this message translates to:

@@ -295,6 +295,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'This Tavern Helper capability is not supported yet.';
 
   @override
+  String get worldbookContextUnknown =>
+      'Activating the World Book needs a context window for this model. Fill in the context window and response reserve in model settings.';
+
+  @override
   String get namedMessagesUnsupported =>
       'This connection does not support messages with participant names. Use an OpenAI Chat Completions connection.';
 

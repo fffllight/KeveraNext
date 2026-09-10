@@ -69,6 +69,14 @@ pub(super) fn resolve(input: &PromptConfiguration) -> Result<PromptConfiguration
         // Dialogue examples may contain explicit system separators. Represent them as
         // ordinary modules in the same layout, preserving the existing assembler.
         let mut extra_modules = Vec::new();
+        // The worldbook scan runs before the layout resolves, so these two slots
+        // receive text the shared ST scan already expanded. Expanding it again
+        // would repeat non-idempotent entry macros.
+        let worldbook = config.tavern_worldbook.clone().unwrap_or(TavernWorldbook {
+            before: String::new(),
+            after: String::new(),
+            depth: Vec::new(),
+        });
         let mut new_layout = Vec::new();
         let mut deferred_slots = Vec::new();
         let mut ordered = config.layout.clone();
@@ -189,6 +197,11 @@ pub(super) fn resolve(input: &PromptConfiguration) -> Result<PromptConfiguration
                                 .unwrap_or(""),
                             "",
                         )?,
+                        // ST substitutes the scan's blocks into these preset
+                        // slots; an imported preset that dropped them keeps the
+                        // worldbook out of the request, exactly as it does there.
+                        "worldInfoBefore" => worldbook.before.clone(),
+                        "worldInfoAfter" => worldbook.after.clone(),
                         _ => String::new(),
                     };
                 } else {

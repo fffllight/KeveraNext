@@ -328,13 +328,6 @@ impl RawHistory {
         let after = self.worldbook["after"]
             .as_str()
             .ok_or_else(|| CoreError::internal("Missing prepared worldbook"))?;
-        if configuration.interop.is_some()
-            && (!before.is_empty() || !after.is_empty() || !self.depth_prompts.is_empty())
-        {
-            return Err(CoreError::tavern_unsupported(
-                "Imported preset worldbook placement is not yet implemented",
-            ));
-        }
         let depth = self
             .depth_prompts
             .iter()

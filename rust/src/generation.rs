@@ -540,6 +540,7 @@ impl CoreInner {
             "",
             &preparation,
             plan.as_ref(),
+            true,
         )?;
         prepared(serde_json::json!({"type":"history_prepared", "variables":variables}));
         history.ensure_valid()?;
@@ -890,6 +891,7 @@ impl CoreInner {
                 operation,
                 tavern_request,
                 prompt_hook.is_some(),
+                true,
             )?;
             if operation == "trigger"
                 && prompt_hook.is_none()
@@ -1200,6 +1202,7 @@ impl CoreInner {
             generation_type,
             None,
             false,
+            false,
         )
     }
 
@@ -1220,20 +1223,27 @@ impl CoreInner {
             &crate::prompt::tavern_raw::RawHistory,
         )>,
         allow_history_macro_like: bool,
+        commit_tavern_effects: bool,
     ) -> Result<PromptAssembly, CoreError> {
         let (mut configuration, preparation, prepared_history) = match tavern_request {
             Some((configuration, preparation, history)) => {
                 (configuration, Some(preparation), Some(history))
             }
-            None => (
-                self.storage.resolve_prompt_configuration(conversation_id)?,
-                None,
-                None,
-            ),
+            None => {
+                let mut configuration =
+                    self.storage.resolve_prompt_configuration(conversation_id)?;
+                // Native chat has no Web prompt hook, so Core evaluates the shared
+                // worldbook scan itself. Prompt inspection passes `false` and must
+                // not write the scan's entry macro effects.
+                self.apply_native_worldbook(
+                    conversation_id,
+                    &mut configuration,
+                    current_user_input,
+                    commit_tavern_effects,
+                )?;
+                (configuration, None, None)
+            }
         };
-        if configuration.tavern_worldbook.is_none() {
-            self.storage.ensure_no_tavern_worldbooks(conversation_id)?;
-        }
         let replaces_history = preparation.is_some_and(|options| options.replaces_history());
         configuration.generation_type = match generation_type {
             "retry" | "send" | "edit" | "trigger" => "normal",

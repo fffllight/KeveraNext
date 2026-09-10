@@ -6,7 +6,7 @@
 
 上游 [JS-Slash-Runner](https://github.com/N0VI028/JS-Slash-Runner/tree/8e0f4324e7d051025a333831411f03bd3145fac8) 为 **4.9.5**，文档仓库 revision `4daefdb9ffe396084ca27f31e2f6c23ba9e90820`。本地只读源码位于 `/home/ss/.cache/kevera-tavern-upstream/js-slash-runner`。复用代码须记录上游 revision、保留其 `LICENSE`（AFPL v9），并标明修改文件、日期和用途；不把它误标为 MIT。APK 分发时须包含依赖许可及对应源码获取方式。
 
-当前已完成源码依赖核对、内置 Gecko、同步变量、脚本树、MVU 宿主设置持久化和真实面板挂载入口、已有 swipe 变量初始化、消息读取/更新/末尾创建、独立生成、显示正则、共享输入宏/正则、默认 raw 字段、历史槽位和深度备注、助手纯文本生成前钩子，以及命名世界书的读写、绑定和 raw/Kevera 原生预设常驻/选择激活及 depth/role 注入子集。Android API 37 模拟器中，合成前端已完成读取变量→按钮生成→更新原消息/变量→强停重启恢复；用户预设内未改写播放器已验证渲染和控件。未修改的公开社区卡“诸天红线管理局”已实际导入、渲染并用原生触摸完成生成剧本、写聊天变量、重启恢复的子路径；该操作本身不写聊天消息。该卡的两轮故事流式生成、停止和重启恢复也已验证；完整预设/世界书/其他宿主 API 仍未完成，不能视为完整移植。HyperOS 4 / Android 17 真机验收未进行。
+当前已完成源码依赖核对、内置 Gecko、同步变量、脚本树、MVU 宿主设置持久化和真实面板挂载入口、已有 swipe 变量初始化、消息读取/更新/末尾创建、独立生成、显示正则、共享输入宏/正则、默认 raw 字段、历史槽位和深度备注、助手纯文本生成前钩子，以及命名世界书的读写、绑定、raw/Kevera 原生预设常驻/选择激活、depth/role 注入子集，和**原生（非助手）生成的世界书激活**（before/after 与 depth 组，含导入预设自己的 `worldInfoBefore/After` 槽位）。Android API 37 模拟器中，合成前端已完成读取变量→按钮生成→更新原消息/变量→强停重启恢复；用户预设内未改写播放器已验证渲染和控件。未修改的公开社区卡“诸天红线管理局”已实际导入、渲染并用原生触摸完成生成剧本、写聊天变量、重启恢复的子路径；该操作本身不写聊天消息。该卡的两轮故事流式生成、停止和重启恢复也已验证，其绑定世界书（63 条启用）的原生生成已在模拟器上以确定性 fixture 与真实 Provider 各跑通一次；完整预设/其他宿主 API 仍未完成，不能视为完整移植。HyperOS 4 / Android 17 真机验收未进行。
 
 ## 用户样本的真实身份
 
@@ -826,3 +826,36 @@ KEVERA_TAVERN_DB=<数据库副本目录> KEVERA_TAVERN_CONVERSATION=ba5b13b7-512
 **处置**。这是环境配置变化，不是本任务的验收目标，因此没有通过改写用户配置来绕过：临时加入的 fixture provider/model 行已删除，`active_provider_profile_id` 恢复为原模型，测试脚本恢复为“停用且内容为空”，本地 fixture 已停止。探针与 fixture 脚本保留在 `/home/ss/.cache/kevera-tavern-validation/`（`tools-projection-probe.js`、`tools-activation-provider.py`）供后续运行。诊断用例 `diagnose_android_history_preparation` 保留为 ignored 用例，它只读数据库副本、不写任何数据。
 
 **因此**：`tools` 投影与 `world_info_activated` 的当前证据只有上述自动化回归；要在设备上补齐，需要一个带 context window 的确定性 Provider 配置（或用 UI 选择该模型以写入运行时预算）。
+
+### 2026-09-11：原生（非助手）生成的命名世界书激活
+
+**问题**。在此之前，只要会话绑定了一本含启用条目的世界书，普通原生发送就会被 `ensure_no_tavern_worldbooks` 以 `tavern_unsupported` 拒绝（"Worldbook activation outside helper raw generation is not yet implemented"）。助手路径也没有更好：`check_tavern_prompt_dependencies` 在导入预设上直接拒绝世界书，`apply_preset_worldbook` 也拒绝带内容的导入预设。也就是说，导入带 `character_book` 的社区卡后聊天主路径根本无法生成——这是"因代码不全中断进度"最直接的一处。本轮把它补上，没有新增数据源、假 DOM 或第二套扫描。
+
+**实现**。
+
+- `Storage::tavern_worldbook_scan_required` 取代 `ensure_no_tavern_worldbooks`：只回答"这次是否需要扫描"，不再拒绝。没有绑定书、或条目全部 `disable` 时返回 false，普通会话不为 JS 求值付费。
+- `CoreInner::apply_native_worldbook`（`generation/tavern.rs`）在原生路径上跑**同一个**共享扫描：Core 自己的受限 QuickJS 求值 `tavern/input.js` 的 `prepareHistory`（`preset=true` 分支），拿到 `worldbook.before/after` 与 `depth_prompts`，经 `RawHistory::apply_preset_worldbook` 交给既有的 `TavernWorldbook` 装配路径（before 作为首个 system 块、after 落在 `chat_history` 锚点之前、depth 组按 depth/role 进入 in-chat 注入）。条目内容宏的效果与助手路径一样经 `commit_tavern_macro_effects` 按作用域版本提交。
+- 接线位置在 `assemble_prompt_with_summary` 的原生分支（`tavern_request == None`）。新增的 `commit_tavern_effects` 区分生成（true，提交宏效果）与 prompt 预览 / context summary 预演（false，只算不写）；`prepare_tavern_history` 增加同名开关。
+- 导入预设的放置：`interop_runtime::resolve` 现在把 before/after 文本填进预设自己的 `worldInfoBefore`/`worldInfoAfter` 槽位（**不再二次展开宏**，文本已由扫描展开），并在 `interop` 下跳过独立的 before/after 注入；扫描产生的 depth 模块不再受"必须出现在预设布局里"的门控——它是否生效由世界书决定，不由预设编辑器决定。预设导入也不再为这两个标识符报 `preset_inert_marker`。
+- 预算：扫描沿用 ST 的上下文预算语义。模型没有 context window 时不再返回含糊的 `tavern_unsupported`，而是新的稳定 code `worldbook_context_unknown`，Flutter 文案直接指向"在模型设置里填写上下文窗口与回复预留"。
+
+**仍然明确失败（不静默）**。条目级 `check()` 未放宽：position 2/3/5/6、vectorized、delayUntilRecursion、sticky/cooldown/delay、`useProbability` 且 probability≠100、group、automationId、triggers、`@@` 装饰器、characterFilter、match* 字段、非法 scanDepth/selectiveLogic 仍在 Provider 之前以 `tavern_unsupported` 终止本次生成。persona 书绑定仍未实现（见上一节）。世界书覆盖参数（`world_info_before/after` overrides）与导入预设的字段覆盖顺序仍未开放，保持原有拒绝。
+
+**验证**。
+
+自动化：Core 575 passed / 0 failed / 8 ignored（新增 4 项），`cargo fmt` 与 `cargo clippy --lib --tests -- -D warnings` 通过；Tavern Web 58 passed（未改 JS）；`dart format`、`flutter analyze`、localization 合约与 audit 回归测试通过；已重跑 `flutter gen-l10n`。新增回归覆盖：
+
+- `native_generation_activates_bound_worldbook_and_commits_entry_macros`：角色卡自带 `character_book`（before/after/at_depth 三条）+ 卡片 `depth_prompt`，原生发送的实际 Provider 请求首条为 before 块、倒数第四条为 after、聊天末尾前一条是 `CARD_DEEP\nDEEP_WORLD`（ST 的 DEPTH_PROMPT 先于 customDepthWI）；canonical 消息保持原文，`{{incvar::nativeRuns}}` 的效果重开数据库后为 1。
+- `imported_preset_native_generation_places_scanned_worldbook_in_its_own_slots`：导入预设只声明 `main/worldInfoBefore/worldInfoAfter/chatHistory` 时，扫描结果正好落在预设自己的槽位，depth 组仍进入聊天历史（预设布局没列它）。
+- `native_generation_rejects_unsupported_worldbook_rules_before_the_provider`：`useProbability`+probability 50 的条目让本次生成以 `tavern_unsupported` 失败、Provider 零调用；不静默丢条目，也不完成。
+- `native_worldbook_activation_names_the_missing_context_window`：未配置上下文预算时以 `worldbook_context_unknown` 失败，而不是含糊的 unsupported。
+
+设备（`codex_tavern_api37` / API 37 / x86_64 / 16 KB 页，`emulator-5554`）。三条验收链：
+
+1. **内容**（fixture Provider `http://10.0.2.2:19081/v1`）：会话 `181decc0`（角色卡 `诸天红线管理局`，character 书 63 条全部启用）的原生发送请求首条即 4,708 字符的世界书 before 块（`# Kevera桥接验收·钟楼来信 2` …），回复 `WORLDBOOK_FIXTURE_OK_2` 落库。
+2. **depth 组与条目宏**：会话 `ba5b13b7`（绑定 `APK Worldbook`，两条 position=4 条目）的请求里 `DEPTH:1` 位于用户回合之前、`DEPTH_END`（depth 0 / assistant）位于最后一条；`{{incvar::worldDepth}}` 的结果落库为 chat `worldDepth=1`。
+3. **真实 Provider**：把该 provider 的 API Root URL 改回 `https://gcli.ggchan.dev/`，并在模型设置里为活跃模型 `gemini-3-flash-preview-search` 写入上下文窗口 128000 / 回复预留 4096（这同时确认了上一节遗留的"未知预算"环境阻塞）。会话 `743dbed3`（同一张卡与同一本世界书）的原生发送不再被拒绝，模型流式返回整段剧情并跑完 `update_scene_state` 工具循环，generation 终态 `completed`；UI 的 Prompt Preview 同时显示 `system / Custom prompt · world_info_before`（约 4195 tokens）与同一份世界书正文。
+
+证据文件：`/home/ss/.cache/kevera-tavern-validation/native-worldbook-provider.py`、`native-worldbook-provider-requests.jsonl`、`native-worldbook-provider.log`。三条链接收时安装的 debug APK 为 813,610,671 bytes：内容链与 depth 链在 `e699307c4592e61ac114f59f3d2bdbae49306d1ccac261e97ca025c214002fec` 上，真实 Provider 链与最后一次 fixture 复跑在 `943fc1a72850ae34270fdbfeb39541a3ea7cb2eb3847403c688689b5764d0702`（即加入 `worldbook_context_unknown` 与激活预算前置检查之后的源）上；两次之间只有错误码与文案差异，扫描路径未变。此后又修掉两处与本轮同源（均来自 `c84e00a`）的红灯门：`lib/tavern/tavern_page.dart` 未完成的 Ke 化（`AppBar`/`TextButton` → `KeAppBar`/`KeButton`/`KeIconButton`，触碰 `ui_kit_controls_test` 的退役控件守卫），以及 `ChatPage` 的 `PopScope` 在组合输入框菜单打开时仍执行离开聊天（`ChatComposer` 现在上报菜单可见性，页面据此让菜单消费该次返回；`chat_overlay_layout_test`）。最终 debug APK 为 `ea35384c0bbdfd550dfc0d6e8e6b5b0ecb720e339ae0fd707d24e20d0e934718`，已装入模拟器并完成助手面板开关与聊天渲染的冒烟检查；Flutter 全量 283 项通过。模拟器上该 provider 的 API Root URL 已恢复为 `https://gcli.ggchan.dev/`，活跃模型仍是 `gemini-3-flash-preview-search`（本轮为其写入 128000/4096 的上下文预算），本地 fixture 已停止。
+
+**仍未验收**：HyperOS 真机；Cyberpunk/MVU 那张卡的原生整卡流程（本轮只用它的世界书做绑定面证据，没有跑它自己的 macro-like 与响应链）；`world_info_activated` 与 `tools` 投影的设备证据仍只有自动化回归（见上一节）。条目宏在每次生成都会重算（与 ST 一致）；扫描失败不提交部分效果，但已提交的历史效果不会因随后失败而回滚。

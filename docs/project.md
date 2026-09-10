@@ -17,6 +17,18 @@ Display regex rules, current-scope regex APIs and variable macro formatting are 
 connected to Rust persistence and the iframe renderer. The supplied preset's original
 player HTML loads and its volume control operates on a real audio element; this does
 not establish compatibility for the entire preset or its generation dependencies.
+Bound named worldbooks now activate in ordinary native chat as well: Core runs the
+same shared scan the helper uses and feeds its before/after blocks and depth groups
+into the existing assembly, placing the two blocks in an imported preset's own
+`worldInfoBefore`/`worldInfoAfter` slots. Previously any conversation with an enabled
+bound book refused to generate outside helper raw generation. Entry-level rules that
+are still unsupported (extra injection positions, probability, sticky/cooldown/delay,
+groups, automation, character filters) keep failing visibly before the provider.
+Emulator evidence covers a deterministic fixture request (the real bound book's
+before block and its depth group, with entry macro effects committed) and one live
+run against the real provider; the same pass also finished the helper panel's Ke
+control migration and let the composer menu consume the back gesture instead of
+leaving the chat, which restored the Flutter test gate to green.
 
 ## Provider/model management update
 
