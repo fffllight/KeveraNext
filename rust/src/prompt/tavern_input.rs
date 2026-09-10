@@ -99,7 +99,6 @@ pub(crate) fn text_snapshot(snapshot: &Value) -> Value {
         "host_budget": snapshot["host_budget"],
         "worldbooks": snapshot["worldbooks"],
         "outlets": snapshot["outlets"],
-        "greetings": snapshot["greetings"],
         "regexes": snapshot["regexes"], "variables": {
             "chat": snapshot["variables"]["chat"], "global": snapshot["variables"]["global"],
         },

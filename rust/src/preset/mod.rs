@@ -40,6 +40,9 @@ pub struct CardPromptFields {
     pub mes_example: String,
     pub system_prompt: String,
     pub post_history_instructions: String,
+    /// Nothing in the request renders this, but ST's eager field pass evaluates
+    /// it, so a write macro inside the notes still has to apply.
+    pub creator_notes: String,
 }
 
 impl CardPromptFields {
@@ -51,6 +54,7 @@ impl CardPromptFields {
             mes_example: string(data, "mes_example"),
             system_prompt: string(data, "system_prompt"),
             post_history_instructions: string(data, "post_history_instructions"),
+            creator_notes: string(data, "creator_notes"),
         }
     }
 }

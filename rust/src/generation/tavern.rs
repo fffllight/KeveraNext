@@ -106,6 +106,9 @@ enum NativeMacroField {
     CardExamples,
     CardSystemPrompt,
     CardInstructions,
+    /// Evaluated for its effects only: ST's eager card pass runs over the creator
+    /// notes although no request text renders them.
+    CardCreatorNotes,
 }
 
 /// The card fields win over the character record when a card is present, exactly
@@ -203,6 +206,8 @@ fn apply_native_macro_fields(
                     }
                 }
             }
+            // Effects only: no request text is written back for the creator notes.
+            NativeMacroField::CardCreatorNotes => {}
         }
     }
 }
@@ -285,8 +290,19 @@ impl CoreInner {
         commit_effects: bool,
         macro_stamp: &crate::prompt::tavern_raw::MacroStamp,
         outlets: &serde_json::Map<String, Value>,
+        // The helper `generate` and `/trigger` paths run the JS card-field pass,
+        // which already evaluates the creator notes. Native assembly turns that
+        // pass off because it renders the card fields itself, so it asks for the
+        // unrendered card fields here instead of evaluating them twice.
+        eager_card_fields: bool,
     ) -> Result<(), CoreError> {
-        let fields = native_macro_fields(configuration);
+        let mut fields = native_macro_fields(configuration);
+        if eager_card_fields && let Some(card) = &configuration.card {
+            fields.push((
+                NativeMacroField::CardCreatorNotes,
+                card.creator_notes.clone(),
+            ));
+        }
         let pending = fields
             .iter()
             .filter(|(_, text)| text.contains("{{"))
@@ -665,6 +681,8 @@ impl CoreInner {
                     true,
                     &macro_stamp,
                     &history.outlets,
+                    // The JS field pass above already evaluated the creator notes.
+                    false,
                 )?;
                 self.assemble_prompt_with_summary(
                     &conversation_id,

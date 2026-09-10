@@ -341,6 +341,47 @@ async fn native_generation_activates_bound_worldbook_and_commits_entry_macros() 
 }
 
 #[tokio::test]
+async fn native_generation_runs_card_creator_notes_macro_effects() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    // No other field carries a macro, so the eager card pass must still reach
+    // creator_notes: ST evaluates every card field for its effects.
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Notes","description":"CARD","personality":"","scenario":"","first_mes":"OLD",
+        "mes_example":"","creator_notes":"NOTES {{incglobalvar::notes}}","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    drop(api);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let variables = reopened
+        .load_tavern_variables(
+            &chat.id,
+            crate::tavern::TavernVariableScope::Global,
+            "reopen",
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&variables.variables_json).unwrap()["notes"],
+        1
+    );
+}
+
+#[tokio::test]
 async fn imported_preset_native_generation_places_scanned_worldbook_in_its_own_slots() {
     use serde_json::json;
     struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);

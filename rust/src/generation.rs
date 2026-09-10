@@ -556,6 +556,8 @@ impl CoreInner {
             true,
             &macro_stamp,
             &history.outlets,
+            // The JS field pass above already evaluated the creator notes.
+            false,
         )?;
         let (provider, summary) = self.snapshot_active_provider()?;
         let provider_name = summary.kind.as_str();
@@ -1266,6 +1268,9 @@ impl CoreInner {
                     commit_tavern_effects,
                     &macro_stamp,
                     &outlets,
+                    // The scan turned the JS card-field pass off for this path, so
+                    // the unrendered card fields are evaluated here instead.
+                    true,
                 )?;
                 (configuration, None, None)
             }
