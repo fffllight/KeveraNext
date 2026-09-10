@@ -49,6 +49,11 @@ test('card runtime and budget host macros read the projection and stay rejected 
     'DEEP|NOTES|2.1|HI|ALT||{{maxPreviewFallback}}',
   );
   assert.equal(evaluateClassicMacros('{{maxPrompt}}/{{maxPromptTokens}}/{{maxContext}}/{{maxContextTokens}}/{{maxResponse}}/{{maxResponseTokens}}', env, values).text, '3840/3840/4096/4096/256/256');
+  // A card whose alternates exist but whose first_mes does not still resolves the
+  // indexed form instead of failing the whole request.
+  const alternatesOnly = { char: 'A', macro_card: { greeting: null, alternate: ['ALT-1', 'ALT-2'] } };
+  assert.equal(evaluateClassicMacros('{{greeting}}|{{greeting::1}}|{{greeting::2}}', alternatesOnly, values).text, '|ALT-1|ALT-2');
+  assert.throws(() => evaluateClassicMacros('{{greeting}}', { char: 'A', macro_card: { greeting: null, alternate: [] } }, values), /tavern_unsupported/);
 });
 
 test('pick is stable per chat and random keeps ST list semantics', () => {
@@ -68,6 +73,8 @@ test('pick is stable per chat and random keeps ST list semantics', () => {
 test('host clock macros read the request stamp and stay rejected without one', () => {
   const values = { chat: {}, global: {} };
   assert.throws(() => evaluateClassicMacros('{{time}}', { char: 'A' }, values), /tavern_unsupported/);
+  // The signed-offset form is the same host dependency and must not leak literally.
+  assert.throws(() => evaluateClassicMacros('{{time_UTC+8}}', { char: 'A' }, values), /tavern_unsupported/);
   const stamp = { char: 'A', macro_time: '2026-09-11T15:04:05Z' };
   const format = text => evaluateClassicMacros(text, stamp, values).text;
   // UTC-offset forms are device independent, so they pin the stamp parsing.

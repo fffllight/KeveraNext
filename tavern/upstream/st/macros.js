@@ -199,13 +199,15 @@ export function evaluateClassicMacros(content, environment, variables, postProce
     if (typeof card.version === 'string') {
       passes.push({ regex: /{{charversion}}|{{char_version}}/gi, replace: () => card.version });
     }
-    if (typeof card.greeting === 'string') {
-      // ST indexes first_mes at 0 and the alternate greetings from 1.
+    // ST indexes first_mes at 0 and the alternate greetings from 1, so a card
+    // without first_mes still resolves {{greeting::N}} from its alternates.
+    const alternates = Array.isArray(card.alternate) ? card.alternate : [];
+    if (typeof card.greeting === 'string' || alternates.length > 0) {
       passes.push({
         regex: /{{greeting(?:::\d+)?}}|{{charfirstmessage(?:::\d+)?}}/gi,
         replace: match => {
           const index = Number(match.match(/::(\d+)/)?.[1] ?? 0);
-          return index === 0 ? card.greeting : (card.alternate?.[index - 1] ?? '');
+          return index === 0 ? (card.greeting ?? '') : (alternates[index - 1] ?? '');
         },
       });
     }
@@ -237,7 +239,7 @@ export function evaluateClassicMacros(content, environment, variables, postProce
   }
   // Unregistered expressions are literal text in ST (including Vue templates).
   // Known host dependencies and nested macros must not silently pretend to work.
-  const unsupported = /^(?:setvar|addvar|incvar|decvar|getvar|setglobalvar|addglobalvar|incglobalvar|decglobalvar|getglobalvar|random|pick|roll|time|date|weekday|isotime|isodate|datetimeformat|idle_duration|time_utc|timediff|outlet|banned|maxprompt(?:tokens)?|maxcontext(?:tokens)?|maxresponse(?:tokens)?|firstincludedmessageid|firstdisplayedmessageid|input|model|mesexamples|charversion|char_version|chardepthprompt|creatornotes|original|lastgenerationtype|if|else|greeting|charfirstmessage|instruct[a-z_]*)(?=[:\s]|$)/i;
+  const unsupported = /^(?:setvar|addvar|incvar|decvar|getvar|setglobalvar|addglobalvar|incglobalvar|decglobalvar|getglobalvar|random|pick|roll|time|date|weekday|isotime|isodate|datetimeformat|idle_duration|time_utc(?:[-+]\d+)?|timediff|outlet|banned|maxprompt(?:tokens)?|maxcontext(?:tokens)?|maxresponse(?:tokens)?|firstincludedmessageid|firstdisplayedmessageid|input|model|mesexamples|charversion|char_version|chardepthprompt|creatornotes|original|lastgenerationtype|if|else|greeting|charfirstmessage|instruct[a-z_]*)(?=[:\s]|$)/i;
   const rawContent = content;
   const source = content.replace(/\{\{\/\/([\s\S]*?)\}\}/gm, '');
   for (const match of source.matchAll(/{{([\s\S]*?)}}/g)) {
