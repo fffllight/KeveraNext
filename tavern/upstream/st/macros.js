@@ -21,21 +21,36 @@ function seededRoll(seed) {
   };
 }
 
+// ST splits the body on `::` when present and otherwise on unescaped commas,
+// trimming only the comma form. Escaped commas stay part of the value.
+function macroValues(body) {
+  if (body.includes('::')) return body.split('::');
+  return body.replace(/\\,/g, '\u0000').split(',').map(value => value.trim().replace(/\u0000/g, ','));
+}
+
 function randomChoice(body, roll) {
-  // ST splits the macro body into arguments first and the single argument into
-  // comma-separated values, so {{random::a::b}} and {{random::a,b}} are the same.
-  const args = body.split('::').map(value => value.trim()).filter(value => value.length > 0);
-  const values = args.length > 1 ? args : (args[0] ?? '').split(',').map(value => value.trim());
-  if (values.length === 1) {
-    const range = /^(-?\d+)-(-?\d+)$/.exec(values[0]);
-    if (range) {
-      const low = Math.min(Number(range[1]), Number(range[2]));
-      const high = Math.max(Number(range[1]), Number(range[2]));
-      return String(low + Math.floor(roll() * (high - low + 1)));
-    }
+  const values = macroValues(body);
+  if (values.length === 0) return '';
+  return values[Math.min(Math.floor(roll() * values.length), values.length - 1)] ?? '';
+}
+
+// ST seeds {{pick}} from the chat file, the substituted text and the macro's
+// position, so the same chat keeps its pick across reloads. The hash here is
+// ST's getStringHash; the index derivation is simpler than ST's seedrandom draw,
+// so the chosen item is stable but not guaranteed to equal ST's.
+function pickIndex(seedString, length) {
+  let hash = 0;
+  for (let index = 0; index < seedString.length; index++) {
+    hash = ((hash << 5) - hash) + seedString.charCodeAt(index);
+    hash |= 0;
   }
-  const index = Math.floor(roll() * values.length);
-  return values[Math.min(index, values.length - 1)] ?? '';
+  return Math.abs(hash) % length;
+}
+
+function pickChoice(body, seedString) {
+  const values = macroValues(body);
+  if (values.length === 0) return '';
+  return values[pickIndex(seedString, values.length)] ?? '';
 }
 
 // ST formats {{time}}/{{date}}/{{weekday}}/{{isotime}}/{{isodate}} with moment in
@@ -154,7 +169,16 @@ export function evaluateClassicMacros(content, environment, variables, postProce
   // Registering the pass also makes the supported-dependency check below accept
   // the token, so an unseeded {{random}} keeps failing visibly.
   const roll = seededRoll(environment.macro_seed);
-  if (roll) passes.push({ regex: /{{random::([^}]*)}}/gi, replace: (_, body) => randomChoice(body, roll) });
+  if (roll) passes.push({ regex: /{{random\s?::?([^}]+)}}/gi, replace: (_, body) => randomChoice(body, roll) });
+  // {{pick}} needs no seed: its seed is the chat identity, so every evaluation of
+  // the same chat and text repeats the same choice.
+  const chat = environment.macro_chat;
+  if (typeof chat === 'string' && chat.length > 0) {
+    passes.push({
+      regex: /{{pick\s?::?([^}]+)}}/gi,
+      replace: (_, body, offset) => pickChoice(body, `${chat}\u0000${rawContent}\u0000${offset}`),
+    });
+  }
   const clock = macroClock(environment);
   if (clock) {
     passes.push(
@@ -174,6 +198,7 @@ export function evaluateClassicMacros(content, environment, variables, postProce
   // Unregistered expressions are literal text in ST (including Vue templates).
   // Known host dependencies and nested macros must not silently pretend to work.
   const unsupported = /^(?:setvar|addvar|incvar|decvar|getvar|setglobalvar|addglobalvar|incglobalvar|decglobalvar|getglobalvar|random|pick|roll|time|date|weekday|isotime|isodate|datetimeformat|idle_duration|time_utc|timediff|outlet|banned|maxprompt(?:tokens)?|maxcontext(?:tokens)?|maxresponse(?:tokens)?|firstincludedmessageid|firstdisplayedmessageid|input|model|mesexamples|charversion|char_version|chardepthprompt|creatornotes|original|lastgenerationtype|if|else|greeting|charfirstmessage|instruct[a-z_]*)(?=[:\s]|$)/i;
+  const rawContent = content;
   const source = content.replace(/\{\{\/\/([\s\S]*?)\}\}/gm, '');
   for (const match of source.matchAll(/{{([\s\S]*?)}}/g)) {
     if (match[1].includes('{{') || ((unsupported.test(match[1]) || /^[!?~#.$/]/.test(match[1])) && !passes.some(({ regex }) => {

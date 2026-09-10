@@ -820,6 +820,7 @@ async fn native_preset_seeded_and_host_macros_expand_inside_one_request() {
     for (content, unsupported) in [
         ("PICK {{random::alpha,beta,gamma}}", false),
         ("CLOCK {{time}}", false),
+        ("PICKED {{pick::alpha,beta,gamma}}", false),
         ("OUTLET {{outlet::key}}", true),
     ] {
         let prompts = json!({"name":"Random preset",
@@ -881,6 +882,36 @@ async fn native_preset_seeded_and_host_macros_expand_inside_one_request() {
                 ["PICK alpha", "PICK beta", "PICK gamma"].contains(&first.as_str()),
                 "{first}"
             ),
+            _ if first.starts_with("PICKED ") => {
+                assert!(
+                    ["PICKED alpha", "PICKED beta", "PICKED gamma"].contains(&first.as_str()),
+                    "{first}"
+                );
+                // {{pick}} is stable per conversation, so a second generation in
+                // the same chat must choose the same item.
+                captured.lock().unwrap().clear();
+                let (sender, mut receiver) = mpsc::unbounded_channel();
+                core.start_text_generation(
+                    conversation.clone(),
+                    "USER_INPUT".into(),
+                    Arc::new(ChannelSink(sender)),
+                )
+                .unwrap();
+                run_to_completion(&mut receiver).await;
+                let again = captured
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .flat_map(|message| &message.parts)
+                    .filter_map(|part| match part {
+                        crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+                        _ => None,
+                    })
+                    .next()
+                    .unwrap();
+                assert_eq!(again, first, "{{pick}} must be stable per chat");
+                continue;
+            }
             _ => {
                 let clock = first.trim_start_matches("CLOCK ");
                 assert_eq!(clock.len(), 5, "{first}");

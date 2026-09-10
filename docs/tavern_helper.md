@@ -900,3 +900,18 @@ KEVERA_TAVERN_DB=<数据库副本目录> KEVERA_TAVERN_CONVERSATION=ba5b13b7-512
 设备（`codex_tavern_api37`，`emulator-5554`，debug APK 813,610,671 bytes，SHA-256 `a95d5a2f0475f8124e392474625dc95a03d95773a68fd0f66acfb4a2c2b059fa`）：把 Default 预设的 system prompt 设为 `CLOCK PROBE {{isotime}} {{isodate}} {{weekday}} {{time_UTC+0}}`，fixture Provider 捕获到的请求首条为 `CLOCK PROBE 03:19 2026-09-11 Friday 19:19`——设备本地时间（+08）、本地日期、英文星期名与 UTC+0 墙上时间都与宿主 `date` 输出一致，且所有消息中没有任何 `{{`。验收后 Default 预设与 provider URL 均已恢复（`You are a helpful assistant.` / `https://gcli.ggchan.dev/`），本地 fixture 已停止。
 
 **仍未验收 / 已知偏差**：`{{time}}`/`{{date}}`/`{{weekday}}` 的格式与 moment 的 locale 串不同（Core 无 Intl、无浏览器 locale）；`{{idle_duration}}`（需要消息时间戳）、`{{pick}}`（ST 按聊天稳定，Kevera 的 seed 是每请求的）、`{{outlet}}`、`{{input}}`、`{{model}}`、`{{if}}`、嵌套宏仍显式失败；输入框宏路径（`prepare`）没有 stamp，其中的 `{{random}}`/时钟宏仍拒绝；HyperOS 真机未验收。
+
+### 2026-09-11：`{{pick}}` 与 ST 列表语义对齐
+
+**问题**. `{{pick}}` 仍在显式拒绝之列，而带"同一聊天内稳定的随机"的卡片与预设会用它，因此这些卡的原生生成仍会中断。此外上一节给 `{{random}}` 加的数值区间形式（`{{random::1-5}}`）并不存在于 ST。
+
+**实现**.
+
+- 依据固定 revision `8172dcd0ee672d3cd9a5e5f7af134f91a45cd2b8` 的 `public/scripts/macros.js` 对齐两者：列表按"含 `::` 时按 `::` 切、否则按未转义逗号切并 trim（`\,` 保留为字面逗号）"；`{{random}}` 只做列表均匀取值，**删除了数值区间扩展**（ST 对单个值原样返回，例如 `{{random::1-5}}` → `1-5`）。
+- `{{pick}}` 按 ST 的语义实现：seed 由聊天身份、被替换的原文与宏在该原文中的位置组成，因此同一聊天、同一文本、同一位置永远得到同一项（换聊天或改文本才会变）。它不需要每请求 seed，只在快照带有聊天身份时注册。
+- 聊天身份通过 Core 的 `text_snapshot` 投影（新增 `conversation_id`）进入 `macroEnvironment` 的 `macro_chat`；Web 预览与 Core 重算拿到的是同一份投影，因此两侧选择一致，不会产生 `tavern_conflict`。缺少聊天身份的路径（输入框宏）继续显式拒绝。
+- 与 ST 的差异只在哈希取值方式：字符串哈希与 ST 的 `getStringHash` 相同，但索引推导不是 ST 的 seedrandom 抽签，因此选择项稳定但不保证与 ST 逐项相同。
+
+**验证**。Core 580 passed / 0 failed / 8 ignored（`{{pick}}` 用例覆盖：同一聊天两次生成选择相同、结果属于列表、`{{random::1-5}}` 保持字面量、`{{outlet::}}` 仍失败且 Provider 零调用）；`cargo fmt`、严格 Clippy 通过；Tavern Web 61 passed（新增 pick 稳定/无身份拒绝/区间形态用例）；bundle 已重建（`runtime.js` 含 `pickChoice`）。设备证据见本节后的验收小节（同一次会话两次生成的 pick 值一致）。
+
+**仍未验收**：HyperOS 真机；`{{idle_duration}}`、`{{outlet}}`、`{{input}}`、`{{model}}`、`{{if}}`、嵌套宏仍显式失败。

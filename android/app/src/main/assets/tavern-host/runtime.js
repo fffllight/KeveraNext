@@ -21321,19 +21321,27 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       return ((value ^ value >>> 14) >>> 0) / 4294967296;
     };
   }
+  function macroValues(body) {
+    if (body.includes("::")) return body.split("::");
+    return body.replace(/\\,/g, "\0").split(",").map((value) => value.trim().replace(/\u0000/g, ","));
+  }
   function randomChoice(body, roll) {
-    const args = body.split("::").map((value) => value.trim()).filter((value) => value.length > 0);
-    const values = args.length > 1 ? args : (args[0] ?? "").split(",").map((value) => value.trim());
-    if (values.length === 1) {
-      const range = /^(-?\d+)-(-?\d+)$/.exec(values[0]);
-      if (range) {
-        const low = Math.min(Number(range[1]), Number(range[2]));
-        const high = Math.max(Number(range[1]), Number(range[2]));
-        return String(low + Math.floor(roll() * (high - low + 1)));
-      }
+    const values = macroValues(body);
+    if (values.length === 0) return "";
+    return values[Math.min(Math.floor(roll() * values.length), values.length - 1)] ?? "";
+  }
+  function pickIndex(seedString, length) {
+    let hash2 = 0;
+    for (let index = 0; index < seedString.length; index++) {
+      hash2 = (hash2 << 5) - hash2 + seedString.charCodeAt(index);
+      hash2 |= 0;
     }
-    const index = Math.floor(roll() * values.length);
-    return values[Math.min(index, values.length - 1)] ?? "";
+    return Math.abs(hash2) % length;
+  }
+  function pickChoice(body, seedString) {
+    const values = macroValues(body);
+    if (values.length === 0) return "";
+    return values[pickIndex(seedString, values.length)] ?? "";
   }
   var MONTH_NAMES = [
     "January",
@@ -21498,7 +21506,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       { regex: /\{\{\/\/([\s\S]*?)\}\}/gm, replace: () => "" }
     );
     const roll = seededRoll(environment.macro_seed);
-    if (roll) passes.push({ regex: /{{random::([^}]*)}}/gi, replace: (_4, body) => randomChoice(body, roll) });
+    if (roll) passes.push({ regex: /{{random\s?::?([^}]+)}}/gi, replace: (_4, body) => randomChoice(body, roll) });
+    const chat = environment.macro_chat;
+    if (typeof chat === "string" && chat.length > 0) {
+      passes.push({
+        regex: /{{pick\s?::?([^}]+)}}/gi,
+        replace: (_4, body, offset) => pickChoice(body, `${chat}\0${rawContent}\0${offset}`)
+      });
+    }
     const clock = macroClock(environment);
     if (clock) {
       passes.push(
@@ -21516,6 +21531,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       );
     }
     const unsupported2 = /^(?:setvar|addvar|incvar|decvar|getvar|setglobalvar|addglobalvar|incglobalvar|decglobalvar|getglobalvar|random|pick|roll|time|date|weekday|isotime|isodate|datetimeformat|idle_duration|time_utc|timediff|outlet|banned|maxprompt(?:tokens)?|maxcontext(?:tokens)?|maxresponse(?:tokens)?|firstincludedmessageid|firstdisplayedmessageid|input|model|mesexamples|charversion|char_version|chardepthprompt|creatornotes|original|lastgenerationtype|if|else|greeting|charfirstmessage|instruct[a-z_]*)(?=[:\s]|$)/i;
+    const rawContent = content;
     const source = content.replace(/\{\{\/\/([\s\S]*?)\}\}/gm, "");
     for (const match of source.matchAll(/{{([\s\S]*?)}}/g)) {
       if (match[1].includes("{{") || (unsupported2.test(match[1]) || /^[!?~#.$/]/.test(match[1])) && !passes.some(({ regex }) => {
@@ -21732,6 +21748,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const current = messages.at(-1);
     return {
       ...snapshot2.macro_environment,
+      // ST keys {{pick}} on the chat file; snaphots without one keep it unsupported.
+      macro_chat: typeof snapshot2.conversation_id === "string" ? snapshot2.conversation_id : "",
       lastmessage: last?.text ?? "",
       lastmessageid: lastIndex < 0 ? "" : String(lastIndex),
       lastusermessage: messages.findLast((message) => message.role === "user" && available(message))?.text ?? "",

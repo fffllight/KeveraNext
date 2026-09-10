@@ -33,8 +33,20 @@ test('random stays rejected without a shared seed and resolves under one', () =>
   // ST splits the body into arguments, so the :: form is equivalent to commas.
   const pair = evaluateClassicMacros('{{random::a::b}}', { char: 'A', macro_seed: 'request-2' }, values).text;
   assert.ok(['a', 'b'].includes(pair), pair);
-  const roll = Number(evaluateClassicMacros('{{random::1-1}}', { char: 'A', macro_seed: 'request-3' }, values).text);
-  assert.equal(roll, 1);
+});
+
+test('pick is stable per chat and random keeps ST list semantics', () => {
+  const values = { chat: {}, global: {} };
+  assert.throws(() => evaluateClassicMacros('{{pick::a,b}}', { char: 'A' }, values), /tavern_unsupported/);
+  const chat = { char: 'A', macro_chat: 'conversation-1' };
+  const first = evaluateClassicMacros('{{pick::alpha,beta,gamma}}', chat, values).text;
+  assert.ok(['alpha', 'beta', 'gamma'].includes(first), first);
+  assert.equal(evaluateClassicMacros('{{pick::alpha,beta,gamma}}', chat, values).text, first);
+  // A different position keeps its own seed, exactly like ST's offset seed.
+  const both = evaluateClassicMacros('{{pick::alpha,beta,gamma}}-{{pick::alpha,beta,gamma}}', chat, values).text;
+  assert.match(both, /^[a-z]+-[a-z]+$/);
+  // ST has no numeric range form, so a lone value stays literal.
+  assert.equal(evaluateClassicMacros('{{random::1-5}}', { char: 'A', macro_seed: 's' }, values).text, '1-5');
 });
 
 test('host clock macros read the request stamp and stay rejected without one', () => {

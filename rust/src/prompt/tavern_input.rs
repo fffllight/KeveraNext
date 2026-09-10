@@ -89,6 +89,8 @@ pub(crate) fn text_snapshot(snapshot: &Value) -> Value {
         })
         .collect();
     json!({
+        // {{pick}} is stable per chat in ST, so the projection carries its identity.
+        "conversation_id": snapshot["conversation_id"],
         "macro_environment": snapshot["macro_environment"], "messages": messages,
         "depth_prompt": snapshot["depth_prompt"],
         "creator_notes": snapshot["creator_notes"], "worldbooks": snapshot["worldbooks"],
