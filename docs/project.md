@@ -771,6 +771,12 @@ multimodal hooks, and whole-card compatibility remain incomplete;
 see [tavern_helper.md](tavern_helper.md).
 
 
+Native `/trigger` shares the helper prompt hook: the assembled request passes real Web
+`GENERATE_AFTER_DATA` and `CHAT_COMPLETION_SETTINGS_READY` callbacks before any Provider
+work, and worldbook activation projects the real bound entries to
+`WORLDINFO_ENTRIES_LOADED` so listeners can remove them; Core revalidates messages,
+sampling and removals. Device acceptance of that lifecycle is still outstanding.
+
 Assistant worldbook phase: named Core library, current bindings, public entry
 conversion/CRUD and actual Web editor; raw constant/selective before/after scan
 now reaches Provider input with versioned macro-effect commits and restart/export

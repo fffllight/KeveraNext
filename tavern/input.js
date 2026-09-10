@@ -104,7 +104,7 @@ function prepareDepthEntries(worldbook, note, depthText, substitute, preset = fa
 }
 
 export function prepareHistory(serialized, tokens = globalThis.__keveraTextTokens) {
-  const { snapshot, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset } = JSON.parse(serialized);
+  const { snapshot, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset, worldbook_removed } = JSON.parse(serialized);
   const { substitute, baseSubstitute, rules, changed, variables } = textContext(snapshot);
   const result = value => JSON.stringify({...value,
     variables:Object.fromEntries([...changed].map(scope => [scope, variables[scope]]))});
@@ -133,7 +133,7 @@ export function prepareHistory(serialized, tokens = globalThis.__keveraTextToken
         scan: `${snapshot.macro_environment[message.role === 'user' ? 'user' : 'char']}: ${content.replace(/\r/g, '')}` };
     });
     if (!hasOverride && options?.max_chat_history != null) regexed = regexed.reverse().slice(0,options.max_chat_history).reverse();
-    const worldbook = scanWorldbooks(snapshot.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens);
+    const worldbook = scanWorldbooks(snapshot.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens, worldbook_removed ?? []);
     if (overrides.world_info_before != null) worldbook.before = overrides.world_info_before;
     if (overrides.world_info_after != null) worldbook.after = overrides.world_info_after;
     if (historyOverride?.with_depth_entries === false) worldbook.depth = [];
@@ -210,10 +210,13 @@ export function prepareHistoryPreview(serialized) {
   return prepareHistory(serialized, previewTextTokens);
 }
 
-export function createHistoryPreparation(epoch, variables, send) {
+// `loadEntries` projects the loaded lore groups to the host listeners and
+// returns the entries they dropped; Core repeats that removal on its own scan.
+export function createHistoryPreparation(epoch, variables, send, loadEntries) {
   return async (user_input, ordered_prompts, stopped, generate, preparation = {}) => {
     const context = await send('historyContext', {epoch, user_input, ordered_prompts, preparation});
     if (stopped()) throw new Error('generation_cancelled');
+    context.worldbook_removed = await loadEntries(context.snapshot.worldbooks);
     variables.ensureReady();
     context.snapshot.variables = Object.fromEntries(['global', 'chat'].map(scope =>
       [scope, {variables_json:JSON.stringify(variables.api.getVariables({type:scope}))}]));
@@ -227,6 +230,7 @@ export function createHistoryPreparation(epoch, variables, send) {
         // Once effects are visible, cancellation still submits this transaction.
         // The generation's prompt hook prevents provider work until it is accepted.
         const receipt = await generate({transcript:context.transcript, result,
+          worldbook_removed: context.worldbook_removed,
           expected:['global', 'chat'].map(scope => variables.version({type:scope}))});
         for (const [scope, write] of writes) write.accept(receipt.variables[scope]);
       } catch (error) {

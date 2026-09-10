@@ -81,6 +81,15 @@ evaluation runs before overrides, including variable effects in fields omitted
 from the final order; Core validates and commits them before assembling the request.
 Named example-dialogue messages remain explicitly unsupported until their speaker
 metadata can cross the canonical/provider boundary without text substitution.
+Helper generation and native `/trigger` now share one Core-level prompt hook owner: the
+assembled request reaches the Web `GENERATE_AFTER_DATA` listeners before `Started`, and a
+failed or still-macro-like prompt is refused instead of reaching the Provider. The same
+callback publishes the real request data through `CHAT_COMPLETION_SETTINGS_READY`
+(model, stream and the sampling values Core resolved) and accepts listener changes to
+messages and sampling after revalidation; values Kevera cannot honour fail explicitly
+rather than being faked or ignored. Worldbook scanning projects the real bound lore
+groups to `WORLDINFO_ENTRIES_LOADED` before activation, and entries a listener removes
+are validated against the current binding and applied to Core's own scan.
 Imported preset preparation, preset history variable macros and ordinary-chat source-ingestion regexes remain incomplete
 and their dependencies fail explicitly before helper generation.
 The current partial implementation, Gecko 155 file-access configuration, API gaps and

@@ -11,6 +11,7 @@ const supported = new Set([
   'js_generation_ended', 'generation_stopped', 'user_message_rendered', 'character_message_rendered',
   'chat_id_changed', 'GENERATION_AFTER_COMMANDS', 'generate_after_data',
   'message_sent', 'message_received', 'worldinfo_updated', 'generation_started',
+  'worldinfo_entries_loaded', 'chat_completion_settings_ready',
 ]);
 export function setReservedEvents(names: string[]) { reserved = new Set(names); }
 function check(event: string) {

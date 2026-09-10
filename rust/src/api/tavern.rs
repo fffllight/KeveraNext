@@ -7,6 +7,12 @@ pub use crate::tavern::{TavernVariableScope, TavernVariableSnapshot, TavernVaria
 #[flutter_rust_bridge::frb(ignore)]
 struct TriggerSink(StreamSink<String>);
 #[flutter_rust_bridge::frb(ignore)]
+impl TavernGenerationSink for TriggerSink {
+    fn add(&self, event: serde_json::Value) {
+        let _ = self.0.add(event.to_string());
+    }
+}
+#[flutter_rust_bridge::frb(ignore)]
 impl crate::generation::EventSink for TriggerSink {
     fn add(&self, event: super::core::GenerationEvent) {
         use super::core::GenerationEvent;
@@ -74,9 +80,16 @@ impl KeveraCore {
         };
         if let Err(error) = self
             .inner
-            .start_tavern_trigger(conversation_id, epoch, sink.clone(), Some(plan), |event| {
-                let _ = sink.0.add(event.to_string());
-            })
+            .start_tavern_trigger(
+                conversation_id,
+                epoch,
+                sink.clone(),
+                sink.clone(),
+                Some(plan),
+                |event| {
+                    let _ = sink.0.add(event.to_string());
+                },
+            )
             .await
         {
             sink.add_error(error);

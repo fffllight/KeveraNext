@@ -689,8 +689,79 @@ API 37 实际验收：原卡脚本初始化 55,281 字节楼层数据（initiali
 
 ### 2026-09-10：支线暂停记录
 
-本支线在 `codex/builtin-tavern-helper` 暂停。已落地的范围包括：固定 revision 的 JS-Slash-Runner/Tavern Helper 适配层、真实 GeckoView 155 内核与 APK 内置资源、真实 iframe 渲染、变量/脚本/正则/宏/世界书/消息 swipe 持久化、Core 生成生命周期和取消/失败终态，以及独立 `generate`/`generateRaw` 的 Web hook。通用扩展安装、更新、重装、卸载和管理能力没有加入；缺失宿主 API 均显式报 `tavern_unsupported`。
+本支线在 `codex/builtin-tavern-helper` 暂停（后续恢复见下节）。已落地的范围包括：固定 revision 的 JS-Slash-Runner/Tavern Helper 适配层、真实 GeckoView 155 内核与 APK 内置资源、真实 iframe 渲染、变量/脚本/正则/宏/世界书/消息 swipe 持久化、Core 生成生命周期和取消/失败终态，以及独立 `generate`/`generateRaw` 的 Web hook。通用扩展安装、更新/重装/卸载和管理能力没有加入；缺失宿主 API 均显式报 `tavern_unsupported`。
 
 已完成的静态和自动化验证：Rust 全量单元测试 562 passed / 7 ignored，严格 Clippy 和 rustfmt 通过；Tavern Web 测试 45 passed；Flutter analyze 和本地化检查通过；`git diff --check` 通过；release APK 已确认包含 arm64 Gecko `libxul.so` 与 `tavern-host/runtime.js`。已有 API 37 合成/部分真实卡证据记录在本文件前文及 `/home/ss/.cache/kevera-tavern-validation/`，不把合成卡或故障定位重试当作完整社区卡兼容。
 
 暂停时仍未满足的验收项：原生 `/trigger` 的完整 ST/MVU prompt request/response 事件生命周期和真实 `worldinfo_entries_loaded` 扫描投影尚未实现；`format_message_variable` 在原生 `/trigger` 中仍会被明确拒绝而不会发送占位符；Cyberpunk 真实卡的 assistant 回复变量更新及退出/重启后的 canonical 消息变量闭环没有最终证据。`ke_api37`、`ke_api37_16k`、`codex_tavern_api37` 三个本地 AVD 均在启动初始化后退出，`adb devices` 为空，因此设备级证据无法补齐。恢复工作需要先获得稳定的 Android 运行目标，再实现真实事件投影并重新执行 Cyberpunk 卡的消息、变量、Provider 请求和重启检查；不得用空事件、假 DOM 或固定 payload 替代。
+
+### 2026-09-10：恢复——原生 /trigger 的 prompt/request 事件生命周期
+
+恢复本轮的目标是补齐原生 `/trigger` 的 prompt request/response 链路，并接上 MVU 依赖的两个真实事件投影。三项均在 Core 与固定 Web 适配层内实现，没有新增聊天/变量数据源、假 DOM 或固定 payload。
+
+**共享 prompt 钩子（一个 owner）**。`generation/tavern/prompt_hook.rs` 的 `TavernPromptHooks`（Core 级 `Arc`）现在是助手 `generate`/`generateRaw` 与原生 `/trigger` 的唯一 owner。原生会话 `SessionContext` 增加可选 `prompt_hook`（hooks + 该次会话的 sink）；`run_session` 在 `Started` 与任何 Provider 工作之前 await Web 的 `GENERATE_AFTER_DATA` 回调，失败或结果仍含 macro-like 表达式时以 `tavern_unsupported` 终结并持久化 failed，不把占位符发给 Provider。回调只改请求 DTO，不写 canonical 聊天；最终预算与宏检测仍由 Core 重算。
+
+**trigger 侧的 Web 接线**。`lib/tavern/tavern_page.dart` 的 trigger 事件流把 `{"type":"prompt"}` 用 `_notify` 转发给 Web（附 `trigger_id` 以便与 Web 命令对应），并在宿主缺失/断开时用原生 `cancelGeneration` 释放 Core 的等待，新增内部请求 `cancelTrigger`。`tavern/slash.ts` 收到 prompt 后调用共享的 `tavern/prompt_hook.ts`：跑 `generate_after_data` → flush → `completePrompt`（使用原生 generation_id/request_id）。回调失败时记录真实原因并取消该原生生成；`await=true` 抛出该原因，而不是被随后到达的取消回执掩盖。等待语义与助手生成一致：trigger 命令仍无通用 15 秒传输超时，由 Core 终结或真实断连结束。`tavern/generation.ts` 的 prompt 分支改为同一共享函数，两份逻辑不再重复。
+
+**`chat_completion_settings_ready` 真实投影**。同一个回调在 prompt 之后再发出 `CHAT_COMPLETION_SETTINGS_READY`，`generate_data` 只包含 Core 真正拥有的值：`messages`（回调后的最终文本消息）、`model`、`stream`（Kevera 的 Provider 请求始终流式）与 `sampling.{temperature,top_p,frequency_penalty,presence_penalty,max_tokens}`。监听器可改 messages 与采样，Core 按白名单与数值范围重新解析后作用于本次请求；`tools`/`tool_choice`/`model`/`stream` 等无法兑现的字段不在投影里，监听器新增或修改它们时明确报 `tavern_unsupported`，不会静默忽略。
+
+**`worldinfo_entries_loaded` 真实投影**。扫描/激活之前，`tavern/worldbook_host.ts` 用 Core 绑定快照构造真实的 `{globalLore, characterLore, chatLore, personaLore}`（条目为真实条目对象，含 `world`/`uid`；沿用 ST 的跨作用域去重：全局已选的书不再算 chat，全局或 chat 已选的书不再算 character；persona 组为空是因为 Kevera 尚无 persona 书绑定），交给监听器（MVU `filterEntries`）就地删改。被删条目以 `{world,uid}` 列表回传，写入历史计划的 `worldbook_removed`；Core 校验每个键确实属于当前绑定条目（否则 `tavern_conflict`，不把过期绑定当成过滤），再对同一份 JS 扫描施加相同删除，因此 Web 预览与 Core 重算结果一致后才提交宏效果。过滤发生在 `check()` 之前，所以被监听器移除的不支持条目不会再阻止激活——这与 ST 一致。plan 字段缺省为空，`completePrompt` 的 `sampling` 字段可选，因此没有公开签名变化，FRB 未重新生成。
+
+**本轮验证**。Core 568 passed / 0 failed / 7 ignored，`cargo fmt` 与 `cargo clippy --lib --tests -- -D warnings` 通过；Web 54 passed；`dart format`、`flutter analyze` 通过；`tavern && npm run build` 已重建 APK 内 bundle。`git diff --check` 对源文件通过；重建后的 `runtime.js` 有 4 行尾随空格，来自 bundle 内 zod 4.4.3 自身的模板文本（当前 esbuild 版本会原样保留其内容），不是本轮源码引入，未另做后处理。新增回归覆盖：
+
+- prompt 事件顺序：同一条宿主通道上 `history_prepared → prompt → started → completed`，且回调改写只影响请求、保存的聊天保持原文，Provider 实际收到展开后的结果。
+- 未展开拒绝：回调原样返回 `{{format_message_variable::stat_data}}` 时 Core 拒绝且 Provider 调用为零；Web 侧监听器抛错只是被上报，回调仍应答，最终由 Core 判定。
+- 释放等待：从不回答的宿主由原生取消释放 Core 等待（Provider 零调用、generation 终结为 failed），Web 侧写入屏障失败时发送 `cancelTrigger` 并把真实原因抛给调用者。
+- 事件投影：真实分组、去重、删除集进入两侧扫描，未支持条目被删除后不再阻止激活；`chat_completion_settings_ready` 暴露真实 model/stream/采样并把监听器改动回传，不支持的键使回调显式失败。
+
+**设备验收见下节**。`codex_tavern_api37` 在本环境实际启动并保持存活（`emulator-5554`，之前“启动初始化后退出”的现象未复现），本轮已安装新构建并在真实 Gecko/SQLite 上验证上述三项；真实 MVU 整卡、真实模型与 HyperOS 真机仍未验收。`worldinfo_entries_loaded` 只覆盖“删除条目”的监听器行为，添加/替换条目仍不支持；persona 书绑定、`WORLDINFO_SCAN_DONE`/`WORLD_INFO_ACTIVATED` 事件、工具调用类监听器（`overrideToolRequest` 需要的 `tools`/`tool_choice`）仍未接入；`chat_completion_settings_ready` 不投影 ST 的全部采样键（top_k/min_p/top_a/repetition_penalty 等），使用这些键的代码会明确失败而不是被忽略。
+
+### 2026-09-10：API 37 设备验收（原生 /trigger prompt/request 生命周期）
+
+环境为固定 `codex_tavern_api37`（API 37 / x86_64 / 16 KB 页），`emulator-5554`；本轮恢复时该 AVD 实际启动并持续存活。安装的 debug APK 为 813,610,671 bytes，SHA-256 `7ccf828e92cc574238d19055f70ee7a7de9193e339f87a87f5bd4ab80a6c164f`。
+
+**通道说明（诚实边界）**：本节探针没有走 DevTools。当时记录的“GeckoView 155 远程调试端口在本环境始终没有打开、`adb forward tcp:6089/6000` 被 device 拒绝”是**错误结论，已于 2026-09-11 在本机更正**：`remoteDebuggingEnabled(debug)` 一直生效，端口也一直可连；真正的原因是 `adb forward` 用错了命名空间，详见下文「GeckoView 远程调试（DevTools）接入」。构建时临时加入的 debug-only `devtools.debugger.*` 资源对连通性没有作用，该临时文件随后已从工作树删除（产品代码与提交源码一致）。因此探针改走 App 自己真实的 Web 通道：在内置面板新建一个全局脚本，内容只有一行 loader `fetch("http://10.0.2.2:19081/probe").then(r=>r.text()).then(eval)`，把 `trigger-prompt-probe.js` 载入真实脚本 realm；确定性 HTTP fixture 同时提供该脚本与固定回复（`TRIGGER_PROMPT_HOOK_OK`）。验收后该脚本已停用并清空内容，探针世界书已删除、聊天绑定恢复为 `APK Worldbook`。
+
+验收会话为 `ba5b13b7-5122-4239-ad2d-fdf4644dd422`（Tavern integration fixture），Provider 为 `http://10.0.2.2:19081/v1`。三份证据（Provider 捕获、脚本 realm 记录、SQLite）一致：
+
+1. **入口不再死等**：脚本 realm 调用 `/trigger await=true` 正常返回（`pipe: ""`），Core 追加 assistant 消息 `TRIGGER_PROMPT_HOOK_OK`，generation 为 `trigger/completed` 且 `user_message_id=NULL`。此前的实现会让 Core 一直等待不存在的 Web 回调。
+2. **prompt 事件与真实宏展开**：`generate_after_data` 在真实 Gecko 中触发；内置 `format_message_variable` macro-like 把世界书条目中的 `{{format_message_variable::stat_data}}` 展开为 `null`（该变量未设置时的真实语义），Provider 收到 `HOOK_KEEP null`、请求中不含 `{{format_message_variable` 占位符——即此前被判定为不兼容的那类请求。探针自己的监听器把 `PROBE_INJECT` 改写成 `PROBE_REWRITTEN`，Provider 捕获到改写后的文本，而 canonical 消息仍保留原文（`canonical_literal_rows=1`、`canonical_rewritten_rows=0`），证明回调只改本次请求、不动保存的聊天。
+3. **`worldinfo_entries_loaded`**：监听器收到真实分组 `{chatLore: 2}`（两条真实探针条目），删除 `PromptHookProbe.780995` 后，Provider 请求包含保留条目、不含被删条目。
+4. **`chat_completion_settings_ready`**：事件携带真实 `{model: "tavern-fixture", stream: true, temperature: null, max_tokens: null}`；监听器改为 `0.42`/`321` 后，Provider 线上请求确为 `temperature=0.42`、`max_tokens=321`。
+
+证据文件：`trigger-prompt-device-evidence.json`、`trigger-prompt-provider-requests.jsonl`、`trigger-prompt-probe.js`、`trigger-prompt-provider.py`（`/home/ss/.cache/kevera-tavern-validation/`）。
+
+仍未验收：未改写社区卡的整卡流程（Cyberpunk/MVU 自己的 macro-like 与响应链）、真实模型服务、HyperOS 真机，以及 `{{get_*_variable}}` 形式在真实卡中的行为；本轮只证明宿主把提示词真正交给 Web 回调、接受其改写，并让两个投影事件与采样覆盖真正到达 Provider。
+
+### 2026-09-11：GeckoView 远程调试（DevTools）接入更正
+
+2026-09-10 记录的“远程调试端口始终没有打开”不成立。本机实测（`codex_tavern_api37` / API 37 / x86_64 / 16 KB 页，`emulator-5554`，debug APK）确认端口一直可用，失败原因是 `adb forward` 的命名空间选错，不是 GeckoView 或 prefs 的问题。
+
+**实际机制**。GeckoView 的 USB remote debugger 由 `GeckoViewRemoteDebugger.sys.mjs`（AAR 内 `assets/omni.ja` 的 `modules/`）在 `devtools.debugger.remote` 置位时启动，绑定的是 **abstract Unix domain socket**，名字为 `@<applicationId>/firefox-debugger-socket`（由 `MOZ_ANDROID_PACKAGE_NAME` 拼出）。它**不是文件系统 socket**：设备上不存在任何对应路径。`remoteDebuggingEnabled(debug)` 映射到该 pref，因此只有 debuggable 构建才会创建它，产品代码无需改动。`tavern-gecko.yaml` 里的 prefs 与此无关，当时临时加的 `devtools.debugger.*` 资源确实是无效手段。
+
+**正确接法**：
+
+```bash
+# 先让 GeckoRuntime 真正启动（App 内进入一个已绑定角色卡/助手的会话）
+adb shell cat /proc/net/unix | grep firefox-debugger-socket
+
+# abstract 命名空间；socket 名含 '/'，照原样传
+adb forward tcp:6000 localabstract:com.ss.kevera_next/firefox-debugger-socket
+```
+
+**为什么之前的命令必然失败**。
+
+- `localabstract:` / `localfilesystem:` 的区别是根因：`localfilesystem:` 指向一个从不存在的文件，`adb forward` 本身仍返回成功，但连接建立后立刻被关闭（读到 EOF），表现为“端口没打开”。
+- `adb forward tcp:6089 tcp:6089` 是把宿主端口转发到**设备自己的** 6089，设备上没有任何监听者，同样连上即断。转发到宿主侧端口应使用 `adb reverse`。
+- `adb forward` 不会校验目标 socket 是否存在，因此配错时不会报错，只在连接阶段暴露；这是该问题被误判为内核限制的主要原因。
+
+**边界与生命周期**。
+
+- socket 只在 GeckoRuntime 存活期间存在。强停 App 后 `/proc/net/unix` 中消失，重新进入已绑定会话（`TavernPlatformView.start()`）后以同名重建。
+- `adb forward` 按名字解析、连接时才握手，因此 **App 重启不需要重新 forward**；只有 adb server/设备重连后需要重跑。
+- 名字取自 `applicationId`（当前 `com.ss.kevera_next`），改 applicationId 必须同步改命令。
+
+**本机验证证据**。socket 存在期间，经上述 forward 连接 `127.0.0.1:6000`，发出 DevTools RDP 包 `{"to":"root","type":"getRoot"}`，收到
+`{"from":"root","applicationType":"browser","traits":{...}}`；随后 `listTabs` 返回 root actor 集合（`addonsActor`、`deviceActor`、`screenshotActor`、`preferenceActor`、`perfActor` 等）。即真实页面 realm 完全可以被外部 DevTools 客户端附着，后续验收不必再借道 `fetch(...).then(eval)` 注入探针脚本。
+
+**未验证**：桌面 Firefox `about:debugging` 的图形化附着（其 USB 设备发现依赖 ADB helper 扩展）未实测；本轮只证明 RDP 传输层与 root actor 在真实 APK 上可用，不代表 HyperOS 真机同样通过。

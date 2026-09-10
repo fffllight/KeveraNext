@@ -6,8 +6,12 @@ import { webcrypto as crypto } from 'node:crypto';
 
 function runtime() {
   const window = new EventTarget();
-  const context = { window, console, Event, EventTarget, setTimeout, clearTimeout, crypto, structuredClone };
+  // Gecko has ErrorEvent; the host reports swallowed listener errors through it.
+  class ErrorEvent extends Event { constructor(type, init = {}) { super(type); this.error = init.error; this.message = init.message ?? ''; } }
+  const context = { window, console, Event, EventTarget, ErrorEvent, setTimeout, clearTimeout, crypto, structuredClone };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  // Host-level listeners (window error / unhandled rejection) live on this page.
+  context.KeveraRuntime.testWindow = window;
   return context.KeveraRuntime;
 }
 function frame(name) { const value = new EventTarget(); value.name = name; return value; }
@@ -225,6 +229,150 @@ test('stopping an awaited prompt listener cancels Core and prevents its late rep
   await assert.rejects(request, /generation_cancelled/);
   gate.resolve(); await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, ['generate','stopGeneration']);
+});
+
+test('helper generation returns the prompt listener rewrite through the shared callback', async () => {
+  const host = runtime(); const api = host.bind(frame('shared-prompt')); const calls = [];
+  api.eventOn(host.tavern_events.GENERATE_AFTER_DATA, data => { data.prompt[0].content += '!'; });
+  const engine = host.createGenerations(async (method, args) => { calls.push({ method, args }); }, async () => {}, 'e', assert.fail,
+    async input => input, async (_input, _order, _stopped, dispatch) => dispatch());
+  const request = engine.api.generateRaw({ generation_id: 'shared', ordered_prompts: [{ role: 'system', content: 'S' }], user_input: 'x' });
+  await new Promise(resolve => setImmediate(resolve));
+  engine.onEvent({ type: 'prompt', generation_id: 'shared', request_id: 'rq', data: { prompt: [{ role: 'system', content: 'S' }] } });
+  await new Promise(resolve => setImmediate(resolve));
+  const completion = calls.find(call => call.method === 'completePrompt');
+  assert.equal(completion.args.epoch, 'e');
+  assert.equal(completion.args.generation_id, 'shared');
+  assert.equal(completion.args.request_id, 'rq');
+  assert.equal(completion.args.data.prompt[0].content, 'S!');
+  engine.onEvent({ type: 'completed', generation_id: 'shared', text: 'ok' });
+  assert.equal(await request, 'ok');
+});
+
+test('the shared prompt callback exposes real request settings and returns listener changes', async () => {
+  const host = runtime(); const api = host.bind(frame('settings')); const calls = []; const seen = [];
+  api.eventOn(host.tavern_events.CHAT_COMPLETION_SETTINGS_READY, data => {
+    seen.push({ model: data.model, stream: data.stream, temperature: data.temperature, top_p: data.top_p,
+      max_tokens: data.max_tokens, messages: data.messages.map(message => message.content) });
+    data.temperature = 0.3;
+    data.messages[0].content += '|filtered';
+  });
+  const engine = host.createGenerations(async (method, args) => { calls.push({ method, args }); }, async () => {}, 'e', assert.fail,
+    async input => input, async (_input, _order, _stopped, dispatch) => dispatch());
+  const request = engine.api.generateRaw({ generation_id: 'settings', ordered_prompts: [{ role: 'system', content: 'S' }], user_input: 'x' });
+  await new Promise(resolve => setImmediate(resolve));
+  engine.onEvent({ type: 'prompt', generation_id: 'settings', request_id: 'rq', data: { prompt: [{ role: 'system', content: 'S' }] },
+    settings: { model: 'ke-model', stream: true, sampling: { temperature: 0.8, top_p: null, frequency_penalty: null, presence_penalty: null, max_tokens: 512 } } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(seen, [{ model: 'ke-model', stream: true, temperature: 0.8, top_p: null, max_tokens: 512, messages: ['S'] }]);
+  const completion = calls.find(call => call.method === 'completePrompt');
+  assert.equal(completion.args.data.prompt[0].content, 'S|filtered');
+  assert.equal(completion.args.data.sampling.temperature, 0.3);
+  assert.equal(completion.args.data.sampling.max_tokens, 512);
+  assert.equal(completion.args.data.sampling.top_p, null);
+  engine.onEvent({ type: 'completed', generation_id: 'settings', text: 'ok' });
+  assert.equal(await request, 'ok');
+  await assert.rejects(engine.api.generateRaw({ ordered_prompts: [], sampling: {} }), /tavern_unsupported/);
+});
+
+test('an unsupported chat completion setting fails the callback instead of being ignored', async () => {
+  const host = runtime(); const api = host.bind(frame('unsupported-setting')); const calls = [];
+  api.eventOn(host.tavern_events.CHAT_COMPLETION_SETTINGS_READY, data => { data.top_k = 40; });
+  const engine = host.createGenerations(async (method, args) => { calls.push({ method, args }); }, async () => {}, 'e', assert.fail,
+    async input => input, async (_input, _order, _stopped, dispatch) => dispatch());
+  const request = engine.api.generateRaw({ generation_id: 'unsupported', ordered_prompts: [], user_input: 'x' });
+  await new Promise(resolve => setImmediate(resolve));
+  engine.onEvent({ type: 'prompt', generation_id: 'unsupported', request_id: 'rq', data: { prompt: [{ role: 'user', content: 'U' }] },
+    settings: { model: 'ke-model', stream: true, sampling: {} } });
+  await assert.rejects(request, /tavern_unsupported: chat completion setting top_k/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.map(call => call.method), ['generate', 'stopGeneration']);
+});
+
+test('trigger hands its native prompt to the shared listeners and answers with the native identity', async () => {
+  const { createSlash, eventSource } = runtime();
+  const calls = []; const seen = [];
+  eventSource.on('generate_after_data', data => { data.prompt[0].content = `${data.prompt[0].content}|demacro`; seen.push(data.prompt[0].content); });
+  const slash = createSlash(async (method, args) => { calls.push({ method, args }); return {}; }, async () => {}, 'epoch',
+    async id => calls.push({ method: 'refresh', args: id }), assert.fail,
+    async (_input, _order, _stopped, dispatch) => { await dispatch({ transcript: 'identity' }); });
+  const pending = slash.api.triggerSlash('/trigger await=true');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const trigger = calls.find(call => call.method === 'trigger');
+  assert.equal(trigger.args.trigger_id.length > 0, true);
+  slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'native-1', request_id: 'req-1',
+    data: { prompt: [{ role: 'system', content: 'A' }] } });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(seen, ['A|demacro']);
+  const completion = calls.find(call => call.method === 'completePrompt');
+  assert.equal(completion.args.epoch, 'epoch');
+  assert.equal(completion.args.generation_id, 'native-1');
+  assert.equal(completion.args.request_id, 'req-1');
+  assert.equal(completion.args.data.prompt[0].content, 'A|demacro');
+  // The awaited command still waits for the real native terminal, not for the callback.
+  slash.onEvent({ type: 'trigger_result', trigger_id: trigger.args.trigger_id, assistant_message_id: 'assistant' });
+  assert.equal(await pending, '');
+  assert.deepEqual(calls.filter(call => call.method === 'refresh').map(call => call.args), ['assistant']);
+  // A prompt arriving after the terminal no longer owns any wait.
+  slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'late', request_id: 'late', data: { prompt: [] } });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(calls.filter(call => call.method === 'completePrompt').length, 1);
+});
+
+test('an unexpanded native prompt is still answered so Core refuses the placeholder', async () => {
+  const runtimeApi = runtime(); const { createSlash, eventSource } = runtimeApi;
+  const calls = []; const reported = [];
+  runtimeApi.testWindow.addEventListener('error', event => reported.push(String(event.error)));
+  eventSource.on('generate_after_data', () => { throw new Error('tavern_unsupported: message variable macro'); });
+  const slash = createSlash(async (method, args) => { calls.push({ method, args }); return {}; }, async () => {}, 'epoch',
+    async () => {}, error => reported.push(String(error)), async (_input, _order, _stopped, dispatch) => { await dispatch({}); });
+  const pending = slash.api.triggerSlash('/trigger await=true');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const trigger = calls.find(call => call.method === 'trigger');
+  slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'native-2', request_id: 'req-2',
+    data: { prompt: [{ role: 'system', content: '{{format_message_variable::stat_data}}' }] } });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  // A throwing listener is reported, not fatal: Core owns the final validation
+  // and rejects the request instead of sending the literal placeholder.
+  assert.equal(reported.length, 1);
+  const completion = calls.find(call => call.method === 'completePrompt');
+  assert.equal(completion.args.data.prompt[0].content, '{{format_message_variable::stat_data}}');
+  assert.equal(calls.filter(call => call.method === 'cancelTrigger').length, 0);
+  slash.onEvent({ type: 'trigger_result', trigger_id: trigger.args.trigger_id, code: 'tavern_unsupported', message: 'unsupported' });
+  await assert.rejects(pending, /tavern_unsupported: unsupported/);
+});
+
+test('a failed web barrier releases the parked native trigger by cancelling it', async () => {
+  const { createSlash } = runtime();
+  const calls = []; let failing = false;
+  const slash = createSlash(async (method, args) => { calls.push({ method, args }); return {}; },
+    async () => { if (failing) throw new Error('tavern_flush_failed'); }, 'epoch', async () => {}, assert.fail,
+    async (_input, _order, _stopped, dispatch) => { await dispatch({}); failing = true; });
+  const pending = slash.api.triggerSlash('/trigger await=true');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const trigger = calls.find(call => call.method === 'trigger');
+  slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'native-4', request_id: 'req-4',
+    data: { prompt: [{ role: 'system', content: 'A' }] } });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+  assert.equal(calls.find(call => call.method === 'cancelTrigger').args.generation_id, 'native-4');
+  slash.onEvent({ type: 'trigger_result', trigger_id: trigger.args.trigger_id, code: 'generation_cancelled', message: 'cancelled' });
+  await assert.rejects(pending, /tavern_flush_failed/);
+});
+
+test('unknown triggers and disconnected hosts never answer a native prompt wait', async () => {
+  const { createSlash, eventSource } = runtime();
+  const calls = [];
+  eventSource.on('generate_after_data', () => assert.fail('unowned prompt must not reach listeners'));
+  const slash = createSlash(async (method, args) => { calls.push({ method, args }); return {}; }, async () => {}, 'epoch',
+    async () => {}, assert.fail, async (_input, _order, _stopped, dispatch) => { await dispatch({}); });
+  const pending = slash.api.triggerSlash('/trigger await=true');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  slash.onEvent({ type: 'prompt', trigger_id: 'foreign', generation_id: 'native-3', request_id: 'req-3', data: { prompt: [] } });
+  slash.disconnect(new Error('tavern_disconnected'));
+  await assert.rejects(pending, /tavern_disconnected/);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(calls.map(call => call.method), ['trigger']);
 });
 
 test('message batches share the variable queue and keep later optimistic writes', async () => {

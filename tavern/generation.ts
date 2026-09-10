@@ -1,4 +1,5 @@
 import { eventSource } from './host';
+import { createPromptHook } from './prompt_hook';
 export const builtin_prompt_default_order = [
   'world_info_before', 'persona_description', 'char_description', 'char_personality',
   'scenario', 'world_info_after', 'dialogue_examples', 'chat_history', 'user_input',
@@ -17,6 +18,7 @@ export function createGenerations(
   prepareOutput: (text: string, delta: string, final: boolean) => any,
 ) {
   const active = new Map<string, Entry>();
+  const completePrompt = createPromptHook(send, flush, epoch);
   function cancel(entry: Entry) {
     send('stopGeneration', { generation_id: entry.id }).catch(report);
   }
@@ -137,10 +139,7 @@ export function createGenerations(
         if (entry.stopped) { cancel(entry); return; }
         void (async () => {
           try {
-            await eventSource.emit('generate_after_data', event.data, false);
-            await flush();
-            if (entry.stopped || active.get(entry.id) !== entry) return;
-            await send('completePrompt', { epoch, generation_id: entry.id, request_id: event.request_id, data: event.data });
+            await completePrompt(event, () => entry.stopped || active.get(entry.id) !== entry);
           } catch (error) {
             if (active.get(entry.id) !== entry) return;
             active.delete(entry.id);

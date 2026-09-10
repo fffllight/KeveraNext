@@ -30,6 +30,9 @@ pub(super) struct SessionContext {
     pub(super) scene_state_tool: Option<Arc<crate::scene_state::UpdateSceneStateTool>>,
     pub(super) scene_state_enabled: bool,
     pub(super) prompt_budget: Option<crate::prompt::budget::PromptBudgetSpec>,
+    /// Present for operations whose assembled prompt must pass through the
+    /// Web `generate_after_data`/prompt listeners before the provider request.
+    pub(super) prompt_hook: Option<super::tavern::TavernPromptHook>,
 }
 
 #[derive(Debug)]
@@ -59,7 +62,70 @@ pub(super) async fn run_session(
         scene_state_tool,
         scene_state_enabled,
         prompt_budget,
+        prompt_hook,
     } = context;
+    if let Some(hook) = prompt_hook {
+        // The Web hook owns real macro-like expansion; a rejected or failing
+        // callback terminates the session before any provider work.
+        let settings = super::tavern::PromptSettings {
+            model: provider_model.clone(),
+            sampling: request.sampling.clone().unwrap_or_default(),
+        };
+        let (messages, sampling) = match hook
+            .hooks
+            .request(
+                &conversation_id,
+                &generation_id,
+                request.messages,
+                &settings,
+                &cancellation,
+                hook.sink.as_ref(),
+            )
+            .await
+        {
+            Ok(result) => result,
+            Err(error) => {
+                let mut parts = Vec::new();
+                return finish_failed(
+                    &storage,
+                    &generation_id,
+                    &assistant_message_id,
+                    &mut parts,
+                    error,
+                    &sink,
+                );
+            }
+        };
+        let sampling = match sampling.apply(request.sampling.clone()) {
+            Ok(sampling) => sampling,
+            Err(error) => {
+                let mut parts = Vec::new();
+                return finish_failed(
+                    &storage,
+                    &generation_id,
+                    &assistant_message_id,
+                    &mut parts,
+                    error,
+                    &sink,
+                );
+            }
+        };
+        // A hook that left a macro-like expression unexpanded would otherwise
+        // send the literal placeholder to the provider.
+        if super::tavern::requires_macro_like(&messages) {
+            let mut parts = Vec::new();
+            return finish_failed(
+                &storage,
+                &generation_id,
+                &assistant_message_id,
+                &mut parts,
+                CoreError::tavern_unsupported("Prompt macro-like expansion requires the Web hook"),
+                &sink,
+            );
+        }
+        request.messages = messages;
+        request.sampling = sampling;
+    }
     sink.add(GenerationEvent::Started {
         generation_id: generation_id.clone(),
         assistant_message_id: assistant_message_id.clone(),

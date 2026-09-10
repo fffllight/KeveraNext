@@ -131,7 +131,7 @@ try {
   stHost.context.loadWorldInfo = worldbooks.loadWorldInfo;
   generations = KeveraRuntime.createGenerations(send, variables.flush, bootstrap.epoch, fail,
     KeveraRuntime.createInputPreparation(bootstrap, variables, send, () => regexRuntime.stores()),
-    KeveraRuntime.createHistoryPreparation(bootstrap.epoch, variables, send),
+    KeveraRuntime.createHistoryPreparation(bootstrap.epoch, variables, send, KeveraRuntime.notifyWorldbookEntriesLoaded),
     KeveraRuntime.createOutputPreparation(bootstrap, variables, send, () => regexRuntime.stores()));
   let pendingTriggers = 0;
   slash = KeveraRuntime.createSlash(async (method, args) => {
@@ -156,7 +156,7 @@ try {
       pendingTriggers--;
       await refreshFromCore();
     }
-  }, fail, KeveraRuntime.createHistoryPreparation(bootstrap.epoch, variables, send));
+  }, fail, KeveraRuntime.createHistoryPreparation(bootstrap.epoch, variables, send, KeveraRuntime.notifyWorldbookEntriesLoaded));
   const api = { ...stHost.api, ...slash.api, ...variables.api, ...generations.api, ...macroRuntime.api, ...regexRuntime.api, ...worldbooks.api, builtin_prompt_default_order: KeveraRuntime.builtin_prompt_default_order, getChatMessages: messagesApi.getChatMessages, setChatMessages: messagesApi.setChatMessages, createChatMessages: messagesApi.createChatMessages };
   const scriptFrames = new Map();
   let scripts;

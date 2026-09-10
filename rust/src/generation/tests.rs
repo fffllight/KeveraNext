@@ -39,6 +39,58 @@ struct SafeChannelSink {
     errors: Arc<Mutex<Vec<CoreError>>>,
 }
 
+/// Test-side stand-in for the Web prompt listeners. It answers the Core prompt
+/// request by rewriting `data`, or leaves the request unanswered when `None` is
+/// given so the caller can exercise cancellation.
+struct PromptSink {
+    core: Arc<CoreInner>,
+    conversation_id: String,
+    rewrite: Option<fn(&mut serde_json::Value)>,
+}
+
+impl tavern::TavernGenerationSink for PromptSink {
+    fn add(&self, event: serde_json::Value) {
+        if event["type"] != "prompt" {
+            return;
+        }
+        let Some(rewrite) = self.rewrite else {
+            return;
+        };
+        let core = Arc::clone(&self.core);
+        let conversation_id = self.conversation_id.clone();
+        let generation_id = event["generation_id"].as_str().unwrap().to_owned();
+        let request_id = event["request_id"].as_str().unwrap().to_owned();
+        let mut data = event["data"].clone();
+        rewrite(&mut data);
+        let data = data.to_string();
+        // `add` is invoked from the Core session task, so the ambient runtime is
+        // the same one the test drives.
+        tokio::spawn(async move {
+            let _ = core.tavern_prompt_hooks.complete(
+                &conversation_id,
+                &generation_id,
+                &request_id,
+                &data,
+            );
+        });
+    }
+}
+
+fn prompt_sink(
+    core: &Arc<CoreInner>,
+    conversation_id: &str,
+    rewrite: Option<fn(&mut serde_json::Value)>,
+) -> Arc<dyn tavern::TavernGenerationSink> {
+    Arc::new(PromptSink {
+        core: Arc::clone(core),
+        conversation_id: conversation_id.to_owned(),
+        rewrite,
+    })
+}
+
+/// Accepts the prompt unchanged, like a Web hook whose filter passes it through.
+fn identity_prompt(_data: &mut serde_json::Value) {}
+
 impl EventSink for SafeChannelSink {
     fn add(&self, event: GenerationEvent) {
         let _ = self.events.send(event);
@@ -130,6 +182,7 @@ async fn tavern_trigger_prepares_bound_worldbook_and_regex_with_receipt_before_n
             chat.id.clone(),
             epoch.clone(),
             Arc::new(ChannelSink(sender.clone())),
+            prompt_sink(core, &chat.id, None),
             Some(stale),
             |_| panic!("stale plan acknowledged")
         )
@@ -154,6 +207,7 @@ async fn tavern_trigger_prepares_bound_worldbook_and_regex_with_receipt_before_n
         chat.id.clone(),
         epoch.clone(),
         Arc::new(ChannelSink(sender)),
+        prompt_sink(core, &chat.id, Some(identity_prompt)),
         Some(plan),
         |event| {
             assert_eq!(event["type"], "history_prepared");
@@ -250,6 +304,7 @@ async fn tavern_trigger_preserves_existing_turn_order_in_provider_request() {
         conversation.clone(),
         epoch,
         Arc::new(ChannelSink(sender)),
+        prompt_sink(&core, &conversation, Some(identity_prompt)),
         None,
         |_| {},
     )
@@ -290,6 +345,7 @@ async fn tavern_trigger_uses_existing_user_message_waits_for_busy_and_reopens_te
                 conversation.clone(),
                 "stale".into(),
                 Arc::new(ChannelSink(sender.clone())),
+                prompt_sink(&core, &conversation, Some(identity_prompt)),
                 None,
                 |_| {}
             )
@@ -303,8 +359,16 @@ async fn tavern_trigger_uses_existing_user_message_waits_for_busy_and_reopens_te
         let runner = core.clone();
         let chat = conversation.clone();
         let task = tokio::spawn(async move {
+            let hook = prompt_sink(&runner, &chat, Some(identity_prompt));
             runner
-                .start_tavern_trigger(chat, epoch, Arc::new(ChannelSink(sender)), None, |_| {})
+                .start_tavern_trigger(
+                    chat,
+                    epoch,
+                    Arc::new(ChannelSink(sender)),
+                    hook,
+                    None,
+                    |_| {},
+                )
                 .await
         });
         tokio::time::sleep(Duration::from_millis(120)).await;
@@ -6170,19 +6234,20 @@ async fn trigger_rejects_unexpanded_helper_variable_macros_before_provider() {
     let calls = Arc::new(AtomicUsize::new(0));
     core.provider.lock().unwrap().instance = Arc::new(Observe(calls.clone()));
     let (sender, mut receiver) = mpsc::unbounded_channel();
+    // The Web hook passes the prompt through without expanding the macro-like
+    // expression, so Core must refuse rather than send the literal placeholder.
     core.start_tavern_trigger(
         chat.id.clone(),
         core.tavern_epoch().unwrap(),
         Arc::new(ChannelSink(sender)),
+        prompt_sink(core, &chat.id, Some(identity_prompt)),
         None,
         |_| {},
     )
     .await
     .unwrap();
-    assert!(matches!(
-        receiver.recv().await.unwrap(),
-        GenerationEvent::Started { .. }
-    ));
+    // The prompt hook runs before the session reports Started, so a rejected
+    // expansion produces only the terminal failure.
     assert!(
         matches!(receiver.recv().await.unwrap(), GenerationEvent::Failed { error, terminal_persisted:true, .. } if error.code == "tavern_unsupported")
     );
@@ -6193,4 +6258,484 @@ async fn trigger_rejects_unexpanded_helper_variable_macros_before_provider() {
     assert!(
         matches!(&messages[0].parts[0], MessagePart::Text{text} if text == "State: {{format_message_variable::stat_data}}")
     );
+}
+
+#[tokio::test]
+async fn trigger_prompt_hook_expands_macro_like_before_provider() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Macro fixture","description":"","personality":"","scenario":"",
+        "first_mes":"State: {{format_message_variable::stat_data}}","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_tavern_trigger(
+        chat.id.clone(),
+        core.tavern_epoch().unwrap(),
+        Arc::new(ChannelSink(sender)),
+        prompt_sink(core, &chat.id, Some(expand_macro_like)),
+        None,
+        |_| {},
+    )
+    .await
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let messages = captured.lock().unwrap();
+    let text = messages
+        .iter()
+        .flat_map(|message| message.parts.iter())
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text)
+                if text.contains("EXPANDED_STATE") =>
+            {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .next()
+        .expect("the greeting reached the provider");
+    assert_eq!(text, "State: EXPANDED_STATE");
+    assert!(!messages.iter().flat_map(|message| &message.parts).any(
+        |part| matches!(part, crate::provider::CanonicalMessagePart::Text(text)
+                if text.contains("format_message_variable"))
+    ));
+}
+
+/// Simulates the Web `demacroOnPrompt` pass that the real host registers.
+fn expand_macro_like(data: &mut serde_json::Value) {
+    const MACRO: &str = "{{format_message_variable::stat_data}}";
+    if let Some(prompt) = data["prompt"].as_array_mut() {
+        for message in prompt {
+            if let Some(text) = message["content"].as_str()
+                && let Some(head) = text.strip_suffix(MACRO)
+            {
+                message["content"] = serde_json::Value::String(format!("{head}EXPANDED_STATE"));
+            }
+        }
+    }
+}
+
+/// Mirrors the fixed bridge, where the host callback and the public stream are
+/// one ordered channel: the prompt request precedes `started` on it.
+struct OrderedHostSink {
+    core: Arc<CoreInner>,
+    conversation_id: String,
+    order: Arc<Mutex<Vec<String>>>,
+    events: mpsc::UnboundedSender<GenerationEvent>,
+}
+
+impl tavern::TavernGenerationSink for OrderedHostSink {
+    fn add(&self, event: serde_json::Value) {
+        let kind = event["type"].as_str().unwrap_or_default().to_owned();
+        self.order.lock().unwrap().push(kind.clone());
+        if kind != "prompt" {
+            return;
+        }
+        let mut data = event["data"].clone();
+        expand_macro_like(&mut data);
+        let _ = self.core.tavern_prompt_hooks.complete(
+            &self.conversation_id,
+            event["generation_id"].as_str().unwrap(),
+            event["request_id"].as_str().unwrap(),
+            &data.to_string(),
+        );
+    }
+}
+
+impl EventSink for OrderedHostSink {
+    fn add(&self, event: GenerationEvent) {
+        let kind = match &event {
+            GenerationEvent::Started { .. } => "started",
+            GenerationEvent::Completed { .. } => "completed",
+            GenerationEvent::Failed { .. } => "failed",
+            GenerationEvent::Cancelled { .. } => "cancelled",
+            GenerationEvent::TextDelta { .. } => "delta",
+            _ => "other",
+        };
+        self.order.lock().unwrap().push(kind.to_owned());
+        let _ = self.events.send(event);
+    }
+
+    fn add_error(&self, error: CoreError) {
+        panic!("unexpected event stream error: {error:?}");
+    }
+}
+
+/// Never answers, like a host that lost the callback owning the wait.
+struct SilentPromptSink {
+    prompts: mpsc::UnboundedSender<String>,
+}
+
+impl tavern::TavernGenerationSink for SilentPromptSink {
+    fn add(&self, event: serde_json::Value) {
+        if event["type"] == "prompt" {
+            let _ = self.prompts.send(
+                event["generation_id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn trigger_prompt_request_precedes_started_on_the_same_host_channel() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Order fixture","description":"","personality":"","scenario":"",
+        "first_mes":"State: {{format_message_variable::stat_data}}","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let sink = Arc::new(OrderedHostSink {
+        core: Arc::clone(core),
+        conversation_id: chat.id.clone(),
+        order: Arc::clone(&order),
+        events: sender,
+    });
+    let prepared = Arc::clone(&order);
+    core.start_tavern_trigger(
+        chat.id.clone(),
+        core.tavern_epoch().unwrap(),
+        sink.clone(),
+        sink,
+        None,
+        move |event| {
+            assert_eq!(event["type"], "history_prepared");
+            prepared.lock().unwrap().push("history_prepared".to_owned());
+        },
+    )
+    .await
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let order = order.lock().unwrap();
+    // The prompt callback is owned by the host that triggered the generation,
+    // so it must be observable before the session reports Started.
+    assert_eq!(&order[..3], ["history_prepared", "prompt", "started"]);
+    assert_eq!(order.last().unwrap(), "completed");
+    assert_eq!(order.iter().filter(|kind| *kind == "prompt").count(), 1);
+    drop(order);
+    // The callback rewrote the request, not the saved chat.
+    let messages = core.storage.load_messages(&chat.id).unwrap();
+    assert!(matches!(&messages[0].parts[0], MessagePart::Text{text}
+            if text == "State: {{format_message_variable::stat_data}}"));
+    let request = captured.lock().unwrap();
+    assert!(request.iter().flat_map(|message| &message.parts).any(
+        |part| matches!(part, crate::provider::CanonicalMessagePart::Text(text)
+                if text == "State: EXPANDED_STATE")
+    ));
+}
+
+#[tokio::test]
+async fn trigger_prompt_wait_is_released_by_cancelling_the_native_generation() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Cancel fixture","description":"","personality":"","scenario":"",
+        "first_mes":"Cancel me","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    struct Observe(Arc<AtomicUsize>);
+    impl Provider for Observe {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    core.provider.lock().unwrap().instance = Arc::new(Observe(calls.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let (prompts, mut requested) = mpsc::unbounded_channel();
+    let generation = core
+        .start_tavern_trigger(
+            chat.id.clone(),
+            core.tavern_epoch().unwrap(),
+            Arc::new(ChannelSink(sender)),
+            Arc::new(SilentPromptSink { prompts }),
+            None,
+            |_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), requested.recv())
+            .await
+            .expect("prompt request timed out")
+            .unwrap(),
+        generation
+    );
+    assert!(core.cancel_generation(&generation).unwrap());
+    assert!(matches!(
+        next_event(&mut receiver).await,
+        GenerationEvent::Failed { error, .. } if error.code == "generation_cancelled"
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let messages = core.storage.load_messages(&chat.id).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].status, MessageStatus::Failed);
+    let row: (String, String) = core
+        .storage
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT kind,status FROM generations WHERE id=?1",
+            [&generation],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(row, ("trigger".to_owned(), "failed".to_owned()));
+}
+
+#[tokio::test]
+async fn trigger_applies_the_web_worldbook_entry_removal_to_its_own_scan() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Filter","description":"","personality":"","scenario":"","first_mes":"OLD","mes_example":"",
+        "extensions":{},"character_book":{"name":"FilterLore","entries":[
+            {"id":1,"keys":[],"enabled":true,"constant":true,"content":"KEEP_ENTRY"},
+            {"id":2,"keys":[],"enabled":true,"constant":true,"content":"DROP_ENTRY"}
+        ]}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let epoch = core.tavern_epoch().unwrap();
+    let snapshot = core.storage.load_tavern_snapshot(&chat.id, &epoch).unwrap();
+    let entries = snapshot["worldbooks"]["entries"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let dropped = entries
+        .iter()
+        .find(|entry| entry["content"] == "DROP_ENTRY")
+        .expect("imported entry is bound");
+    let key = json!({"world": dropped["world"], "uid": dropped["uid"]});
+    let evaluate = |context: &Value| {
+        crate::prompt::tavern_input::evaluate_serialized(
+            &context.to_string(),
+            "prepareHistory",
+            &CancellationToken::new(),
+        )
+        .unwrap()
+    };
+    let context = core
+        .tavern_history_context(&chat.id, &epoch, "", None, &Default::default())
+        .unwrap();
+    let expected = json!([
+        context["snapshot"]["variables"]["global"]["version"],
+        context["snapshot"]["variables"]["chat"]["version"]
+    ]);
+    // Without the listener decision both real entries activate.
+    let unfiltered = evaluate(&context);
+    let activated = format!(
+        "{}{}",
+        unfiltered["worldbook"]["before"].as_str().unwrap(),
+        unfiltered["worldbook"]["after"].as_str().unwrap()
+    );
+    assert!(activated.contains("KEEP_ENTRY"), "{activated}");
+    assert!(activated.contains("DROP_ENTRY"), "{activated}");
+    let mut filtered = context.clone();
+    filtered["worldbook_removed"] = json!([key]);
+    let result = evaluate(&filtered);
+    assert_eq!(result["worldbook"]["after"].as_str().unwrap(), "KEEP_ENTRY");
+    let plan = json!({"transcript":context["transcript"], "expected":expected,
+        "result":result, "worldbook_removed":[key]});
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_tavern_trigger(
+        chat.id.clone(),
+        epoch.clone(),
+        Arc::new(ChannelSink(sender.clone())),
+        prompt_sink(core, &chat.id, Some(identity_prompt)),
+        Some(serde_json::from_value(plan).unwrap()),
+        |_| {},
+    )
+    .await
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let text = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("KEEP_ENTRY"), "{text}");
+    assert!(!text.contains("DROP_ENTRY"), "{text}");
+
+    // A filter key that no bound entry matches is a stale binding, not a filter.
+    let mut unknown = context.clone();
+    unknown["worldbook_removed"] = json!([{"world":"FilterLore","uid":9999}]);
+    let unknown_result = evaluate(&unknown);
+    assert_eq!(
+        core.start_tavern_trigger(
+            chat.id.clone(),
+            epoch.clone(),
+            Arc::new(ChannelSink(sender)),
+            prompt_sink(core, &chat.id, Some(identity_prompt)),
+            Some(
+                serde_json::from_value(json!({"transcript":context["transcript"],
+                    "expected":expected, "result":unknown_result,
+                    "worldbook_removed":[{"world":"FilterLore","uid":9999}]}))
+                .unwrap()
+            ),
+            |_| panic!("unknown worldbook entry acknowledged")
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "tavern_conflict"
+    );
+}
+
+/// Simulates the Web listener that overrides request sampling through
+/// CHAT_COMPLETION_SETTINGS_READY.
+fn override_sampling(data: &mut serde_json::Value) {
+    data["sampling"] = serde_json::json!({"temperature": 0.11, "max_tokens": 77});
+}
+
+/// Simulates a listener using a knob Core cannot honour.
+fn unsupported_sampling(data: &mut serde_json::Value) {
+    data["sampling"] = serde_json::json!({"top_k": 40});
+}
+
+#[tokio::test]
+async fn trigger_prompt_hook_applies_chat_completion_sampling_overrides() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Sampling fixture","description":"","personality":"","scenario":"",
+        "first_mes":"Plain greeting","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    let captured = Arc::new(Mutex::new(None));
+    struct Capture(Arc<Mutex<Option<crate::provider::SamplingParameters>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.sampling.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_tavern_trigger(
+        chat.id.clone(),
+        core.tavern_epoch().unwrap(),
+        Arc::new(ChannelSink(sender)),
+        prompt_sink(core, &chat.id, Some(override_sampling)),
+        None,
+        |_| {},
+    )
+    .await
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let sampling = captured.lock().unwrap().clone().expect("sampling was sent");
+    assert_eq!(sampling.temperature, Some(0.11));
+    assert_eq!(sampling.max_output_tokens, Some(77));
+    assert_eq!(sampling.top_p, None);
+    assert_eq!(sampling.presence_penalty, None);
+}
+
+#[tokio::test]
+async fn trigger_rejects_unsupported_chat_completion_settings_before_provider() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Sampling rejection","description":"","personality":"","scenario":"",
+        "first_mes":"Plain greeting","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    struct Observe(Arc<AtomicUsize>);
+    impl Provider for Observe {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    core.provider.lock().unwrap().instance = Arc::new(Observe(calls.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_tavern_trigger(
+        chat.id.clone(),
+        core.tavern_epoch().unwrap(),
+        Arc::new(ChannelSink(sender)),
+        prompt_sink(core, &chat.id, Some(unsupported_sampling)),
+        None,
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        next_event(&mut receiver).await,
+        GenerationEvent::Failed { error, .. } if error.code == "tavern_unsupported"
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let messages = core.storage.load_messages(&chat.id).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].status, MessageStatus::Failed);
 }

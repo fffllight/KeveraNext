@@ -1,7 +1,11 @@
 // Adapted from pinned SillyTavern world-info.js (AGPL-3.0), see README.md.
 // Core supplies ordered, bound entries. Only the explicitly supported single
 // constant/selective/recursive scan is implemented; unsupported active rules fail visibly.
+// `removed` carries the entries a WORLDINFO_ENTRIES_LOADED listener dropped before
+// activation, so they never reach the scan.
 import { getRegexedString } from './regex.js';
+
+export function worldbookEntryKey(world, uid) { return `${world}\u0000${uid}`; }
 
 export function parseRegexFromString(input) {
   const match = input.match(/^\/([\w\W]+?)\/([gimsuy]*)$/);
@@ -33,10 +37,13 @@ function matchKey(haystack, needle, entry, settings) {
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(?:^|\\W)(${escaped})(?:$|\\W)`).test(haystack);
 }
-export function scanWorldbooks(store, history, input, context, substitute, rules, textTokens) {
+export function scanWorldbooks(store, history, input, context, substitute, rules, textTokens, removed = []) {
   const injection = input ? substitute(input) : '';
   if (store?.missing?.length) unsupported('missing bound library');
-  const entries = (store?.entries ?? []).filter(entry => !entry.disable).map(entry => ({...entry}));
+  const dropped = new Set(removed.map(key => worldbookEntryKey(key.world, key.uid)));
+  const entries = (store?.entries ?? [])
+    .filter(entry => !entry.disable && !dropped.has(worldbookEntryKey(entry.world, entry.uid)))
+    .map(entry => ({...entry}));
   const output = {before:'', after:'', depth:[]};
   if (!entries.length) return output;
   entries.forEach(check);

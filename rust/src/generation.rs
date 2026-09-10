@@ -111,6 +111,7 @@ pub struct CoreInner {
     pub(crate) logs: Arc<LogStore>,
     tavern_epoch: Mutex<String>,
     tavern_sessions: Mutex<HashMap<String, tavern::TavernSessionControl>>,
+    pub(crate) tavern_prompt_hooks: std::sync::Arc<tavern::TavernPromptHooks>,
 }
 
 struct GenerationState {
@@ -277,6 +278,7 @@ impl CoreInner {
             logs,
             tavern_epoch: Mutex::new(uuid::Uuid::new_v4().to_string()),
             tavern_sessions: Mutex::new(HashMap::new()),
+            tavern_prompt_hooks: std::sync::Arc::new(tavern::TavernPromptHooks::default()),
         })
     }
 
@@ -501,6 +503,7 @@ impl CoreInner {
         conversation_id: String,
         epoch: String,
         sink: Arc<dyn EventSink>,
+        hook_sink: Arc<dyn tavern::TavernGenerationSink>,
         plan: Option<crate::prompt::tavern_raw::HistoryPlan>,
         prepared: impl FnOnce(serde_json::Value),
     ) -> Result<String, CoreError> {
@@ -546,6 +549,10 @@ impl CoreInner {
         let started = self
             .storage
             .start_triggered_generation(&conversation_id, provider_name)?;
+        let prompt_hook = tavern::TavernPromptHook {
+            hooks: Arc::clone(&self.tavern_prompt_hooks),
+            sink: hook_sink,
+        };
         self.launch_generation_session(
             conversation_id,
             started,
@@ -557,6 +564,7 @@ impl CoreInner {
             "trigger",
             None,
             Some((configuration, &preparation, &history)),
+            Some(prompt_hook),
         )
     }
 
@@ -593,6 +601,7 @@ impl CoreInner {
             sink,
             reservation,
             "send",
+            None,
             None,
             None,
         )
@@ -661,6 +670,7 @@ impl CoreInner {
             "edit",
             None,
             None,
+            None,
         )
     }
 
@@ -689,6 +699,7 @@ impl CoreInner {
             "regenerate",
             None,
             None,
+            None,
         )
     }
 
@@ -715,6 +726,7 @@ impl CoreInner {
             sink,
             reservation,
             "retry",
+            None,
             None,
             None,
         )
@@ -748,6 +760,7 @@ impl CoreInner {
             "continue",
             Some(CONTINUE_INSTRUCTION),
             None,
+            None,
         )
     }
 
@@ -779,6 +792,7 @@ impl CoreInner {
             reservation,
             "impersonate",
             Some(IMPERSONATE_INSTRUCTION),
+            None,
             None,
         )
     }
@@ -831,6 +845,7 @@ impl CoreInner {
             &crate::prompt::tavern_raw::PreparationOptions,
             &crate::prompt::tavern_raw::RawHistory,
         )>,
+        prompt_hook: Option<tavern::TavernPromptHook>,
     ) -> Result<String, CoreError> {
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
@@ -874,8 +889,12 @@ impl CoreInner {
                 None,
                 operation,
                 tavern_request,
+                prompt_hook.is_some(),
             )?;
-            if operation == "trigger" && tavern::requires_macro_like(&prompt.messages) {
+            if operation == "trigger"
+                && prompt_hook.is_none()
+                && tavern::requires_macro_like(&prompt.messages)
+            {
                 return Err(CoreError::tavern_unsupported(
                     "Triggered prompt macro-like expansion requires the Web hook",
                 ));
@@ -1038,6 +1057,7 @@ impl CoreInner {
                         },
                         scene_state_enabled: scene_settings.enabled,
                         prompt_budget,
+                        prompt_hook,
                     },
                     task_cancellation,
                     Arc::clone(&sink) as Arc<dyn EventSink>,
@@ -1179,6 +1199,7 @@ impl CoreInner {
             None,
             generation_type,
             None,
+            false,
         )
     }
 
@@ -1198,6 +1219,7 @@ impl CoreInner {
             &crate::prompt::tavern_raw::PreparationOptions,
             &crate::prompt::tavern_raw::RawHistory,
         )>,
+        allow_history_macro_like: bool,
     ) -> Result<PromptAssembly, CoreError> {
         let (mut configuration, preparation, prepared_history) = match tavern_request {
             Some((configuration, preparation, history)) => {
@@ -1297,7 +1319,11 @@ impl CoreInner {
             projected.messages = history.preset_messages()?;
         }
         if let Some(preparation) = preparation {
-            projected.messages = preparation.preset_history(projected.messages, &configuration)?;
+            projected.messages = preparation.preset_history(
+                projected.messages,
+                &configuration,
+                allow_history_macro_like,
+            )?;
         }
         if mandatory_history_message_id.is_some_and(|target_id| {
             !projected

@@ -1,0 +1,42 @@
+import { eventSource } from './host';
+
+const sampling_keys = ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'max_tokens'];
+const settings_keys = ['model', 'stream', ...sampling_keys];
+
+// A helper `generate`/`generateRaw` request and a native `/trigger` session both
+// hand their assembled prompt to the same GENERATE_AFTER_DATA listeners (the
+// built-in macro-like expansion registers itself there) followed by the real
+// request data through CHAT_COMPLETION_SETTINGS_READY. Rust remains the owner of
+// the request: this only runs the Web callbacks and returns what they changed,
+// which Core revalidates before the provider call.
+export function createPromptHook(send: (method: string, args?: any) => Promise<any>, flush: () => Promise<void>, epoch: string) {
+  return async function completePrompt(event: any, stopped: () => boolean): Promise<void> {
+    await eventSource.emit('generate_after_data', event.data, false);
+    const settings = event.settings ?? {};
+    // The generate_data shape listeners expect, limited to values Core owns.
+    // Provider wire fields Core cannot honour are absent rather than faked.
+    const generate_data: any = {
+      messages: event.data.prompt, model: settings.model, stream: settings.stream,
+    };
+    for (const key of sampling_keys) generate_data[key] = settings.sampling?.[key] ?? null;
+    await eventSource.emit('chat_completion_settings_ready', generate_data);
+    for (const key of Object.keys(generate_data)) {
+      if (key !== 'messages' && !settings_keys.includes(key)) {
+        throw new Error(`tavern_unsupported: chat completion setting ${key}`);
+      }
+    }
+    if (generate_data.model !== settings.model || generate_data.stream !== settings.stream) {
+      throw new Error('tavern_unsupported: chat completion model or stream override');
+    }
+    if (!Array.isArray(generate_data.messages)) throw new Error('tavern_invalid_prompt_messages');
+    await flush();
+    if (stopped()) return;
+    await send('completePrompt', {
+      epoch, generation_id: event.generation_id, request_id: event.request_id,
+      data: {
+        prompt: generate_data.messages,
+        sampling: Object.fromEntries(sampling_keys.map(key => [key, generate_data[key] ?? null])),
+      },
+    });
+  };
+}

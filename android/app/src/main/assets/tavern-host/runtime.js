@@ -5558,6 +5558,8 @@ var KeveraRuntime = (() => {
     initializeRegexes: () => initializeRegexes,
     initializeScripts: () => initializeScripts,
     initializeWorldbooks: () => initializeWorldbooks,
+    loadedWorldbookLores: () => loadedWorldbookLores,
+    notifyWorldbookEntriesLoaded: () => notifyWorldbookEntriesLoaded,
     replaceVhInContent: () => replaceVhInContent,
     tavern_events: () => tavern_events2,
     z: () => zod_exports
@@ -8934,7 +8936,7 @@ var KeveraRuntime = (() => {
             })));
           }
         }
-
+        
         if (${id}.value === undefined) {
           if (${k} in input) {
             newResult[${k}] = undefined;
@@ -8942,7 +8944,7 @@ var KeveraRuntime = (() => {
         } else {
           newResult[${k}] = ${id}.value;
         }
-
+        
       `);
         } else if (!isOptionalIn) {
           doc.write(`
@@ -8979,7 +8981,7 @@ var KeveraRuntime = (() => {
             path: iss.path ? [${k}, ...iss.path] : [${k}]
           })));
         }
-
+        
         if (${id}.value === undefined) {
           if (${k} in input) {
             newResult[${k}] = undefined;
@@ -8987,7 +8989,7 @@ var KeveraRuntime = (() => {
         } else {
           newResult[${k}] = ${id}.value;
         }
-
+        
       `);
         }
       }
@@ -20523,7 +20525,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     "message_sent",
     "message_received",
     "worldinfo_updated",
-    "generation_started"
+    "generation_started",
+    "worldinfo_entries_loaded",
+    "chat_completion_settings_ready"
   ]);
   function setReservedEvents(names) {
     reserved = new Set(names);
@@ -21028,6 +21032,43 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     });
   }
 
+  // prompt_hook.ts
+  var sampling_keys = ["temperature", "top_p", "frequency_penalty", "presence_penalty", "max_tokens"];
+  var settings_keys = ["model", "stream", ...sampling_keys];
+  function createPromptHook(send, flush, epoch) {
+    return async function completePrompt(event, stopped) {
+      await eventSource.emit("generate_after_data", event.data, false);
+      const settings = event.settings ?? {};
+      const generate_data = {
+        messages: event.data.prompt,
+        model: settings.model,
+        stream: settings.stream
+      };
+      for (const key of sampling_keys) generate_data[key] = settings.sampling?.[key] ?? null;
+      await eventSource.emit("chat_completion_settings_ready", generate_data);
+      for (const key of Object.keys(generate_data)) {
+        if (key !== "messages" && !settings_keys.includes(key)) {
+          throw new Error(`tavern_unsupported: chat completion setting ${key}`);
+        }
+      }
+      if (generate_data.model !== settings.model || generate_data.stream !== settings.stream) {
+        throw new Error("tavern_unsupported: chat completion model or stream override");
+      }
+      if (!Array.isArray(generate_data.messages)) throw new Error("tavern_invalid_prompt_messages");
+      await flush();
+      if (stopped()) return;
+      await send("completePrompt", {
+        epoch,
+        generation_id: event.generation_id,
+        request_id: event.request_id,
+        data: {
+          prompt: generate_data.messages,
+          sampling: Object.fromEntries(sampling_keys.map((key) => [key, generate_data[key] ?? null]))
+        }
+      });
+    };
+  }
+
   // generation.ts
   var builtin_prompt_default_order = [
     "world_info_before",
@@ -21042,6 +21083,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   ];
   function createGenerations(send, flush, epoch, report2, prepareInput, prepareHistory2, prepareOutput2) {
     const active = /* @__PURE__ */ new Map();
+    const completePrompt = createPromptHook(send, flush, epoch);
     function cancel(entry) {
       send("stopGeneration", { generation_id: entry.id }).catch(report2);
     }
@@ -21176,10 +21218,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           }
           void (async () => {
             try {
-              await eventSource.emit("generate_after_data", event.data, false);
-              await flush();
-              if (entry.stopped || active.get(entry.id) !== entry) return;
-              await send("completePrompt", { epoch, generation_id: entry.id, request_id: event.request_id, data: event.data });
+              await completePrompt(event, () => entry.stopped || active.get(entry.id) !== entry);
             } catch (error51) {
               if (active.get(entry.id) !== entry) return;
               active.delete(entry.id);
@@ -21432,6 +21471,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
 
   // upstream/st/worldbook.js
+  function worldbookEntryKey(world, uid) {
+    return `${world}\0${uid}`;
+  }
   function parseRegexFromString(input) {
     const match = input.match(/^\/([\w\W]+?)\/([gimsuy]*)$/);
     if (!match) return null;
@@ -21472,10 +21514,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`(?:^|\\W)(${escaped})(?:$|\\W)`).test(haystack);
   }
-  function scanWorldbooks(store, history, input, context, substitute, rules, textTokens) {
+  function scanWorldbooks(store, history, input, context, substitute, rules, textTokens, removed = []) {
     const injection = input ? substitute(input) : "";
     if (store?.missing?.length) unsupported("missing bound library");
-    const entries = (store?.entries ?? []).filter((entry) => !entry.disable).map((entry) => ({ ...entry }));
+    const dropped = new Set(removed.map((key) => worldbookEntryKey(key.world, key.uid)));
+    const entries = (store?.entries ?? []).filter((entry) => !entry.disable && !dropped.has(worldbookEntryKey(entry.world, entry.uid))).map((entry) => ({ ...entry }));
     const output = { before: "", after: "", depth: [] };
     if (!entries.length) return output;
     entries.forEach(check3);
@@ -21768,7 +21811,7 @@ ${block.trim()}
     return entries;
   }
   function prepareHistory(serialized, tokens = globalThis.__keveraTextTokens) {
-    const { snapshot: snapshot2, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset } = JSON.parse(serialized);
+    const { snapshot: snapshot2, history, settings, user_input, input_inside_history, include_history, history_budget, budget_exceeded, worldbook_context, worldbook_slots, field_slots, options, preset, worldbook_removed } = JSON.parse(serialized);
     const { substitute, baseSubstitute, rules, changed, variables } = textContext(snapshot2);
     const result = (value) => JSON.stringify({
       ...value,
@@ -21810,7 +21853,7 @@ ${block.trim()}
         };
       });
       if (!hasOverride && options?.max_chat_history != null) regexed = regexed.reverse().slice(0, options.max_chat_history).reverse();
-      const worldbook = scanWorldbooks(snapshot2.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens);
+      const worldbook = scanWorldbooks(snapshot2.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens, worldbook_removed ?? []);
       if (overrides.world_info_before != null) worldbook.before = overrides.world_info_before;
       if (overrides.world_info_after != null) worldbook.after = overrides.world_info_after;
       if (historyOverride?.with_depth_entries === false) worldbook.depth = [];
@@ -21871,10 +21914,11 @@ ${block.trim()}
   function prepareHistoryPreview(serialized) {
     return prepareHistory(serialized, previewTextTokens);
   }
-  function createHistoryPreparation(epoch, variables, send) {
+  function createHistoryPreparation(epoch, variables, send, loadEntries) {
     return async (user_input, ordered_prompts, stopped, generate, preparation = {}) => {
       const context = await send("historyContext", { epoch, user_input, ordered_prompts, preparation });
       if (stopped()) throw new Error("generation_cancelled");
+      context.worldbook_removed = await loadEntries(context.snapshot.worldbooks);
       variables.ensureReady();
       context.snapshot.variables = Object.fromEntries(["global", "chat"].map((scope) => [scope, { variables_json: JSON.stringify(variables.api.getVariables({ type: scope })) }]));
       const result = JSON.parse(prepareHistoryPreview(JSON.stringify(context)));
@@ -21886,6 +21930,7 @@ ${block.trim()}
           const receipt = await generate({
             transcript: context.transcript,
             result,
+            worldbook_removed: context.worldbook_removed,
             expected: ["global", "chat"].map((scope) => variables.version({ type: scope }))
           });
           for (const [scope, write] of writes) write.accept(receipt.variables[scope]);
@@ -29289,6 +29334,38 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
 
   // worldbook_host.ts
   var _3;
+  function loadedWorldbookLores(store) {
+    const bindings = store?.bindings ?? {};
+    const names = (value) => Array.isArray(value) ? value.filter((name) => typeof name === "string") : [];
+    const global2 = new Set(names(bindings.global?.data?.names));
+    const chat = typeof bindings.chat?.data?.name === "string" ? bindings.chat.data.name : null;
+    const chatWorld = chat && !global2.has(chat) ? chat : null;
+    const selected = /* @__PURE__ */ new Set([...global2, ...chatWorld ? [chatWorld] : []]);
+    const character = [bindings.character?.data?.primary ?? null, ...names(bindings.character?.data?.additional)].filter((name) => typeof name === "string" && name !== "" && !selected.has(name));
+    const lores = { globalLore: [], characterLore: [], chatLore: [], personaLore: [] };
+    for (const entry of store?.entries ?? []) {
+      if (chatWorld === entry.world) lores.chatLore.push(entry);
+      else if (character.includes(entry.world)) lores.characterLore.push(entry);
+      else if (global2.has(entry.world)) lores.globalLore.push(entry);
+    }
+    return lores;
+  }
+  async function notifyWorldbookEntriesLoaded(store) {
+    const lores = loadedWorldbookLores(store);
+    const shown = /* @__PURE__ */ new Set();
+    for (const group of Object.values(lores)) {
+      for (const entry of group) shown.add(worldbookEntryKey(entry.world, entry.uid));
+    }
+    await eventSource.emit("worldinfo_entries_loaded", lores);
+    const kept = /* @__PURE__ */ new Set();
+    for (const group of Object.values(lores)) {
+      for (const entry of group) kept.add(worldbookEntryKey(entry.world, entry.uid));
+    }
+    return (store?.entries ?? []).filter((entry) => {
+      const key = worldbookEntryKey(entry.world, entry.uid);
+      return shown.has(key) && !kept.has(key);
+    }).map((entry) => ({ world: entry.world, uid: entry.uid }));
+  }
   function initializeWorldbooks(bootstrap, queue2, send, refresh, lodash2) {
     _3 = lodash2;
     let metadata = _3.cloneDeep(bootstrap.worldbooks);
@@ -29534,6 +29611,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
   // slash.ts
   function createSlash(send, flush, epoch, refresh, report2, prepareHistory2) {
     const active = /* @__PURE__ */ new Map();
+    const completePrompt = createPromptHook(send, flush, epoch);
     const triggerSlash = async (command) => {
       if (typeof command !== "string") throw new TypeError("tavern_unsupported: slash command must be text");
       const match = /^\s*\/trigger(?:\s+await=(true|false|on|off|yes|no|1|0))?\s*$/i.exec(command);
@@ -29555,7 +29633,12 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         await eventSource.emit("GENERATION_AFTER_COMMANDS", "normal", {}, false);
         await flush();
         const trigger_id = crypto.randomUUID();
-        const terminal = new Promise((resolve) => active.set(trigger_id, resolve));
+        const pending = { resolve: (_receipt) => {
+        }, settled: false, failure: void 0 };
+        const terminal = new Promise((resolve) => {
+          pending.resolve = resolve;
+          active.set(trigger_id, pending);
+        });
         let accepted = false;
         let refreshed = false;
         try {
@@ -29572,6 +29655,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           const receipt = await terminal;
           refreshed = true;
           await refresh(receipt.assistant_message_id);
+          if (pending.failure) throw pending.failure;
           if (receipt.code) throw new Error(`${receipt.code}: ${receipt.message ?? receipt.code}`);
           return "";
         } finally {
@@ -29586,10 +29670,31 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     return {
       api: { triggerSlash, triggerSlashWithResult: triggerSlash },
       onEvent(event) {
-        if (event.type === "trigger_result") active.get(event.trigger_id)?.(event);
+        if (event.type === "trigger_result") {
+          const pending2 = active.get(event.trigger_id);
+          if (!pending2) return;
+          pending2.settled = true;
+          pending2.resolve(event);
+          return;
+        }
+        if (event.type !== "prompt") return;
+        const pending = active.get(event.trigger_id);
+        if (!pending || pending.settled) return;
+        void (async () => {
+          try {
+            await completePrompt(event, () => pending.settled);
+          } catch (error51) {
+            if (pending.settled) return;
+            pending.failure = error51;
+            await send("cancelTrigger", { generation_id: event.generation_id }).catch(report2);
+          }
+        })();
       },
       disconnect(error51) {
-        for (const resolve of active.values()) resolve({ code: "tavern_disconnected", message: error51.message });
+        for (const pending of active.values()) {
+          pending.settled = true;
+          pending.resolve({ code: "tavern_disconnected", message: error51.message });
+        }
         active.clear();
       }
     };

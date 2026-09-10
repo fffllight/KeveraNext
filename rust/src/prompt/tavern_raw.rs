@@ -199,6 +199,7 @@ impl PreparationOptions {
         &self,
         mut messages: Vec<CanonicalMessage>,
         configuration: &PromptConfiguration,
+        allow_macro_like: bool,
     ) -> Result<Vec<CanonicalMessage>, CoreError> {
         let card = configuration
             .card
@@ -217,9 +218,18 @@ impl PreparationOptions {
                     let mut warnings = Vec::new();
                     crate::preset::macro_warnings(content, &mut warnings);
                     if !warnings.is_empty() {
-                        return Err(CoreError::tavern_unsupported(
-                            "Preset history macro effects are not yet implemented",
-                        ));
+                        // With a Web prompt hook the macro-like expression is
+                        // expanded later; otherwise no one would expand it.
+                        let macro_like = warnings.iter().any(|warning| {
+                            warning.context.starts_with("get_")
+                                || warning.context.starts_with("format_")
+                        });
+                        if !macro_like || !allow_macro_like {
+                            return Err(CoreError::tavern_unsupported(
+                                "Preset history macro effects are not yet implemented",
+                            ));
+                        }
+                        continue;
                     }
                     *content = super::interop_runtime::expand(content, configuration, &card, "")?;
                 }
@@ -270,12 +280,26 @@ struct HistoryMessage {
     content: String,
 }
 
+/// A bound worldbook entry, identified the way the Web `worldinfo_entries_loaded`
+/// listeners see it (`world` name plus the entry UID).
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorldbookEntryKey {
+    pub world: String,
+    pub uid: u64,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HistoryPlan {
     pub transcript: String,
     pub expected: Vec<crate::tavern::TavernVariableVersion>,
     pub result: RawHistory,
+    /// Entries the Web listeners dropped before activation. Core repeats the
+    /// same removal on its own scan; the decisions cannot be recomputed in Rust
+    /// because they come from user scripts.
+    #[serde(default)]
+    pub worldbook_removed: Vec<WorldbookEntryKey>,
 }
 
 impl RawHistory {
@@ -507,6 +531,7 @@ pub(crate) fn history_context(
         "options":snapshot["generation_options"],"preset":preset,
         "include_history":wants_history(order), "budget_exceeded":budget_exceeded,
         "input_inside_history":!has_slot(order,"user_input"),"history_budget":remaining,
+        "worldbook_removed":snapshot["worldbook_removed"],
     }))
 }
 

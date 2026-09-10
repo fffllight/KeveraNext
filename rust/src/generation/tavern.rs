@@ -16,6 +16,8 @@ use crate::{
 mod output_hook;
 mod prompt_hook;
 
+pub(crate) use prompt_hook::{PromptSettings, TavernPromptHook, TavernPromptHooks};
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TavernGenerateOptions {
@@ -41,7 +43,6 @@ pub(crate) trait TavernGenerationSink: Send + Sync {
 pub(super) struct TavernSessionControl {
     conversation_id: String,
     cancellation: CancellationToken,
-    pending_prompt: Option<prompt_hook::PendingPrompt>,
     pending_output: Option<output_hook::PendingOutput>,
     output_failure: Option<CoreError>,
 }
@@ -125,6 +126,26 @@ impl CoreInner {
                 || crate::prompt::tavern_raw::history_identity(&snapshot) != plan.transcript
         }) {
             return Err(CoreError::tavern_conflict("History macro snapshot changed"));
+        }
+        if let Some(plan) = plan {
+            // The Web listener decided which real entries stay; Core still owns
+            // the entry set, so an unknown key is a stale binding, not a filter.
+            let entries = snapshot["worldbooks"]["entries"].as_array();
+            let known = plan.worldbook_removed.iter().all(|key| {
+                entries.is_some_and(|entries| {
+                    entries.iter().any(|entry| {
+                        entry["world"].as_str() == Some(key.world.as_str())
+                            && entry["uid"].as_u64() == Some(key.uid)
+                    })
+                })
+            });
+            if !known {
+                return Err(CoreError::tavern_conflict(
+                    "Worldbook entry filter references an unknown entry",
+                ));
+            }
+            snapshot["worldbook_removed"] = serde_json::to_value(&plan.worldbook_removed)
+                .map_err(|_| CoreError::internal("Invalid worldbook entry filter"))?;
         }
         let history = crate::prompt::tavern_raw::prepare_history(
             configuration,
@@ -409,7 +430,6 @@ impl CoreInner {
                 TavernSessionControl {
                     conversation_id: conversation_id.clone(),
                     cancellation: cancellation.clone(),
-                    pending_prompt: None,
                     pending_output: None,
                     output_failure: None,
                 },
@@ -422,7 +442,7 @@ impl CoreInner {
             terminal: false,
             _lease: lease,
         };
-        let (provider, mut request, budget) = {
+        let (provider, mut request, budget, summary_model) = {
             let _reservation = self.reserve_conversation(&conversation_id)?;
             let mut configuration = self
                 .storage
@@ -481,9 +501,11 @@ impl CoreInner {
                     None,
                     "normal",
                     Some((configuration, &options.preparation, &history)),
+                    options.prompt_hook,
                 )?
             };
             let (provider, summary) = self.snapshot_active_provider()?;
+            let summary_model = summary.model.clone();
             let id = self
                 .storage
                 .prepare_tavern_generation(&conversation_id, summary.kind.as_str())?;
@@ -500,6 +522,7 @@ impl CoreInner {
                     cancellation: Some(cancellation.clone()),
                 },
                 budget,
+                summary_model,
             )
         };
         let emit = |kind: &str, text: &str| {
@@ -509,14 +532,23 @@ impl CoreInner {
         };
         let output = async {
             if options.prompt_hook {
-                request.messages = self
-                    .run_tavern_prompt_hook(
+                let settings = PromptSettings {
+                    model: summary_model.clone(),
+                    sampling: request.sampling.clone().unwrap_or_default(),
+                };
+                let (messages, sampling) = self
+                    .tavern_prompt_hooks
+                    .request(
+                        &conversation_id,
                         &options.generation_id,
                         request.messages,
+                        &settings,
                         &cancellation,
                         sink.as_ref(),
                     )
                     .await?;
+                request.messages = messages;
+                request.sampling = sampling.apply(request.sampling.clone())?;
                 if let Some(budget) = budget {
                     budget.check_request(&request)?;
                 }

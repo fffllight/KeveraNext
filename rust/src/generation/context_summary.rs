@@ -195,6 +195,7 @@ impl CoreInner {
             Some(&summary),
             generation_type,
             None,
+            false,
         )?;
         if !prompt.inspection.iter().any(|e| matches!(&e.source, PromptSource::ContextSummary { fingerprint, .. } if *fingerprint == summary.fingerprint)) {
             return Err(CoreError::prompt_budget_exceeded("Summary and protected suffix do not fit the chat budget."));

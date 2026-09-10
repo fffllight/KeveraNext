@@ -9,6 +9,8 @@ import { prepareHistoryPreview, previewTextTokens } from '../tavern/input.js';
 import '../android/app/src/main/assets/tavern-host/variables.js';
 const defaultSettings = JSON.parse(readFileSync(new URL('../rust/src/storage/tavern/worldbooks/settings.json', import.meta.url), 'utf8'));
 const scanWorldbooks = (store, ...args) => scan({settings:{data:defaultSettings}, ...store}, ...args);
+// Gecko has ErrorEvent; the host reports swallowed listener errors through it.
+class HostErrorEvent extends Event { constructor(type, init = {}) { super(type); this.error = init.error; this.message = init.message ?? ''; } }
 const entry = values => ({world:'Book',uid:1,disable:false,position:0,constant:false,selective:true,key:['KEY'],keysecondary:[],selectiveLogic:0,scanDepth:null,
   order:100,content:'content',triggers:[],useProbability:true,probability:100,...values});
 
@@ -216,4 +218,54 @@ test('a queued legacy settings edit cannot borrow a foreign revision from a prec
   assert.equal(state.settings.data.context_percentage,50);
   assert.equal(state.settings.data.recursive,false);
   assert.equal(errors.length,1);
+});
+
+
+test('loaded lore groups expose real bound entries and listener removals reach the scan', async () => {
+  const context = {window:new EventTarget(),Event,EventTarget,ErrorEvent:HostErrorEvent,console,setTimeout,clearTimeout};
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
+  const host = context.KeveraRuntime;
+  const store = {settings:{data:defaultSettings},
+    entries:[entry({world:'Global',uid:1,constant:true,content:'GLOBAL'}),entry({world:'Char',uid:2,constant:true,content:'CHAR'}),
+      entry({world:'Chat',uid:3,constant:true,content:'CHAT'}),entry({world:'Selected',uid:4,constant:true,content:'SELECTED'})],
+    bindings:{global:{data:{names:['Global','Selected']}},chat:{data:{name:'Chat'}},character:{data:{primary:'Char',additional:[]}}}};
+  const groups = [];
+  host.eventSource.on('worldinfo_entries_loaded', lores => {
+    groups.push(Object.entries(lores).map(([name, entries]) => `${name}:${entries.map(value => `${value.world}.${value.uid}`).join(',')}`));
+    // A real filter listener (MVU filterEntries) drops entries in place.
+    lores.globalLore.splice(lores.globalLore.findIndex(value => value.uid === 1), 1);
+  });
+  const removed = await host.notifyWorldbookEntriesLoaded(store);
+  assert.deepEqual(groups, [['globalLore:Global.1,Selected.4', 'characterLore:Char.2', 'chatLore:Chat.3', 'personaLore:']]);
+  assert.deepEqual(JSON.parse(JSON.stringify(removed)), [{world:'Global',uid:1}]);
+  // A globally selected book is not repeated as a chat book, as in ST getChatLore.
+  const shared = JSON.parse(JSON.stringify(host.loadedWorldbookLores({...store,
+    bindings:{global:{data:{names:['Chat']}},chat:{data:{name:'Chat'}},character:{data:{primary:'Chat',additional:[]}}}})));
+  assert.deepEqual([shared.globalLore.length, shared.chatLore.length, shared.characterLore.length, shared.personaLore.length], [1, 0, 0, 0]);
+  const variables = {chat:{},global:{}};
+  const sub = text => evaluateClassicMacros(text,{},variables).text;
+  const dropped = scanWorldbooks({entries:store.entries},[],'',4000,sub,[],previewTextTokens,removed);
+  assert.equal(dropped.before,'SELECTED\nCHAT\nCHAR');
+  assert.equal(scanWorldbooks({entries:store.entries},[],'',4000,sub,[],previewTextTokens).before,'SELECTED\nCHAT\nCHAR\nGLOBAL');
+  const snapshot = {messages:[],macro_environment:{},regexes:{},variables:{global:{variables_json:'{}'},chat:{variables_json:'{}'}},worldbooks:store};
+  const prepared = JSON.parse(prepareHistoryPreview(JSON.stringify({snapshot,history:[],settings:{},user_input:'',include_history:false,
+    history_budget:100,worldbook_context:4000,worldbook_slots:['before'],worldbook_removed:removed})));
+  assert.equal(prepared.worldbook.before,'SELECTED\nCHAT\nCHAR');
+});
+
+test('an unsupported entry a listener drops never blocks activation', async () => {
+  const context = {window:new EventTarget(),Event,EventTarget,ErrorEvent:HostErrorEvent,console,setTimeout,clearTimeout};
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
+  const host = context.KeveraRuntime;
+  const store = {settings:{data:defaultSettings},
+    entries:[entry({world:'Book',uid:1,constant:true,content:'UPDATE'}),entry({world:'Book',uid:2,constant:true,content:'PLOT',probability:50,useProbability:true})],
+    bindings:{global:{data:{names:['Book']}},chat:{data:{name:null}},character:{data:{primary:null,additional:[]}}}};
+  host.eventSource.on('worldinfo_entries_loaded', lores => {
+    lores.globalLore.splice(lores.globalLore.findIndex(value => value.uid === 2), 1);
+  });
+  const removed = await host.notifyWorldbookEntriesLoaded(store);
+  const variables = {chat:{},global:{}};
+  const sub = text => evaluateClassicMacros(text,{},variables).text;
+  assert.equal(scanWorldbooks({entries:store.entries},[],'',4000,sub,[],previewTextTokens,removed).before,'UPDATE');
+  assert.throws(() => scanWorldbooks({entries:store.entries},[],'',4000,sub,[],previewTextTokens),/tavern_unsupported: worldbook activation dependency/);
 });

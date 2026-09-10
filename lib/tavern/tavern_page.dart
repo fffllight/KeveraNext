@@ -45,6 +45,9 @@ class TavernPageState extends State<TavernPage> {
   bool _flushFailed = false;
   final Set<String> _boundGenerations = {};
   final Set<String> _preparingGenerations = {};
+  // Native `/trigger` sessions waiting for the Web prompt callback. They are
+  // cancelled through the native generation API, not the helper stop API.
+  final Set<String> _preparingTriggers = {};
   final Set<String> _outputGenerations = {};
 
   Future<void> _created(int id) async {
@@ -219,8 +222,11 @@ class TavernPageState extends State<TavernPage> {
           return jsonEncode(_snapshot(result));
         case 'trigger':
           final ready = Completer<Map<String, dynamic>>();
+          final triggerId = args['trigger_id'] as String;
           unawaited(() async {
             Map<String, dynamic>? receipt;
+            // Set only while Core waits for the Web prompt callback.
+            String? webWaitId;
             try {
               await for (final serialized in widget.core.runTavernTrigger(
                 conversationId: widget.conversation.id,
@@ -228,14 +234,37 @@ class TavernPageState extends State<TavernPage> {
                 historyPlanJson: jsonEncode(args['history_plan']),
               )) {
                 final event = jsonDecode(serialized) as Map<String, dynamic>;
+                final generationId = event['generation_id'] as String?;
                 if (event['type'] == 'history_prepared') {
                   ready.complete(event);
-                } else if (event['type'] == 'started' && mounted) {
-                  widget.onTriggerStarted();
+                } else if (event['type'] == 'prompt') {
+                  // The Web generate_after_data listeners own this wait, so the
+                  // event must reach the host that triggered the generation.
+                  if (generationId == null ||
+                      !mounted ||
+                      !_bootstrapped ||
+                      _channel == null) {
+                    if (generationId != null) {
+                      unawaited(
+                        widget.core.cancelGeneration(
+                          generationId: generationId,
+                        ),
+                      );
+                    }
+                  } else {
+                    webWaitId = generationId;
+                    _preparingTriggers.add(generationId);
+                    _notify({...event, 'trigger_id': triggerId});
+                  }
+                } else if (event['type'] == 'started') {
+                  _releaseTriggerWait(generationId);
+                  if (mounted) widget.onTriggerStarted();
                 } else if (event['type'] == 'completed') {
+                  _releaseTriggerWait(generationId);
                   receipt = event;
-                } else if (event['type'] == 'failed' && receipt == null) {
-                  receipt = {
+                } else if (event['type'] == 'failed') {
+                  _releaseTriggerWait(generationId);
+                  receipt ??= {
                     ...event,
                     'message': coreErrorCodeMessage(
                       l10n,
@@ -264,6 +293,7 @@ class TavernPageState extends State<TavernPage> {
                 });
               }
             } catch (error, stack) {
+              _releaseTriggerWait(webWaitId);
               if (!ready.isCompleted) {
                 ready.completeError(error, stack);
               } else {
@@ -280,6 +310,14 @@ class TavernPageState extends State<TavernPage> {
             }
           }());
           return jsonEncode(await ready.future);
+        case 'cancelTrigger':
+          // A native trigger generation parked on the Web prompt callback is
+          // released by cancelling it, not by the helper stop API.
+          return jsonEncode({
+            'cancelled': await widget.core.cancelGeneration(
+              generationId: args['generation_id'] as String,
+            ),
+          });
         case 'generate':
           final id = args['generation_id'] as String;
           _preparingGenerations.add(id);
@@ -424,6 +462,10 @@ class TavernPageState extends State<TavernPage> {
     }
   }
 
+  void _releaseTriggerWait(String? generationId) {
+    if (generationId != null) _preparingTriggers.remove(generationId);
+  }
+
   void _finished(String id) {
     _outputGenerations.remove(id);
     _preparingGenerations.remove(id);
@@ -517,6 +559,10 @@ class TavernPageState extends State<TavernPage> {
         ),
       );
     }
+    for (final id in _preparingTriggers) {
+      unawaited(widget.core.cancelGeneration(generationId: id));
+    }
+    _preparingTriggers.clear();
   }
 
   @override

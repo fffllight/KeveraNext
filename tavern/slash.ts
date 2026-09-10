@@ -1,9 +1,14 @@
 import { eventSource } from './host';
+import { createPromptHook } from './prompt_hook';
 
 // Normal generation remains owned by the native Core session. Only prompt
-// preparation receipts and its terminal result cross this Web boundary.
+// preparation receipts, the shared prompt callback and the terminal result
+// cross this Web boundary.
 export function createSlash(send: Function, flush: Function, epoch: string, refresh: Function, report: Function, prepareHistory: Function) {
-  const active = new Map<string, (receipt: any) => void>();
+  // `failure` is a prompt callback that failed before Core could answer; it is
+  // the real cause of the cancellation it forced on the native generation.
+  const active = new Map<string, { resolve: (receipt: any) => void; settled: boolean; failure?: Error }>();
+  const completePrompt = createPromptHook(send, flush, epoch);
   const triggerSlash = async (command: string): Promise<string> => {
     if (typeof command !== 'string') throw new TypeError('tavern_unsupported: slash command must be text');
     const match = /^\s*\/trigger(?:\s+await=(true|false|on|off|yes|no|1|0))?\s*$/i.exec(command);
@@ -19,7 +24,8 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
       await eventSource.emit('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
       await flush();
       const trigger_id = crypto.randomUUID();
-      const terminal = new Promise<any>(resolve => active.set(trigger_id, resolve));
+      const pending = { resolve: (_receipt: any) => {}, settled: false, failure: undefined as Error | undefined };
+      const terminal = new Promise<any>(resolve => { pending.resolve = resolve; active.set(trigger_id, pending); });
       let accepted = false;
       let refreshed = false;
       try {
@@ -32,6 +38,7 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
         const receipt = await terminal;
         refreshed = true;
         await refresh(receipt.assistant_message_id);
+        if (pending.failure) throw pending.failure;
         if (receipt.code) throw new Error(`${receipt.code}: ${receipt.message ?? receipt.code}`);
         return '';
       } finally {
@@ -46,10 +53,33 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
   return {
     api: { triggerSlash, triggerSlashWithResult: triggerSlash },
     onEvent(event: any) {
-      if (event.type === 'trigger_result') active.get(event.trigger_id)?.(event);
+      if (event.type === 'trigger_result') {
+        const pending = active.get(event.trigger_id);
+        if (!pending) return;
+        pending.settled = true;
+        pending.resolve(event);
+        return;
+      }
+      if (event.type !== 'prompt') return;
+      const pending = active.get(event.trigger_id);
+      if (!pending || pending.settled) return;
+      void (async () => {
+        try {
+          await completePrompt(event, () => pending.settled);
+        } catch (error) {
+          if (pending.settled) return;
+          pending.failure = error as Error;
+          // Core is parked on this callback: cancelling the native generation is
+          // what releases its wait.
+          await send('cancelTrigger', { generation_id: event.generation_id }).catch(report);
+        }
+      })();
     },
     disconnect(error: Error) {
-      for (const resolve of active.values()) resolve({code:'tavern_disconnected', message:error.message});
+      for (const pending of active.values()) {
+        pending.settled = true;
+        pending.resolve({ code: 'tavern_disconnected', message: error.message });
+      }
       active.clear();
     },
   };

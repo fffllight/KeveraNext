@@ -1,7 +1,54 @@
 import { toWorldbookEntry, fromWorldbookEntry, handleWorldbookEntriesCollision } from './upstream/worldbook';
 import { toLorebookEntry } from './upstream/lorebook_entry';
+import { worldbookEntryKey } from './upstream/st/worldbook.js';
 import { eventSource } from './host';
 export let _: any;
+
+// ST getSortedEntries hands the loaded lore groups to WORLDINFO_ENTRIES_LOADED
+// listeners before activation; the helper MVU removes entries it must not send.
+// The groups are derived from the real Core bindings with ST's cross-scope
+// deduplication (chat excluded when globally selected, character excluded when
+// global or chat). Persona lore has no Kevera binding, so its group stays empty.
+export function loadedWorldbookLores(store: any) {
+  const bindings = store?.bindings ?? {};
+  const names = (value: any) => (Array.isArray(value) ? value.filter((name: any) => typeof name === 'string') : []);
+  const global = new Set<string>(names(bindings.global?.data?.names));
+  const chat: string | null = typeof bindings.chat?.data?.name === 'string' ? bindings.chat.data.name : null;
+  const chatWorld = chat && !global.has(chat) ? chat : null;
+  const selected = new Set<string>([...global, ...(chatWorld ? [chatWorld] : [])]);
+  const character = [bindings.character?.data?.primary ?? null, ...names(bindings.character?.data?.additional)]
+    .filter((name: any): name is string => typeof name === 'string' && name !== '' && !selected.has(name));
+  const lores: any = { globalLore: [], characterLore: [], chatLore: [], personaLore: [] };
+  for (const entry of store?.entries ?? []) {
+    if (chatWorld === entry.world) lores.chatLore.push(entry);
+    else if (character.includes(entry.world)) lores.characterLore.push(entry);
+    else if (global.has(entry.world)) lores.globalLore.push(entry);
+  }
+  return lores;
+}
+
+/// Emits the real loaded entries and reports the ones the listeners removed, so
+/// Core can apply the same decision to its own scan. Only entries that were
+/// actually projected can be removed; anything outside the bound groups is not
+/// part of the event.
+export async function notifyWorldbookEntriesLoaded(store: any) {
+  const lores = loadedWorldbookLores(store);
+  const shown = new Set<string>();
+  for (const group of Object.values(lores) as any[][]) {
+    for (const entry of group) shown.add(worldbookEntryKey(entry.world, entry.uid));
+  }
+  await eventSource.emit('worldinfo_entries_loaded', lores);
+  const kept = new Set<string>();
+  for (const group of Object.values(lores) as any[][]) {
+    for (const entry of group) kept.add(worldbookEntryKey(entry.world, entry.uid));
+  }
+  return (store?.entries ?? [])
+    .filter((entry: any) => {
+      const key = worldbookEntryKey(entry.world, entry.uid);
+      return shown.has(key) && !kept.has(key);
+    })
+    .map((entry: any) => ({ world: entry.world, uid: entry.uid }));
+}
 
 export function initializeWorldbooks(bootstrap: any, queue: any, send: Function, refresh: Function, lodash: any) {
   _ = lodash;
