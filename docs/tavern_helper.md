@@ -775,7 +775,7 @@ adb forward tcp:6000 localabstract:com.ss.kevera_next/firefox-debugger-socket
 - 助手 `generate`/`generateRaw` 的 `tool_definitions` 仍为空，因此投影为 `[]`，那里的监听器只能保持为空；`settings.tools` 缺失时 Web 侧投影同样回退为 `[]`，不会留下 `undefined`。
 - `tool_choice` 之外的未支持键行为不变：Web 白名单仍显式报 `tavern_unsupported`。
 
-验证：Core 全量 571 passed / 7 ignored（新增 3 项），严格 Clippy 与 `cargo fmt` 通过；Web 57 passed（新增 3 项）。新增回归覆盖：真实解析出的工具集进入监听器并可原样保留、按监听器选择收缩 Provider 实际收到的定义、伪造/改写定义在 Provider 之前失败且 generation 持久化为 failed、助手路径投影为空集并拒绝添加；Web 侧覆盖 `tools` 往返、缺失设置时为 `[]`、`tool_choice` 被白名单拒绝。
+验证：Core 全量 571 passed / 8 ignored（新增 3 项，另加下述被忽略的设备诊断用例），严格 Clippy 与 `cargo fmt` 通过；Web 57 passed（新增 3 项）。新增回归覆盖：真实解析出的工具集进入监听器并可原样保留、按监听器选择收缩 Provider 实际收到的定义、伪造/改写定义在 Provider 之前失败且 generation 持久化为 failed、助手路径投影为空集并拒绝添加；Web 侧覆盖 `tools` 往返、缺失设置时为 `[]`、`tool_choice` 被白名单拒绝。
 
 边界：本轮只有自动化验证，**没有** APK/设备证据——未在真实 Gecko 或模拟器上重跑 `/trigger`，也没有以真实卡片读取 `tools` 的行为作为验收；`docs/tavern_helper.md` 上文 2026-09-10 记录的设备验收仍对应那一次的构建。ST 采样键（top_k/min_p/top_a/repetition_penalty 等）仍是未接入项。
 
@@ -792,7 +792,7 @@ adb forward tcp:6000 localabstract:com.ss.kevera_next/firefox-debugger-socket
 
 `worldinfo_scan_done` **有意不实现**，仍保持注册时显式 `tavern_unsupported`：ST 从扫描循环内部发出它，payload 含 `state.current/next/loopCount`、`new.all/successful`、`activated.entries/text`、`sortedEntries`、`recursionDelay`、`budget`、`timedEffects`，并且 emit 之后 ST 会读回 `args.state.next` 等字段来改变后续扫描行为。Kevera 的扫描是另一套实现（不支持 delay/sticky/cooldown/分组等），伪造这个 payload 只能给出“永远不发”或“语义不符”的监听器；核对的固定卡片与 MVU bundle 里也没有真实监听者（只有类型声明）。
 
-验证：Core 全量 571 passed / 7 ignored（上述回归按剥离形状改造），严格 Clippy 与 `cargo fmt` 通过；Web 58 passed（新增 1 项：真实激活列表 + 事件必须在 Core 接受计划之后发出；改造 1 项：原先断言 `WORLD_INFO_ACTIVATED` 被拒绝，改为断言 `WORLDINFO_SCAN_DONE` 被拒绝）。
+验证：Core 全量 571 passed / 8 ignored（上述回归按剥离形状改造；第 8 项忽略用例即下述设备诊断），严格 Clippy 与 `cargo fmt` 通过；Web 58 passed（新增 1 项：真实激活列表 + 事件必须在 Core 接受计划之后发出；改造 1 项：原先断言 `WORLD_INFO_ACTIVATED` 被拒绝，改为断言 `WORLDINFO_SCAN_DONE` 被拒绝）。
 
 边界：本轮只有自动化验证，未在真实 Gecko/模拟器上观察该事件；事件在 Core 重算路径不发出（Core 无 Web 监听器），这是设计而非缺陷。
 
@@ -805,3 +805,24 @@ adb forward tcp:6000 localabstract:com.ss.kevera_next/firefox-debugger-socket
 - MVU 的 `filter_entries.ts` 对四个组做同样的遍历（`remove_and_check`、`apply_comment_regex_filter`），空组可正常工作。
 
 因此要落地它，需要的是新增绑定存储、Flutter 设置入口与 ST 的 chat → persona → character → global 扫描位次，而不是补一个卡片已在调用的兼容点。当前不建这套面向未来的抽象；等真实卡片或真实需求出现时再按当时的证据实现。
+
+### 2026-09-11：API 37 验收尝试（受阻，根因已定位）
+
+本节记录一次**未完成**的设备验收，以及它定位到的真实原因。结论先行：tools 投影与 `world_info_activated` **没有设备证据**，只有自动化回归。
+
+**已确认可用的部分**。新构建的 x64 debug APK（SHA-256 `dca93d02afda5e8928cd21f1b59c953169ed38c282c657137bc7e8b5740c97cf`，673,639,929 bytes）装入运行中的 `codex_tavern_api37`（`emulator-5554`，16 KB 页）。用内置面板的全局脚本载入探针这个既有通道可用：脚本内容为一行 loader，探针在自己的 realm 里记录到 `{status: 200, length: 2660, evaluated: true}`，即 `fetch` 与 `eval` 都真实执行（早前两次失败只是本地 fixture 尚未重启，不是通道问题）。包内 `assets/tavern-host/runtime.js` 已含 `world_info_activated` 与 `notifyWorldInfoActivated`，确认装入的是本次源码。
+
+**受阻点**。`/trigger` 在本会话中一直以 `tavern_unsupported` 结束，且 Web 侧两个监听器都没有触发。把该会话的数据（`ba5b13b7-5122-4239-ad2d-fdf4644dd422`）复制出来，用被忽略的诊断用例复现 Core 的同一路径：
+
+```bash
+KEVERA_TAVERN_DB=<数据库副本目录> KEVERA_TAVERN_CONVERSATION=ba5b13b7-5122-4239-ad2d-fdf4644dd422 \
+  cargo test --lib diagnose_android_history_preparation -- --ignored --nocapture
+# CONTEXT OK: worldbook_context=null history=9
+# JS ok: error=String("tavern_unsupported")
+```
+
+即 `worldbook_context` 为 null，共享扫描按既有约定拒绝启用的世界书（“未知预算明确拒绝启用的书”），`prepareHistory` 返回 `{error:'tavern_unsupported'}`，Core 计划校验因此以 `tavern_unsupported` 终结——这与本次改动无关。原因在应用配置：本会话开始时该应用的当前模型已是外部网关（`gcli.ggchan.dev`），其模型行没有 context window / response reserve（该值在 UI 选择模型时写入运行时预算），而会话仍绑定启用的世界书。本任务开始前的设备日志显示 01:13 发生过一次与本任务无关的模型切换。
+
+**处置**。这是环境配置变化，不是本任务的验收目标，因此没有通过改写用户配置来绕过：临时加入的 fixture provider/model 行已删除，`active_provider_profile_id` 恢复为原模型，测试脚本恢复为“停用且内容为空”，本地 fixture 已停止。探针与 fixture 脚本保留在 `/home/ss/.cache/kevera-tavern-validation/`（`tools-projection-probe.js`、`tools-activation-provider.py`）供后续运行。诊断用例 `diagnose_android_history_preparation` 保留为 ignored 用例，它只读数据库副本、不写任何数据。
+
+**因此**：`tools` 投影与 `world_info_activated` 的当前证据只有上述自动化回归；要在设备上补齐，需要一个带 context window 的确定性 Provider 配置（或用 UI 选择该模型以写入运行时预算）。
