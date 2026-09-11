@@ -1046,4 +1046,46 @@ API 细节按**锁定的 AAR**（`org.mozilla.geckoview:geckoview:155.0.20260903
 
 **用复核方的探针回验**. 在 `/tmp` 的探针副本上（复核目录原件未改动，按它声明的 `npm install --ignore-scripts` 与 TypeScript 5.8.3）以 `KEVERA_REPO=<本工作树> node probes.cjs` 复跑：五个用例全部 **FIX_CONFIRMED**，`--regression` 退出码 0。R1a 两项此前为 `publicPromiseSettled:false`（手动释放监听器后才结算，`refreshCalls:2`），现在终态到达即为 `true`、`refreshCalls:0`；R1b 的 `order` 不再出现 `settings_listener:started_after_cancel`。
 
-**边界**. 本轮仍**没有**设备/APK 证据：复现与回归都跑在 Node VM 的 runtime bundle 上，`host.js` 的刷新接线只做了源码级核对。上一轮未确认的 `onPromptUpdate`/`onPromptDismiss`（Gecko 是否发出回调、iframe 移除场景）与 F08 流式成本保持原状，本轮未测量、未修改。
+**边界**. 本轮仍**没有**设备/APK 证据：复现与回归都跑在 Node VM 的 runtime bundle 上，`host.js` 的刷新接线只做了源码级核对。上一轮未确认的 `onPromptUpdate`/`onPromptDismiss`（Gecko 是否发出回调、iframe 移除场景）与 F08 流式成本保持原状，本轮未测量、未修改。**前两项已于 2026-09-12 在真实 Gecko 上补验，见下一节**；F08 与设备证据的其余空白项仍保持原状。
+
+### 2026-09-12：真实 Gecko / 模拟器联合验收
+
+本轮把此前只有 Node VM 与源码级核对的改动放到真实 GeckoView 上执行，**只做验收，未改产品代码**（Rust/Dart/Kotlin/TS 均未修改，工作树只多出本文这一节）。
+
+**环境与身份**. `codex_tavern_api37`（API 37 / x86_64 / 16 KB 页镜像），`emulator-5554`；安装的 x64 debug APK 为 813,610,359 bytes，SHA-256 `01d7a8f3a49d1f67889f3076c60b67f9cfd1003f0faabfc0ac78210f6ecb40d6`，与 `60fe813` 源码构建出的包逐字节相同（包内 `runtime.js` 与 `npm run build --prefix tavern` 重新构建的结果一致）。会话为专用验收入口 `5a78272f-ece1-4a20-8e29-98e4f44f0127`（绑定 `PresetDepthAudit` 的 4 条常驻条目，模型带 128000/4096 预算）。
+
+**探针通道换了**：不再用「面板脚本 loader + `fetch().then(eval)`」，而是走 2026-09-11 更正的 DevTools RDP（`adb forward tcp:6000 localabstract:com.ss.kevera_next/firefox-debugger-socket` → `evaluateJSAsync`）。它对宿主页 realm 直接求值，因此**不需要在脚本树里留下任何探针脚本**，也不必靠按钮模拟点击；真实触摸仍用 `adb shell input`（AVD 的 CSS→屏幕映射实测为 `dpr 2.6087`、平台视图原点 `y=275`）。证据在 `/home/ss/.cache/kevera-tavern-validation/joint-acceptance/`（`evidence.json` 为汇总，另有 `rdp.py`、`tap_element.py`、`db-*` 与本轮截图）。所有测试 Provider 均未被使用（本轮改动不需要 Provider），应用里的 Provider 配置**未被修改**。
+
+**R1a（取消时公开等待必须结算）**：注册一个 `world_info_activated` 监听器并让它停在探针持有的 Promise 上。RPC 轨迹为 `historyContext → trigger → prompt（宿主的提示词回调停在历史门上）`。此时用 Flutter 的 Stop 取消，Core 立即发出 `trigger_result / generation_cancelled`（142660 ms），公开的 `/trigger await=true` Promise 在 **16299 ms** 后以 `generation_cancelled` 拒绝——**监听器仍在挂起**，日志里没有 `activation:resumed`。随后释放监听器，迟到的准备只写出 `activation:resumed`，**零条新 RPC**（没有第二个 `trigger`、没有刷新、没有 `completePrompt`）。第二轮做了 A/B：任务存活期间合成的刷新请求（以及 126411 ms 那次**不是本次探测合成**的刷新请求，出现在 `prompt` 事件之后约 29 ms）都**没有**产生 `bootstrap`（守卫在起作用），终态之后同一请求立刻产生 `bootstrap`（守卫已释放，计数 3→4）。
+
+**R1b（取消后不得进入第二阶段）**：`generate_after_data` 监听器停在探针的 Promise 上（`world_info_activated` 放行），取消时公开 Promise 以 `generation_cancelled` 在 8707 ms 结算；释放第一阶段后日志为 `phase1:resumed` 且**没有 `phase2:start`**，`newRpc` 为空——即没有 flush、也没有 `completePrompt` 到达 Core。
+
+**Gecko 提示词委托（补齐 F07 与上一轮未确认的实例生命周期）**：`alert` 弹窗后 OK 让页面继续执行；`confirm` 的 OK/Cancel 分别返回 `true`/`false`；文本 `prompt` 的 OK 返回 **输入框里的文本**（`prompt=JOINT TEXT`），Cancel 返回 `null`；`<select>` 弹出 `alpha,beta` 并可选中。**`onPromptUpdate` 已确认真实有效**：在 picker 打开期间向同一个 `<select>` 追加一个 `<option>`，对话框重建为 `alpha,beta,gamma`，选中新项后页面收到 `select:changed=gamma`——即委托换成了新实例并用它作答。依据锁定 AAR 内的 `modules/GeckoViewPrompt.sys.mjs`：`_handleSelect` 对元素挂 `MutationObserver`（`childList/subtree/attributes`），任何变动都会 `prompt.update({type:'choice',...})`；上一轮「换了 options 但对话框不变」到底观察到了什么，本轮证据**不能判定**（他们那次是替换 option 元素、属于 childList，本应在覆盖范围内），因此不再给出推测原因，只记录本轮稳定复现的结果。**`onPromptDismiss` 也已确认**：在 picker 打开时由页面侧 `select.blur()` 触发收起（子进程 `dismissPrompt` → `GeckoView:Prompt:Dismiss`），对话框关闭且**宿主页仍然挂载**（`#joint-probe-box` 仍在、`TavernHelper` 可用），说明关闭来自委托的 `onPromptDismiss` 而不是视图拆卸。文件选择：`ACTION_OPEN_DOCUMENT` 正常打开、取消后 `filePending` 被清（下一次 Browse 仍能打开 picker）；从设备存储根选 `ui2.xml` 时文件真正送达（`files=['ui2.xml']`、`file:changed=ui2.xml`）。
+
+**由此暴露的一处 GeckoView 自身限制（不是本仓库缺陷）**：从「下载」提供者（`com.android.providers.downloads.documents`，文档 id 形如 `msf:…`）选中的文件会让 Gecko 在**它自己的**文件解析阶段失败——`W GeckoViewFilePickerDelegate: Error resolving files … NS_ERROR_FILE_UNRECOGNIZED_PATH`。锁定 AAR 反编译确认原因：`FilePrompt.confirm(Context, Uri)` → `FilePrompt.getFile` → `IntentUtils.resolveDocumentUri` 只处理 `com.android.externalstorage.documents`（`primary:`/设备存储），其他 authority 直接返回 null，于是 JS 的 `File.createFromFileName(null)` 失败。我们调用的是官方 API（与 Mozilla 示例一致），因此这条对用户的实际含义是：**在 Files 里从「下载」根选文件会得到空 input**；要确认这条是否需要在宿主侧规避，需要真实设备上确认 HyperOS 的文件提供者行为。
+
+**最小联合验收清单**（审计 AUDIT.md 第 339 行起，逐项与设备证据对应）：
+
+| 项 | 结果 | 设备证据 |
+| --- | --- | --- |
+| 1 `/trigger` 失败/取消后活动记录归零、Web 刷新恢复 | 通过（成功路径未重跑） | R1a：守卫在任务存活时拦住刷新（含一次不是本次探针合成的请求），终态后同一请求立即产生 `bootstrap` |
+| 2 激活监听器未完成时提示词绝不回传 | 通过 | R1a：挂起期间 `generate_after_data`/`chat_completion_settings_ready` 两个监听器都未被触发 |
+| 3 设置子对象引用跨刷新后可持久化 | 通过 | 真实刷新（`bootstrap` 1→2）后 `nested`/数组元素引用仍 `===`，只经保留引用改成 `value=2`/`n=2`，强停后 SQLite 中为 `{"nested":{"value":2},"list":[{"n":2}]}` |
+| 4 改绑 A→B / 解绑后卡片宏来自当前绑定 | **未覆盖** | 该会话没有绑定角色，本轮没有构造改绑；仍是自动化回归证据 |
+| 5 世界书未保存草稿不被不相关刷新覆盖 | 通过 | 真实键入草稿 → 两次不相关刷新（`bootstrap` 4→5、5→6）后草稿都不变，其中第二次同时断言编辑器节点未被重建；再用真实书改动强制重建，旧节点被替换而草稿被还原；`getWorldbook` 始终是 `Depth one,Depth zero` |
+| 6 失败不返回虚假成功、显式放弃路径可用 | 部分通过 | 见下「失败可见性」：checkpoint 报错并保留「放弃」入口，放弃后正常离开；**真实的桥断连场景未构造** |
+| 7 select/confirm/prompt/文件选择确认与取消 | 通过 | 见上「提示词委托」，含 `onPromptUpdate`/`onPromptDismiss` |
+| 8 流式 payload 与队列上限 | **未测** | 与 F08 相同，仍是有依据的未修项 |
+| 9 离开/重进不重复、待确认写入有确定结果 | 通过 | 页面 A 里 3 次真实点击 `jointClicks` 1→2→3；离开后重进仍是 1 个脚本 frame/1 个按钮，`jointLoads=2`、`jointUnloaded=2`（pagehide 写入已落库），再点一次为 `7`（恰好 +1，无重复监听器） |
+| 10 creator notes 副作用对照 | **未做** | 仍是 2026-09-11 记录的顺序偏差，未构造依赖型 fixture |
+
+另外，上一轮「在已挂载页面上启用脚本没有执行」的未定性观察**本轮不可复现为缺陷**：在这张已经长时间挂载并使用过的页面上，通过面板勾选脚本会立即创建 frame 并执行（`#script-runtimes iframe` 0→1、chat `jointLoads` +1）。唯一「什么都没发生」的情形是同一面板里的**作用域开关**处于关闭状态（我当时误触了它）——那是有意的门控，不是缺陷。
+
+**失败可见性与一处新观察**：
+
+- 我的一次无效写入（在 host settings 根上写了 `mvu_settings` 之外的键）被 Core 以 `tavern_unsupported` 拒绝。可见后果与文档契约一致：`#status` 显示本地化文案；面板关闭时 checkpoint **不返回假成功**，而是显示「Script changes could not be saved. Keep this panel open and retry.」并给出「Close and discard unsaved assistant changes」，走该入口后正常离开聊天页。同一失败还会**静默停掉后续 `refreshFromCore`**（不再发 `bootstrap`）并让脚本树读写抛出同一个被闩住的错误——这条爆炸半径此前只以「失败阻止后续依赖操作」一句带过，本轮实测确认，值得在后续设计里重新权衡（用户只会看到 #status 一行字）。
+- **新观察（未修，需要判断）**：在 **Core 仍停在提示词回调**（Provider 尚未被调用）时取消，持久化结果是 `failed` 而不是 `cancelled`——三条 `trigger/failed` generation 与三条 `failed` 的 assistant 消息（position 11-13），而 Web 侧收到的是 `trigger_result / generation_cancelled`、取消瞬间界面显示「Generation was cancelled.」。本轮之前的数据里，进入 Provider 阶段后的取消是 `trigger/cancelled`（3 条）与 `normal/cancelled`（2 条）。也就是说**取消与失败在「重启后」的呈现不一致**：取消瞬间是 cancelled，重启后变成 failed。这条属于 2026-09-10 已记录的「从不回答的宿主由原生取消释放等待 ⇒ 终结为 failed」，本轮只是第一次在设备上看到它对消息状态的影响；是否要把提示词阶段的取消归类为 cancelled，留给下一步决定。
+
+**副作用与清理**（写入前已复制 `db-before`，清理后复制 `db-clean`，`quick_check` 均为 ok）：本轮探针在 `5a78272f` 追加了 3 条**空的** assistant 消息（position 11-13，即上面三次取消的真实结果），**未删除**；探针脚本 `Joint acceptance`、host settings 里的 `JointIdentity`、世界书里临时加的条目、`/sdcard/ui.xml`、`ui2.xml` 均已删除，脚本树与 `APK Worldbook` 条目恢复为原值。一处必须说明：我最初误用 `replaceVariables`（上游语义是**整表替换**，`upstream/variables.ts` 的 `chat` 分支就是 `_.set(chat_metadata,'variables',variables)`）写入了部分表，清空了该会话的 chat 变量；随后按 `db-before` 的 7 个键原值恢复并已在 SQLite 中确认。最终表计数差异只有 `messages 52→55`、`generations 57→60`（即上面三次取消），`tavern_variables/tavern_scripts/tavern_worldbooks/conversations/business_settings` 计数不变。
+
+**仍未验收**：HyperOS 4 / Android 17 真机；真实模型服务（本轮未使用任何 Provider）；清单第 4 与第 10 项的设备证据；F08 流式成本；真实的桥断连（第 6 项只覆盖了写入失败路径）。专用模拟器本轮结束时保持运行，本地 fixture Provider 已停止。
