@@ -122,10 +122,16 @@ try {
       control = operation.catch(fail);
     }, 1000);
   }, window._, window.$);
-  let worldbookTimer, selectedWorldbook, worldbookRenderSequence = 0;
+  let worldbookTimer, selectedWorldbook, worldbookRenderSequence = 0, worldbookProjection = null;
+  // Unsaved editor input lives outside the DOM, keyed by world and entry uid, so
+  // a rebuild for an unrelated change cannot discard a draft. The stored value is
+  // never written over a draft; saving clears that entry's draft.
+  const worldbookDrafts = new Map();
+  const worldbookDraftKey = (world, uid) => `${world}\u0000${uid}`;
   const worldbooks = KeveraRuntime.initializeWorldbooks(bootstrap, variables, send, (name, render) => {
     clearTimeout(worldbookTimer);
-    const refresh = () => renderWorldbooks().catch(fail);
+    // The store changed what it holds, so the next core refresh must rebuild.
+    const refresh = () => { worldbookProjection = null; return renderWorldbooks().catch(fail); };
     if (render === 'immediate') refresh(); else worldbookTimer = setTimeout(refresh, 300);
   }, window._);
   stHost.context.loadWorldInfo = worldbooks.loadWorldInfo;
@@ -314,19 +320,31 @@ try {
     bind.onclick = () => worldbooks.api.rebindChatWorldbook('current',selected).catch(fail);
     container.append(bind);
     for (const entry of entries) {
-      const row = document.createElement('details'), title = document.createElement('summary'); title.textContent = entry.name;
-      const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = entry.enabled; enabled.setAttribute('aria-label', bootstrap.labels.enabled);
-      const label = document.createElement('input'); label.type = 'text'; label.value = entry.name; label.setAttribute('aria-label', bootstrap.labels.worldbookEntryName);
-      const content = document.createElement('textarea'); content.value = entry.content; content.setAttribute('aria-label', bootstrap.labels.worldbookContent);
+      const draftKey = worldbookDraftKey(selected, entry.uid);
+      const draft = worldbookDrafts.get(draftKey) ?? { name: entry.name, content: entry.content, enabled: entry.enabled };
+      worldbookDrafts.set(draftKey, draft);
+      const row = document.createElement('details'), title = document.createElement('summary'); title.textContent = draft.name;
+      const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = draft.enabled; enabled.setAttribute('aria-label', bootstrap.labels.enabled);
+      const label = document.createElement('input'); label.type = 'text'; label.value = draft.name; label.setAttribute('aria-label', bootstrap.labels.worldbookEntryName);
+      const content = document.createElement('textarea'); content.value = draft.content; content.setAttribute('aria-label', bootstrap.labels.worldbookContent);
+      const capture = () => { draft.name = label.value; draft.content = content.value; draft.enabled = enabled.checked; };
+      for (const control of [enabled, label, content]) control.addEventListener('input', capture);
       const save = document.createElement('button'); save.textContent = bootstrap.labels.save;
       save.onclick = () => worldbooks.api.updateWorldbookWith(selected, values => {
+        capture();
         const current = values.find(value => value.uid === entry.uid);
         if (!current) throw new Error('tavern_worldbook_entry_removed');
-        current.name = label.value; current.content = content.value; current.enabled = enabled.checked; return values;
-      }, {render:'immediate'}).catch(fail);
+        current.name = draft.name; current.content = draft.content; current.enabled = draft.enabled; return values;
+      }, {render:'immediate'}).then(() => { worldbookDrafts.delete(draftKey); }, fail);
       const remove = document.createElement('button'); remove.textContent = bootstrap.labels.delete;
-      remove.onclick = () => worldbooks.api.deleteWorldbookEntries(selected,value => value.uid === entry.uid,{render:'immediate'}).catch(fail);
+      remove.onclick = () => worldbooks.api.deleteWorldbookEntries(selected,value => value.uid === entry.uid,{render:'immediate'})
+        .then(() => { worldbookDrafts.delete(draftKey); }, fail);
       row.append(title,enabled,label,content,save,remove); container.append(row);
+    }
+    for (const key of [...worldbookDrafts.keys()]) {
+      if (key.startsWith(`${selected}\u0000`) && !entries.some(entry => worldbookDraftKey(selected, entry.uid) === key)) {
+        worldbookDrafts.delete(key);
+      }
     }
     const addEntry = document.createElement('button'); addEntry.textContent = bootstrap.labels.newWorldbookEntry;
     addEntry.onclick = () => worldbooks.api.createWorldbookEntries(selected,[{name:bootstrap.labels.newWorldbookEntry,
@@ -361,6 +379,13 @@ try {
     await refreshMessages([], 'all');
     await KeveraRuntime.eventSource.emit('chat_id_changed', bootstrap.conversation_id);
   }
+  // The snapshot fields the Web macro projection reads. Boot takes the whole
+  // payload, so a refresh that republishes a hand-copied subset is how a rebound
+  // or unbound character leaves stale card metadata in {{charversion}} /
+  // {{greeting}} / {{charcreatornotes}} while {{char}} already shows the new one.
+  const projectionFields = ['labels', 'macro_environment', 'send_if_empty', 'regexes',
+    'depth_prompt', 'creator_notes', 'character_version', 'greetings'];
+  const applyProjection = snapshot => { for (const field of projectionFields) bootstrap[field] = snapshot[field]; };
   refreshFromCore = async (beforeRender = null) => {
     if (closing || (triggersPending() && !beforeRender)) return;
     for (let attempt = 0; attempt < 8; attempt++) {
@@ -397,13 +422,17 @@ try {
       stHost.replaceSnapshot(incoming.host_settings);
       variables.replaceSnapshots(incoming.variables);
       messagesApi.replaceSnapshot(incoming);
-      bootstrap.labels = incoming.labels;
-      bootstrap.macro_environment = incoming.macro_environment;
-      bootstrap.send_if_empty = incoming.send_if_empty;
-      bootstrap.regexes = incoming.regexes;
+      applyProjection(incoming);
       regexRuntime.replaceSnapshots(incoming.regexes);
       worldbooks.replaceSnapshot(incoming.worldbooks);
-      await renderWorldbooks();
+      // A rebuild replaces the editor controls, so it only happens when the
+      // world book projection actually changed; an unrelated message refresh
+      // must not cost an editor rebuild or its RPC.
+      const worldbookProjectionNow = JSON.stringify(incoming.worldbooks);
+      if (worldbookProjection !== worldbookProjectionNow) {
+        await renderWorldbooks();
+        worldbookProjection = worldbookProjectionNow;
+      }
       renderRegexPanel();
       scripts = KeveraRuntime.initializeScripts(incoming.scripts, variables, send, refreshScripts, window._);
       variables.attachScripts(scripts);

@@ -1643,7 +1643,7 @@ var KeveraRuntime = (() => {
                 } else {
                   newValue = [];
                 }
-              } else if (isPlainObject2(srcValue) || isArguments(srcValue)) {
+              } else if (isPlainObject3(srcValue) || isArguments(srcValue)) {
                 newValue = objValue;
                 if (isArguments(objValue)) {
                   newValue = toPlainObject(objValue);
@@ -2607,7 +2607,7 @@ var KeveraRuntime = (() => {
             return objValue;
           }
           function customOmitClone(value) {
-            return isPlainObject2(value) ? undefined2 : value;
+            return isPlainObject3(value) ? undefined2 : value;
           }
           function equalArrays(array2, other, bitmask, customizer, equalFunc, stack) {
             var isPartial = bitmask & COMPARE_PARTIAL_FLAG, arrLength = array2.length, othLength = other.length;
@@ -4108,7 +4108,7 @@ var KeveraRuntime = (() => {
           var isBuffer = nativeIsBuffer || stubFalse;
           var isDate = nodeIsDate ? baseUnary(nodeIsDate) : baseIsDate;
           function isElement(value) {
-            return isObjectLike(value) && value.nodeType === 1 && !isPlainObject2(value);
+            return isObjectLike(value) && value.nodeType === 1 && !isPlainObject3(value);
           }
           function isEmpty2(value) {
             if (value == null) {
@@ -4144,7 +4144,7 @@ var KeveraRuntime = (() => {
               return false;
             }
             var tag = baseGetTag(value);
-            return tag == errorTag || tag == domExcTag || typeof value.message == "string" && typeof value.name == "string" && !isPlainObject2(value);
+            return tag == errorTag || tag == domExcTag || typeof value.message == "string" && typeof value.name == "string" && !isPlainObject3(value);
           }
           function isFinite2(value) {
             return typeof value == "number" && nativeIsFinite(value);
@@ -4195,7 +4195,7 @@ var KeveraRuntime = (() => {
           function isNumber(value) {
             return typeof value == "number" || isObjectLike(value) && baseGetTag(value) == numberTag;
           }
-          function isPlainObject2(value) {
+          function isPlainObject3(value) {
             if (!isObjectLike(value) || baseGetTag(value) != objectTag) {
               return false;
             }
@@ -5266,7 +5266,7 @@ var KeveraRuntime = (() => {
           lodash2.isNumber = isNumber;
           lodash2.isObject = isObject2;
           lodash2.isObjectLike = isObjectLike;
-          lodash2.isPlainObject = isPlainObject2;
+          lodash2.isPlainObject = isPlainObject3;
           lodash2.isRegExp = isRegExp;
           lodash2.isSafeInteger = isSafeInteger;
           lodash2.isSet = isSet;
@@ -29953,6 +29953,24 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
   }
 
   // st_host.ts
+  function isPlainObject2(value) {
+    return !!value && typeof value === "object" && !Array.isArray(value);
+  }
+  function adopt(target, source) {
+    if (Array.isArray(target) && Array.isArray(source)) {
+      target.length = 0;
+      for (const item of source) target.push(adopt(void 0, item));
+      return target;
+    }
+    if (isPlainObject2(target) && isPlainObject2(source)) {
+      for (const key of Object.keys(target)) if (!Object.hasOwn(source, key)) delete target[key];
+      for (const [key, value] of Object.entries(source)) {
+        target[key] = Object.hasOwn(target, key) ? adopt(target[key], value) : adopt(void 0, value);
+      }
+      return target;
+    }
+    return structuredClone(source);
+  }
   function createStHost(bootstrap, variables, send, reportError) {
     const settings = structuredClone(bootstrap.host_settings.settings);
     let revision = bootstrap.host_settings.revision;
@@ -30013,8 +30031,8 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       sequence: () => sequence,
       replaceSnapshot(incoming) {
         if (dirty) throw new Error("tavern_conflict: unsaved host settings");
-        for (const key of Object.keys(settings)) delete settings[key];
-        Object.assign(settings, structuredClone(incoming.settings));
+        if (incoming.revision === revision) return;
+        adopt(settings, structuredClone(incoming.settings));
         revision = incoming.revision;
       }
     };

@@ -1,3 +1,30 @@
+// `extensionSettings` is handed to scripts as a live object, and scripts hold
+// references into it: `const config = extensionSettings.MyScript` followed by
+// `config.enabled = true; saveSettingsDebounced()`. Replacing a nested object on
+// every snapshot refresh orphans that reference, and the save then serializes
+// the new object without the change. A refresh therefore adopts the incoming
+// values into the objects that are already published, and an unchanged revision
+// — the ordinary case, since this host acknowledges its own writes — is a no-op.
+function isPlainObject(value: any): boolean {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function adopt(target: any, source: any): any {
+  if (Array.isArray(target) && Array.isArray(source)) {
+    target.length = 0;
+    for (const item of source) target.push(adopt(undefined, item));
+    return target;
+  }
+  if (isPlainObject(target) && isPlainObject(source)) {
+    for (const key of Object.keys(target)) if (!Object.hasOwn(source, key)) delete target[key];
+    for (const [key, value] of Object.entries(source)) {
+      target[key] = Object.hasOwn(target, key) ? adopt(target[key], value) : adopt(undefined, value);
+    }
+    return target;
+  }
+  return structuredClone(source);
+}
+
 // Supported ST host properties live here; Rust remains their persistence owner.
 export function createStHost(bootstrap: any, variables: any, send: Function, reportError: Function) {
   const settings = structuredClone(bootstrap.host_settings.settings);
@@ -54,8 +81,8 @@ export function createStHost(bootstrap: any, variables: any, send: Function, rep
     sequence: () => sequence,
     replaceSnapshot(incoming: any) {
       if (dirty) throw new Error('tavern_conflict: unsaved host settings');
-      for (const key of Object.keys(settings)) delete settings[key];
-      Object.assign(settings, structuredClone(incoming.settings));
+      if (incoming.revision === revision) return;
+      adopt(settings, structuredClone(incoming.settings));
       revision = incoming.revision;
     },
   };

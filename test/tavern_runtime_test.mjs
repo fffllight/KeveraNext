@@ -751,6 +751,35 @@ test('helper generate also answers the prompt callback only after its activation
   assert.equal(await request, 'ok');
 });
 
+test('a snapshot refresh cannot orphan a settings object a script still holds', async () => {
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const queue = globalThis.createTavernVariables({}, [], assert.fail, assert.fail, {});
+  let revision = 0;
+  const host = runtime().createStHost({ epoch: 'e', conversation_id: 'chat', locale: 'zh',
+    host_settings: { revision: 'r0', settings: { MyScript: { enabled: false, nested: { level: 0 } } } } },
+    queue, async () => ({ revision: `r${++revision}` }), assert.fail);
+  const settings = host.context.extensionSettings;
+  const config = settings.MyScript;
+  const nested = settings.MyScript.nested;
+  host.replaceSnapshot({ revision: 'r0', settings: { MyScript: { enabled: false, nested: { level: 0 } } } });
+  assert.equal(settings.MyScript, config);
+  assert.equal(settings.MyScript.nested, nested);
+  config.enabled = true;
+  nested.level = 7;
+  host.context.saveSettingsDebounced();
+  await queue.flush();
+  assert.equal(config.enabled, true);
+  // A real external change is adopted into the same objects rather than
+  // replacing them under the running script.
+  host.replaceSnapshot({ revision: 'r9', settings: { MyScript: { enabled: false, nested: { level: 9 } } } });
+  assert.equal(settings.MyScript, config);
+  assert.equal(settings.MyScript.nested, nested);
+  assert.equal(config.nested.level, 9);
+  assert.deepEqual(Object.keys(settings), ['MyScript']);
+  host.replaceSnapshot({ revision: 'r10', settings: { Other: {} } });
+  assert.deepEqual(Object.keys(settings), ['Other']);
+});
+
 test('setChatMessages initializes all existing swipes and preserves later variable edits', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
