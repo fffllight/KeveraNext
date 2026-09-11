@@ -1023,4 +1023,12 @@ API 细节按**锁定的 AAR**（`org.mozilla.geckoview:geckoview:155.0.20260903
 
 一处必须说清楚，避免把工具限制当成结论：该副本里的 `gateReleased` 是按 `awaitHistoryGate(triggerId)` 观测的，而门现在以句柄传递，所以那一项（实得 true）**不是**有效观测；"被唤醒的回调不再启动提示词副作用"由仓库用例断言（`listeners === 0`）与上面的 `afterCancelPromptCallbacks=0` 共同给出。
 
-**边界（本轮同样没有设备证据）**. Kotlin 侧只有编译与既有 JVM 用例：`onPromptDismiss`/`onPromptUpdate` 的两条路径（iframe 被移除/重载时关闭对话框、选择器打开时 options 被更新）**没有**在真实 Gecko 或设备上执行过，仍需在 `codex_tavern_api37` 上按复核方给的清单补齐。R1 也留有一个不打算消除的残余：被挂起的 `prepareHistory` 本身无法中止（JS 不能放弃一个已在运行的 promise），因此 `await=true` 的那次 `/trigger` 仍要等监听器返回才结算、才做它自己那次渲染；本轮解决的是"它不再能持有守卫、门与刷新，也不能再启动提示词回调"，而不是"命令立即返回"。
+**设备验收（`codex_tavern_api37`，x64 debug APK，本轮重建并安装）**. 首次在有设备的情况下复核 prompt 委托。证据为 `build/tavern_acceptance/` 下的 8 张截图（`build/` 属忽略目录，未纳入提交）。
+
+- **已确认**：助手 host 正常挂载（`01_host_boot.png`）；真实的世界书 `<select>` 弹出可选列表对话框且预选项正确（`02_worldbook_select_prompt.png`）——即本轮加的 `prompt.setDelegate(Instance(...))` 没有破坏既有提示词路径。另外用一个只做「在 host 文档里造一个 `<select>`」的面板脚本验证：脚本执行后创建的选择框可点、对话框列出脚本给的两个选项（`03`），说明由页面创建的选择框同样拿到了实例委托。
+- **未能确认（仍是开放验收项）**：`onPromptUpdate`。脚本在对话框打开期间把该 `<select>` 的 options 换成 `Option(9)`（事后读取该元素确认已变成 `9`，见 `06`→`07`），但对话框前后都停留在 `1`/`2`（`04`、`05`）。这一点**无法区分**是 GeckoView 根本没有为该次程序化改动发出 `Prompt:Update`（上游行为），还是发出了而我们的重建没有生效；因此不把它写成"修复有效"，也不写成"回调有 bug"。可确定的是 `show()`/`answer()` 这套对话框记账本身是好的：初次弹出与 Cancel 关闭都正常。
+- **未执行**：`onPromptDismiss`（需要 iframe 被移除/重载，而非仅仅改元素；本轮没有构造出该场景）。
+- 另有一条**未定性的观察**，记录以免丢失：在一个已经挂载并使用过的 host 页面上，通过面板启用脚本后脚本没有执行（`#status` 无报错、也没有任何 DOM 效果）；重启应用后的新页面上同一脚本正常执行。首猜与 `host.js` 里 `closing` 置位后 `renderScripts`/`refreshFromCore` 直接早退的路径有关，但本轮**没有**验证该因果，也未确认它是否只由「离开页面时的 flush 屏障」触发；作为线索记录，不当作结论，也不属于本次复核范围。
+- 测试用的 5 个「New script」条目已从会话脚本树移除（面板没有删除入口，按上一轮的先例经公开数据恢复）：面板与数据库都已确认只剩原有的 `Script integration fixture`（`08_cleanup_scripts_removed.png`）。App 数据、会话、世界书均未改动。
+
+**边界（其余部分同样没有设备证据）**. R1/R2/R3 的设备表现未验证（本轮只跑了 Node 回归与探针）；`onPromptDismiss`/`onPromptUpdate` 如上未确认。R1 也留有一个不打算消除的残余：被挂起的 `prepareHistory` 本身无法中止（JS 不能放弃一个已在运行的 promise），因此 `await=true` 的那次 `/trigger` 仍要等监听器返回才结算、才做它自己那次渲染；本轮解决的是"它不再能持有守卫、门与刷新，也不能再启动提示词回调"，而不是"命令立即返回"。
