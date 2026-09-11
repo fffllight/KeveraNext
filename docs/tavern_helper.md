@@ -967,3 +967,30 @@ KEVERA_TAVERN_DB=<数据库副本目录> KEVERA_TAVERN_CONVERSATION=ba5b13b7-512
 **仍存在但本轮未改（有依据的记录）**. 同一 eager 语义下的 `first_mes` 与 `alternate_greetings` 写入宏在原生路径同样不会执行：`native_macro_fields` 也不包含它们。这与上一项同源，但文档此前未声明该行为，且问候语本身是已持久化的真实消息、其宏在插入时与每次请求时的执行次数需要单独判定（文档第 611 行仍明确"普通历史内的动态宏仍拒绝"），因此本轮只修文档已声明的 `creator_notes`，把问候语留作独立议题而不擅自扩大范围。
 
 **验证**. Core 583 passed / 0 failed / 8 ignored（新增 `native_generation_runs_card_creator_notes_macro_effects`：只有 creator notes 带写入宏时原生发送也必须提交该效果，修复前为 `Null`、修复后为 `1`）；`cargo fmt`、`cargo clippy --all-targets --all-features -- -D warnings` 通过；Tavern Web 63 passed（新增 `{{time_UTC+8}}` 在无 stamp 时仍拒绝、`first_mes` 缺失时 `{{greeting::N}}` 取到第 N 条 alternates）；`tavern && npm run build` 重建的 `runtime.js` 与源码重新构建的结果逐字节一致。修复后连续五轮复核（世界书扫描与 outlet、消息/变量/macro-like/正则宿主、`/trigger`/`st_host`/`generation`/`prompt_hook`、变量投影 `variables.js`、脚本树宿主与默认槽位顺序）未再发现新缺陷；这五轮均为自动化与源码比对，**没有**新的 APK/设备证据，HyperOS 真机与本轮改动对应的设备验收仍未进行。
+
+### 2026-09-11：外部审计 8 项缺陷的复核与修复
+
+一份针对 `f1c28811bf8ac52d3e7a5a31b8eaa24b6bcb6951` 的外部审计（审计方自行声明了覆盖边界：无完整 checkout、无 Rust/Flutter 工具链、无真实浏览器/设备）列出 8 项缺陷，其中 3 项有隔离探针复现。本轮逐项回到工作树核对，**8 项全部确认存在**，并按审计建议的顺序修复 7 项；第 8 项（流式成本）与一处语义偏差按下文理由明确不修。
+
+**已修复**.
+
+- **`/trigger` 的刷新守卫按 RPC 次数计数（P1）**。宿主把 `pendingTriggers++` 放在传给 `createSlash` 的通用 RPC 包装器里，于是 `trigger` 与 `completePrompt` 各计一次、终态刷新只减一次，成功的一次 `/trigger` 就让后续所有普通刷新被 `refreshFromCore` 短路（助手 realm 停留在旧快照，原生已显示新内容）。取消路径同样会泄漏。现由 `createSlash` 拥有一个按 `trigger_id` 的**任务集合**：启动登记一次，`finally` 释放一次；`completePrompt`、`cancelTrigger`、断连回执都不是任务。`refreshFromCore` 通过 `slash.activeTriggers()` 查询。同时把「任务结束后那次普通刷新」也移到任务释放之后（`createSlash` 的 `finally`），因此触发消息仍在守卫下渲染，而它之后那次读取是真的普通刷新。`host.js` 里那段「队列内刷新会死锁」的注释所描述的约束（文档 2026-09-09 节记录的 pendingTriggers 死锁修复）保持不变：守卫仍然覆盖整个任务窗口。
+- **提示词回调越过尚未结束的世界书激活监听器（P1）**。Core 用自己的通道发 `prompt`，与「历史准备里 `await notifyActivated`」之间没有全局顺序屏障，因此激活监听器先 await、再初始化变量时，提示词回调可能读到旧变量并提交。`tavern/host.ts` 现在持有按 generation/trigger 身份的**就绪门**：历史准备在派发计划前 `openHistoryGate`、在其监听器全部结束后 `closeHistoryGate`，`/trigger` 与助手 `generate` 两条独立分发路径在调用 `completePrompt` 前都 `awaitHistoryGate`。这是状态依赖而非固定延时；未被打开或已释放的门不构成等待；任务被取消/失败时门一定被释放，不会留下永久挂起的提交。
+- **设置快照替换使脚本持有的嵌套对象失效（P2）**。`stHost.replaceSnapshot` 原先删除 `extensionSettings` 的全部键再克隆整个 incoming 树，脚本常见的 `const config = extensionSettings.MyScript; config.enabled = true; saveSettingsDebounced()` 因此写进孤儿对象，即使 revision 完全没变也会丢修改。现在 revision 未变即为 no-op，真正的外部变化按「原位采用」写入已发布的同一批对象（数组保持同一实例、对象递归采用、被移除的键仍然删除）。
+- **改绑角色后卡片宏上下文部分过期（P2）**。`refreshFromCore` 只重发快照中的一小部分字段，`{{charversion}}`/`{{greeting}}`/`{{charcreatornotes}}` 仍来自启动时绑定的卡片。现以**一份字段清单**（`labels`、`macro_environment`、`send_if_empty`、`regexes`、`depth_prompt`、`creator_notes`、`character_version`、`greetings`）整体投影，避免初始化与刷新各抄一遍字段。
+- **普通刷新覆盖世界书编辑草稿（P2）**。面板每次刷新都 `replaceChildren()` 重建控件（连与消息无关的刷新也会重建，并额外付出一次 RPC），未保存的名称/内容/启用状态因此丢失。现在只在世界书投影真正变化时重建；未保存输入存放在 DOM 之外的草稿表（按书名 + 条目 uid），重建时恢复，保存或删除该条目才清除，存储值永不覆盖草稿。
+- **桥断连后持久化屏障返回成功（P2）**。`_bootstrapped = false` 把「从未启动」与「已启动但桥断了」合并成同一状态，`_barrier` 因此对后者直接返回 true。现在 `TavernBridgeState` 显式区分四种状态（idle/ready/lostBeforeStart/lost），只有 `lost` 使屏障失败并进入既有的显式放弃流程；从未挂载助手的普通聊天不受影响。
+- **GeckoView 缺少 `GeckoSession.PromptDelegate`（P2）**。GeckoView 只提供引擎，`<select>`（助手自带的世界书选择框就是一个）、`confirm()`、`prompt()`、`alert()`、`<input type=file>` 必须由嵌入方实现，否则控件能渲染、能点击、永不回话。新增 `TavernPromptDelegate`，接通 alert / button / text / choice（menu/single/multiple，`<optgroup>` 展平、分隔符与 disabled 项不计入）/ file（`ACTION_OPEN_DOCUMENT`，单选与多选、mime 过滤、以 `confirm(context, uris)` 回话）。一个提示只回答一次（GeckoView 对二次 confirm/dismiss 抛异常，且一次交互可能同时触发按钮与取消），`dispose()` 会关掉对话框并释放未回话的提示，文件选择结果按既有文档通道的模式经 `MainActivity.onActivityResult` 转发。
+
+API 细节按**锁定的 AAR**（`org.mozilla.geckoview:geckoview:155.0.20260903215306`）核对，未凭记忆：该版本每个 prompt 子类各自持有 `confirm(...)` 重载，`AlertPrompt` 没有公开 `confirm()` 且文档说明它「只能 dismiss」，按钮/选择/文件类型常量分别位于 `ButtonPrompt.Type`（POSITIVE=0、NEGATIVE=2）、`ChoicePrompt.Type`（MENU=1、SINGLE=2、MULTIPLE=3）、`FilePrompt.Type`（SINGLE=1、MULTIPLE=2、FOLDER=3）。
+
+**明确不修（有依据，不冒充已完成）**.
+
+- **流式增量的累计全文与无背压队列（F08）**。审计的量级推导成立：每个 delta 都随请求带上累计全文，重复传输量为 O(N²)；Rust 端每次还要加载快照并求值共享 JS。但它同时给出「不要粗暴合并增量后假装等价」的约束，而这属于 Generation 模型与流式语义的改动，验收必须在真实设备上以 payload/队列上限与取消后的行为为准。本轮没有设备环境，也不愿在没有测量的情况下改流式语义，因此**记录为已知未修项**：它需要「有界队列/背压 + 降低重复快照成本 + 明确保留逐增量副作用语义」一次成型的改动与设备测量，而不是顺手合并 delta。
+- **`creator_notes` 的执行顺序偏差**。审计把它列为「需真实请求捕获确认」的语义偏差，本轮核对了仓库内固定 ST 源码后确认差异比该条描述更大：`tavern/upstream/st/character_fields.js`（改编自 ST `script.js` 的 `getCharacterCardFields`）的字段顺序是 charprompt → 示例 → description → personality → persona → scenario → charinstruction → depth_prompt → creator_notes → 问候语，而 `native_macro_fields` 的顺序是 system_prompt → scenario → 定义 → persona → 卡片 description/personality/scenario/示例/system prompt/instructions → 模块 → 示例对话 → **creator_notes 追加在末尾**（2026-09-11 上述 creator notes 修复所放的位置）。也就是说差异不只在 creator_notes 一处，整个原生批次与 ST 的字段顺序都只是近似。只在末尾挪动 creator_notes 并不能让原生批次「与 ST 一致」，反而会改动既有宏计数的回归基线；正确做法是以一个「字段宏互相依赖变量」的 fixture 先确定应采用哪一侧的顺序（原生批次是否需要完全采用 ST 顺序，还是维持现状并写明差异），因此本轮只把证据记录在此，不做半程修改。助手路径不受影响：`expand_fields=false` 时 Core 不跑字段 pass。
+- **F07 未覆盖的委托**。auth、颜色、日期时间、popup、share、redirect、before-unload、文件夹上传、autocomplete、identity、证书提示仍未实现，保持接口默认的「未处理」行为，**不**声称可用。它们需要各自的设备验证清单，而不是一次性的整体宣告。
+- 审计提到的 `worldinfo_scan_done`、persona 书绑定、`generate` 参数白名单等属于既有已声明限制，本轮未改（结论与文档前述各节一致）。
+
+**验证**. Core 583 passed / 0 failed / 8 ignored（本轮未改 Rust，`cargo test` 全量通过）；Tavern Web 35 passed（新增 5 项：提示词回调与取消不产生任务且任务结束后归零、提示词回调在受控激活监听器释放前不发送 `completePrompt`、助手 `generate` 同样等待该门、失败触发不留任务、设置对象在「无变化刷新」后保持同一引用且真实变化被原位采用并仍能删键；3 项既有 `/trigger` 测试按新的刷新序列更新）；`cargo fmt`/严格 Clippy 通过（无 Rust 改动）；`flutter analyze` 通过，新增 `test/tavern_bridge_barrier_test.dart` 覆盖四种桥状态；`:app:compileDebugKotlin` 与 `:app:testDebugUnitTest` 通过（新增 `TavernPromptDelegateTest` 固定请求码且不冒领其他通道的结果）；`npm run build --prefix tavern` 重建后的 `runtime.js` 与源码重新构建逐字节一致，`node --check` 对 `host.js`/`runtime.js` 均通过。
+
+**边界**. 本轮**没有** APK、模拟器或 HyperOS 真机证据：F01/F02 的自动化回归运行在 Node VM 的 runtime bundle 上，`host.js` 自身的两处修改（字段清单投影、世界书草稿）与 F07 的全部对话框行为都没有在真实 Gecko 中执行过。审计给出的最小联合验收清单（尤其是第 4 项改绑/解绑后的卡片宏、第 5 项未保存草稿、第 7 项 select/confirm/prompt/文件选择、第 9 项离开重进不重复挂载）仍需要在 `codex_tavern_api37` 上补齐。
