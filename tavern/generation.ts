@@ -1,4 +1,4 @@
-import { eventSource } from './host';
+import { eventSource, awaitHistoryGate, closeHistoryGate, openHistoryGate } from './host';
 import { createPromptHook } from './prompt_hook';
 export const builtin_prompt_default_order = [
   'world_info_before', 'persona_description', 'char_description', 'char_personality',
@@ -114,7 +114,14 @@ export function createGenerations(
             ...(raw ? { ordered_prompts: order } : {}),
             ...(history_plan ? { history_plan } : {}),
           });
-          await prepareHistory(prepared, order, () => entry.stopped, dispatch, preparation);
+          openHistoryGate(id);
+          try {
+            await prepareHistory(prepared, order, () => entry.stopped, dispatch, preparation);
+          } finally {
+            // Element macros, the accepted variable effects and the awaited
+            // WORLD_INFO_ACTIVATED listeners of this preparation are all done.
+            closeHistoryGate(id);
+          }
           if (!entry.coreAccepted) {
             entry.coreAccepted = true;
             if (entry.stopped) cancel(entry);
@@ -139,6 +146,7 @@ export function createGenerations(
         if (entry.stopped) { cancel(entry); return; }
         void (async () => {
           try {
+            await awaitHistoryGate(entry.id);
             await completePrompt(event, () => entry.stopped || active.get(entry.id) !== entry);
           } catch (error) {
             if (active.get(entry.id) !== entry) return;

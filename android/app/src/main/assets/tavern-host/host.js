@@ -133,29 +133,17 @@ try {
     KeveraRuntime.createInputPreparation(bootstrap, variables, send, () => regexRuntime.stores()),
     KeveraRuntime.createHistoryPreparation(bootstrap.epoch, variables, send, KeveraRuntime.notifyWorldbookEntriesLoaded, KeveraRuntime.notifyWorldInfoActivated),
     KeveraRuntime.createOutputPreparation(bootstrap, variables, send, () => regexRuntime.stores()));
-  let pendingTriggers = 0;
-  slash = KeveraRuntime.createSlash(async (method, args) => {
-    pendingTriggers++;
-    try { return await send(method, args); }
-    catch (error) {
-      pendingTriggers--;
-      // History preparation is still inside the write queue here. Refreshing
-      // would wait on that same operation and deadlock its rejection.
-      throw error;
-    }
-  }, variables.flush, bootstrap.epoch, async assistantId => {
-    try {
-      await refreshFromCore(async () => {
-        if (!assistantId) return;
-        const index = bootstrap.messages.findIndex(message => message.id === assistantId);
-        if (index < 0) throw new Error('tavern_conflict: triggered message disappeared');
-        await KeveraRuntime.eventSource.emit('message_received', index, 'normal');
-        await variables.flush();
-      });
-    } finally {
-      pendingTriggers--;
-      await refreshFromCore();
-    }
+  // A `/trigger` task holds the variable queue while it prepares history, and a
+  // refresh would wait on that same queue. The trigger task owns this signal, so
+  // prompt receipts, cancellations and disconnect receipts cannot leak into it.
+  const triggersPending = () => slash?.activeTriggers() ?? 0;
+  slash = KeveraRuntime.createSlash(send, variables.flush, bootstrap.epoch, async assistantId => {
+    await refreshFromCore(assistantId ? async () => {
+      const index = bootstrap.messages.findIndex(message => message.id === assistantId);
+      if (index < 0) throw new Error('tavern_conflict: triggered message disappeared');
+      await KeveraRuntime.eventSource.emit('message_received', index, 'normal');
+      await variables.flush();
+    } : null);
   }, fail, KeveraRuntime.createHistoryPreparation(bootstrap.epoch, variables, send, KeveraRuntime.notifyWorldbookEntriesLoaded, KeveraRuntime.notifyWorldInfoActivated));
   const api = { ...stHost.api, ...slash.api, ...variables.api, ...generations.api, ...macroRuntime.api, ...regexRuntime.api, ...worldbooks.api, builtin_prompt_default_order: KeveraRuntime.builtin_prompt_default_order, getChatMessages: messagesApi.getChatMessages, setChatMessages: messagesApi.setChatMessages, createChatMessages: messagesApi.createChatMessages };
   const scriptFrames = new Map();
@@ -374,13 +362,13 @@ try {
     await KeveraRuntime.eventSource.emit('chat_id_changed', bootstrap.conversation_id);
   }
   refreshFromCore = async (beforeRender = null) => {
-    if (closing || (pendingTriggers && !beforeRender)) return;
+    if (closing || (triggersPending() && !beforeRender)) return;
     for (let attempt = 0; attempt < 8; attempt++) {
       await variables.flush();
       const sequence = variables.sequence();
       const settingsSequence = stHost.sequence();
       const incoming = await send('bootstrap');
-      if (pendingTriggers && !beforeRender) return;
+      if (triggersPending() && !beforeRender) return;
       if (incoming.epoch !== bootstrap.epoch) throw new Error('tavern_conflict: runtime epoch changed');
       if (sequence !== variables.sequence() || settingsSequence !== stHost.sequence() || stChat.hasPendingWrites()) continue;
       const regexChanged = JSON.stringify(incoming.regexes) !== JSON.stringify(bootstrap.regexes);

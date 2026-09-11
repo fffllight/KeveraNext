@@ -374,7 +374,11 @@ test('trigger hands its native prompt to the shared listeners and answers with t
   // The awaited command still waits for the real native terminal, not for the callback.
   slash.onEvent({ type: 'trigger_result', trigger_id: trigger.args.trigger_id, assistant_message_id: 'assistant' });
   assert.equal(await pending, '');
-  assert.deepEqual(calls.filter(call => call.method === 'refresh').map(call => call.args), ['assistant']);
+  // The task renders its own message while it still owns the refresh guard, then
+  // reads the snapshot once more as an ordinary refresh, and then owns nothing:
+  // a prompt callback cannot leave a trigger registered.
+  assert.deepEqual(calls.filter(call => call.method === 'refresh').map(call => call.args), ['assistant', undefined]);
+  assert.equal(slash.activeTriggers(), 0);
   // A prompt arriving after the terminal no longer owns any wait.
   slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'late', request_id: 'late', data: { prompt: [] } });
   await new Promise(resolve => setTimeout(resolve, 5));
@@ -569,7 +573,8 @@ test('trigger prepares variables before awaiting native terminal and distinguish
   assert.deepEqual(order,['flush','started','flush','after_commands','flush',['trigger','epoch','identity'],'accepted']);
   slash.onEvent({type:'trigger_result',trigger_id:request.trigger_id,assistant_message_id:'assistant'});
   await new Promise(resolve=>setTimeout(resolve,5));
-  assert.deepEqual(order.at(-1),['refresh','assistant']);
+  assert.deepEqual(order.slice(-2),[['refresh','assistant'],['refresh',undefined]]);
+  assert.equal(slash.activeTriggers(),0);
   assert.deepEqual(failures,[]);
   let finished=false;
   const pending=slash.api.triggerSlash('/trigger await=true').then(value=>{finished=true;return value;});
@@ -578,7 +583,7 @@ test('trigger prepares variables before awaiting native terminal and distinguish
   assert.equal(finished,false);
   slash.onEvent({type:'trigger_result',trigger_id:request.trigger_id,assistant_message_id:'second'});
   assert.equal(await pending,'');
-  assert.deepEqual(order.at(-1),['refresh','second']);
+  assert.deepEqual(order.slice(-2),[['refresh','second'],['refresh',undefined]]);
   await assert.rejects(slash.api.triggerSlash('/trigger | /send duplicate'),/tavern_unsupported/);
   const failing=createSlash(async()=>{throw new Error('provider_failure');},async()=>{},'epoch',assert.fail,error=>failures.push(String(error)),prepare);
   await assert.rejects(failing.api.triggerSlashWithResult('/trigger await=true'),/provider_failure/);
@@ -592,10 +597,10 @@ test('trigger keeps a terminal arriving before preparation acknowledgement and r
   const slash=createSlash(async(_method,args)=>{
     slash.onEvent({type:'trigger_result',trigger_id:args.trigger_id,assistant_message_id:'partial',code:'cancelled',message:'Cancelled'});
     await new Promise(resolve=>setTimeout(resolve,5));order.push('ack');return {variables:{}};
-  },async()=>{},'epoch',async id=>order.push(id),assert.fail,
+  },async()=>{},'epoch',async id=>order.push(['refresh',id]),assert.fail,
   async(_input,_order,_stopped,dispatch)=>{await dispatch({});order.push('variables');});
   await assert.rejects(slash.api.triggerSlash('/trigger await=true'),/cancelled/);
-  assert.deepEqual(order,['ack','variables','partial']);
+  assert.deepEqual(order,['ack','variables',['refresh','partial'],['refresh',undefined]]);
 });
 
 
@@ -658,6 +663,93 @@ test('failed host settings persistence rejects the shared barrier', async () => 
   assert.throws(host.context.saveSettingsDebounced, failure);
 });
 
+
+test('a prompt callback cannot keep a trigger task registered or delay a refresh', async () => {
+  const { createSlash, eventSource } = runtime();
+  const calls = [];
+  const slash = createSlash(async (method, args) => { calls.push({ method, args }); return { variables: {} }; },
+    async () => {}, 'epoch', async id => calls.push({ method: 'refresh', args: id }), assert.fail,
+    async (_input, _order, _stopped, dispatch) => { await dispatch({ transcript: 'identity' }); });
+  const pending = slash.api.triggerSlash('/trigger await=true');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const trigger = calls.find(call => call.method === 'trigger');
+  assert.equal(slash.activeTriggers(), 1);
+  slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'native', request_id: 'rq',
+    data: { prompt: [{ role: 'system', content: 'A' }] } });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  // The prompt callback and the terminal receipt travel over this boundary too;
+  // neither of them is a trigger task, so neither may extend the guard.
+  assert.equal(calls.filter(call => call.method === 'completePrompt').length, 1);
+  assert.equal(slash.activeTriggers(), 1);
+  slash.onEvent({ type: 'trigger_result', trigger_id: trigger.args.trigger_id, assistant_message_id: 'assistant' });
+  assert.equal(await pending, '');
+  assert.equal(slash.activeTriggers(), 0);
+  // A trigger that fails before Core accepts it leaves no task either.
+  const failing = createSlash(async () => { throw new Error('provider_failure'); }, async () => {}, 'epoch',
+    async () => {}, assert.fail, async (_input, _order, _stopped, dispatch) => { await dispatch({}); });
+  await assert.rejects(failing.api.triggerSlashWithResult('/trigger await=true'), /provider_failure/);
+  assert.equal(failing.activeTriggers(), 0);
+});
+
+test('the prompt callback waits for the trigger preparation and its activated listeners', async () => {
+  const { createSlash, eventSource } = runtime();
+  const calls = []; const order = []; const gate = deferred();
+  const activated = async () => { await gate.promise; order.push('activated'); };
+  eventSource.on('world_info_activated', activated);
+  try {
+    const slash = createSlash(async (method, args) => { calls.push({ method, args }); return {}; }, async () => {}, 'epoch',
+      async () => {}, assert.fail, async (_input, _order, _stopped, dispatch) => {
+        await dispatch({ transcript: 'identity' });
+        // An activation listener that writes variables before answering is the
+        // normal case the callback must not overtake.
+        await eventSource.emit('world_info_activated', [{ uid: 1 }]);
+        order.push('prepared');
+      });
+    const pending = slash.api.triggerSlash('/trigger await=true');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const trigger = calls.find(call => call.method === 'trigger');
+    slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'native', request_id: 'rq',
+      data: { prompt: [{ role: 'system', content: 'A' }] } });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    // Core emits `prompt` on its own channel: the listener has not finished, so
+    // the callback has nothing to answer with yet.
+    assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+    assert.deepEqual(order, []);
+    gate.resolve();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(order, ['activated', 'prepared']);
+    assert.equal(calls.filter(call => call.method === 'completePrompt').length, 1);
+    slash.onEvent({ type: 'trigger_result', trigger_id: trigger.args.trigger_id, assistant_message_id: 'assistant' });
+    assert.equal(await pending, '');
+  } finally {
+    eventSource.removeListener('world_info_activated', activated);
+  }
+});
+
+test('helper generate also answers the prompt callback only after its activation listeners', async () => {
+  const { createGenerations, eventSource } = runtime();
+  const calls = []; const order = []; const gate = deferred();
+  eventSource.on('world_info_activated', async () => { await gate.promise; order.push('activated'); });
+  const engine = createGenerations(async (method, args) => {
+    calls.push({ method, args }); return { variables: { global: { revision: '1' }, chat: { revision: '1' } } };
+  }, async () => {}, 'e', assert.fail, async input => input,
+  async (_input, _order, _stopped, dispatch) => {
+    await dispatch({});
+    await eventSource.emit('world_info_activated', [{ uid: 2 }]);
+    order.push('prepared');
+  });
+  const request = engine.api.generate({ generation_id: 'gated', user_input: 'x' });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  engine.onEvent({ type: 'prompt', generation_id: 'gated', request_id: 'rq', data: { prompt: [{ role: 'user', content: 'U' }] } });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+  gate.resolve();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(order, ['activated', 'prepared']);
+  assert.equal(calls.filter(call => call.method === 'completePrompt').length, 1);
+  engine.onEvent({ type: 'completed', generation_id: 'gated', text: 'ok' });
+  assert.equal(await request, 'ok');
+});
 
 test('setChatMessages initializes all existing swipes and preserves later variable edits', async () => {
   const { createRequire } = await import('node:module');

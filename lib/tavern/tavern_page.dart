@@ -13,6 +13,40 @@ import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/src/rust/tavern.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
+/// What a save barrier may conclude about queued Web writes.
+enum TavernBridgeState {
+  /// No bootstrap answer and no disconnect notice: no script has ever run.
+  idle,
+
+  /// The Web runtime answered bootstrap, so the bridge can flush for it.
+  ready,
+
+  /// The bridge went away before the Web runtime answered bootstrap. Scripts
+  /// never ran, so there is nothing this page could have failed to save.
+  lostBeforeStart,
+
+  /// The bridge went away after a Web runtime had started. Queued script writes
+  /// may be unconfirmed, so a barrier must fail instead of reporting success.
+  lost;
+
+  /// The state these page flags describe.
+  static TavernBridgeState of({
+    required bool bootstrapped,
+    required bool disconnected,
+    required bool runtimeStarted,
+  }) {
+    if (!disconnected) {
+      return bootstrapped ? TavernBridgeState.ready : TavernBridgeState.idle;
+    }
+    return runtimeStarted
+        ? TavernBridgeState.lost
+        : TavernBridgeState.lostBeforeStart;
+  }
+
+  /// Whether this state may report a successful save barrier.
+  bool get barrierProvesPersistence => this != TavernBridgeState.lost;
+}
+
 /// A rendering/transport boundary. All reads and writes go to the existing Core.
 class TavernPage extends StatefulWidget {
   const TavernPage({
@@ -43,6 +77,11 @@ class TavernPageState extends State<TavernPage> {
   String? _error;
   bool _closing = false;
   bool _bootstrapped = false;
+  // The native bridge is gone. A runtime that had answered bootstrap may still
+  // hold queued script writes, so the save barrier must not report success for
+  // it; a bridge that never became ready has nothing to save.
+  bool _disconnected = false;
+  bool _runtimeStarted = false;
   bool _flushFailed = false;
   final Set<String> _boundGenerations = {};
   final Set<String> _preparingGenerations = {};
@@ -69,6 +108,7 @@ class TavernPageState extends State<TavernPage> {
     }
     if (call.method == 'disconnected') {
       _bootstrapped = false;
+      _disconnected = true;
       _cancelWebDependent();
       if (mounted) setState(() => _error = context.l10n.tavernEngineFailed);
       return null;
@@ -174,6 +214,7 @@ class TavernPageState extends State<TavernPage> {
             'cancel': l10n.cancel,
           };
           _bootstrapped = true;
+          _runtimeStarted = true;
           return jsonEncode(snapshot);
         case 'reportError':
           final message = args['message'] as String;
@@ -508,23 +549,36 @@ class TavernPageState extends State<TavernPage> {
   };
 
   Future<bool> _barrier(String operation) async {
+    // A gone bridge cannot answer a flush. "Never started" and "started, then
+    // lost" are different states: only the latter can hold writes this page
+    // cannot confirm, and only it must fail rather than report a success.
+    if (!TavernBridgeState.of(
+      bootstrapped: _bootstrapped,
+      disconnected: _disconnected,
+      runtimeStarted: _runtimeStarted,
+    ).barrierProvesPersistence) {
+      return _failFlush();
+    }
+    if (!_bootstrapped) return true;
     try {
-      if (_bootstrapped) {
-        await _channel
-            ?.invokeMethod<void>(operation)
-            .timeout(const Duration(seconds: 10));
-      }
+      await _channel
+          ?.invokeMethod<void>(operation)
+          .timeout(const Duration(seconds: 10));
       return true;
     } on Object {
-      if (mounted) {
-        setState(() {
-          _error = context.l10n.tavernFlushFailed;
-          _flushFailed = true;
-        });
-        widget.onError(context.l10n.tavernFlushFailed);
-      }
-      return false;
+      return _failFlush();
     }
+  }
+
+  bool _failFlush() {
+    if (mounted) {
+      setState(() {
+        _error = context.l10n.tavernFlushFailed;
+        _flushFailed = true;
+      });
+      widget.onError(context.l10n.tavernFlushFailed);
+    }
+    return false;
   }
 
   Future<bool> closeRuntime() => _barrier('flush');

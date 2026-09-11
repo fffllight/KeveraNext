@@ -20600,6 +20600,26 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     if (!map3.has(key)) map3.set(key, create());
     return map3.get(key);
   }
+  var historyGates = /* @__PURE__ */ new Map();
+  function openHistoryGate(key) {
+    if (historyGates.has(key)) return;
+    let release = () => {
+    };
+    const ready = new Promise((resolve) => {
+      release = resolve;
+    });
+    historyGates.set(key, { ready, release });
+  }
+  function closeHistoryGate(key) {
+    const gate = historyGates.get(key);
+    if (!gate) return;
+    historyGates.delete(key);
+    gate.release();
+  }
+  async function awaitHistoryGate(key) {
+    const gate = historyGates.get(key);
+    if (gate) await gate.ready;
+  }
   function _getIframeName() {
     return this.name || "kevera-host";
   }
@@ -21196,7 +21216,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
               ...raw ? { ordered_prompts: order } : {},
               ...history_plan ? { history_plan } : {}
             });
-            await prepareHistory2(prepared, order, () => entry.stopped, dispatch, preparation);
+            openHistoryGate(id);
+            try {
+              await prepareHistory2(prepared, order, () => entry.stopped, dispatch, preparation);
+            } finally {
+              closeHistoryGate(id);
+            }
             if (!entry.coreAccepted) {
               entry.coreAccepted = true;
               if (entry.stopped) cancel(entry);
@@ -21224,6 +21249,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           }
           void (async () => {
             try {
+              await awaitHistoryGate(entry.id);
               await completePrompt(event, () => entry.stopped || active.get(entry.id) !== entry);
             } catch (error51) {
               if (active.get(entry.id) !== entry) return;
@@ -29827,6 +29853,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
   // slash.ts
   function createSlash(send, flush, epoch, refresh, report2, prepareHistory2) {
     const active = /* @__PURE__ */ new Map();
+    const tasks = /* @__PURE__ */ new Set();
     const completePrompt = createPromptHook(send, flush, epoch);
     const triggerSlash = async (command) => {
       if (typeof command !== "string") throw new TypeError("tavern_unsupported: slash command must be text");
@@ -29856,27 +29883,33 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           active.set(trigger_id, pending);
         });
         let accepted = false;
-        let refreshed = false;
         try {
-          await prepareHistory2(
-            "",
-            void 0,
-            () => false,
-            async (history_plan) => {
-              const receipt2 = await send("trigger", { epoch, trigger_id, history_plan });
-              accepted = true;
-              return receipt2;
-            }
-          );
+          tasks.add(trigger_id);
+          openHistoryGate(trigger_id);
+          try {
+            await prepareHistory2(
+              "",
+              void 0,
+              () => false,
+              async (history_plan) => {
+                const receipt2 = await send("trigger", { epoch, trigger_id, history_plan });
+                accepted = true;
+                return receipt2;
+              }
+            );
+          } finally {
+            closeHistoryGate(trigger_id);
+          }
           const receipt = await terminal;
-          refreshed = true;
           await refresh(receipt.assistant_message_id);
           if (pending.failure) throw pending.failure;
           if (receipt.code) throw new Error(`${receipt.code}: ${receipt.message ?? receipt.code}`);
           return "";
         } finally {
           active.delete(trigger_id);
-          if (accepted && !refreshed) await refresh();
+          tasks.delete(trigger_id);
+          closeHistoryGate(trigger_id);
+          if (accepted) await refresh();
         }
       };
       if (["true", "on", "yes", "1"].includes(match[1]?.toLowerCase())) return execute();
@@ -29885,6 +29918,8 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     };
     return {
       api: { triggerSlash, triggerSlashWithResult: triggerSlash },
+      // The host skips its own refreshes while a trigger task is live.
+      activeTriggers: () => tasks.size,
       onEvent(event) {
         if (event.type === "trigger_result") {
           const pending2 = active.get(event.trigger_id);
@@ -29898,6 +29933,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         if (!pending || pending.settled) return;
         void (async () => {
           try {
+            await awaitHistoryGate(event.trigger_id);
             await completePrompt(event, () => pending.settled);
           } catch (error51) {
             if (pending.settled) return;
