@@ -58,7 +58,6 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
       } finally {
         active.delete(trigger_id);
         tasks.delete(trigger_id);
-        closeHistoryGate(trigger_id);
         if (accepted) await refresh();
       }
     };

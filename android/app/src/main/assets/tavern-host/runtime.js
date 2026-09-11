@@ -29908,7 +29908,6 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         } finally {
           active.delete(trigger_id);
           tasks.delete(trigger_id);
-          closeHistoryGate(trigger_id);
           if (accepted) await refresh();
         }
       };
