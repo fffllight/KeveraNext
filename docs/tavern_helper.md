@@ -1031,4 +1031,19 @@ API 细节按**锁定的 AAR**（`org.mozilla.geckoview:geckoview:155.0.20260903
 - 另有一条**未定性的观察**，记录以免丢失：在一个已经挂载并使用过的 host 页面上，通过面板启用脚本后脚本没有执行（`#status` 无报错、也没有任何 DOM 效果）；重启应用后的新页面上同一脚本正常执行。首猜与 `host.js` 里 `closing` 置位后 `renderScripts`/`refreshFromCore` 直接早退的路径有关，但本轮**没有**验证该因果，也未确认它是否只由「离开页面时的 flush 屏障」触发；作为线索记录，不当作结论，也不属于本次复核范围。
 - 测试用的 5 个「New script」条目已从会话脚本树移除（面板没有删除入口，按上一轮的先例经公开数据恢复）：面板与数据库都已确认只剩原有的 `Script integration fixture`（`08_cleanup_scripts_removed.png`）。App 数据、会话、世界书均未改动。
 
-**边界（其余部分同样没有设备证据）**. R1/R2/R3 的设备表现未验证（本轮只跑了 Node 回归与探针）；`onPromptDismiss`/`onPromptUpdate` 如上未确认。R1 也留有一个不打算消除的残余：被挂起的 `prepareHistory` 本身无法中止（JS 不能放弃一个已在运行的 promise），因此 `await=true` 的那次 `/trigger` 仍要等监听器返回才结算、才做它自己那次渲染；本轮解决的是"它不再能持有守卫、门与刷新，也不能再启动提示词回调"，而不是"命令立即返回"。
+**边界（其余部分同样没有设备证据）**. R1/R2/R3 的设备表现未验证（本轮只跑了 Node 回归与探针）；`onPromptDismiss`/`onPromptUpdate` 如上未确认。R1 也留有上文所述的残余等待；**该残余已在 2026-09-12 的第三次复核中消除，见下一节**。
+
+### 2026-09-12（三次复核）：`/trigger` 的公开等待与提示词阶段边界
+
+针对 `83bf157e9887c3fca5a6e9a7d8d99062eb7344cb` 的定向复核（随附隔离探针目录，`KEVERA_REPO=<checkout> node probes.cjs` 可复跑）确认守卫泄漏、数组元素身份与世界书草稿三项已关闭，同时指出两个取消边界仍未闭环：`/trigger await=true` 的公开 Promise 在监听器挂起时仍不结算（R1a，P2），`completePrompt` 在第一阶段监听器里被取消后仍启动第二阶段（R1b，P2）。两项均已修复。
+
+**已修复**.
+
+- **公开命令的等待不再挂在被挂起的准备上（R1a，P2）**. 终态回执与断连此前只置 `settled` 并 resolve 回执，`execute` 却仍阻塞在 `prepareHistory`：调用方把 busy 清理放在 `try/finally` 时会被一个可能永不返回的用户监听器一直吊住。上一节把它记成"JS 不能放弃已运行 promise"的必然残余，但**不能中止任意用户代码**与**不能停止等待它**是两回事。现在任务的终态 Promise 与准备的 Promise **一次性 race**：终态（取消回执或断连）先到即以该回执结算公开命令——`activeTriggers()`、历史门与刷新守卫都已由终态释放，任务清理（`endTask` 与命令 `finally`）幂等，因此终态、断连与命令自身三条路径重复清理是安全的。迟到的准备只剩"无事可做"的续体：它不再派发 `trigger`（任务身份检查；`() => false` 的既有语义保持不变——准备自己的事务仍提交已应用的变量写入），也不再让命令做普通快照读取。两处刻意的例外写在代码里：**回执点名的消息仍然渲染**（触发消息在 Web realm 的唯一副本），但不再被命令 await，因为宿主每次读取都从 `variables.flush()` 开始、而失效的准备可能仍持有那条队列；**断连的桥不再收到任何读取**（点名消息的渲染与 `finally` 的普通刷新都跳过）。
+- **提示词阶段之间的终态检查（R1b，P2）**. `completePrompt` 此前只在入口与 `send('completePrompt')` 前检查 stopped，"第一阶段监听器 await 时被取消"因此仍会进入 `chat_completion_settings_ready`：过期任务的用户监听器被启动，它们做的变量写入再由随后的 flush 提交。现在每个异步阶段返回后、进入下一个有副作用的阶段前都检查同一任务句柄——`generate_after_data` 之后与 `chat_completion_settings_ready` 之后各一处，后者同时挡住那次 flush 与对 Core 的应答。
+
+**验证**. Tavern Web 75 passed / 0 failed（`test/tavern_runtime_test.mjs` 43 项）。取消与断连两个既有用例改为**不释放挂起监听器**就断言公开 Promise 已拒绝、调用方 `finally` 已执行，并断言此后不再出现任何宿主阶段或 RPC；新增两项固定 R1b 的两个阶段边界（第一阶段内结束不再进入第二阶段；设置阶段内结束既不应答也不 flush）；`trigger keeps a terminal arriving before preparation acknowledgement ...` 按新契约更新——命令在回执到达时即结算，它点名的 partial 消息仍被渲染，但那次普通快照读取不再属于这个任务。`tavern && npm run build` 重建的 `runtime.js` 与源码重新构建逐字节一致，`node --check` 通过；本轮未改 Dart/Kotlin/Rust，未跑 APK。
+
+**用复核方的探针回验**. 在 `/tmp` 的探针副本上（复核目录原件未改动，按它声明的 `npm install --ignore-scripts` 与 TypeScript 5.8.3）以 `KEVERA_REPO=<本工作树> node probes.cjs` 复跑：五个用例全部 **FIX_CONFIRMED**，`--regression` 退出码 0。R1a 两项此前为 `publicPromiseSettled:false`（手动释放监听器后才结算，`refreshCalls:2`），现在终态到达即为 `true`、`refreshCalls:0`；R1b 的 `order` 不再出现 `settings_listener:started_after_cancel`。
+
+**边界**. 本轮仍**没有**设备/APK 证据：复现与回归都跑在 Node VM 的 runtime bundle 上，`host.js` 的刷新接线只做了源码级核对。上一轮未确认的 `onPromptUpdate`/`onPromptDismiss`（Gecko 是否发出回调、iframe 移除场景）与 F08 流式成本保持原状，本轮未测量、未修改。
