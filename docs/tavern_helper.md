@@ -993,4 +993,10 @@ API 细节按**锁定的 AAR**（`org.mozilla.geckoview:geckoview:155.0.20260903
 
 **验证**. Core 583 passed / 0 failed / 8 ignored（本轮未改 Rust，`cargo test` 全量通过）；Tavern Web 35 passed（新增 5 项：提示词回调与取消不产生任务且任务结束后归零、提示词回调在受控激活监听器释放前不发送 `completePrompt`、助手 `generate` 同样等待该门、失败触发不留任务、设置对象在「无变化刷新」后保持同一引用且真实变化被原位采用并仍能删键；3 项既有 `/trigger` 测试按新的刷新序列更新）；`cargo fmt`/严格 Clippy 通过（无 Rust 改动）；`flutter analyze` 通过，新增 `test/tavern_bridge_barrier_test.dart` 覆盖四种桥状态；`:app:compileDebugKotlin` 与 `:app:testDebugUnitTest` 通过（新增 `TavernPromptDelegateTest` 固定请求码且不冒领其他通道的结果）；`npm run build --prefix tavern` 重建后的 `runtime.js` 与源码重新构建逐字节一致，`node --check` 对 `host.js`/`runtime.js` 均通过。
 
+**用审计方自己的探针回验**. 审计目录的 `kevera_audit/probes.cjs` 支持 `KEVERA_REPO=<checkout>` 直接读取生产 TS。在本轮修复后的工作树上运行（Node 18 需 `--experimental-global-webcrypto`，审计当时用的是 Node 22）：三项全部 **FAIL**，即缺陷不再复现。逐项说明，避免把工具限制误读成结论：
+
+- 第 2 项（设置嵌套引用）是**真正的反证**：断言 `saved.Mvu.enabled === false` 现在得到 `true`，即脚本对保留引用的修改已经可以持久化。
+- 第 1、3 项失败在**探针自身的桩**上：探针的 `./host` 桩只提供 `eventSource`，而修复后的 `slash.ts`/`generation.ts` 还要从 `./host` 取历史就绪门，因此报 `openHistoryGate is not a function`（该桩写于修复前）。第 1 项的计数器与刷新短路条件本来就是审计方在探针里按 `host.js` **重建**的局部变量（不读取 `host.js`），所以它无法验证宿主侧的真实守卫。
+- 因此另做了一次同源复验：把真实 `tavern/host.ts` 接入同一加载器、断言改为修复后的正确结果（即审计 README 所说「修复后应把测试的断言改为正确结果」），仍用探针原有的 mock、真实 `createHistoryPreparation`（从 `tavern/input.js` 抽取）与真实 `generation.ts` 驱动。结果：`{"phase":"gated","observed":["activation:start"],"submissions":[],"settled":false}` → `{"phase":"released","observed":["activation:start","activation:end","prompt:macro_hook"],"submissions":[{"beforeActivation":false,"content":"initialized"}]}`，即监听器未结束前不提交、释放后提交且读到初始化结果。第 1 项的同源版本即仓库内的 `a prompt callback cannot keep a trigger task registered or delay a refresh`（`activeTriggers()` 在提示词回调期间仍为 1、终态后归零，宿主守卫读的就是该值）。这份同源脚本是一次性验证，未纳入仓库（仓库回归用 `test/tavern_runtime_test.mjs` 的等价用例）。
+
 **边界**. 本轮**没有** APK、模拟器或 HyperOS 真机证据：F01/F02 的自动化回归运行在 Node VM 的 runtime bundle 上，`host.js` 自身的两处修改（字段清单投影、世界书草稿）与 F07 的全部对话框行为都没有在真实 Gecko 中执行过。审计给出的最小联合验收清单（尤其是第 4 项改绑/解绑后的卡片宏、第 5 项未保存草稿、第 7 项 select/confirm/prompt/文件选择、第 9 项离开重进不重复挂载）仍需要在 `codex_tavern_api37` 上补齐。
