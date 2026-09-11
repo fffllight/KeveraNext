@@ -600,7 +600,14 @@ test('trigger keeps a terminal arriving before preparation acknowledgement and r
   },async()=>{},'epoch',async id=>order.push(['refresh',id]),assert.fail,
   async(_input,_order,_stopped,dispatch)=>{await dispatch({});order.push('variables');});
   await assert.rejects(slash.api.triggerSlash('/trigger await=true'),/cancelled/);
-  assert.deepEqual(order,['ack','variables',['refresh','partial'],['refresh',undefined]]);
+  // The command answers as soon as the receipt arrives, without waiting for the
+  // preparation it overtook, and the render of the message that receipt names
+  // is started by the command instead of waiting for that preparation. The
+  // ordinary snapshot read is not this task's to make any more.
+  assert.deepEqual(order,[['refresh','partial']]);
+  await new Promise(resolve=>setTimeout(resolve,5));
+  assert.deepEqual(order,[['refresh','partial'],'ack','variables']);
+  assert.equal(slash.activeTriggers(),0);
 });
 
 
@@ -918,7 +925,7 @@ test('ST chat shares mutable variables with helper APIs and saves every swipe th
 });
 
 
-test('a trigger cancelled while its activation listener hangs releases the guard and drops the callback', async () => {
+test('a trigger cancelled while its activation listener hangs releases the guard and settles the command', async () => {
   const { createSlash, eventSource } = runtime();
   const calls = []; const order = []; const failures = []; const hung = deferred();
   const activated = async () => { await hung.promise; order.push('activated'); };
@@ -949,14 +956,27 @@ test('a trigger cancelled while its activation listener hangs releases the guard
     // ordinary refresh happens again for the rest of the session.
     slash.onEvent({ type: 'trigger_result', trigger_id: trigger.args.trigger_id, code: 'generation_cancelled', message: 'cancelled' });
     assert.equal(slash.activeTriggers(), 0);
-    hung.resolve();
-    await assert.rejects(pending, /generation_cancelled/);
-    assert.deepEqual(order, ['activated', 'prepared']);
-    // The callback parked on the gate was woken by the terminal, not by its
-    // preparation: it must not run the prompt listeners, and Core is never
-    // answered for a generation that is already over.
+    // The command settles here, without the listener ever being released: a
+    // caller that clears its busy state in `finally` is not left waiting for
+    // user code that may never return.
+    let released = false;
+    const caller = (async () => { try { await pending; } finally { released = true; } })();
+    await assert.rejects(caller, /generation_cancelled/);
+    assert.equal(released, true);
+    // Nothing of the dead task is dispatched: no render, no snapshot read, and
+    // no answer for a generation Core has already closed. The callback parked on
+    // the gate was woken by the terminal, not by its preparation.
+    assert.deepEqual(order, []);
+    assert.deepEqual(calls.map(call => call.method), ['trigger']);
     assert.equal(listeners, 0);
-    assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+    assert.deepEqual(failures, []);
+    // The listener does return eventually. What is left of the preparation is a
+    // continuation with nothing to dispatch.
+    hung.resolve();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(order, ['activated', 'prepared']);
+    assert.deepEqual(calls.map(call => call.method), ['trigger']);
+    assert.equal(listeners, 0);
     assert.deepEqual(failures, []);
   } finally {
     eventSource.removeListener('world_info_activated', activated);
@@ -974,7 +994,7 @@ test('a disconnected host releases a trigger that is still waiting on an activat
   eventSource.on('generate_after_data', hook);
   try {
     const slash = createSlash(async (method, args) => { calls.push({ method, args }); return {}; },
-      async () => {}, 'epoch', async () => {}, assert.fail,
+      async () => {}, 'epoch', async id => calls.push({ method: 'refresh', args: id }), assert.fail,
       async (_input, _order, _stopped, dispatch) => {
         await dispatch({ transcript: 'identity' });
         await eventSource.emit('world_info_activated', [{ uid: 1 }]);
@@ -988,14 +1008,98 @@ test('a disconnected host releases a trigger that is still waiting on an activat
     await new Promise(resolve => setTimeout(resolve, 5));
     slash.disconnect(new Error('bridge lost'));
     assert.equal(slash.activeTriggers(), 0);
-    hung.resolve();
-    await assert.rejects(pending, /tavern_disconnected/);
-    assert.deepEqual(order, ['activated', 'prepared']);
+    let released = false;
+    const caller = (async () => { try { await pending; } finally { released = true; } })();
+    await assert.rejects(caller, /tavern_disconnected/);
+    assert.equal(released, true);
+    // A disconnected host is not asked to render the message or to read a
+    // snapshot, and the late preparation of the dead task dispatches nothing.
+    assert.deepEqual(order, []);
+    assert.deepEqual(calls.map(call => call.method), ['trigger']);
     assert.equal(listeners, 0);
-    assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+    hung.resolve();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(order, ['activated', 'prepared']);
+    assert.deepEqual(calls.map(call => call.method), ['trigger']);
+    assert.equal(listeners, 0);
   } finally {
     eventSource.removeListener('world_info_activated', activated);
     eventSource.removeListener('generate_after_data', hook);
+  }
+});
+
+test('a trigger that ends inside the first prompt stage never enters the second', async () => {
+  const { createSlash, eventSource } = runtime();
+  const calls = []; const flushes = []; const order = []; const hung = deferred();
+  const stage = async () => {
+    order.push('generate_after_data:entered');
+    await hung.promise;
+    order.push('generate_after_data:returned');
+  };
+  const settings = () => order.push('chat_completion_settings_ready');
+  eventSource.on('generate_after_data', stage);
+  eventSource.on('chat_completion_settings_ready', settings);
+  try {
+    const slash = createSlash(async (method, args) => { calls.push({ method, args }); return {}; },
+      async () => { flushes.push(calls.length); }, 'epoch', async () => {}, assert.fail,
+      async (_input, _order, _stopped, dispatch) => { await dispatch({ transcript: 'identity' }); });
+    const pending = slash.api.triggerSlash('/trigger await=true');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const trigger = calls.find(call => call.method === 'trigger');
+    const preludeBarriers = flushes.length;
+    slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'native', request_id: 'rq',
+      data: { prompt: [{ role: 'system', content: 'A' }] }, settings: { model: 'ke-model', stream: true, tools: [] } });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(order, ['generate_after_data:entered']);
+    // The generation is cancelled while a listener of that stage is suspended.
+    // The stage boundary is where user listeners of the next stage would run and
+    // where their variable writes would be committed, so the callback has to
+    // notice the end before it crosses it.
+    slash.onEvent({ type: 'trigger_result', trigger_id: trigger.args.trigger_id, code: 'generation_cancelled', message: 'cancelled' });
+    await assert.rejects(pending, /generation_cancelled/);
+    hung.resolve();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(order, ['generate_after_data:entered', 'generate_after_data:returned']);
+    assert.equal(flushes.length, preludeBarriers);
+    assert.deepEqual(calls.map(call => call.method), ['trigger']);
+  } finally {
+    eventSource.removeListener('generate_after_data', stage);
+    eventSource.removeListener('chat_completion_settings_ready', settings);
+  }
+});
+
+test('a trigger that ends inside the settings stage is never answered or flushed', async () => {
+  const { createSlash, eventSource } = runtime();
+  const calls = []; const flushes = []; const order = []; const hung = deferred();
+  const stage = async () => {
+    order.push('chat_completion_settings_ready:entered');
+    await hung.promise;
+    order.push('chat_completion_settings_ready:returned');
+  };
+  eventSource.on('chat_completion_settings_ready', stage);
+  try {
+    const slash = createSlash(async (method, args) => { calls.push({ method, args }); return {}; },
+      async () => { flushes.push(calls.length); }, 'epoch', async () => {}, assert.fail,
+      async (_input, _order, _stopped, dispatch) => { await dispatch({ transcript: 'identity' }); });
+    const pending = slash.api.triggerSlash('/trigger await=true');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const trigger = calls.find(call => call.method === 'trigger');
+    const preludeBarriers = flushes.length;
+    slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'native', request_id: 'rq',
+      data: { prompt: [{ role: 'system', content: 'A' }] }, settings: { model: 'ke-model', stream: true, tools: [] } });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(order, ['chat_completion_settings_ready:entered']);
+    slash.onEvent({ type: 'trigger_result', trigger_id: trigger.args.trigger_id, code: 'generation_cancelled', message: 'cancelled' });
+    await assert.rejects(pending, /generation_cancelled/);
+    hung.resolve();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    // Core is never answered for a generation that is over, and the flush that
+    // would commit this stage's writes does not run either.
+    assert.deepEqual(order, ['chat_completion_settings_ready:entered', 'chat_completion_settings_ready:returned']);
+    assert.equal(flushes.length, preludeBarriers);
+    assert.deepEqual(calls.map(call => call.method), ['trigger']);
+  } finally {
+    eventSource.removeListener('chat_completion_settings_ready', stage);
   }
 });
 

@@ -21055,6 +21055,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return async function completePrompt(event, stopped) {
       if (stopped()) return;
       await eventSource.emit("generate_after_data", event.data, false);
+      if (stopped()) return;
       const settings = event.settings ?? {};
       const generate_data = {
         messages: event.data.prompt,
@@ -21065,6 +21066,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       };
       for (const key of sampling_keys) generate_data[key] = settings.sampling?.[key] ?? null;
       await eventSource.emit("chat_completion_settings_ready", generate_data);
+      if (stopped()) return;
       for (const key of Object.keys(generate_data)) {
         if (key !== "messages" && !settings_keys.includes(key)) {
           throw new Error(`tavern_unsupported: chat completion setting ${key}`);
@@ -29860,6 +29862,10 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       closeHistoryGate(pending.gate);
       tasks.delete(trigger_id);
     };
+    const deferReceiptRender = (receipt) => {
+      if (!receipt.assistant_message_id) return;
+      void Promise.resolve(refresh(receipt.assistant_message_id)).catch(report2);
+    };
     const completePrompt = createPromptHook(send, flush, epoch);
     const triggerSlash = async (command) => {
       if (typeof command !== "string") throw new TypeError("tavern_unsupported: slash command must be text");
@@ -29883,38 +29889,60 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         await flush();
         const trigger_id = crypto.randomUUID();
         const pending = { resolve: (_receipt) => {
-        }, settled: false, gate: void 0, failure: void 0 };
+        }, settled: false, disconnected: false, gate: void 0, failure: void 0 };
         const terminal = new Promise((resolve) => {
           pending.resolve = resolve;
           active.set(trigger_id, pending);
         });
         let accepted = false;
-        try {
-          tasks.add(trigger_id);
-          pending.gate = openHistoryGate();
-          try {
-            await prepareHistory2(
-              "",
-              void 0,
-              () => false,
-              async (history_plan) => {
-                const receipt2 = await send("trigger", { epoch, trigger_id, history_plan });
-                accepted = true;
-                return receipt2;
-              }
-            );
-          } finally {
-            closeHistoryGate(pending.gate);
-          }
-          const receipt = await terminal;
-          await refresh(receipt.assistant_message_id);
+        const settle = (receipt) => {
           if (pending.failure) throw pending.failure;
           if (receipt.code) throw new Error(`${receipt.code}: ${receipt.message ?? receipt.code}`);
           return "";
+        };
+        let ended = false;
+        try {
+          tasks.add(trigger_id);
+          pending.gate = openHistoryGate();
+          let preparationError;
+          let prepared = false;
+          const preparation = (async () => {
+            try {
+              await prepareHistory2(
+                "",
+                void 0,
+                () => false,
+                async (history_plan) => {
+                  if (pending.settled) throw new Error("generation_cancelled");
+                  const receipt2 = await send("trigger", { epoch, trigger_id, history_plan });
+                  accepted = true;
+                  return receipt2;
+                }
+              );
+              prepared = true;
+            } catch (error51) {
+              preparationError = error51;
+            } finally {
+              closeHistoryGate(pending.gate);
+            }
+          })();
+          const outcome = await Promise.race([
+            preparation.then(() => ({ ended: false })),
+            terminal.then((receipt2) => ({ ended: true, receipt: receipt2 }))
+          ]);
+          if (outcome.ended) {
+            ended = true;
+            if (!pending.disconnected) deferReceiptRender(outcome.receipt);
+            return settle(outcome.receipt);
+          }
+          if (!prepared) throw preparationError;
+          const receipt = await terminal;
+          if (!pending.disconnected) await refresh(receipt.assistant_message_id);
+          return settle(receipt);
         } finally {
           active.delete(trigger_id);
           tasks.delete(trigger_id);
-          if (accepted) await refresh();
+          if (accepted && !ended && !pending.disconnected) await refresh();
         }
       };
       if (["true", "on", "yes", "1"].includes(match[1]?.toLowerCase())) return execute();
@@ -29951,6 +29979,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       disconnect(error51) {
         for (const [trigger_id, pending] of active) {
           pending.settled = true;
+          pending.disconnected = true;
           endTask(trigger_id, pending);
           pending.resolve({ code: "tavern_disconnected", message: error51.message });
         }

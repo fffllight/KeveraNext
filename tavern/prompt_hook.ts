@@ -18,6 +18,12 @@ export function createPromptHook(send: (method: string, args?: any) => Promise<a
     // before the reply, because the listeners are the side effect.
     if (stopped()) return;
     await eventSource.emit('generate_after_data', event.data, false);
+    // A listener of this stage can hold the callback past the end of its task:
+    // the terminal or the disconnect that ends the task releases Core's wait
+    // without waiting for that listener to return. Entering the next stage would
+    // run user listeners — and commit the variable writes they make — for a
+    // generation that is already over.
+    if (stopped()) return;
     const settings = event.settings ?? {};
     // The generate_data shape listeners expect, limited to values Core owns.
     // Provider wire fields Core cannot honour are absent rather than faked.
@@ -28,6 +34,9 @@ export function createPromptHook(send: (method: string, args?: any) => Promise<a
     };
     for (const key of sampling_keys) generate_data[key] = settings.sampling?.[key] ?? null;
     await eventSource.emit('chat_completion_settings_ready', generate_data);
+    // Same rule for the flush that commits these listeners' writes and for the
+    // reply to Core: both are work of a task that may already be over.
+    if (stopped()) return;
     for (const key of Object.keys(generate_data)) {
       if (key !== 'messages' && !settings_keys.includes(key)) {
         throw new Error(`tavern_unsupported: chat completion setting ${key}`);
