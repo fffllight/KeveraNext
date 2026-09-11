@@ -17,15 +17,18 @@ import org.mozilla.geckoview.GeckoSession.PromptDelegate
  * renders and is clickable but never resolves. That includes the assistant's own
  * world book picker, which host.js builds as a real `<select>`.
  *
- * Covered here: alert, button, text, choice and file prompts. The remaining
- * GeckoView prompts (auth, colour, date/time, popup, share, redirect,
- * before-unload, folder upload, autocomplete, identity, certificate) keep the
- * interface's default "not handled" behaviour and are not claimed as supported.
+ * Covered here: alert, button, text, choice and file prompts, including their
+ * instance lifecycle — a prompt the page invalidates while its dialog is open
+ * (a reload, a message iframe replaced by an ordinary refresh) and a `<select>`
+ * whose options change while its picker is open. The remaining GeckoView prompts
+ * (auth, colour, date/time, popup, share, redirect, before-unload, folder
+ * upload, autocomplete, identity, certificate) keep the interface's default
+ * "not handled" behaviour and are not claimed as supported.
  */
 internal class TavernPromptDelegate(private val activity: Activity) : PromptDelegate {
 
     private class Pending(
-        val prompt: PromptDelegate.BasePrompt,
+        var prompt: PromptDelegate.BasePrompt,
         val result: GeckoResult<PromptDelegate.PromptResponse>,
     ) {
         var answered = false
@@ -40,6 +43,31 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
     private var openDialog: AlertDialog? = null
     private var current: Pending? = null
     private var filePending: Pending? = null
+
+    /**
+     * A prompt outlives the dialog that displays it: the page can invalidate it,
+     * and a choice prompt can be re-issued with different options. GeckoView only
+     * reports either through [PromptDelegate.PromptInstanceDelegate], and for an
+     * update it hands the report to the delegate the original prompt carried
+     * while re-keying the prompt to the new instance — so the dialog would keep
+     * answering the replaced instance, which no longer carries the result.
+     */
+    private inner class Instance(private val awaiting: Pending) : PromptDelegate.PromptInstanceDelegate {
+
+        override fun onPromptDismiss(prompt: PromptDelegate.BasePrompt) {
+            // The page navigated away, or the frame that asked is gone. The
+            // dialog is no longer an answer to anything, so it closes, and the
+            // pending result is dismissed rather than left for a page that has
+            // already stopped waiting for it.
+            answer(awaiting) { prompt.dismiss() }
+        }
+
+        override fun onPromptUpdate(prompt: PromptDelegate.BasePrompt) {
+            if (awaiting.answered) return
+            awaiting.prompt = prompt
+            if (prompt is PromptDelegate.ChoicePrompt) showOptions(awaiting, prompt)
+        }
+    }
 
     init {
         // The document picker answers through the activity, not through the
@@ -109,13 +137,20 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
         prompt: PromptDelegate.ChoicePrompt,
     ): GeckoResult<PromptDelegate.PromptResponse> {
         val result = GeckoResult<PromptDelegate.PromptResponse>()
-        val awaiting = Pending(prompt, result)
+        showOptions(Pending(prompt, result), prompt)
+        return result
+    }
+
+    /// A picker that reopened after an update is rebuilt around the options the
+    /// new prompt carries: an AlertDialog's items cannot be replaced once it is
+    /// shown, and the list is short, so rebuilding costs less than tracking it.
+    private fun showOptions(awaiting: Pending, prompt: PromptDelegate.ChoicePrompt) {
         val options = options(prompt.choices)
         if (options.isEmpty()) {
             // Nothing is selectable, so no dialog can be completed; answering
             // keeps the page from waiting on an interaction that cannot happen.
             answer(awaiting) { prompt.dismiss() }
-            return result
+            return
         }
         val labels = options.map { it.label }.toTypedArray()
         val builder = dialog(prompt.title, prompt.message)
@@ -144,7 +179,6 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
         builder.setNegativeButton(android.R.string.cancel) { _, _ -> answer(awaiting) { prompt.dismiss() } }
             .setOnCancelListener { answer(awaiting) { prompt.dismiss() } }
         show(awaiting, builder)
-        return result
     }
 
     override fun onFilePrompt(
@@ -158,6 +192,7 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
             return result
         }
         filePending = awaiting
+        prompt.setDelegate(Instance(awaiting))
         val mimeTypes = prompt.mimeTypes
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -208,10 +243,15 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
             answer(awaiting) { awaiting.prompt.dismiss() }
             return
         }
+        awaiting.prompt.setDelegate(Instance(awaiting))
         current = awaiting
         val dialog = builder.create()
         dialog.setOnDismissListener { if (openDialog === dialog) openDialog = null }
+        val previous = openDialog
         openDialog = dialog
+        // A rebuild driven by an update replaces the previous dialog without
+        // touching the pending prompt, which the new dialog now displays.
+        previous?.dismiss()
         dialog.show()
     }
 
