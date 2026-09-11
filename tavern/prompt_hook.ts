@@ -11,6 +11,12 @@ const settings_keys = ['model', 'stream', 'tools', ...sampling_keys];
 // which Core revalidates before the provider call.
 export function createPromptHook(send: (method: string, args?: any) => Promise<any>, flush: () => Promise<void>, epoch: string) {
   return async function completePrompt(event: any, stopped: () => boolean): Promise<void> {
+    // A callback whose task ended while it waited for the history gate must not
+    // run the listeners at all: their macro expansion and variable writes would
+    // be attributed to a generation that is already over, and Core is no longer
+    // waiting for this answer. Checked before the listeners rather than only
+    // before the reply, because the listeners are the side effect.
+    if (stopped()) return;
     await eventSource.emit('generate_after_data', event.data, false);
     const settings = event.settings ?? {};
     // The generate_data shape listeners expect, limited to values Core owns.

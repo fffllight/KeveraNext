@@ -780,6 +780,44 @@ test('a snapshot refresh cannot orphan a settings object a script still holds', 
   assert.deepEqual(Object.keys(settings), ['Other']);
 });
 
+test('an external settings update keeps the identity of unchanged array elements', async () => {
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const calls = [];
+  const queue = globalThis.createTavernVariables({}, [], assert.fail, assert.fail, {});
+  const host = runtime().createStHost({ epoch: 'e', host_settings: { revision: 'r1',
+    settings: { MyScript: { rules: [{ id: 'r', enabled: false }], theme: 'old' } } } }, queue,
+    async (method, args) => { calls.push({ method, ...structuredClone(args) }); return { revision: `r${calls.length + 1}` }; },
+    assert.fail);
+  const config = host.context.extensionSettings.MyScript;
+  const rules = config.rules; const rule = rules[0];
+  // The update changes only `theme`, so nothing may be rebuilt under the script:
+  // `rules[0]` is held the same way `config` is.
+  host.replaceSnapshot({ revision: 'r2', settings: { MyScript: { rules: [{ id: 'r', enabled: false }], theme: 'new' } } });
+  assert.equal(host.context.extensionSettings.MyScript, config);
+  assert.equal(config.rules, rules);
+  assert.equal(config.rules[0], rule);
+  assert.equal(config.theme, 'new');
+  rule.enabled = true;
+  host.context.saveSettingsDebounced();
+  await queue.flush();
+  assert.equal(calls[0].method, 'replaceHostSettings');
+  assert.equal(JSON.parse(calls[0].settings_json).MyScript.rules[0].enabled, true);
+  // A store that puts a different element in that position adopts it there too:
+  // identity follows the position, as it follows the key for objects, so a stale
+  // writer stays visible in the store instead of writing into an orphan that no
+  // save would read.
+  host.replaceSnapshot({ revision: 'r3', settings: { MyScript: { rules: [{ id: 'other', enabled: true }], theme: 'new' } } });
+  assert.equal(config.rules, rules);
+  assert.equal(config.rules.length, 1);
+  assert.equal(config.rules[0], rule);
+  assert.equal(config.rules[0].id, 'other');
+  assert.equal(config.rules[0].enabled, true);
+  // An element the store removed is gone from the published array.
+  host.replaceSnapshot({ revision: 'r4', settings: { MyScript: { rules: [], theme: 'new' } } });
+  assert.equal(config.rules, rules);
+  assert.equal(config.rules.length, 0);
+});
+
 test('setChatMessages initializes all existing swipes and preserves later variable edits', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
@@ -877,4 +915,193 @@ test('ST chat shares mutable variables with helper APIs and saves every swipe th
   assert.equal(heldChat.length, 0);
   assert.equal(heldChat.slice().length, 0);
   assert.throws(() => row.variables, /tavern_conflict/);
+});
+
+
+test('a trigger cancelled while its activation listener hangs releases the guard and drops the callback', async () => {
+  const { createSlash, eventSource } = runtime();
+  const calls = []; const order = []; const failures = []; const hung = deferred();
+  const activated = async () => { await hung.promise; order.push('activated'); };
+  let listeners = 0;
+  const hook = () => { listeners++; };
+  eventSource.on('world_info_activated', activated);
+  eventSource.on('generate_after_data', hook);
+  try {
+    const slash = createSlash(async (method, args) => { calls.push({ method, args }); return {}; },
+      async () => {}, 'epoch', async id => calls.push({ method: 'refresh', args: id }), error => failures.push(String(error)),
+      async (_input, _order, _stopped, dispatch) => {
+        await dispatch({ transcript: 'identity' });
+        // A listener that writes variables before answering is the normal case,
+        // and it can also be the one that never answers.
+        await eventSource.emit('world_info_activated', [{ uid: 1 }]);
+        order.push('prepared');
+      });
+    const pending = slash.api.triggerSlash('/trigger await=true');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const trigger = calls.find(call => call.method === 'trigger');
+    slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'native', request_id: 'rq',
+      data: { prompt: [{ role: 'system', content: 'A' }] } });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+    assert.equal(slash.activeTriggers(), 1);
+    // The generation is cancelled while that listener is still suspended. The
+    // task must stop owning the host's refresh guard right away: otherwise no
+    // ordinary refresh happens again for the rest of the session.
+    slash.onEvent({ type: 'trigger_result', trigger_id: trigger.args.trigger_id, code: 'generation_cancelled', message: 'cancelled' });
+    assert.equal(slash.activeTriggers(), 0);
+    hung.resolve();
+    await assert.rejects(pending, /generation_cancelled/);
+    assert.deepEqual(order, ['activated', 'prepared']);
+    // The callback parked on the gate was woken by the terminal, not by its
+    // preparation: it must not run the prompt listeners, and Core is never
+    // answered for a generation that is already over.
+    assert.equal(listeners, 0);
+    assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+    assert.deepEqual(failures, []);
+  } finally {
+    eventSource.removeListener('world_info_activated', activated);
+    eventSource.removeListener('generate_after_data', hook);
+  }
+});
+
+test('a disconnected host releases a trigger that is still waiting on an activation listener', async () => {
+  const { createSlash, eventSource } = runtime();
+  const calls = []; const order = []; const hung = deferred();
+  const activated = async () => { await hung.promise; order.push('activated'); };
+  let listeners = 0;
+  const hook = () => { listeners++; };
+  eventSource.on('world_info_activated', activated);
+  eventSource.on('generate_after_data', hook);
+  try {
+    const slash = createSlash(async (method, args) => { calls.push({ method, args }); return {}; },
+      async () => {}, 'epoch', async () => {}, assert.fail,
+      async (_input, _order, _stopped, dispatch) => {
+        await dispatch({ transcript: 'identity' });
+        await eventSource.emit('world_info_activated', [{ uid: 1 }]);
+        order.push('prepared');
+      });
+    const pending = slash.api.triggerSlash('/trigger await=true');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const trigger = calls.find(call => call.method === 'trigger');
+    slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'native', request_id: 'rq',
+      data: { prompt: [{ role: 'system', content: 'A' }] } });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    slash.disconnect(new Error('bridge lost'));
+    assert.equal(slash.activeTriggers(), 0);
+    hung.resolve();
+    await assert.rejects(pending, /tavern_disconnected/);
+    assert.deepEqual(order, ['activated', 'prepared']);
+    assert.equal(listeners, 0);
+    assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+  } finally {
+    eventSource.removeListener('world_info_activated', activated);
+    eventSource.removeListener('generate_after_data', hook);
+  }
+});
+
+test('a generation that fails while its preparation hangs leaves no gate for a reused id', async () => {
+  const { createGenerations, eventSource } = runtime();
+  const calls = []; const first = deferred(); const second = deferred();
+  const activated = async () => {
+    const wait = calls.filter(call => call.method === 'generate').length === 1 ? first : second;
+    await wait.promise;
+  };
+  eventSource.on('world_info_activated', activated);
+  try {
+    const engine = createGenerations(async (method, args) => {
+      calls.push({ method, args }); return { variables: { global: { revision: '1' } } };
+    }, async () => {}, 'e', assert.fail, async input => input,
+    async (_input, _order, _stopped, dispatch) => {
+      await dispatch({ transcript: 'identity' });
+      await eventSource.emit('world_info_activated', [{ uid: 1 }]);
+    });
+    const failed = engine.api.generate({ generation_id: 'reused', user_input: 'x' });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    engine.onEvent({ type: 'failed', generation_id: 'reused', code: 'cancelled', message: 'cancelled' });
+    await assert.rejects(failed, /cancelled/);
+    // The id is free again, so the gate it used must be too: the next
+    // generation waits on its own preparation, not on the suspended one.
+    const live = engine.api.generate({ generation_id: 'reused', user_input: 'y' });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    engine.onEvent({ type: 'prompt', generation_id: 'reused', request_id: 'rq', data: { prompt: [{ role: 'user', content: 'U' }] } });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+    // Releasing the dead generation's listener must not release this one.
+    first.resolve();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+    second.resolve();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(calls.filter(call => call.method === 'completePrompt').length, 1);
+    engine.onEvent({ type: 'completed', generation_id: 'reused', text: 'ok' });
+    assert.equal(await live, 'ok');
+  } finally {
+    eventSource.removeListener('world_info_activated', activated);
+  }
+});
+
+test('a generation that ends while its activation listener hangs drops its parked prompt callback', async () => {
+  const { createGenerations, eventSource } = runtime();
+  const calls = []; const hung = deferred();
+  const activated = async () => { await hung.promise; };
+  let listeners = 0;
+  const hook = () => { listeners++; };
+  eventSource.on('world_info_activated', activated);
+  eventSource.on('generate_after_data', hook);
+  try {
+    const engine = createGenerations(async (method, args) => {
+      calls.push({ method, args }); return { variables: { global: { revision: '1' } } };
+    }, async () => {}, 'e', assert.fail, async input => input,
+    async (_input, _order, _stopped, dispatch) => {
+      await dispatch({ transcript: 'identity' });
+      await eventSource.emit('world_info_activated', [{ uid: 1 }]);
+    });
+    const request = engine.api.generate({ generation_id: 'gated', user_input: 'x' });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    engine.onEvent({ type: 'prompt', generation_id: 'gated', request_id: 'rq', data: { prompt: [{ role: 'user', content: 'U' }] } });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+    // The generation is over before its preparation ever answered.
+    engine.onEvent({ type: 'completed', generation_id: 'gated', text: 'ok' });
+    assert.equal(await request, 'ok');
+    hung.resolve();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    // A callback woken by the terminal of its own generation has nothing to
+    // expand and no reply to send.
+    assert.equal(listeners, 0);
+    assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+  } finally {
+    eventSource.removeListener('world_info_activated', activated);
+    eventSource.removeListener('generate_after_data', hook);
+  }
+});
+
+test('world book drafts protect only the entries a user actually edited', async () => {
+  await import('../android/app/src/main/assets/tavern-host/worldbook_drafts.js');
+  const drafts = globalThis.createWorldbookDrafts();
+  const stored = (uid, name) => ({ uid, name, content: `${name} content`, enabled: false });
+  // Displaying an entry must not create a draft, or an external update stays
+  // invisible behind the first-rendered values while the save button writes
+  // them back.
+  assert.deepEqual(drafts.view('book', stored('a', 'first')), { name: 'first', content: 'first content', enabled: false });
+  assert.deepEqual(drafts.view('book', stored('a', 'updated')), { name: 'updated', content: 'updated content', enabled: false });
+  // An edit is what a rebuild has to keep alive.
+  const first = drafts.edit('book', 'a', { name: 'mine', content: 'edited', enabled: true });
+  assert.deepEqual(drafts.view('book', stored('a', 'updated')), { name: 'mine', content: 'edited', enabled: true });
+  // An edit made while that save was in flight is newer, and the save that
+  // captured the older version must not clear it.
+  const second = drafts.edit('book', 'a', { name: 'later', content: 'typed during the save', enabled: false });
+  drafts.saved('book', 'a', first);
+  assert.equal(drafts.view('book', stored('a', 'updated')).name, 'later');
+  drafts.saved('book', 'a', second);
+  assert.equal(drafts.view('book', stored('a', 'updated')).name, 'updated');
+  // Drafts are per entry and per world book, and an entry the book no longer
+  // holds cannot be edited or saved at all.
+  drafts.edit('book', 'b', { name: 'other entry', content: 'x', enabled: true });
+  drafts.edit('another book', 'a', { name: 'other world', content: 'y', enabled: true });
+  drafts.keep('book', ['a']);
+  assert.equal(drafts.view('book', stored('b', 'stored')).name, 'stored');
+  assert.equal(drafts.view('another book', stored('a', 'stored')).name, 'other world');
+  drafts.drop('another book', 'a');
+  assert.equal(drafts.view('another book', stored('a', 'stored')).name, 'stored');
 });

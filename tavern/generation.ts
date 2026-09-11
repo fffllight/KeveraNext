@@ -1,4 +1,5 @@
 import { eventSource, awaitHistoryGate, closeHistoryGate, openHistoryGate } from './host';
+import type { HistoryGate } from './host';
 import { createPromptHook } from './prompt_hook';
 export const builtin_prompt_default_order = [
   'world_info_before', 'persona_description', 'char_description', 'char_personality',
@@ -6,7 +7,8 @@ export const builtin_prompt_default_order = [
 ];
 type Entry = {
   id: string; text: string; stream: boolean; silence: boolean; stopped: boolean;
-  coreAccepted: boolean; resolve: (text: string) => void; reject: (error: Error) => void;
+  coreAccepted: boolean; gate?: HistoryGate;
+  resolve: (text: string) => void; reject: (error: Error) => void;
   finalText?: string;
 };
 export function createGenerations(
@@ -19,6 +21,16 @@ export function createGenerations(
 ) {
   const active = new Map<string, Entry>();
   const completePrompt = createPromptHook(send, flush, epoch);
+  // A generation ends when its terminal event arrives, which can happen while
+  // its history preparation is still suspended in an awaited listener. The gate
+  // then has no reader left and must stop being a barrier, or the prompt parked
+  // on it waits for a listener that may never return while the host keeps
+  // refreshing. The gate travels with the entry, so a generation that reuses
+  // this id later owns a gate of its own. See `closeHistoryGate`.
+  function end(entry: Entry) {
+    if (active.get(entry.id) === entry) active.delete(entry.id);
+    closeHistoryGate(entry.gate);
+  }
   function cancel(entry: Entry) {
     send('stopGeneration', { generation_id: entry.id }).catch(report);
   }
@@ -36,7 +48,7 @@ export function createGenerations(
   }
   function failOutput(entry: Entry, error: Error) {
     if (active.get(entry.id) !== entry) return;
-    active.delete(entry.id);
+    end(entry);
     if (!entry.stopped) send('output', {epoch, command:{operation:'fail', generation_id:entry.id,
       unsupported:error.message.startsWith('tavern_unsupported')}}).catch(report);
     entry.reject(entry.stopped ? new Error('generation_cancelled') : error);
@@ -114,20 +126,20 @@ export function createGenerations(
             ...(raw ? { ordered_prompts: order } : {}),
             ...(history_plan ? { history_plan } : {}),
           });
-          openHistoryGate(id);
+          entry.gate = openHistoryGate();
           try {
             await prepareHistory(prepared, order, () => entry.stopped, dispatch, preparation);
           } finally {
             // Element macros, the accepted variable effects and the awaited
             // WORLD_INFO_ACTIVATED listeners of this preparation are all done.
-            closeHistoryGate(id);
+            closeHistoryGate(entry.gate);
           }
           if (!entry.coreAccepted) {
             entry.coreAccepted = true;
             if (entry.stopped) cancel(entry);
           }
         } catch (error) {
-          if (active.get(id) === entry) active.delete(id);
+          if (active.get(id) === entry) end(entry);
           reject(error);
         }
       })();
@@ -146,11 +158,11 @@ export function createGenerations(
         if (entry.stopped) { cancel(entry); return; }
         void (async () => {
           try {
-            await awaitHistoryGate(entry.id);
+            await awaitHistoryGate(entry.gate);
             await completePrompt(event, () => entry.stopped || active.get(entry.id) !== entry);
           } catch (error) {
             if (active.get(entry.id) !== entry) return;
-            active.delete(entry.id);
+            end(entry);
             cancel(entry);
             entry.reject(entry.stopped ? new Error('generation_cancelled') : error);
           }
@@ -183,7 +195,7 @@ export function createGenerations(
         })();
         break;
       case 'completed': {
-        active.delete(entry.id);
+        end(entry);
         if (entry.stopped) { entry.reject(new Error('generation_cancelled')); return; }
         if (entry.stream && entry.finalText === undefined) {
           entry.reject(new Error('tavern_protocol_error: output cleanup was not acknowledged'));
@@ -198,7 +210,7 @@ export function createGenerations(
         break;
       }
       case 'failed':
-        active.delete(entry.id);
+        end(entry);
         entry.reject(new Error(entry.stopped ? 'generation_cancelled' : event.message || event.code));
         break;
       default: throw new Error(`tavern_protocol_error: generation event ${event.type}`);
@@ -208,7 +220,10 @@ export function createGenerations(
     api: { generate: (options?: any) => generate(options), generateRaw: (options?: any) => generate(options, true),
       stopGenerationById, stopAllGeneration }, onEvent,
     disconnect(error: Error) {
-      for (const entry of active.values()) entry.reject(error);
+      for (const entry of active.values()) {
+        closeHistoryGate(entry.gate);
+        entry.reject(error);
+      }
       active.clear();
     },
     stopBound() { for (const entry of active.values()) if (!entry.silence) stopGenerationById(entry.id); },

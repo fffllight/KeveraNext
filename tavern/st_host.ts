@@ -11,8 +11,17 @@ function isPlainObject(value: any): boolean {
 
 function adopt(target: any, source: any): any {
   if (Array.isArray(target) && Array.isArray(source)) {
-    target.length = 0;
-    for (const item of source) target.push(adopt(undefined, item));
+    // A script holds `config.rules[0]` the same way it holds `config`, so a
+    // snapshot refresh that leaves an element's content alone must adopt it in
+    // place instead of replacing every element. Identity follows the position,
+    // as it follows the key for objects: a reorder or a removal is a different
+    // value, and no element can keep a reference to an entry the store no
+    // longer holds.
+    const length = target.length;
+    target.length = source.length;
+    for (let index = 0; index < source.length; index++) {
+      target[index] = index < length ? adopt(target[index], source[index]) : adopt(undefined, source[index]);
+    }
     return target;
   }
   if (isPlainObject(target) && isPlainObject(source)) {

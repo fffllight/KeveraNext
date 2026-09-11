@@ -20600,24 +20600,18 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     if (!map3.has(key)) map3.set(key, create());
     return map3.get(key);
   }
-  var historyGates = /* @__PURE__ */ new Map();
-  function openHistoryGate(key) {
-    if (historyGates.has(key)) return;
+  function openHistoryGate() {
     let release = () => {
     };
     const ready = new Promise((resolve) => {
       release = resolve;
     });
-    historyGates.set(key, { ready, release });
+    return { ready, release };
   }
-  function closeHistoryGate(key) {
-    const gate = historyGates.get(key);
-    if (!gate) return;
-    historyGates.delete(key);
-    gate.release();
+  function closeHistoryGate(gate) {
+    gate?.release();
   }
-  async function awaitHistoryGate(key) {
-    const gate = historyGates.get(key);
+  async function awaitHistoryGate(gate) {
     if (gate) await gate.ready;
   }
   function _getIframeName() {
@@ -21059,6 +21053,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   var settings_keys = ["model", "stream", "tools", ...sampling_keys];
   function createPromptHook(send, flush, epoch) {
     return async function completePrompt(event, stopped) {
+      if (stopped()) return;
       await eventSource.emit("generate_after_data", event.data, false);
       const settings = event.settings ?? {};
       const generate_data = {
@@ -21110,6 +21105,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   function createGenerations(send, flush, epoch, report2, prepareInput, prepareHistory2, prepareOutput2) {
     const active = /* @__PURE__ */ new Map();
     const completePrompt = createPromptHook(send, flush, epoch);
+    function end(entry) {
+      if (active.get(entry.id) === entry) active.delete(entry.id);
+      closeHistoryGate(entry.gate);
+    }
     function cancel(entry) {
       send("stopGeneration", { generation_id: entry.id }).catch(report2);
     }
@@ -21127,7 +21126,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
     function failOutput(entry, error51) {
       if (active.get(entry.id) !== entry) return;
-      active.delete(entry.id);
+      end(entry);
       if (!entry.stopped) send("output", { epoch, command: {
         operation: "fail",
         generation_id: entry.id,
@@ -21216,18 +21215,18 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
               ...raw ? { ordered_prompts: order } : {},
               ...history_plan ? { history_plan } : {}
             });
-            openHistoryGate(id);
+            entry.gate = openHistoryGate();
             try {
               await prepareHistory2(prepared, order, () => entry.stopped, dispatch, preparation);
             } finally {
-              closeHistoryGate(id);
+              closeHistoryGate(entry.gate);
             }
             if (!entry.coreAccepted) {
               entry.coreAccepted = true;
               if (entry.stopped) cancel(entry);
             }
           } catch (error51) {
-            if (active.get(id) === entry) active.delete(id);
+            if (active.get(id) === entry) end(entry);
             reject(error51);
           }
         })();
@@ -21249,11 +21248,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           }
           void (async () => {
             try {
-              await awaitHistoryGate(entry.id);
+              await awaitHistoryGate(entry.gate);
               await completePrompt(event, () => entry.stopped || active.get(entry.id) !== entry);
             } catch (error51) {
               if (active.get(entry.id) !== entry) return;
-              active.delete(entry.id);
+              end(entry);
               cancel(entry);
               entry.reject(entry.stopped ? new Error("generation_cancelled") : error51);
             }
@@ -21291,7 +21290,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           })();
           break;
         case "completed": {
-          active.delete(entry.id);
+          end(entry);
           if (entry.stopped) {
             entry.reject(new Error("generation_cancelled"));
             return;
@@ -21307,7 +21306,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           break;
         }
         case "failed":
-          active.delete(entry.id);
+          end(entry);
           entry.reject(new Error(entry.stopped ? "generation_cancelled" : event.message || event.code));
           break;
         default:
@@ -21323,7 +21322,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       },
       onEvent,
       disconnect(error51) {
-        for (const entry of active.values()) entry.reject(error51);
+        for (const entry of active.values()) {
+          closeHistoryGate(entry.gate);
+          entry.reject(error51);
+        }
         active.clear();
       },
       stopBound() {
@@ -29854,6 +29856,10 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
   function createSlash(send, flush, epoch, refresh, report2, prepareHistory2) {
     const active = /* @__PURE__ */ new Map();
     const tasks = /* @__PURE__ */ new Set();
+    const endTask = (trigger_id, pending) => {
+      closeHistoryGate(pending.gate);
+      tasks.delete(trigger_id);
+    };
     const completePrompt = createPromptHook(send, flush, epoch);
     const triggerSlash = async (command) => {
       if (typeof command !== "string") throw new TypeError("tavern_unsupported: slash command must be text");
@@ -29877,7 +29883,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         await flush();
         const trigger_id = crypto.randomUUID();
         const pending = { resolve: (_receipt) => {
-        }, settled: false, failure: void 0 };
+        }, settled: false, gate: void 0, failure: void 0 };
         const terminal = new Promise((resolve) => {
           pending.resolve = resolve;
           active.set(trigger_id, pending);
@@ -29885,7 +29891,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         let accepted = false;
         try {
           tasks.add(trigger_id);
-          openHistoryGate(trigger_id);
+          pending.gate = openHistoryGate();
           try {
             await prepareHistory2(
               "",
@@ -29898,7 +29904,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
               }
             );
           } finally {
-            closeHistoryGate(trigger_id);
+            closeHistoryGate(pending.gate);
           }
           const receipt = await terminal;
           await refresh(receipt.assistant_message_id);
@@ -29924,6 +29930,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           const pending2 = active.get(event.trigger_id);
           if (!pending2) return;
           pending2.settled = true;
+          endTask(event.trigger_id, pending2);
           pending2.resolve(event);
           return;
         }
@@ -29932,7 +29939,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         if (!pending || pending.settled) return;
         void (async () => {
           try {
-            await awaitHistoryGate(event.trigger_id);
+            await awaitHistoryGate(pending.gate);
             await completePrompt(event, () => pending.settled);
           } catch (error51) {
             if (pending.settled) return;
@@ -29942,8 +29949,9 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         })();
       },
       disconnect(error51) {
-        for (const pending of active.values()) {
+        for (const [trigger_id, pending] of active) {
           pending.settled = true;
+          endTask(trigger_id, pending);
           pending.resolve({ code: "tavern_disconnected", message: error51.message });
         }
         active.clear();
@@ -29957,8 +29965,11 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
   }
   function adopt(target, source) {
     if (Array.isArray(target) && Array.isArray(source)) {
-      target.length = 0;
-      for (const item of source) target.push(adopt(void 0, item));
+      const length = target.length;
+      target.length = source.length;
+      for (let index = 0; index < source.length; index++) {
+        target[index] = index < length ? adopt(target[index], source[index]) : adopt(void 0, source[index]);
+      }
       return target;
     }
     if (isPlainObject2(target) && isPlainObject2(source)) {

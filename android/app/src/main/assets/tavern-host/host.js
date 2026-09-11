@@ -123,11 +123,7 @@ try {
     }, 1000);
   }, window._, window.$);
   let worldbookTimer, selectedWorldbook, worldbookRenderSequence = 0, worldbookProjection = null;
-  // Unsaved editor input lives outside the DOM, keyed by world and entry uid, so
-  // a rebuild for an unrelated change cannot discard a draft. The stored value is
-  // never written over a draft; saving clears that entry's draft.
-  const worldbookDrafts = new Map();
-  const worldbookDraftKey = (world, uid) => `${world}\u0000${uid}`;
+  const worldbookDrafts = createWorldbookDrafts();
   const worldbooks = KeveraRuntime.initializeWorldbooks(bootstrap, variables, send, (name, render) => {
     clearTimeout(worldbookTimer);
     // The store changed what it holds, so the next core refresh must rebuild.
@@ -320,32 +316,28 @@ try {
     bind.onclick = () => worldbooks.api.rebindChatWorldbook('current',selected).catch(fail);
     container.append(bind);
     for (const entry of entries) {
-      const draftKey = worldbookDraftKey(selected, entry.uid);
-      const draft = worldbookDrafts.get(draftKey) ?? { name: entry.name, content: entry.content, enabled: entry.enabled };
-      worldbookDrafts.set(draftKey, draft);
+      const draft = worldbookDrafts.view(selected, entry);
       const row = document.createElement('details'), title = document.createElement('summary'); title.textContent = draft.name;
       const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = draft.enabled; enabled.setAttribute('aria-label', bootstrap.labels.enabled);
       const label = document.createElement('input'); label.type = 'text'; label.value = draft.name; label.setAttribute('aria-label', bootstrap.labels.worldbookEntryName);
       const content = document.createElement('textarea'); content.value = draft.content; content.setAttribute('aria-label', bootstrap.labels.worldbookContent);
-      const capture = () => { draft.name = label.value; draft.content = content.value; draft.enabled = enabled.checked; };
+      const capture = () => worldbookDrafts.edit(selected, entry.uid, { name: label.value, content: content.value, enabled: enabled.checked });
       for (const control of [enabled, label, content]) control.addEventListener('input', capture);
       const save = document.createElement('button'); save.textContent = bootstrap.labels.save;
-      save.onclick = () => worldbooks.api.updateWorldbookWith(selected, values => {
-        capture();
-        const current = values.find(value => value.uid === entry.uid);
-        if (!current) throw new Error('tavern_worldbook_entry_removed');
-        current.name = draft.name; current.content = draft.content; current.enabled = draft.enabled; return values;
-      }, {render:'immediate'}).then(() => { worldbookDrafts.delete(draftKey); }, fail);
+      save.onclick = () => {
+        const captured = capture();
+        return worldbooks.api.updateWorldbookWith(selected, values => {
+          const current = values.find(value => value.uid === entry.uid);
+          if (!current) throw new Error('tavern_worldbook_entry_removed');
+          current.name = captured.name; current.content = captured.content; current.enabled = captured.enabled; return values;
+        }, {render:'immediate'}).then(() => worldbookDrafts.saved(selected, entry.uid, captured), fail);
+      };
       const remove = document.createElement('button'); remove.textContent = bootstrap.labels.delete;
       remove.onclick = () => worldbooks.api.deleteWorldbookEntries(selected,value => value.uid === entry.uid,{render:'immediate'})
-        .then(() => { worldbookDrafts.delete(draftKey); }, fail);
+        .then(() => worldbookDrafts.drop(selected, entry.uid), fail);
       row.append(title,enabled,label,content,save,remove); container.append(row);
     }
-    for (const key of [...worldbookDrafts.keys()]) {
-      if (key.startsWith(`${selected}\u0000`) && !entries.some(entry => worldbookDraftKey(selected, entry.uid) === key)) {
-        worldbookDrafts.delete(key);
-      }
-    }
+    worldbookDrafts.keep(selected, entries.map(entry => entry.uid));
     const addEntry = document.createElement('button'); addEntry.textContent = bootstrap.labels.newWorldbookEntry;
     addEntry.onclick = () => worldbooks.api.createWorldbookEntries(selected,[{name:bootstrap.labels.newWorldbookEntry,
       position:{type:'before_character_definition'}}],{render:'immediate'}).catch(fail);

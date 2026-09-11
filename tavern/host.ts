@@ -69,29 +69,34 @@ export function getOrSet<K, V>(map: Map<K, V>, key: K, create: () => V): V {
 // preparation that produced it: an awaited WORLD_INFO_ACTIVATED listener is
 // still running when the prompt callback would otherwise answer. A listener
 // writing variables before answering is the normal case, so the callback waits
-// on this gate instead of on event ordering the event source cannot provide.
-// Keys are the identity the prompt event carries: the trigger id for
-// `/trigger`, the generation id for the helper's own generate.
-const historyGates = new Map<string, { ready: Promise<void>; release: () => void }>();
+// on a gate instead of on event ordering the event source cannot provide. The
+// helper's own generate and `/trigger` both open one, and both wait on it.
+//
+// A gate belongs to the task that opened it, not to the id its prompt carries:
+// an id is free to be reused the moment its task ends, so a preparation that
+// outlives its task could otherwise release the gate a later task opened.
+export type HistoryGate = { ready: Promise<void>; release: () => void };
 
-export function openHistoryGate(key: string) {
-  if (historyGates.has(key)) return;
+export function openHistoryGate(): HistoryGate {
   let release = () => {};
   const ready = new Promise<void>(resolve => { release = resolve; });
-  historyGates.set(key, { ready, release });
+  return { ready, release };
 }
 
-export function closeHistoryGate(key: string) {
-  const gate = historyGates.get(key);
-  if (!gate) return;
-  historyGates.delete(key);
-  gate.release();
+// Closing from the preparation ends the wait once its listeners have finished.
+// Closing from the task ends it because the task is over: a cancelled or
+// disconnected generation has no reader left for those listeners' effects, and
+// the prompt callback parked here must be dropped instead of pinning the host on
+// a promise that may never settle. The preparation itself keeps running — a
+// suspended promise cannot be abandoned — and its variable writes still reach
+// the queue.
+export function closeHistoryGate(gate: HistoryGate | undefined) {
+  gate?.release();
 }
 
 // An unopened or already released gate is not a wait: a generation whose
 // preparation never started has no side effects for the prompt to miss.
-export async function awaitHistoryGate(key: string) {
-  const gate = historyGates.get(key);
+export async function awaitHistoryGate(gate: HistoryGate | undefined) {
   if (gate) await gate.ready;
 }
 export function _getIframeName(this: Window) { return this.name || 'kevera-host'; }

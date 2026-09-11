@@ -1,0 +1,44 @@
+// Unsaved world book editor input. It lives outside the DOM so a panel rebuild
+// for an unrelated refresh cannot discard it, and outside the stored value so an
+// external update cannot be written over a user's typing.
+//
+// A draft exists only once something was actually typed into that entry. The
+// panel used to create one merely by displaying an entry, which made every shown
+// entry a draft: an external update to that entry then stayed invisible while
+// the save button wrote the stale first-rendered values back. An entry nobody
+// edited now follows the stored value, and the stored value never overwrites an
+// entry that was edited.
+function createWorldbookDrafts() {
+  const drafts = new Map();
+  const key = (world, uid) => `${world}\u0000${uid}`;
+  return {
+    /// What the editor must show: the edit when this entry has one, otherwise
+    /// the stored entry, including an update that arrived after it was shown.
+    view(world, entry) {
+      return drafts.get(key(world, entry.uid))
+        ?? { name: entry.name, content: entry.content, enabled: entry.enabled };
+    },
+    /// Records an edit and returns the version it captured. A save writes that
+    /// version, so an edit made while it was in flight is not lost to it.
+    edit(world, uid, values) {
+      const draft = { name: values.name, content: values.content, enabled: values.enabled };
+      drafts.set(key(world, uid), draft);
+      return draft;
+    },
+    /// A save clears only the draft it captured; anything typed after it stays.
+    saved(world, uid, draft) {
+      if (drafts.get(key(world, uid)) === draft) drafts.delete(key(world, uid));
+    },
+    drop(world, uid) {
+      drafts.delete(key(world, uid));
+    },
+    /// An entry the world book no longer holds cannot be edited or saved.
+    keep(world, uids) {
+      const prefix = `${world}\u0000`;
+      for (const existing of [...drafts.keys()]) {
+        if (existing.startsWith(prefix) && !uids.some(uid => existing === `${prefix}${uid}`)) drafts.delete(existing);
+      }
+    },
+  };
+}
+globalThis.createWorldbookDrafts = createWorldbookDrafts;
