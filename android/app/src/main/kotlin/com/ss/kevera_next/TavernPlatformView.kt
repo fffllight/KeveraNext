@@ -25,11 +25,15 @@ import java.util.UUID
 class TavernPlatformViewFactory(private val activity: Activity, private val messenger: BinaryMessenger) :
     PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
-        TavernPlatformView(activity, messenger, viewId)
+        TavernPlatformView(activity, context, viewId, messenger)
 }
 
-private class TavernPlatformView(context: Context, messenger: BinaryMessenger, viewId: Int) :
-    PlatformView, MethodChannel.MethodCallHandler {
+private class TavernPlatformView(
+    private val activity: Activity,
+    context: Context,
+    viewId: Int,
+    messenger: BinaryMessenger,
+) : PlatformView, MethodChannel.MethodCallHandler {
     companion object {
         private var runtime: GeckoRuntime? = null
         private var active: TavernPlatformView? = null
@@ -39,6 +43,9 @@ private class TavernPlatformView(context: Context, messenger: BinaryMessenger, v
     private val appContext = context.applicationContext
     private val view = GeckoView(context)
     private val session = GeckoSession()
+    // Content prompts (<select>, confirm, prompt, file input) need a dialog host;
+    // GeckoView provides the engine only.
+    private val prompts = TavernPromptDelegate(activity)
     private val channel = MethodChannel(messenger, "kevera/tavern/$viewId")
     private var port: WebExtension.Port? = null
     private var hostUri: String? = null
@@ -116,6 +123,7 @@ private class TavernPlatformView(context: Context, messenger: BinaryMessenger, v
                     .build()
             ).also { runtime = it }
             session.contentDelegate = object : GeckoSession.ContentDelegate {}
+            session.promptDelegate = prompts
             session.navigationDelegate = object : GeckoSession.NavigationDelegate {
                 override fun onLoadRequest(
                     session: GeckoSession,
@@ -218,6 +226,8 @@ private class TavernPlatformView(context: Context, messenger: BinaryMessenger, v
     override fun dispose() {
         disposed = true
         channel.setMethodCallHandler(null)
+        // A prompt left unresolved parks the page, so release it with the view.
+        prompts.release()
         failFlushes()
         port?.disconnect()
         port = null

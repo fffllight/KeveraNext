@@ -71,6 +71,9 @@ class MainActivity : FlutterActivity() {
         if (documentPlatformChannel?.handleActivityResult(requestCode, resultCode, data) == true) {
             return
         }
+        if (TavernPromptDelegate.handleActivityResult(requestCode, resultCode, data)) {
+            return
+        }
         super.onActivityResult(requestCode, resultCode, data)
     }
 
