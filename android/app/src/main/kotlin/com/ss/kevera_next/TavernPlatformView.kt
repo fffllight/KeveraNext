@@ -175,7 +175,7 @@ private class TavernPlatformView(
                 override fun onPortMessage(payload: Any, source: WebExtension.Port) {
                     if (disposed || source !== port) return
                     val message = try { JSONObject((payload as JSONObject).getString("json")) } catch (_: Exception) {
-                        source.disconnect()
+                        invalidatePort(source, disconnect = true)
                         return
                     }
                     val flushed = message.optString("flushed")
@@ -208,13 +208,20 @@ private class TavernPlatformView(
                 }
 
                 override fun onDisconnect(source: WebExtension.Port) {
-                    if (port !== source) return
-                    port = null
-                    failFlushes()
-                    if (!disposed) channel.invokeMethod("disconnected", null)
+                    invalidatePort(source, disconnect = false)
                 }
             })
         }
+    }
+
+    private fun invalidatePort(source: WebExtension.Port, disconnect: Boolean) {
+        if (port !== source) return
+        port = null
+        failFlushes()
+        // GeckoView 155 does not invoke the local PortDelegate when the app
+        // calls disconnect(), so the app-owned invalidation must run here.
+        if (disconnect) source.disconnect()
+        if (!disposed) channel.invokeMethod("disconnected", null)
     }
 
     private fun failFlushes() {
