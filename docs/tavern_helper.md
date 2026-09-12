@@ -1089,3 +1089,21 @@ API 细节按**锁定的 AAR**（`org.mozilla.geckoview:geckoview:155.0.20260903
 **副作用与清理**（写入前已复制 `db-before`，清理后复制 `db-clean`，`quick_check` 均为 ok）：本轮探针在 `5a78272f` 追加了 3 条**空的** assistant 消息（position 11-13，即上面三次取消的真实结果），**未删除**；探针脚本 `Joint acceptance`、host settings 里的 `JointIdentity`、世界书里临时加的条目、`/sdcard/ui.xml`、`ui2.xml` 均已删除，脚本树与 `APK Worldbook` 条目恢复为原值。一处必须说明：我最初误用 `replaceVariables`（上游语义是**整表替换**，`upstream/variables.ts` 的 `chat` 分支就是 `_.set(chat_metadata,'variables',variables)`）写入了部分表，清空了该会话的 chat 变量；随后按 `db-before` 的 7 个键原值恢复并已在 SQLite 中确认。最终表计数差异只有 `messages 52→55`、`generations 57→60`（即上面三次取消），`tavern_variables/tavern_scripts/tavern_worldbooks/conversations/business_settings` 计数不变。
 
 **仍未验收**：HyperOS 4 / Android 17 真机；真实模型服务（本轮未使用任何 Provider）；清单第 4 与第 10 项的设备证据；F08 流式成本；真实的桥断连（第 6 项只覆盖了写入失败路径）。专用模拟器本轮结束时保持运行，本地 fixture Provider 已停止。
+
+### 2026-09-13：GEN-06 端口失效修复与后续验收
+
+本节以较新的设备证据覆盖上一节中“真实桥断连未构造”和“F08 未测”的历史状态；旧记录仍保留，不能作为当前结论。
+
+**候选身份**. 修复前为 `37afe558d08338aa9a4adea2ee4a3d5792615868`，修复后受测源码为 `6ed7a9602be00312363bb5332c3a21d7b87ce2ef`，x86_64 debug APK SHA-256 为 `9ff7c2b7af903e2e6c81491f06dc94dffd0e8d7bc8e3cfc02e8a2d7b09246548`。证据根目录是 `/home/ss/kevera-tavern-acceptance-evidence/20260912T092244Z-6ed7a96/`。本轮仍是 API 37 模拟器，不是 HyperOS 真机。
+
+**GEN-06 重新定性与修复**. 页面向真实扩展端口发送畸形 envelope 后，端口确实断开、宿主页和应用进程仍存活，故这是有效故障注入，不要求由应用外部触发。`37afe55` 上，协议校验直接调用 `source.disconnect()`，却依赖同一端口随后回调本地 `PortDelegate.onDisconnect` 才清空端口、失败 flush 并通知 Flutter；实际 Core generation 仍为 `generating`，因此旧候选记 FAIL，而非 BLOCKED。锁定的 GeckoView `155.0.20260903215306` AAR 字节码确认：本地 `Port.disconnect()` 关闭内部 dispatcher，但不会调用应用的 PortDelegate。
+
+`6ed7a96` 将本地主动关闭与远端断连统一到同一个幂等 `invalidatePort` 路径，同时保留 `port !== source` 身份校验和畸形协议拒绝。修复没有增加 debug 关闭入口，也没有引入自动重连。复用同一注入后，Web 公开调用以 `tavern_disconnected` 拒绝，Flutter 收到断连并取消，Core 在路由销毁前转为 `cancelled / generation_cancelled`，Provider 请求为 0；保存屏障给出显式放弃路径，同一 PID 重新进入后新端口与新生成成功。两次结果见 `cases/GEN-06g/attempt-1`、`attempt-2`。正常 Stop 取消的 `generate` 与 `/trigger await=true` 也保持 PASS。本轮没有重跑已闭环的 GEN-05、PRM-08。
+
+**GEN-07 口径**. 阶段阻断、取消回执和取消后不再提交 `completePrompt` 的结果保留。裸 helper 场景没有脏变量，当前 trace 不能证明本地 `flush()` 是否被调用；该点单列未取证，不能把“跨桥 flush 请求为 0”写成本地调用为 0，也不再保留重复的 trace 待办。
+
+**后续设备结果**. NAT-08 的应用内返回、通知返回和通知取消均通过；GEO-02 与 GEO-04 通过。GEO-05 为 FAIL：iframe 销毁后旧原生 prompt 对话框残留。GEO-06 为 FAIL：锁定 Gecko 把 document URI 解析成应用 UID 无权读取的外部存储路径，真实文件没有交付给 Web input；取消、旧结果隔离和 Flutter picker 子项通过。LIF-08/09/10 分别覆盖持久化、覆盖升级、有效/损坏备份、生成中恢复屏障和迟到流隔离，均通过。NAT-02 的 Chat Completions、Responses 与 Gemini 本地协议路径通过。APP-01 与 APP-08 通过；APP-02/03/04/05/07 只通过已取证子项，APP-06 未执行。具体证据边界以 `docs/tavern_emulator_test_report.md` 第 5 轮为准。
+
+**F08 测量**. 公开 `generate()` 的 8 分片和 256 分片最终都得到同一份 32768 字节输出，SHA-256 均为 `a5cd59b9d4804318c3dd856e8f35ebea3552e738b09b4e82e4187cee3c4b9c9a`。真实 Web→native trace 的 prepare 次数为 9/257，累计 `text` 字符为 180224/4243456，增量 `delta` 总量都为 32768；256 分片累计文本搬运约为 8 分片的 23.5 倍，确认当前累计 payload 的 O(N²) 风险。这里没有测到 Rust→Flutter 队列峰值、跨桥队列长度或积压时取消延迟，Provider 的 10/258 次线级写入也不能替代这些指标。F08 测量用例通过，但更大的性能验收仍为 PARTIAL / NOT_EVIDENCED。
+
+**统计纠正**. 旧报告写“已执行 17 / 90”时，剩余应为 73，不是 72。本轮新增结果尚未重新映射到原 286 子断言账本，因此没有编造新的全局总数。
