@@ -18,9 +18,7 @@ class GenerationForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null || intent.action == null) {
-            if (!isForeground) {
-                stopSelf()
-            }
+            stopWithoutForeground(removeNotification = false)
             return START_NOT_STICKY
         }
 
@@ -34,28 +32,25 @@ class GenerationForegroundService : Service() {
                 // request from a detached notification; never leave an idle
                 // started service behind when nothing is generating.
                 if (!isForeground && activeGenerationId == null) {
-                    stopSelf()
+                    stopWithoutForeground(removeNotification = false)
                 }
             }
             ACTION_STOP -> {
                 val generationId = intent.getStringExtra(EXTRA_GENERATION_ID)
                 if (generationId == null || generationId == activeGenerationId) {
-                    stopForegroundSafely(removeNotification = true)
-                    stopSelf()
+                    stopWithoutForeground(removeNotification = true)
                 } else if (!isForeground && activeGenerationId == null) {
                     // Stale stop request for an already-finished generation: the
                     // service was restarted solely to deliver this intent (a
                     // stopSelf() earlier raced with the pending delivery), so
                     // stop it again instead of leaving an idle started service.
-                    stopSelf()
+                    stopWithoutForeground(removeNotification = true)
                 }
             }
             ACTION_UPDATE -> {
                 val payload = GenerationPresentationPayload.fromBundle(intent.extras)
                 if (payload == null) {
-                    if (!isForeground) {
-                        stopSelf()
-                    }
+                    stopWithoutForeground(removeNotification = false)
                     return START_NOT_STICKY
                 }
 
@@ -66,7 +61,10 @@ class GenerationForegroundService : Service() {
                             "(active: $activeGenerationId, terminal: ${payload.terminal})"
                     )
                     if (!isForeground && activeGenerationId == null) {
-                        stopSelf()
+                        // A terminal payload for a generation this instance never
+                        // saw is the common stale case; it must not be able to
+                        // kill the process.
+                        stopWithoutForeground(removeNotification = false)
                     }
                     return START_NOT_STICKY
                 }
@@ -85,7 +83,7 @@ class GenerationForegroundService : Service() {
                         isForeground = true
                     } catch (e: Exception) {
                         DiagnosticJournal.error(TAG, "Could not promote to foreground service", e)
-                        stopSelf()
+                        stopWithoutForeground(removeNotification = true)
                         return START_NOT_STICKY
                     }
                 } else {
@@ -130,6 +128,39 @@ class GenerationForegroundService : Service() {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
         }
         isForeground = false
+    }
+
+    /**
+     * Ends a start that arrived through `startForegroundService()` without ever
+     * promoting to the foreground.
+     *
+     * Android requires `startForeground()` to be called after
+     * `startForegroundService()` even when the service immediately decides it has
+     * nothing to show. `stopSelf()` alone does not satisfy that contract: the
+     * system raises `ForegroundServiceDidNotStartInTimeException` and kills the
+     * process. A stale terminal presentation arriving at a fresh service instance
+     * used to hit exactly that path, so the contract is satisfied here with a
+     * placeholder notification that is removed again in the same turn.
+     */
+    private fun stopWithoutForeground(removeNotification: Boolean = true) {
+        satisfyStartContract()
+        stopForegroundSafely(removeNotification)
+        stopSelf()
+    }
+
+    private fun satisfyStartContract() {
+        if (isForeground) return
+        try {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                GenerationNotificationRenderer.buildContractNotification(this),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+            isForeground = true
+        } catch (e: Exception) {
+            DiagnosticJournal.error(TAG, "Could not satisfy the foreground start contract", e)
+        }
     }
 
     override fun onDestroy() {
