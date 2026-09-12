@@ -1,166 +1,294 @@
-# 酒馆助手支线：模拟器验收报告（续跑）
+# 酒馆助手支线：模拟器验收报告（第 4 轮）
 
-> 本轮从上一轮的结论接续。只记录**设备上实际执行**的内容；宿主单测不计入模拟器通过数。
-> 未执行、未取证的用例保持 `NOT_RUN`。
+> 本文件是**当前轮**的报告；上一轮（第 3 轮）报告原文保留在
+> `/home/ss/kevera-tavern-acceptance-evidence/20260911T231517Z-283e36d/final-report.md`，
+> 其哈希与本轮文档替换前的 `docs/tavern_emulator_test_report.md` 一致（`23d40e73…`）。
+> 仓库侧的 `docs/tavern_emulator_evidence_index.json` 同步换成本轮现场的逐文件哈希索引。
+
+> 本轮以 `37afe55` 工作树与其 APK 为**唯一受测候选**，复用上一轮的专用 AVD 与测试资产。
+> 不新增产品兼容功能，不为通过测试重构生成或编辑器。
+> 只记录设备上实际执行的内容；宿主/单元测试不计入本报告的通过数。
 >
-> 执行日期：2026-09-12（续跑）
-> 分支：`codex/builtin-tavern-helper`
+> 执行日期：2026-09-12
 > 设备：`emulator-5556` / AVD `codex_tavern_api37_fulltest` / API 37 / x86_64 / 1080×2400 @420dpi
-> 上一轮报告保留在 `final-report-round1.md`。
+> 本轮运行目录：`/home/ss/kevera-tavern-acceptance-evidence/20260912T063855Z-37afe55/`
+> 上一轮（第 3 轮）报告与现场：`/home/ss/kevera-tavern-acceptance-evidence/20260911T231517Z-283e36d/`
 
-## 0. 两个候选，结果分开记录
+## 0. 候选绑定与两处必须一起读的事实
+
+受测候选未变，设备上安装的 APK 已**在本轮重新核对**（`gates/installed-apk-sha256.txt`）：
 
 | | 源码 SHA | APK SHA-256 |
 |---|---|---|
-| 修复前（pre） | `283e36d919fec451047b1bfe66af7b30f63e11ee` | `be93a554f79ac7ec5afaa74c527dfa861a0ee9432a57d48e14e5eca1bf79cdc7` |
-| 修复后（post） | `37afe558d08338aa9a4adea2ee4a3d5792615868` | `9555f64864071efa727c7c947e545a5d8f43de460b3838f634c237900bdbe271` |
+| 受测候选 | `37afe558d08338aa9a4adea2ee4a3d5792615868` | `9555f64864071efa727c7c947e545a5d8f43de460b3838f634c237900bdbe271` |
 
-`283e36d` 与计划参考提交 `60fe813` 的差别只有一条 `docs/tavern_helper.md` 记录（代码相同）。
-`37afe55` 在其之上修复 DEF-01，位于 worktree 的分支 `codex/def01-fgs-start-contract`；
-**未改动原工作树**（原树里对 `lodash-omitdeep.LICENSE` 的既有改动仍未被触碰），也未推送远端。
+本轮每个用例的 `verdict.json` 都自带 `candidate_sha` / `apk_sha256` / `device`，
+`evidence-index.json` 的头部也写了同一组身份，逐文件 SHA-256 覆盖本轮目录的每个产物。
 
-`results.jsonl` 每一行都带 `candidate` 字段，任何 PASS 都不会跨候选混用。
+### 分支拓扑仍未收敛（必须继续写明）
 
-## 1. DEF-01：复现、根因、修复、复测
+```
+283e36d  docs(tavern): record the real-Gecko joint acceptance run     ← 计划参考代码
+├── f19664f  docs(tavern): archive the API 37 emulator evidence …     ← codex/builtin-tavern-helper 的 HEAD
+└── 37afe55  fix(android): satisfy the foreground service start …     ← 本轮受测候选（worktree 分支）
+```
 
-### 1.1 缺陷
+`f19664f` 是 **docs-only**：它归档了上一轮的报告与证据，**不包含 DEF-01 的修复**。
+也就是说 `codex/builtin-tavern-helper` 当前 HEAD 仍是修复前的代码；本轮受测的 `37afe55`
+只存在于 worktree 的 `codex/def01-fgs-start-contract` 上。合并评估前需要把该修复
+cherry-pick 或合并到目标分支；本轮没有代做这一步，也没有改动用户那条 docs 提交。
 
-`GenerationForegroundService` 通过 `startForegroundService()` 启动，但在若干“无事可做”的路径上
-直接 `stopSelf()`，从未调用 `startForeground()`。Android 要求即使立即停止也必须完成提升，
-于是系统抛 `ForegroundServiceDidNotStartInTimeException` 并**杀死进程**。
-`Caused by` 链两次都指向 `GenerationPlatformChannel.kt:42`（`updatePresentation`）。
+### 统计口径
 
-### 1.2 触发条件（联合检查 presentation 发送、前台服务启停、过期事件顺序后确定）
+沿用第 3 轮更正的**子断言粒度**：父用例只有在计划里**全部** `expected` 项都有断言与证据时
+才算完整 PASS，否则记 PARTIAL；语义无法判定记 NEEDS_CONTRACT；不可达记 BLOCKED。
+`fixture-server/subcases.py` 是唯一事实源，`coverage_report.py` 由它生成 `results.jsonl` / `coverage.json`。
 
-不是任意失败都会崩，需要**同一个新服务实例收到它不接受的载荷**：
-
-1. **presentation 发送**：`chat_generation_monitor._present` 对每个事件都调用
-   `updatePresentation`，终态也发；快照分支还会在生成已结束但仍是
-   `_presentation.generationId` 时**重复下发同一个终态**，且 `_presentation` 从不因终态清空。
-2. **前台服务启动/停止**：`shouldAcceptPayload` 对 `activeGenerationId == null` 的终态返回 false，
-   于是新实例走到 `stopSelf()` 分支。
-3. **过期事件顺序**：连续两次失败会让“已结束代”的终态再次被下发，正好命中上面的组合。
-
-### 1.3 修复
-
-- **Kotlin（主修复，平台契约）**：新增 `stopWithoutForeground()` / `satisfyStartContract()`：
-  先用占位通知满足启动契约，再移除并停止。`ACTION_UPDATE` 的载荷解析失败、载荷被拒、提升前台失败，
-  以及 `ACTION_STOP`、`ACTION_CANCEL`、空 intent 等“决定不前台”的路径全部改走它。
-- **Dart（顺序，根因）**：`_present` 不再重复下发**内容相同**的快照
-  （`GenerationPresentation` 有值相等），从源头去掉“已结束代再次唤醒服务”。
-
-两处都小，各修一层：Dart 去掉多余唤醒，Kotlin 保证任何来源的过期终态都不能杀死进程。
-
-### 1.4 受控复现与复测（同一设备、同一 fixture）
-
-| 场景 | 修复前 | 修复后 |
+| 指标 | 第 3 轮 | 本轮 |
 |---|---|---|
-| `consec` 连续两次 401 | **REPRODUCED**（第一次失败即崩溃，pid 14437→18482） | **SURVIVED**（pid 20280 稳定，崩溃计数 18→18） |
-| `recover` 失败后成功 | PASS | PASS |
-| `instant` 立即 500 失败 | **REPRODUCED**（崩溃计数 16→18） | PASS |
-| `stale` 旧终态晚到（A 失败后立刻起 B） | 未得出结论 | PASS（B 终态可见，A 的错误只留在正文，进程存活） |
+| 父用例总数 | 90 | 90 |
+| 已执行父用例 | 17 | 17 |
+| 完整 PASS | 13 | **15** |
+| PARTIAL | 3 | 2 |
+| NEEDS_CONTRACT | 1 | **0** |
+| 子断言通过 | 48 / 286 | **51 / 286** |
+| 子断言 BLOCKED | — | 1 |
+| 冒烟父用例完整 PASS | 9 / 12 | **10 / 12** |
 
-`dumpsys dropbox` 中前台服务契约类崩溃累计 **18 条**，修复后四个场景跑完仍是 **18 条**，没有新增。
-证据：`defects/def01-before-fix/`、`defects/def01-after-fix/`。
+本轮进入完整 PASS 的是 `GEN-05`（原 NEEDS_CONTRACT）、`PRM-08` 与 `PRM-09`（原 PARTIAL）；
+`GEN-06` 由完整 PASS 退回 **PARTIAL**，原因是它的第一项 expected 包含「真实取消」与
+「受控桥断连」两半，本轮把后者如实记为 BLOCKED（见 §1.2）。
 
-`NAT-03` 的**单次**错误可见性结果保留为 PASS（错误可见、无假成功、composer 可用、随后请求成功）；
-“连续失败导致进程死亡”作为独立缺陷记录：修复前 FAIL，修复后四个场景复测通过。
+一件必须说明的事：本轮有 42 个子项是**沿用上一轮同一候选上的证据**（注释里都写了 `carried`），
+没有在设备上重跑。它们与受测候选绑定关系成立（第 3 轮的 `post` 候选就是 `37afe55`），
+但它们的证据在本轮目录之外，索引里以 `../20260911T231517Z-283e36d/` 形式指向上一轮现场。
 
-## 2. 助手凭据：按应用现有流程解决（未新增注入通道）
+## 1. 本轮在设备上得到的结论
 
-上一轮把 GEN/DAT/PRM/GEO 整组卡在 `activate_model` 报
-`Base URL, API key, and model are required.`。本轮先按要求**不改代码**排查：
+### 1.1 GEN-05：拆成「就绪门」与「世界书求值阶段」两问，两问都定了
 
-- 先把合成 fixture 数据库装进 `files/kevera.sqlite3`，确认库里
-  `provider_models.id = 5c903fc2-…`，`business_settings.active_provider_profile_id` 指向它。
-- 用真实 UI（Settings → Model Provider → Edit provider）为对应 Provider 保存非空假密钥，
-  然后**重新打开同一个表单**复核。
+第 3 轮把两件事混在一问里，得到一个「generate 读旧值、/trigger 读新值」的差分并记 NEEDS_CONTRACT。
+本轮按两问拆开重做，结论是：**那个差分是夹具缺陷，不是路径差异**。
 
-关键证据：写入后重新打开，密钥字段仍有值（`key_round_tripped: true`，写入前为空）。
-`readApiKey` 在存储的 `target` 与当前 `kind + base_url` 不匹配时会返回 null，
-所以字段能回填就证明 **provider id、协议/地址 target 与安全存储记录三者一致**。
+**A. 就绪门（`GEN-05a`，两条路径都 PASS）**
 
-结论：**不是 target/ID 不匹配，而是该设备上从来没有为这个 Provider 存过凭据**——
-纯 Rust seed 写不进 Android 安全存储。按正常流程保存一次即可，随后 `Select Model` 激活成功
-（应用日志中没有 `KeveraCore_activate_model` 错误），助手 `generate()` 立刻返回
-`ok:KEVERA_TEST_OK`，原生生成也恢复。证据在 `provider-credential/`。
+用真实 `world_info_activated` 监听器闩锁把任务停住，监听器释放时通过公开 API 写变量；
+另注册一个 `chat_completion_settings_ready`（契约上的最终提示词阶段，在所有激活监听器之后）
+监听器，**在该阶段用公开 API 读变量并写入 marker**，marker 随请求发给 Provider。
 
-## 3. 冒烟 12 项：全部完成
+| 路径 | 闩锁未释放期间 Provider 调用 | 释放后最终提示词阶段读到的值 | 请求里的 marker | 公开命令 |
+|---|---|---|---|---|
+| `generate` | 0 | `KVERA_GATE_NEW` | `KVERA_GATE_READ_KVERA_GATE_NEW` | resolved |
+| `/trigger await=true` | 0 | `KVERA_GATE_NEW` | `KVERA_GATE_READ_KVERA_GATE_NEW` | resolved |
 
-| 用例 | 候选 | 结果 | 关键证据 |
-|---|---|---|---|
-| ENV-02 构建与安装包一致 | post | PASS | 宿主门禁 10/10；APK 内容核对；安装冷启 |
-| ENV-03 全新安装无 Provider | pre | PASS | `pm clear` + 离线冷启动；无 Provider 发送得到可见错误；fixture 请求数 0 |
-| ENV-04 首轮纵向冒烟 | post | PASS | 发送→落库→force-stop（PID 31798→空）→重启（PID 13665）→磁盘回读一致 |
-| NAT-01 Chat Completions | post | PASS | 一次请求即一次生成；`[system, user]`；流式渲染；终态唯一 |
-| NAT-03 网络错误 | post | PASS | 401 结构化错误、无假成功、随后请求成功 |
-| NAT-08 原生生成离开页面 | post | PASS | Home 后继续，返回不重发，进程未变 |
-| GEN-05 历史就绪门正向顺序 | post | PASS | 真实监听器闩锁：未释放 0 次调用，释放后恰好 1 次 |
-| GEN-06 激活挂起时取消 | post | PASS | 真实 Stop → 公开 `generate()` 立即 `generation_cancelled`；释放旧闩锁未发模型请求；其后新请求正常 |
-| DAT-10 面板隐藏后再启用 | post | PASS | 十轮隐藏/重开：未永久 closing，实例始终 1，每轮点击恰好 +1 |
-| GEO-03 choice 分组与禁用项 | post | PASS | 真实点击 `<select>` 弹出原生选择；DOM 值与选择一致；disabled 项未被提供 |
-| PRM-08 世界书 CRUD | post | PASS | 面板重开后仍在；条目含标记；删除成功（草稿相关子项见 §6） |
-| LIF-01 确认后强停恢复 | post | PASS | PID 变更；count 与消息内 data 从磁盘恢复一致 |
+即计划的 expected[0]（未就绪不提交最终提示词）与 expected[1]（释放后请求读取 initialized、
+不是旧值）在两条路径上**都成立**：载体必须放在契约上「在监听器之后」的那个阶段，
+而它读到的确实是监听器写入后的值。
 
-## 4. 其它本轮取得的用例
+**B. 世界书求值阶段（`GEN-05b`，两条路径同值）**
 
-| 用例 | 候选 | 结果 | 说明 |
-|---|---|---|---|
-| ENV-01 固定候选与隔离设备 | pre | PASS | worktree / 专用 AVD / serial 全程绑定 |
-| GEN-01 真实按钮生成闭环 | post | PASS | 真实触摸：一次点击→一次请求，count +1 恰好一次，按钮复位 |
-| DAT-09 脚本启停与事件清理 | post | PASS | 停用卸载并记录 `scriptUnloaded`；启用后恰好一份实例；一次点击 +1 |
-| PRM-09 世界书实际激活 | post | PASS | 绑定条目以 `system` 槽位进入真实请求（index=1） |
+把 A 的变量载体换回世界书条目里的 `{{getvar::gateValue}}`，并**在每条路径开始前把变量重置到同一起点**
+（公开 API 写入并回读确认，两条路径的起点都是 `KVERA_GATE_OLD`）：
 
-## 5. 覆盖率
+| 路径 | 起点 | 条目载体读到的值 | 宏是否展开 | 监听器写入 |
+|---|---|---|---|---|
+| `generate` | `KVERA_GATE_OLD` | **旧值** | 是 | 已确认 |
+| `/trigger await=true` | `KVERA_GATE_OLD` | **旧值** | 是 | 已确认 |
 
-- 执行覆盖率：**16/90（17.8%）**（有有效结论的适用用例 / 适用用例）
-- 已支持功能通过率：**16/16**
-- 冒烟 12 项：**全部有有效结论**（全部 PASS）
-- 候选分布：pre 2 项、post 14 项
+两条路径一致，而且这个结果**与锁定上游相符**：条目内容在 scan 内就完成宏替换
+（`tavern/upstream/st/worldbook.js:83`，对应上游 `checkWorldInfo` 的
+`entry.content = substituteParams(entry.content)`），`world_info_activated` 在之后才发出，
+并且此后**不再重算**条目内容。所以世界书条目**不可能**观察到本次监听器的写入，
+用它当「就绪门」的载体是选错了载体；第 3 轮看到的 `/trigger` 新值，是因为两条路径共用同一个
+chat 变量、第一条路径释放时写下的值没有被重置，第二条路径是从残留值出发的。
 
-`coverage.json` 同时给出按候选分组的计数与 DEF-01 的修复前后矩阵。
+代码层面也确认两条路径走的是同一个准备函数（`host.js` 的 generate 与 trigger 都传
+`createHistoryPreparation(...)`），没有任何按路径重算世界书的代码。因此本轮不改实现、
+不为了凑一致重复组装，只把预期建立在锁定上游上。
 
-## 6. 未执行与仍然阻塞（精确原因）
+### 1.2 GEN-06：真实取消两入口补齐；宿主存活时的真实桥断连留 BLOCKED
 
-| 用例/组 | 状态 | 精确原因与下一步 |
+**真实取消（本轮重新取证，`GEN-06` PASS）**。两个公开入口分别用真实 Stop 取消：
+
+| 入口 | 取消落点 | 公开命令 | 闩锁未释放期间 Provider 调用 | 释放旧闩锁后泄漏 |
+|---|---|---|---|---|
+| `generate` | 面板 app-bar 的 Stop（`stopBound`） | rejected `generation_cancelled` | 0 | 0 |
+| `/trigger await=true` | 聊天页 composer 的 Stop（面板先关掉才够得到） | rejected `generation_cancelled` | 0 | 0 |
+
+两次取消之后新生成恰好一次请求，进程身份不变。这里同时修正了上一轮的一个夹具问题：
+`gate_cases` 的闩锁是一次性的（promise 只 resolve 一次，之后 `await` 直接穿过），
+第二条路径因此没有真正停住；本轮改用每路径重新 arm 的闩锁，两条路径才都真的停在门上。
+
+**受控桥断连（`GEN-06d` BLOCKED）**。用户要求优先用现有调试能力断开**实际消息端口**，
+并且不得用「主动退出会话销毁宿主」替代。本轮把可达的手段都试了：
+
+1. **调试面卸载桥扩展**（`GEN-06e`）：RDP 调试套接字可以拿到 **Gecko 父进程**的 chrome 权限 console
+   （`root.listProcesses` → 父进程描述符 → `getTarget` → `consoleActor`），在那里
+   `WebExtensionPolicy.getByID('tavern-bridge@kevera.local').active = false` 确实把策略卸载了
+   （回读从 `active=true` 变成查不到）。**但在线端口仍然可用**：页面侧经端口的往返依旧 `resolved`（n=10）。
+   卸载扩展不是可用的断连手段，而且扩展要重启进程才会重新注册。这是负面结果，已按负面结果记录。
+2. **杀 Gecko 内容进程**（继承上一轮）：`google_apis_playstore` 生产镜像 `adb root` 被拒，
+   shell UID 不能向应用 UID 的内容进程发信号；而且杀内容进程会连同页面一起销毁，
+   与「宿主存活」这一前提互斥。
+3. **畸形的协议消息**：从页面 realm 向真实端口投一条畸形 `kevera-request`，触发产品自己的端口校验分支
+   （native 的 envelope 解析失败 → `source.disconnect()`）。结果：
+
+   | 观察项 | 结果 |
+   |---|---|
+   | 端口是否真的断了 | 是（页面侧往返由 resolved 变 rejected：`Attempt to postMessage on disconnected port`） |
+   | 宿主是否还在 | 是（`document.readyState=complete`、frame 数不变、进程存活） |
+   | 模型请求 | 0 |
+   | Web 侧 | 公开 `generate()` rejected `tavern_disconnected`，挂起任务被 Web 侧释放 |
+   | 应用侧 | **没有**收到 `disconnected`（面板没有出现 `tavernEngineFailed` 文案），挂起任务未由应用释放 |
+
+   这条路径确实拆掉了真实端口，也**没有伪造 disconnected 事件**（事件是产品自己在端口真的断开后产生的），
+   但它是由页面发出的畸形消息触发的、属于产品自身的防御分支，不是「应用外部的连接丢失」；
+   而且应用侧观察不到，因此不足以作为该子断言 PASS 的依据。
+
+**结论**：本轮可达的所有手段都无法在**宿主存活**时让应用观察到一次真实的桥断连，
+所以 `GEN-06` 的 expected[0] 记 **BLOCKED**（真实取消那一半已通过，写在注释里），
+父用例退回 PARTIAL。**没有伪造**任何断连事件。
+
+**主动退出会话销毁宿主单列**：`GEN-06c`（第 3 轮）作为一个独立观察保留在 `extras` 里——
+Web 依赖阶段离开会话后主进程存活、未发模型请求、没有卡死的 Core 等待、重新进入后新生成正常。
+它销毁宿主本身，因此**不构成**「受控桥断连」的证据，本轮明确不再拿它顶替。
+
+附带记录一件应用侧行为（`GEN-06d` 现场）：端口死掉后应用再想 flush 时会失败，
+面板进入「未保存」屏障——`_close()` 只有在 `checkpoint()` 成功后才关闭，
+所以此时面板自己的 Back 关不掉，只能走显式的「放弃修改并关闭」。这是数据保护设计，
+不是缺陷，但它决定了压测脚本必须先清理这个屏障（`r4.prepare_app()` 就是为它写的）。
+
+### 1.3 PRM-08：定位问题解决，四项子断言全部通过
+
+第 3 轮卡住的真实原因是**两层折叠**：行编辑器是折叠的 `<details>`，而它所在的 **Worldbooks 分区本身也是折叠的**。
+Gecko 对折叠分区里的内容仍然返回盒子，但那里没有画出任何东西，命中测试命中的是覆盖其上的消息 iframe
+（上一轮记录到的 `IFRAME#TH-message--0--0` 就是这么来的）。所以「按 CSS 盒子算坐标」在这条路径上必错。
+
+本轮的定位手法（`PRM-08c`）：
+
+1. 真实触摸展开 Worldbooks 分区（回读 `section.open === true`）；
+2. 展开目标行、`scrollIntoView`、**等待布局稳定后重新取坐标**；
+3. 命中自检：`document.elementFromPoint(中心)` 必须就是那个 textarea；
+4. 触摸后**回读** `document.activeElement` 是不是该控件，且必须观测到 `input` 事件；
+5. 设备侧坐标改用**无障碍树（uiautomator）给出的矩形**，不再用 CSS→屏幕的线性标定——
+   分区展开、错误横幅、键盘都会让标定漂移，本轮就撞到过一次标定漂移导致的连续空触摸。
+
+四项子断言（计划里 PRM-08 只有 4 项 expected）：
+
+| expected | 结果 | 证据要点 |
 |---|---|---|
-| PRM-08 的「有草稿时外部更新」「保存中继续编辑」「外部删条目」 | 未取证 | 需要**第二个写入方**同时改同一本书；本轮只有单客户端。可用第二个 Gecko 会话或并发调用公开 API 补齐 |
-| GEN-07/08/11（两阶段取消、取消时间窗、迟到回执复用 ID） | 未执行 | 需要 fixture 支持“按阶段闩锁 + 可编排终态时序”；本轮只有单一 activation 闩锁 |
-| GEO-02/04/05（alert/confirm/prompt、选择框打开时更新、页面使提示失效） | 未执行 | 需要把这些元素加入 fixture 页面并驱动原生对话框；GEO-03 已打通同一套校准与真实点击链路，可直接复用 |
-| GEO-06（系统文件选择） | 未执行 | 需要专用 Download 目录样本与 DocumentsUI 交互 |
-| LIF-02/03/05/06/07 | 未执行 | 需要可控延迟写入注入、桥断连手段与冷启动流程；LIF-01 已覆盖强停恢复 |
-| LIF-08/09/10（两条覆盖升级、备份回滚） | 未执行 | 需要额外的基线 AVD 与旧提交 APK，本轮未搭 |
-| NAT-02/04/05/06/07/09/10 | 未执行 | 需要第二、第三个协议的 Provider、图片选择器与 MCP 前置 |
-| APP 全组、SEC 除观察项外 | 未执行 | 未搭对应用例 |
-| PER 全组（含 F08） | 未执行 | 本轮未做测量通道；F08 仍无测量数据 |
+| [0] 未编辑跟随存储 | PASS | 外部写入方改条目后，未编辑的行显示新值 |
+| [1] 真草稿不丢 | PASS | 真实 IME 输入建立草稿（`input` 事件已观测，`activeElement` 是该 textarea）；随后外部更新没有覆盖草稿，存储确实是写入方的值 |
+| [2] 旧回执不清新草稿 | PASS | 由真实 `worldbook` 请求/响应配对量出的保存窗口 **666ms** 内落入了真实 `input` 事件；保存只清掉它捕获的那一版，更新的草稿仍在编辑器里，且保存提交的是它捕获的版本 |
+| [3] 删除不留下可误存的旧条目 | PASS | 删除回读 `deleted_entries=1`，本轮取值范围内没有残留的可保存行 |
 
-上一轮整组受阻的 GEN/DAT/PRM/GEO 已按真实前置拆开：能跑的都跑了（见 §3、§4），
-剩下的按上表逐项给出原因，**没有整组笼统标 BLOCKED**。
+为了让「保存中继续编辑」在设备上**可复现而不是靠运气**，夹具做了两件明确记录的事：
+触碰 Save 会把焦点移走，所以之后要用页面 `focus()` 把编辑器重新聚焦（随后敲进去的仍是真实 IME 输入，
+这是草稿契约真正关心的）；并用一条体积很大的世界书条目把保存往返从 6ms 撑到 ~670ms，
+使「继续编辑」落进窗口内成为可观测事实，而不是概率事件。窗口大小与窗口内的输入事件数都在 `steps.jsonl` 里。
 
-## 7. 观察（不构成用例结论）
+**本轮顺带更正了上一轮的两处错误**（都记在 `extras/PRM-08-corrections`）：
 
-1. 无 Provider 时错误文案是通用的 `The provided information is invalid.`，未提示需要配置 Provider。
-2. API 37 上局域网 Provider 需要 `ACCESS_LOCAL_NETWORK`；拒绝时应用 UID 连接被静默丢弃，
-   但错误可见、无假成功、无崩溃。本轮为继续测试用 `pm grant` 授予，已记入环境偏差。
-3. `rebindChatWorldbook` 明确拒绝：`tavern_unsupported: worldbook noncurrent binding`（正确拒绝）。
-4. `replaceVariables` 会整体替换该作用域：脚本把 chat 变量当计数器、又用同一作用域写别的键时
-   会互相清空。这是 fixture 脚本自身的写法问题（已改为读脚本作用域计数），**不是产品缺陷**。
+- **账本错位**：上一轮把 PRM-08 记成 5 个子项（索引 0..4），其中索引 0 写的是 CRUD/持久化
+  （那属于计划的 `steps`，不是 `expected`），于是 `expected[0]` 被记到索引 1，整条右移一位。
+  本轮按计划的 4 项重新对位。
+- **夹具缺陷**：`delete_entry` 传的是 uid 数组，而 `deleteWorldbookEntries(name, predicate)` 的谓词
+  是**按条目**调用的（lodash `_.remove`）——传数组会静默什么都不删、且仍然 resolve。
+  上一轮从未执行到这一步，所以没暴露。本轮改为谓词并回读删除条数。
 
-## 8. 归档与可复现性
+### 1.4 PRM-09：预算与缺依赖（本轮由 `PRM-09b` 推进）
 
-- 运行目录：`build/tavern_acceptance/20260911T231517Z-283e36d/`
-- 已归档（build 之外）：`/home/ss/kevera-tavern-acceptance-evidence/20260911T231517Z-283e36d/`，
-  逐文件 SHA-256 见 `evidence-index.json`；ledger 中的凭据在写入时即替换为 `<redacted>`。
-- 生产代码改动仅 3 个文件（1 个 Dart、2 个 Kotlin），全部在 worktree 的修复提交 `37afe55` 内；
-  原工作树未被修改，也未推送远端。
-- 新增可复用资产：`fixture-server/`（`def01.py` 受控复现、`smoke.py` 冒烟、`scripts_cases.py`、
-  `gate_cases.py`、`gecko_cases.py`、`set_provider_key.py`、`panel.py`、`runner.py`），
-  用法与踩过的坑见 `fixture-server/README.md`。
+第 3 轮 PRM-09 的 expected[2]（预算/缺依赖失败明确）没做，且当时被世界书编辑器坐标挡住。
+本轮按用户要求**完全不依赖编辑器坐标**：条目与绑定只用公开 API 准备，
+预算只通过**正常模型预算配置**来改（设置 → Model Provider → 供应商 → 激活模型 →
+Context Budget 两个数字框 → Save，两个框无无障碍标签，按位置并与数据库列序核对确认）。
+四个阶段都在设备上跑通，`PRM-09b` 判 **PASS**（`cases/PRM-09b/attempt-3/`，
+另有一次也 PASS 的 attempt-2 与一次因脚本自身缺陷 BLOCKED 的 attempt-1，都保留）：
 
-## 9. 结论
+| 阶段 | 写入 | 回读确认 | 真实发送的结果 |
+|---|---|---|---|
+| 1 基线 | 不动（32768 / 128） | 表单与 DB 均为 32768 / 128 | 成功：1 次请求，落库 complete + `KEVERA_TEST_OK` |
+| 2 缺预算 | 两个框清空 → Save | 表单两框为空、DB 为 NULL | 被拒：渲染缺预算文案、该消息落库 `worldbook_context_unknown`、**0 次请求**、无假成功、composer 仍在；第二次尝试同样失败而不是卡死 |
+| 3 预算不足 | 200 / 100 → Save | 表单与 DB 均为 200 / 100 | 被拒：渲染超出预算文案、落库 `prompt_budget_exceeded`、**0 次请求** |
+| 4 还原 | 32768 / 128 → Save | 表单与 DB 均回到 32768 / 128 | 恢复成功：1 次请求、complete + `KEVERA_TEST_OK` |
 
-- DEF-01 已复现、已定位、已修复，并在四个受控场景复测通过；修复前后结果分开记录。
-- 助手凭据问题按应用正常流程解决，未新增任何凭据注入通道。
-- 12 项冒烟全部完成且通过；生成受阻时改为推进不依赖模型的脚本生命周期、世界书与 Gecko 控件用例。
-- 计划 §9 的合并门槛仍未完全满足：90 项里 74 项 `NOT_RUN`，F08 仍无测量，
-  `creator_notes` 顺序等契约项未动。本报告不声称整体通过。
+即计划的 expected[2]「预算/缺依赖失败明确」成立：两种失败都是**显式**的（有确定文案、
+有稳定 code 落库、没有假成功、没有卡死），而且都不是靠只验证编辑器保存得到的。
+应用日志还给出了量化原因：`Context window 200 < mandatory 63 + tools 489 + reserve 100`。
+
+一条如实记录的观察（不作为缺陷判定）：无预算时**原生 composer 路径**给出稳定的
+`worldbook_context_unknown`，而**面板公开 JS** 的 `generate()` 只 rejected 笼统的
+`tavernUnsupported`（"This Tavern Helper capability is not supported yet."）。
+两者都是显式失败、都 0 次请求，所以不改实现，只记录「具体 code 只在原生路径可见」。
+
+## 2. 分类总表（按父用例）
+
+| 父用例 | 候选 | 父状态 | 子项 |
+|---|---|---|---|
+| ENV-01 / ENV-02 / ENV-03 / ENV-04 | post | PASS | 全通过（沿用第 3 轮） |
+| NAT-01 / NAT-03 | post | PASS | 全通过（沿用第 3 轮） |
+| DAT-09 / DAT-10 / GEO-03 / LIF-01 | post | PASS | 全通过（沿用第 3 轮） |
+| GEN-01 | post | PASS | 全通过（沿用第 3 轮） |
+| **GEN-07** | post | PASS | 两阶段分别取消 + 未取消对照；本轮补了协议调用 trace 索引 |
+| **GEN-05** | post | **PASS** | 就绪门两路径通过；求值阶段差分定性为夹具缺陷并引用锁定上游 |
+| **PRM-08** | post | **PASS** | 四项全部通过（本轮新取证） |
+| **GEN-06** | post | PARTIAL | 真实取消两入口通过；受控桥断连 BLOCKED（宿主存活时应用侧无法观察到） |
+| **PRM-09** | post | **PASS** | 四项全部通过；[2] 由 `PRM-09b` 在本轮补齐 |
+| NAT-08 | post | PARTIAL | Home 路径通过；应用内返回/通知返回/通知取消未测 |
+| 其余 72 项 | — | NOT_RUN | 未执行 |
+
+## 3. 本轮明确没有做的事
+
+- 未新增任何产品兼容功能；未为了让用例通过而修改产品源码，源码 SHA 与 APK 哈希保持
+  `37afe55` / `9555f648…` 不变。
+- **NAT-08 的通知三条路径、GEO-02/04/05/06、持久化/升级/备份、其它 Provider、原生页面、
+  F08 测量**：本轮没有做。设备时间是串行的（单个 AVD），本轮的设备预算用在了
+  GEN-05 拆分重做、GEN-06 两入口取消与断连探查、PRM-08 定位重做与 PRM-09 预算上。
+  这些项的状态与第 3 轮相同，没有假装推进。
+- GEN-07 的 trace 索引已补（`GEN-07b` PASS），但过程中发现按原口径写的断言**本来会是空断言**：
+  裸 `generate()` 不写变量，helper 的 `flush()` 没有脏数据要提交，因此 flush 根本不跨桥——
+  原始 trace 里 flush 请求与完成都是 0 次，对照里也是 0 次。本轮改用真实调用索引：
+  对照里恰好一次 `completePrompt`（这条是索引有效的非空证明），两个取消场景取消后
+  `completePrompt` 均为 0 次，取消路径上出现的是 `stopGeneration`。flush 计数仍然记录，但不用作判据。
+- 没有为了「过测试」重试到绿后覆盖：每个用例的每一次尝试（含空断言、脚本错误、
+  被自己判定的无效尝试）都留在 `cases/<id>/attempt-*/`，报告只引用最终那次。
+
+## 4. 下一轮建议顺序
+
+1. **GEN-07 补 trace 索引**：把 `host_trace` 接进 `prompt_phase_cases`，为三个阶段各出一份
+   「flush / 模型请求 / 阶段进入」索引，把「未执行 flush」从计数断言升级成可核对的调用序列。
+2. **NAT-08 三条通知路径**：应用内返回主菜单、从通知返回、通知取消。通知栏可用 uiautomator 直接操作，
+   成本可控；注意通知取消走的是 `GenerationPlatformChannel` 的 `cancelGeneration`。
+3. **GEO-02/04/05**：把 alert/confirm/prompt 与「打开中更新选项」加进 fixture 页面，
+   复用 GEO-03 已打通的原生对话框链路；GEO-04 回调未触发时要单列引擎/应用边界。
+4. **GEN-06 的桥断连**：若要推进，需要一条**应用外部**的连接丢失手段。
+   本机镜像上内容进程不可杀；可行的方向是让宿主路由/会话被销毁之外的通道断开
+   （例如给测试留一个 debug-only 的端口关闭入口，属于产品改动，需要先决定是否接受）。
+5. 其余：持久化/升级/备份、其它 Provider、原生页面、安全、F08 测量（F08 需先搭测量通道）。
+
+## 5. 归档
+
+- 运行目录：`/home/ss/kevera-tavern-acceptance-evidence/20260912T063855Z-37afe55/`
+  （与上一轮并列，上一轮目录原样保留未改动）
+- 逐文件 SHA-256：本轮目录的 `evidence-index.json`（由 `fixture-server/evidence_index.py` 生成，
+  头部含本轮候选身份、目标分支说明与**上一轮索引的 SHA-256**，便于回溯对照）；
+  仓库侧同一份索引在 `docs/tavern_emulator_evidence_index.json`
+- ledger 中的凭据写入时即替换为 `<redacted>`；未使用真实凭据；会话内容全部为合成数据
+- 本轮新增可复用资产：`host_trace.py`（Web↔native 协议调用 trace）、
+  `rdp_priv.py`（Gecko 父进程 chrome 权限求值）、`rdp_raw.py`（原始 RDP 探测）、
+  `r4.py`（本轮用例记录器）、`gen05_cases.py`、`gen06_cases.py`、`prm08b_cases.py`、
+  `evidence_index.py`、`coverage_report.py`、`subcases.py`
+- 本轮对共享夹具的修正：`rdp.py`（longString grip / null 完成值不再打断驱动）、
+  `panel.py`（超长表达式改走 `@file`）、`prm08_cases.py`（快照截断、删除谓词）
+
+## 6. 结论
+
+- 统计口径仍是子断言粒度：**15 个父用例完整通过、2 个 PARTIAL、0 个 NEEDS_CONTRACT**，
+  子断言 51/286（其中 42 项沿用同一候选的上一轮证据）。
+- 本轮真正解决的是三件事：**GEN-05 的语义问题**（差分是夹具缺陷，预期改由锁定上游决定）、
+  **PRM-08 的定位问题**（两层折叠导致坐标必错）与 **PRM-09 的预算/缺依赖**（两种失败都显式，
+  而且全程不碰世界书编辑器坐标）。GEN-06 的两个公开入口取消、GEN-07 的调用 trace 索引也补齐了。
+- 一个如实保留的 BLOCKED：**宿主存活时的真实桥断连**，本轮所有可达手段都无法让应用观察到，
+  相关探查（含一条负面结果）都留了证据。
+- 合并门槛仍未满足：72 项 NOT_RUN，F08 无测量，`creator_notes` 顺序等契约项未动，
+  且**目标分支尚未包含 `37afe55`**。
