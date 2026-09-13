@@ -148,3 +148,33 @@ F08 使用公开 `generate()` 与真实 Web→native `output` trace，比对相�
 - HyperOS 4 / Android 17 真机复核。
 
 GEN-05 与 PRM-08 本轮没有重跑，继续采用此前同候选链上的已闭环证据。所有尝试，包括夹具错误、后处理受阻和最终 FAIL，均保留在证据目录；没有用后一次结果覆盖前一次现场。
+
+## 7. 第六轮交付收敛（2026-09-13）
+
+本节追加在第五轮之后，覆盖其中已经修复并重新执行的结果；第五轮原始记录不改写。受测源码为 `604aaad`，并已包含前序的前台服务启动契约修复与 `6ed7a96` 端口失效修复。最终 x86_64 debug APK SHA-256 为 `ef3dc6b4ca798c080bddaf1afb35f7100f47d91fa9a6d9f36db31ceb8489adb7`，安装于 `codex_tavern_api37`（API 37 / x86_64 / 16 KB 页镜像）。本轮仍不是 HyperOS 真机证据。
+
+### 7.1 已关闭的缺陷
+
+| 项目 | 当前结果 | 真实行为证据 |
+| --- | --- | --- |
+| 提示词阶段取消持久化 | PASS | `generate_after_data` 与 `chat_completion_settings_ready` 两个阶段分别用真实 Stop 取消；公开 Promise 均以 `generation_cancelled` 拒绝、Provider 请求均为 0，SQLite 最新两条 `tavern` generation 均为 `cancelled / Cancelled / generation_cancelled`，不再出现 UI 为 cancelled、重启后为 failed 的分裂状态 |
+| GEO-06 | PASS | DocumentsUI 选择真实 `GEO06.txt`；应用 UID 直接读取 `/storage/emulated/0/Download/GEO06.txt` 仍为 `Permission denied`，但 Gecko 文件对象得到 17 字节 `GEO06_PAYLOAD_v1\n`、FNV-1a `c21dd92b` 与 `fileCount=1`；取消不制造文件，旧 iframe 结果不投递给新 iframe，Flutter 备份 picker 不受影响，退出助手后私有临时文件无残留 |
+| F08 累计 payload | PASS | 8/256 分片都返回 32768 个 `K`，SHA-256 均为 `a5cd59b9d4804318c3dd856e8f35ebea3552e738b09b4e82e4187cee3c4b9c9a`；prepare 仍为 9/257 次，但两组累计 `text` 都只有 32768 字符，`delta` 总量也均为 32768。第五轮的 180224/4243456 字符 O(N²) 搬运已消除 |
+
+GEO-06 的修复不依赖 Gecko 对外部 document URI 的不完整解析：Android 先通过 `ContentResolver` 把用户选中的文档复制到当前助手视图独占的应用私有缓存，再把可读的 file URI 交给 Gecko；视图释放时只删除自己的缓存目录。F08 仅在 final prepare 携带累计全文，增量 prepare 只携带 delta；公开 full/incremental/end 事件与最终返回文本保持原语义。
+
+### 7.2 GEO-05 的最终边界
+
+GEO-05 仍为锁定 GeckoView 155 的外部调试销毁限制。真实复测中，嵌套 iframe 正在执行同步 `confirm()` 时由 DevTools RDP 从页面外部移除：Gecko actor 报 `AbortError` 并被销毁，但没有发送 `Prompt:Dismiss`，原生对话框残留。此时页面 JS 事件循环被同步模态框阻塞，MutationObserver、`window.postMessage` 和宿主请求均不能在对话框结束前运行；因此 Web 侧预清理、观察器或桥调用不能修复该外部销毁顺序。试验代码已移除，没有把无效机制留进候选。
+
+正常产品生命周期仍由既有路径覆盖：页面自身不能在同步提示框未返回时继续执行销毁代码，整个助手视图退出时 `TavernPromptDelegate.release()` 会 dismiss 当前提示并释放一次性结果。本轮没有找到 GeckoView 公开 API 可在任意子 frame actor 销毁时得到原生回调，故不引入固定超时、轮询或私有 API。该限制不改写为 PASS；需要升级 Gecko 或 HyperOS 真机出现可复现的实际用户路径后再处理。
+
+### 7.3 交付门禁
+
+- Rust：`cargo fmt --check`、严格 Clippy 通过；`cargo test --lib` 为 583 passed / 0 failed / 8 ignored。
+- Tavern Web：bundle 重建、`node --check` 通过；75 passed / 0 failed。
+- Flutter：`flutter analyze --no-pub` 无问题；284 tests passed。
+- Android：`:app:compileDebugKotlin` 与 `:app:testDebugUnitTest` 通过；最终 APK 安装成功，应用进程与 Chats/Characters/Discover/Settings 主导航可见。
+- 差异：`git diff --check` 通过；没有升级依赖或修改业务本地化文案。
+
+第五轮 APP-02/03/04/05/07 的未取证子项、APP-06、PER-01/PER-02 的更大队列指标，以及 HyperOS 4 / Android 17 真机复核仍保持原验收边界；它们不是本轮三个已证实缺陷的回归结果，也没有被静态或模拟器检查冒充为已通过。

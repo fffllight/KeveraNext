@@ -1107,3 +1107,15 @@ API 细节按**锁定的 AAR**（`org.mozilla.geckoview:geckoview:155.0.20260903
 **F08 测量**. 公开 `generate()` 的 8 分片和 256 分片最终都得到同一份 32768 字节输出，SHA-256 均为 `a5cd59b9d4804318c3dd856e8f35ebea3552e738b09b4e82e4187cee3c4b9c9a`。真实 Web→native trace 的 prepare 次数为 9/257，累计 `text` 字符为 180224/4243456，增量 `delta` 总量都为 32768；256 分片累计文本搬运约为 8 分片的 23.5 倍，确认当前累计 payload 的 O(N²) 风险。这里没有测到 Rust→Flutter 队列峰值、跨桥队列长度或积压时取消延迟，Provider 的 10/258 次线级写入也不能替代这些指标。F08 测量用例通过，但更大的性能验收仍为 PARTIAL / NOT_EVIDENCED。
 
 **统计纠正**. 旧报告写“已执行 17 / 90”时，剩余应为 73，不是 72。本轮新增结果尚未重新映射到原 286 子断言账本，因此没有编造新的全局总数。
+
+### 2026-09-13：交付收敛（取消终态、文件选择与流式搬运）
+
+`604aaad` 关闭了上一轮留下的三个已证实问题，且没有改变 Flutter/Rust/Kotlin 的职责边界。
+
+- Core 将提示词回调返回的结构化 `Cancelled` 送入既有 `finish_cancelled` 事务，不再走失败终态。API 37 上分别停在 `generate_after_data` 与 `chat_completion_settings_ready` 时点击真实 Stop，两次公开调用均为 `generation_cancelled`、Provider 请求为 0；SQLite 最新两条 `tavern` generation 均为 `cancelled`。对应 Rust 回归固定 event、消息状态与 generation 行三层结果。
+- Android 文件提示把用户通过 DocumentsUI 选择的 content URI 流式复制到当前 `TavernPromptDelegate` 独占的私有缓存目录，再把 Gecko 可读的 file URI 交给锁定的 GeckoView 155；释放视图时删除该目录。真实 `GEO06.txt` 在应用 UID 直接访问下载路径仍被拒绝时，页面 `File` 仍得到正确的 17 字节内容和 `c21dd92b` 哈希；取消、旧 frame 结果隔离、Flutter picker 独立性和缓存清理也通过。
+- Web 输出 prepare 在增量阶段只携带 `delta`，只在 final 阶段携带累计全文。8/256 分片的真实 32 KiB 输出与 SHA 保持一致，prepare 次数仍为 9/257，跨桥累计 `text` 从 180224/4243456 降为两组各 32768；公开 full/incremental/end 事件和最终返回文本不变。
+
+GEO-05 没有伪造关闭：DevTools 在嵌套 iframe 的同步 `confirm()` 未返回时从页面外部销毁该 frame，Gecko actor 会 abort，却不发送 `Prompt:Dismiss`；同步模态框又阻塞页面事件循环，所以 Web 观察器和 bridge 请求都来不及执行。无效的尝试已从产品差异中移除。正常整页退出仍由现有 `release()` 关闭提示；不为外部调试销毁引入固定超时、轮询或 Gecko 私有 API。详细设备结果与完整门禁见 `docs/tavern_emulator_test_report.md` 第六轮。
+
+最终 debug APK SHA-256 为 `ef3dc6b4ca798c080bddaf1afb35f7100f47d91fa9a6d9f36db31ceb8489adb7`。Rust 583 passed / 8 ignored、Tavern Web 75 passed、Flutter 284 passed 且 analyze 无问题、Android Kotlin 编译与单测通过；仍未把 API 37 模拟器证据当成 HyperOS 真机验收。
