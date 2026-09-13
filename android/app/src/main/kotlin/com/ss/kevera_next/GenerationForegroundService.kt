@@ -119,11 +119,14 @@ class GenerationForegroundService : Service() {
         stopSelf()
     }
 
-    private fun stopForegroundSafely(removeNotification: Boolean) {
+    private fun stopForegroundSafely(
+        removeNotification: Boolean,
+        notificationId: Int = NOTIFICATION_ID,
+    ) {
         if (removeNotification) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            manager?.cancel(NOTIFICATION_ID)
+            manager?.cancel(notificationId)
         } else {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
         }
@@ -143,23 +146,39 @@ class GenerationForegroundService : Service() {
      * placeholder notification that is removed again in the same turn.
      */
     private fun stopWithoutForeground(removeNotification: Boolean = true) {
-        satisfyStartContract()
-        stopForegroundSafely(removeNotification)
+        val createdContractNotification = satisfyStartContract()
+        if (createdContractNotification) {
+            // The contract-only notification has its own identity and must
+            // always be removed. A detached real completion notification, if
+            // present, is independent and follows the caller's policy.
+            stopForegroundSafely(
+                removeNotification = true,
+                notificationId = CONTRACT_NOTIFICATION_ID,
+            )
+            if (removeNotification) {
+                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                manager?.cancel(NOTIFICATION_ID)
+            }
+        } else {
+            stopForegroundSafely(removeNotification)
+        }
         stopSelf()
     }
 
-    private fun satisfyStartContract() {
-        if (isForeground) return
+    private fun satisfyStartContract(): Boolean {
+        if (isForeground) return false
         try {
             ServiceCompat.startForeground(
                 this,
-                NOTIFICATION_ID,
+                CONTRACT_NOTIFICATION_ID,
                 GenerationNotificationRenderer.buildContractNotification(this),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             )
             isForeground = true
+            return true
         } catch (e: Exception) {
             DiagnosticJournal.error(TAG, "Could not satisfy the foreground start contract", e)
+            return false
         }
     }
 
@@ -178,6 +197,7 @@ class GenerationForegroundService : Service() {
 
         const val EXTRA_GENERATION_ID = "extra_generation_id"
         const val NOTIFICATION_ID = 1001
+        const val CONTRACT_NOTIFICATION_ID = 1002
 
         fun shouldAcceptPayload(
             activeGenerationId: String?,

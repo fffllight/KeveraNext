@@ -76,6 +76,10 @@ private class TavernPlatformView(
                 port?.postMessage(encodePayload(JSONObject().put("stopBound", true)))
                 result.success(null)
             }
+            "dismissPrompts" -> {
+                prompts.dismissPending()
+                result.success(null)
+            }
             "flush", "checkpoint", "refresh" -> {
                 val current = port
                 if (current == null) {

@@ -591,7 +591,15 @@ class TavernPageState extends State<TavernPage> {
     if (_closing) return;
     _closing = true;
     try {
-      if (await checkpoint() && mounted) widget.onDismiss();
+      if (await checkpoint() && mounted) {
+        try {
+          await _channel?.invokeMethod<void>('dismissPrompts');
+        } on Object {
+          _failFlush();
+          return;
+        }
+        if (mounted) widget.onDismiss();
+      }
     } finally {
       _closing = false;
     }

@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -12,7 +14,35 @@ import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSession.PromptDelegate
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.InterruptedIOException
+import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+
+internal fun copyPromptDocument(
+    input: InputStream,
+    output: OutputStream,
+    isCancelled: () -> Boolean,
+) {
+    input.use { source ->
+        output.use { destination ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                if (isCancelled() || Thread.currentThread().isInterrupted) {
+                    throw InterruptedIOException("File prompt was released")
+                }
+                val count = source.read(buffer)
+                if (count < 0) break
+                if (isCancelled() || Thread.currentThread().isInterrupted) {
+                    throw InterruptedIOException("File prompt was released")
+                }
+                destination.write(buffer, 0, count)
+            }
+        }
+    }
+}
 
 /**
  * GeckoView ships the engine, not the browser chrome. A content prompt —
@@ -44,9 +74,27 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
         val choice: PromptDelegate.ChoicePrompt.Choice,
     )
 
+    private class FileStage(
+        val awaiting: Pending,
+        val directory: File,
+    ) {
+        @Volatile
+        var cancelled = false
+        var future: Future<*>? = null
+
+        fun cancel() {
+            cancelled = true
+            future?.cancel(true)
+        }
+    }
+
     private var openDialog: AlertDialog? = null
     private var current: Pending? = null
     private var filePending: Pending? = null
+    private var fileStage: FileStage? = null
+    private var released = false
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val stagedFiles = File(
         File(activity.cacheDir, "tavern-file-prompts"),
         UUID.randomUUID().toString(),
@@ -224,11 +272,20 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
      */
     fun release() {
         if (pending === this) pending = null
+        released = true
+        dismissPending()
+        // A provider read may still be unwinding after interruption. Queue the
+        // root cleanup behind it so a late write cannot recreate an orphan.
+        ioExecutor.execute { stagedFiles.deleteRecursively() }
+        ioExecutor.shutdown()
+    }
+
+    /** The Flutter panel stays mounted while hidden, but its prompts do not. */
+    fun dismissPending() {
         current?.let { open -> answer(open) { open.prompt.dismiss() } }
         filePending?.let { open -> answer(open) { open.prompt.dismiss() } }
         openDialog?.dismiss()
         openDialog = null
-        stagedFiles.deleteRecursively()
     }
 
     /// `<optgroup>` nests its options, and neither a separator nor a disabled
@@ -270,7 +327,10 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
         if (awaiting.answered) return
         awaiting.answered = true
         if (current === awaiting) current = null
-        if (filePending === awaiting) filePending = null
+        if (filePending === awaiting) {
+            filePending = null
+            fileStage?.takeIf { it.awaiting === awaiting }?.cancel()
+        }
         val dialog = openDialog
         openDialog = null
         dialog?.dismiss()
@@ -282,7 +342,6 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
     fun handleActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         if (requestCode != REQUEST_CODE_FILES) return false
         val awaiting = filePending ?: return false
-        val prompt = awaiting.prompt as PromptDelegate.FilePrompt
         val uris = when {
             resultCode != Activity.RESULT_OK -> emptyList()
             data?.clipData != null -> {
@@ -292,17 +351,59 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
             data?.data != null -> listOf(data.data!!)
             else -> emptyList()
         }
-        val readableUris = try {
-            uris.mapIndexed { index, uri -> stageFile(uri, index) }
-        } catch (error: Exception) {
-            DiagnosticJournal.error(TAG, "Could not stage the selected document", error)
-            emptyList()
+        if (uris.isEmpty()) {
+            answer(awaiting) { awaiting.prompt.dismiss() }
+            return true
         }
-        answer(awaiting) {
-            if (readableUris.isEmpty()) prompt.dismiss()
-            else prompt.confirm(activity, readableUris.toTypedArray())
+
+        val stage = FileStage(
+            awaiting,
+            File(stagedFiles, UUID.randomUUID().toString()),
+        )
+        fileStage = stage
+        val future = ioExecutor.submit {
+            val outcome = runCatching {
+                uris.mapIndexed { index, uri -> stageFile(stage, uri, index) }
+            }
+            mainHandler.post { finishFileStage(stage, outcome) }
         }
+        stage.future = future
+        if (stage.cancelled) future.cancel(true)
         return true
+    }
+
+    private fun finishFileStage(stage: FileStage, outcome: Result<List<Uri>>) {
+        if (fileStage === stage) fileStage = null
+        val awaiting = stage.awaiting
+        val valid = !released &&
+            pending === this &&
+            !activity.isFinishing &&
+            !activity.isDestroyed &&
+            filePending === awaiting &&
+            !awaiting.answered
+        if (!valid || outcome.isFailure) {
+            if (outcome.isFailure && !stage.cancelled) {
+                DiagnosticJournal.error(
+                    TAG,
+                    "Could not stage the selected document",
+                    outcome.exceptionOrNull()!!,
+                )
+            }
+            if (!released) ioExecutor.execute { stage.directory.deleteRecursively() }
+            if (filePending === awaiting && !awaiting.answered) {
+                answer(awaiting) { awaiting.prompt.dismiss() }
+            }
+            return
+        }
+
+        val prompt = awaiting.prompt as? PromptDelegate.FilePrompt
+        val readableUris = outcome.getOrThrow()
+        if (prompt == null || readableUris.isEmpty()) {
+            ioExecutor.execute { stage.directory.deleteRecursively() }
+            answer(awaiting) { awaiting.prompt.dismiss() }
+            return
+        }
+        answer(awaiting) { prompt.confirm(activity, readableUris.toTypedArray()) }
     }
 
     /**
@@ -310,7 +411,8 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
      * are unreadable under scoped storage. A private copy gives Gecko a path
      * owned by this UID; it lives only for the lifetime of the assistant view.
      */
-    private fun stageFile(uri: Uri, index: Int): Uri {
+    private fun stageFile(stage: FileStage, uri: Uri, index: Int): Uri {
+        ensureStageActive(stage)
         val displayName = activity.contentResolver.query(
             uri,
             arrayOf(OpenableColumns.DISPLAY_NAME),
@@ -325,13 +427,20 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
             ?.substringAfterLast('\\')
             ?.takeIf { it.isNotBlank() && it != "." && it != ".." }
             ?: "upload-$index"
-        val directory = File(stagedFiles, UUID.randomUUID().toString())
+        ensureStageActive(stage)
+        val directory = File(stage.directory, "$index-${UUID.randomUUID()}")
         if (!directory.mkdirs()) throw IOException("Could not create the file prompt cache")
         val file = File(directory, selectedName)
         val input = activity.contentResolver.openInputStream(uri)
             ?: throw IOException("Could not open the selected document")
-        input.use { source -> file.outputStream().use(source::copyTo) }
+        copyPromptDocument(input, file.outputStream()) { stage.cancelled }
         return Uri.fromFile(file)
+    }
+
+    private fun ensureStageActive(stage: FileStage) {
+        if (stage.cancelled || Thread.currentThread().isInterrupted) {
+            throw InterruptedIOException("File prompt was released")
+        }
     }
 
     companion object {

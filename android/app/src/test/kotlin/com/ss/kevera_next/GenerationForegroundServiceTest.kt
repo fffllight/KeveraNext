@@ -1,10 +1,19 @@
 package com.ss.kevera_next
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GenerationForegroundServiceTest {
+
+    @Test
+    fun contractNotificationCannotReplaceARealGenerationNotification() {
+        assertNotEquals(
+            GenerationForegroundService.NOTIFICATION_ID,
+            GenerationForegroundService.CONTRACT_NOTIFICATION_ID,
+        )
+    }
 
     private fun createPayload(generationId: String, terminal: Boolean, phase: String = "generating"): GenerationPresentationPayload {
         return GenerationPresentationPayload(
