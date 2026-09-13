@@ -1118,4 +1118,4 @@ API 细节按**锁定的 AAR**（`org.mozilla.geckoview:geckoview:155.0.20260903
 
 GEO-05 没有伪造关闭：DevTools 在嵌套 iframe 的同步 `confirm()` 未返回时从页面外部销毁该 frame，Gecko actor 会 abort，却不发送 `Prompt:Dismiss`；同步模态框又阻塞页面事件循环，所以 Web 观察器和 bridge 请求都来不及执行。无效的尝试已从产品差异中移除。正常整页退出仍由现有 `release()` 关闭提示；不为外部调试销毁引入固定超时、轮询或 Gecko 私有 API。详细设备结果与完整门禁见 `docs/tavern_emulator_test_report.md` 第六轮。
 
-最终 debug APK SHA-256 为 `ef3dc6b4ca798c080bddaf1afb35f7100f47d91fa9a6d9f36db31ceb8489adb7`。Rust 583 passed / 8 ignored、Tavern Web 75 passed、Flutter 284 passed 且 analyze 无问题、Android Kotlin 编译与单测通过；仍未把 API 37 模拟器证据当成 HyperOS 真机验收。
+最终 debug APK SHA-256 为 `ef3dc6b4ca798c080bddaf1afb35f7100f47d91fa9a6d9f36db31ceb8489adb7`。单 arm64 release 分包为 243741265 bytes，SHA-256 `e4e696ae174bdd201c521c61c460c05b185345faa3dea8de8621999171a95640`；17 个原生库全部满足 16 KB ELF LOAD 与 ZIP 对齐，许可证仍随包携带。Rust 583 passed / 8 ignored、Tavern Web 75 passed、Flutter 284 passed 且 analyze 无问题、Android Kotlin 编译与单测通过。release 仍沿用项目 debug 签名，未把 API 37 模拟器证据当成 HyperOS 真机验收。

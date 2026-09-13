@@ -175,6 +175,7 @@ GEO-05 仍为锁定 GeckoView 155 的外部调试销毁限制。真实复测中�
 - Tavern Web：bundle 重建、`node --check` 通过；75 passed / 0 failed。
 - Flutter：`flutter analyze --no-pub` 无问题；284 tests passed。
 - Android：`:app:compileDebugKotlin` 与 `:app:testDebugUnitTest` 通过；最终 APK 安装成功，应用进程与 Chats/Characters/Discover/Settings 主导航可见。
+- arm64 release：`app-arm64-v8a-release.apk` 为 243741265 bytes，SHA-256 `e4e696ae174bdd201c521c61c460c05b185345faa3dea8de8621999171a95640`；只含 arm64-v8a 的 17 个原生库，全部 ELF LOAD 至少 16 KB，`zipalign -c -P 16 4` 通过，Tavern/ST/QuickJS 许可证仍随包携带。该包沿用本机 debug 签名且未在 HyperOS 真机安装。
 - 差异：`git diff --check` 通过；没有升级依赖或修改业务本地化文案。
 
 第五轮 APP-02/03/04/05/07 的未取证子项、APP-06、PER-01/PER-02 的更大队列指标，以及 HyperOS 4 / Android 17 真机复核仍保持原验收边界；它们不是本轮三个已证实缺陷的回归结果，也没有被静态或模拟器检查冒充为已通过。
