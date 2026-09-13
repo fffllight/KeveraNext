@@ -1,12 +1,12 @@
-# 酒馆助手支线：模拟器验收报告（第 5 轮）
+# 酒馆助手支线：模拟器验收报告（第 5–7 轮）
 
-本文件是当前权威报告。第 4 轮原文已随既有提交归档；本轮不重跑已经闭环的 `GEN-05` 与 `PRM-08`，只复用它们原有设备证据。
+本文件是当前权威报告。第 4 轮原文已随既有提交归档；后续各节保留前一轮现场并明确覆盖关系，不重写已发生的 FAIL，也不重跑已经闭环的 `GEN-05` 与 `PRM-08`。
 
-执行日期：2026-09-12 至 2026-09-13
+执行日期：2026-09-12 至 2026-09-14
 
 证据目录：`/home/ss/kevera-tavern-acceptance-evidence/20260912T092244Z-6ed7a96/`
 
-证据索引：`docs/tavern_emulator_evidence_index.json`，SHA-256 `43e9775997eecc56b8382bdcf0cf73b0fc7a33913d218adff5712602d4f1e3dd`，248 个文件
+证据索引：`docs/tavern_emulator_evidence_index.json`，SHA-256 `32813195df81e4c0e7e45ebd16178b0a13cbe0648601e0bc636a6140ceb97266`，290 个文件
 
 设备：AVD `codex_tavern_api37`，API 37，x86_64；运行期间串口先后为 `emulator-5556`、`emulator-5554`
 
@@ -179,3 +179,98 @@ GEO-05 仍为锁定 GeckoView 155 的外部调试销毁限制。真实复测中�
 - 差异：`git diff --check` 通过；没有升级依赖或修改业务本地化文案。
 
 第五轮 APP-02/03/04/05/07 的未取证子项、APP-06、PER-01/PER-02 的更大队列指标，以及 HyperOS 4 / Android 17 真机复核仍保持原验收边界；它们不是本轮三个已证实缺陷的回归结果，也没有被静态或模拟器检查冒充为已通过。
+
+## 8. 第七轮：资源边界、文件生命周期与 286 子断言收口（2026-09-14）
+
+本节覆盖第 5、6 轮中已经重新执行的 APP-02/03、SEC-01/03/05/06、PER-01/02 和文件/通知专项结果。最终受测产品源码为 `d68901f1411202f1c53819754d2d06e42582f821`。文件提示、通知、APP-02/03、SEC-01/05 先在同轮中间候选 `b608e625463233d256ed9e86580ea88aeb0b9c37` 上完成；最终候选新增的 Rust 改动只影响 Tavern JSON 大小边界。本节不把中间候选结果写成最终 APK 重跑结果。
+
+### 8.1 最终候选和 APK 身份
+
+| 身份 | 值 |
+| --- | --- |
+| 分支 | `codex/builtin-tavern-helper` |
+| 文件流修复 | `8b75344a697509254cf954bcf82d4a74ea6896fa` |
+| 受控慢文档夹具 | `b608e625463233d256ed9e86580ea88aeb0b9c37` |
+| Tavern JSON 资源上限修复 / 最终产品源码 | `d68901f1411202f1c53819754d2d06e42582f821` |
+| 最终 debug APK | 767433895 bytes |
+| 本地与设备 APK SHA-256 | `c43182103ffbfa347b4b4b1c378297aa09b3ef2c6d3e02d275e41cb41b958140` |
+| 设备 APK | `/data/app/~~RMGrHcIxyc6wThjX8Ym8Sg==/com.ss.kevera_next-vCVT_6cYO4duFdF8NcV0WA==/base.apk` |
+| 设备 | `codex_tavern_api37` / `emulator-5554` / API 37 / x86_64 / 16 KiB page |
+
+`build/app/outputs/flutter-apk/app-debug.apk` 与设备 `base.apk` 的大小和 SHA-256 在最终门禁后再次一致。工作树中用户原有的 `tavern/build.mjs` 修改没有被覆盖、暂存或提交。
+
+### 8.2 `TavernPromptDelegate` 输入流泄漏
+
+根因是 `ContentResolver.openInputStream()` 已经成功后，旧代码先求值 `file.outputStream()`，再进入 `input.use`。因此输出流创建抛错时，输入流从未进入资源保护范围。修复让 copy helper 接收延迟的 `openOutput`，先进入 `input.use`，再创建并保护输出流；没有增加第二套复制实现。
+
+修复前新增回归能稳定证明输入流未关闭；修复后 `TavernPromptDelegateTest` 5/5 通过，覆盖：
+
+- 输出打开失败时输入流关闭；
+- 正常复制字节一致且输入/输出均关闭；
+- 受控中途取消后两个流均关闭，观察到取消后不再写入。
+
+debug-only `SlowDocumentsProvider` 提供 32 MiB、每 16 KiB 延迟 10 ms 的可控文档流。设备在 DocumentsUI 返回 336 ms 后仍观察到临时文件从 3120 KiB 增长到 3716 KiB；关闭助手面板后 2 秒内没有 change event，部分文件消失，PID 保持 `6369` 且聊天 UI 可继续交互。重新进入后旧结果没有投递到新 prompt，新选择的 1 MiB 文件长度和 SHA-256 精确一致。两文件正常选择也分别得到 1 MiB / 2 MiB 和精确哈希；离开会话释放平台视图后 staging 无文件残留。
+
+这里证明的是 resolver read/write 检查点之间的协作式取消，不声称能同步中断永不返回的第三方 `ContentProvider` 阻塞读取。先前 512 MiB 稀疏文件约 96 ms 即完成，已明确保留为无效慢流夹具，不计入取消验收。
+
+### 8.3 前台通知陈旧终态回归
+
+专项复测检查完整通知内容、flags、service、PID 和日志，而非只比较通知 ID：
+
+- fresh service 收到 stale terminal：payload 被忽略，service、1001、1002 均无残留；
+- retained completion 后收到 stale terminal：1001 仍为原完成标题/正文且无前台 flag，1002 为 0；
+- 连续 failure A → failure B → success C：旧 A/B 终态均被 active generation identity 拒绝，新任务保持运行并按各自终态结束；
+- PID 全程不变，无 `ForegroundServiceDidNotStartInTimeException`、app fatal 或 ANR。最终已清除测试通知和 service。
+
+### 8.4 APP 与安全负向结果
+
+| 用例 | 状态 | 本轮实际结果 |
+| --- | --- | --- |
+| APP-02 | PASS | Persona 绑定删除后明确回退为无 Persona；Preset 绑定删除后明确回绑默认 preset；UI、SQLite 外键与 `foreign_key_check` 一致 |
+| APP-03 | PASS | 1257 字符长代码真实 Copy/Paste 长度和哈希一致；折叠展开不丢原文；关闭 Markdown 后 raw fenced text 与数据库哈希一致；重启只清临时草稿 |
+| APP-04 | PARTIAL | 导入图片与来源哈希一致；系统保存终态与取消/拒绝未取证 |
+| APP-05 | PARTIAL | 手工 Moment 的正文/图片/UI/SQLite 一致；角色生成失败不重复、角色生成边界和递归上限未完成 |
+| APP-06 | NOT_RUN | 本轮未执行模型辅助任务与上下文摘要专项 |
+| APP-07 | PARTIAL | 遍历主要页面，但没有按完整页面清单逐项建立专用断言 |
+| APP-08 | PARTIAL | 日志查看、导出和隐私扫描通过；只在 Clear 二次确认页取消，未执行“清理后继续记录”，因此纠正第 5 轮过宽的父级 PASS |
+| SEC-01 | PASS | unsupported API、slash 命令和超预算生成均明确拒绝；Provider 0、数据库无半写、PID 稳定 |
+| SEC-03 | PARTIAL | 真实 HTTP 跨源 frame 读取 parent/ST 均为 `SecurityError`，伪造 bridge 消息无响应，顶层 HTTP 导航被拒绝，合法同宿主调用正常；原生 `onConnect` 的 session/扩展 ID 拒绝只有源码核对，未做第二扩展故障注入 |
+| SEC-04 | NOT_RUN | 文件 prompt 与通知的 stale identity 不能替代 Core epoch/revision 与重复终态故障注入 |
+| SEC-05 | PASS | 私有和 Downloads canary 均不可 fetch，ST 投影无 key/header sentinel；只使用假密钥，网络生成仍走原生 Provider |
+| SEC-06 | PASS | 10 MiB 精确 JSON 边界通过，+1 byte 以 `prompt_expansion_limit` 拒绝；变量和消息两入口均无半事务，丢弃提示后可重进，SQLite 完整且 PID 稳定 |
+| SEC-07 | PARTIAL | 断流/错误后同一宿主可恢复；未知社区样本隔离没有独立设备证据 |
+| SEC-08 | PARTIAL | 最终 debug 候选的公开故障注入仍过安全/事务检查；第 6 轮 release 隔离没有在 `d68901f` 后重建，不能沿用为最终 release 结论 |
+
+SEC-06 的根因是公共 `replace_tavern_variables` 与 `apply_tavern_messages` 在 JSON parse 前没有使用仓库已有的 `MAX_PRESET_BYTES` 上限，10 MiB + 1 的变量对象会被完整解析并落库。最终修复在两个 Rust API 边界解析前统一拒绝超限 JSON，并增加无写入回归；没有改变消息重复数字索引的锁定 JSSR 合并语义，也没有引入新配置或依赖。
+
+### 8.5 F08 队列与取消测量
+
+公开 `generate()` 分别用 100 / 1000 / 10000 个语义 delta 生成完全相同的 40960 个 `K`，SHA-256 均为 `19b792e07e813571ce55dd74df883444554fef15868d873213413b6bfda55027`。运行时间分别为 528 ms、3106 ms、26570 ms；Web output 工作峰值分别为 100、1000、10000，原生 output in-flight 峰值均为 1。累计 output request JSON 为 219892 / 719392 / 5714392 bytes，观测到的 Rust event JSON 为 131369 / 189075 / 775081 bytes；10k 场景 RSS 峰值 550748160 bytes，未触发 1200 MiB 安全阈值。
+
+为测 Rust→Dart backlog，先停在 Provider 首 delta，暂停 Dart isolate 后释放 Provider：1002 次线级写入在 51 ms 内完成，Web 仍只消费一条；恢复时构造出 1000 个排队应用事件（999 delta + `output_finished`），序列化 JSON 下界 144941 bytes。暂停期间公开 stop 恰好请求一次；恢复后排队增量被送达，但 Web stopped guard 抑制 `finish`，公开 Promise 为 `generation_cancelled`，数据库在 VM 恢复时间点后 36 ms 持久化 cancelled。人为保持 Dart 暂停的 38.34 秒只用于诊断，不是产品取消延迟。
+
+因此 PER-01 三个子断言均 PASS。PER-02 保持 PARTIAL：事件层、线级写入和取消后队列已在设备上分开测量，但逐增量副作用次数仍只有锁定的 Node 测试，没有伪装成最终设备计数。
+
+### 8.6 90 / 286 权威台账
+
+`cases/resume-20260914/subassertions.jsonl` 按原计划逐条列出全部 90 个父用例和 286 个子断言；`coverage.json` 只在一个父用例的所有子断言均 PASS 时给父级 PASS。当前结果：
+
+| 粒度 | PASS | PARTIAL | FAIL | NOT_RUN | BLOCKED |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 父用例（90） | 30 | 10 | 1 | 49 | 0 |
+| 子断言（286） | 112 | 10 | 3 | 161 | 0 |
+
+286 个子断言的证据来源为：最终 APK 设备证据 18，中间候选设备证据 14，复用设备证据 85，单测 1，静态检查 1，报告边界 4，未充分取证 163。状态与来源是两个独立维度；例如单测可以解释局部语义，但不会因此冒充最终设备验收。
+
+唯一父级 FAIL 仍是 GEO-05。部分覆盖为 `GEN-07`、`APP-04/05/07/08`、`SEC-03/07/08`、`PER-02/07`；`APP-06`、`SEC-04` 与另外 47 个父用例保持 NOT_RUN。完整逐项清单和证据候选身份以 JSONL 台账为准。
+
+### 8.7 最终门禁与清理
+
+- Rust：`cargo fmt --check`、`cargo clippy --lib --all-targets -- -D warnings` 通过；`cargo test --lib` 为 584 passed / 0 failed / 8 ignored（592 total）。
+- Android：目标 `TavernPromptDelegateTest` 为 5 passed / 0 failed；最终 debug APK 已构建、安装并再次核对设备哈希。
+- Tavern Web：`node --test test/tavern_input_test.mjs` 为 10 passed / 0 failed。
+- Flutter：`flutter analyze --no-pub` 无问题。
+- 差异：提交前执行 `git diff --check`；只暂存本任务文件，保留无关 `tavern/build.mjs`。
+- 清理：host 临时大文件和 SEC-06 目录已移入回收站；设备 canary、GEO-06/大文件夹具、1001/1002 通知、前台 service、本轮 6000/33067 forward、19081 reverse 与 fixture server 均已清理；原有 6089 Gecko 调试 forward 保留。
+
+剩余真实阻塞/边界没有变化：GEO-05 需要 GeckoView 提供 actor 销毁时的 prompt dismiss 信号、升级后复核，或在 HyperOS 真机上出现可复现产品路径后再处理；HyperOS 4 / Android 17 真机验收仍未执行。本报告中的 API 37 x86_64 结果不能替代该真机结论。

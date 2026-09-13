@@ -1,22 +1,27 @@
 {
  "run_id": "20260912T092244Z-6ed7a96",
- "rounds": 5,
+ "rounds": 7,
  "candidate": {
-  "sha": "6ed7a9602be00312363bb5332c3a21d7b87ce2ef",
-  "previous_sha": "37afe558d08338aa9a4adea2ee4a3d5792615868",
-  "apk_sha256": "9ff7c2b7af903e2e6c81491f06dc94dffd0e8d7bc8e3cfc02e8a2d7b09246548",
-  "branch": "codex/def01-fgs-start-contract",
+  "sha": "d68901f1411202f1c53819754d2d06e42582f821",
+  "previous_sha": "b608e625463233d256ed9e86580ea88aeb0b9c37",
+  "apk_sha256": "c43182103ffbfa347b4b4b1c378297aa09b3ef2c6d3e02d275e41cb41b958140",
+  "branch": "codex/builtin-tavern-helper",
   "installed_apk_verified": true
+ },
+ "intermediate_candidate": {
+  "sha": "b608e625463233d256ed9e86580ea88aeb0b9c37",
+  "apk_sha256": "02bc26f6021e67c9450b73f40b4691fb1ae94005f054ab4bf70500a00c173020",
+  "scope": "file prompt, notification, APP-02/03, SEC-01/05 device regressions"
  },
  "target_branch": {
   "branch": "codex/builtin-tavern-helper",
-  "head": "3caf57165d605ee91821f399dd3e60739198bb46",
-  "contains_candidate_fix": false,
-  "note": "the report branch does not yet contain the 6ed7a96 Kotlin fix"
+  "head": "d68901f1411202f1c53819754d2d06e42582f821",
+  "contains_candidate_fix": true,
+  "note": "all product/test fixes are committed on the report branch; docs closure follows"
  },
  "previous_run": "../20260911T231517Z-283e36d",
- "device": "codex_tavern_api37 / API 37 / x86_64; serial changed from emulator-5556 to emulator-5554",
- "granularity": "本轮新增结果未重新映射到旧 286 子断言总账；以各 attempt verdict 和第 5 轮报告为准",
+ "device": "emulator-5554 / codex_tavern_api37 / API 37 / x86_64 / 16 KiB pages",
+ "granularity": "cases/resume-20260914/subassertions.jsonl contains all 90 canonical cases and 286 subassertions; coverage.json derives parent status and separates final, intermediate, reused, unit, static, reporting, and missing evidence",
  "redaction": "fixture ledger 的 authorization / x-goog-api-key / x-api-key / cookie 写入时即替换为 <redacted>；未使用真实凭据；会话内容全部为合成数据",
  "previous_run_index_sha256": "d5a5f71125aacce17c3ecda05e4d7ec6363a814417da43ee7e7cfcced8bdc0b8",
  "files": [
@@ -582,8 +587,8 @@
   },
   {
    "path": "cases/LIF-08/attempt-1/355ed6f-app-debug.apk",
-   "bytes": 648730557,
-   "sha256": "bf43dfd5a087fc9d36528d3c089c3a2381128473aaec984a0f6b06aefd02bccf"
+   "bytes": 792801802,
+   "sha256": "dd3374b89f89005c44023ff5a3298f11aa8157ca1aecec886f1da5605db09165"
   },
   {
    "path": "cases/LIF-08/attempt-1/candidate-reopened-chat.png",
@@ -722,8 +727,8 @@
   },
   {
    "path": "cases/LIF-09/attempt-2/c84e00a-app-debug.apk",
-   "bytes": 648730557,
-   "sha256": "bf43dfd5a087fc9d36528d3c089c3a2381128473aaec984a0f6b06aefd02bccf"
+   "bytes": 792801802,
+   "sha256": "dd3374b89f89005c44023ff5a3298f11aa8157ca1aecec886f1da5605db09165"
   },
   {
    "path": "cases/LIF-09/attempt-2/candidate-post-restart-logcat.txt",
@@ -1036,6 +1041,211 @@
    "sha256": "8c9186f0688b4274ba4b905cd68571eb538e66b38a0dacf7148b3b8216c7fc0a"
   },
   {
+   "path": "cases/resume-20260914/app/app03-collapsed-code.xml",
+   "bytes": 8722,
+   "sha256": "d6ae8ad84b340ab1970f4d3326ef7e4a4aa18fb2b0dda867ac3ce656853cf473"
+  },
+  {
+   "path": "cases/resume-20260914/app/app03-copied-state.xml",
+   "bytes": 10287,
+   "sha256": "adf5eee50d856f489aef3daa2a93e3d758efa88d48bfd6a275be8531210c7fde"
+  },
+  {
+   "path": "cases/resume-20260914/app/app03-expanded-code.xml",
+   "bytes": 9909,
+   "sha256": "1862e487b33353daf336c59eb1df0df69b2bbf3588cd19b4960a2910ccc8e40c"
+  },
+  {
+   "path": "cases/resume-20260914/app/app03-markdown-off.xml",
+   "bytes": 9244,
+   "sha256": "571b4ce8290d265ad87098076099c307de2d25b4a4fe0a04140b7fb45e61837b"
+  },
+  {
+   "path": "cases/resume-20260914/app/app03-pasted-draft.xml",
+   "bytes": 11968,
+   "sha256": "0a4c1d7a794501a0305d46506357ebf38122857c2d3fe35f43dc2656385a6a32"
+  },
+  {
+   "path": "cases/resume-20260914/app/app03-pasted-final.xml",
+   "bytes": 11862,
+   "sha256": "2e2396fc7c982081adefba3aaf4e7b92dc027271ce4dc8c9ce0c9331816fd8c3"
+  },
+  {
+   "path": "cases/resume-20260914/app/app03-restarted.xml",
+   "bytes": 8156,
+   "sha256": "1cf7fd9f522de13b2924df35dd84a4a96dbe343b04da3df1e9d386850a60706a"
+  },
+  {
+   "path": "cases/resume-20260914/app/display-collapse-wrap-on.xml",
+   "bytes": 9778,
+   "sha256": "b60e376979df29bb0d7f61b07da8e4b1dc51d9defdcaa13de29a2601c2006a53"
+  },
+  {
+   "path": "cases/resume-20260914/app/display-markdown-toggled.xml",
+   "bytes": 9778,
+   "sha256": "862d125b327d6ab647f2639830ac98a280708fd4933930a3f008b322f57f8bda"
+  },
+  {
+   "path": "cases/resume-20260914/app/display-restored.xml",
+   "bytes": 9776,
+   "sha256": "bd3dd75a22c20a3c0cbedeeb62695527b6e81eea4e5407c89dd0038aaa71a8a5"
+  },
+  {
+   "path": "cases/resume-20260914/app/persona-after-delete.xml",
+   "bytes": 4734,
+   "sha256": "201bff011cf5804f111edd63159bd69a44f33f6234ba2b3961ab7fc5a3087bde"
+  },
+  {
+   "path": "cases/resume-20260914/app/persona-bound-chat.xml",
+   "bytes": 10266,
+   "sha256": "2877385118085870e438b95b61a24f0bd32d808d525ad6f1571e2095c5137471"
+  },
+  {
+   "path": "cases/resume-20260914/app/personas-before-delete.xml",
+   "bytes": 4735,
+   "sha256": "4b5df55e8b66647448750c93d070235e0c723c39673a056f7e792e0132ca8f79"
+  },
+  {
+   "path": "cases/resume-20260914/app/personas-created.xml",
+   "bytes": 5438,
+   "sha256": "f1671152c8ae6a7d98eda1b835dc28b1c5a4cf0846cd0d05d72a5fb626b29a87"
+  },
+  {
+   "path": "cases/resume-20260914/app/preset-after-delete.xml",
+   "bytes": 5760,
+   "sha256": "e92434e6ea7afb38b64acd0cb105d4c0f0dd33e52868dc636c5f472abe6ddb9a"
+  },
+  {
+   "path": "cases/resume-20260914/app/preset-bound-chat.xml",
+   "bytes": 10266,
+   "sha256": "2877385118085870e438b95b61a24f0bd32d808d525ad6f1571e2095c5137471"
+  },
+  {
+   "path": "cases/resume-20260914/app/result.md",
+   "bytes": 2288,
+   "sha256": "ca62ff976dc5843e6994f58d8d4730c889de5f538553f5a6ddb2326e2819b287"
+  },
+  {
+   "path": "cases/resume-20260914/cleanup.txt",
+   "bytes": 521,
+   "sha256": "434a9d4d08d3509b892bf11f7b24e1665c1ccc48f72e9b13725628f28eadc735"
+  },
+  {
+   "path": "cases/resume-20260914/coverage.json",
+   "bytes": 2513,
+   "sha256": "e68258a6c6138a18f995ae8c45f96b0e6819fac87bd9e95d2df99d72842fcd63"
+  },
+  {
+   "path": "cases/resume-20260914/f08/result.md",
+   "bytes": 5386,
+   "sha256": "91f978ea749d9383289477b161c30039ba598077959be937d95f5182a50b551d"
+  },
+  {
+   "path": "cases/resume-20260914/file-prompts/after-panel-close.xml",
+   "bytes": 10267,
+   "sha256": "fbeaefe78a8c6098aaf3df72c33df551af4d8ea28b8f0e59a99dd143f5923a5f"
+  },
+  {
+   "path": "cases/resume-20260914/file-prompts/final-reentry-ui.png",
+   "bytes": 155527,
+   "sha256": "081dd923c835d5759304833b0df928c579eea215839beac5d507b616db3d358c"
+  },
+  {
+   "path": "cases/resume-20260914/file-prompts/final-reentry-ui.xml",
+   "bytes": 20209,
+   "sha256": "ba9b30a9f3eb5e529a18ca6ad8bcfc145a0cb782bb494fb1515b1bf2be7b94ab"
+  },
+  {
+   "path": "cases/resume-20260914/file-prompts/result.md",
+   "bytes": 3753,
+   "sha256": "4d1d42bb20d843f439eb3ffaec5d5ad06211343fa4d16040ff04d7cc06f9eeee"
+  },
+  {
+   "path": "cases/resume-20260914/gate-android-prompt-test.log",
+   "bytes": 16824,
+   "sha256": "dd490c754d382754db522a60ac60c7addc751b35e58a1f77c90d9df440bff63e"
+  },
+  {
+   "path": "cases/resume-20260914/gate-cargo-clippy.log",
+   "bytes": 5504,
+   "sha256": "6d12ccdd3d77148175e540d5cde719534dc83ccd502a71fffe8d785fc6d08bdf"
+  },
+  {
+   "path": "cases/resume-20260914/gate-cargo-fmt.log",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "path": "cases/resume-20260914/gate-cargo-test.log",
+   "bytes": 51737,
+   "sha256": "04f37d12610a16238e2fa4367d78eaddc004575e8cdd2216057680c60a5bacd2"
+  },
+  {
+   "path": "cases/resume-20260914/gate-flutter-analyze.log",
+   "bytes": 96,
+   "sha256": "59e9ac273b434b8219fe86dffcf88727ba43bdf8fdc7a5321e96daa2a907c6f2"
+  },
+  {
+   "path": "cases/resume-20260914/gate-tavern-input-node.log",
+   "bytes": 2501,
+   "sha256": "648b8333580d3bf4c698d3f2d6ddd721fb6428b1be235044c25b8f513f1cddea"
+  },
+  {
+   "path": "cases/resume-20260914/ledger-generation.log",
+   "bytes": 2513,
+   "sha256": "e68258a6c6138a18f995ae8c45f96b0e6819fac87bd9e95d2df99d72842fcd63"
+  },
+  {
+   "path": "cases/resume-20260914/notifications/result.md",
+   "bytes": 2307,
+   "sha256": "84b1a7c77acab4ef020c97d0249a42d92a0022461f3498e023ea776a88bd0c41"
+  },
+  {
+   "path": "cases/resume-20260914/security/SEC05_PRIVATE_CANARY.txt",
+   "bytes": 43,
+   "sha256": "96516d9a940f447b001d7d5544a03767dc4d2ba9f5e672570068115ff81ec75f"
+  },
+  {
+   "path": "cases/resume-20260914/security/sec01-after.xml",
+   "bytes": 13693,
+   "sha256": "6625cd074327c34783abca75369d0f39f177e6d306a1a710266912125ddd094a"
+  },
+  {
+   "path": "cases/resume-20260914/security/sec03-after.png",
+   "bytes": 115118,
+   "sha256": "80ef3a95af2f28b212fe0ce8d9f9c633fb5d7507d106284d26e8b0251b829495"
+  },
+  {
+   "path": "cases/resume-20260914/security/sec03-after.xml",
+   "bytes": 14444,
+   "sha256": "81b625384987f36c8ad97cac43987bd27556cf89beed5ea67292a6358eb9332c"
+  },
+  {
+   "path": "cases/resume-20260914/security/sec03-result.md",
+   "bytes": 2391,
+   "sha256": "8e9bcc21aef1a964d29c9c717e0a494fc3f0ec746eab7d75f00780372f41d1a6"
+  },
+  {
+   "path": "cases/resume-20260914/security/sec06-after-fix.md",
+   "bytes": 2104,
+   "sha256": "9d02745bbd976dc33871ded2e96cacf07417ea02ffca534d54d36058ceef7c2d"
+  },
+  {
+   "path": "cases/resume-20260914/security/sec06-before-fix.md",
+   "bytes": 2018,
+   "sha256": "af5b729245de6be6f7af9346370e85b772a3627819d98d678bb4cd06bd5770de"
+  },
+  {
+   "path": "cases/resume-20260914/source/fixed-source-and-apk.txt",
+   "bytes": 1418,
+   "sha256": "bc992fa57a899a2bb5737bd3b5bcd088903972afd432f82291344772a1b4e862"
+  },
+  {
+   "path": "cases/resume-20260914/subassertions.jsonl",
+   "bytes": 109327,
+   "sha256": "3a785978404a3ee624478256b18a1c93d5566d4752a680edd048516fdc052e2c"
+  },
+  {
    "path": "dbcheck/kevera.sqlite3",
    "bytes": 18653184,
    "sha256": "fdccaea658920ad3f052634457376277536a86cbc9fe83d2d3ade5cd1be8ee7a"
@@ -1071,6 +1281,11 @@
    "sha256": "07cdd51db7adb0a908859b2634797f0c3654ed58ed9249cf618f6bc67ddb0dc7"
   },
   {
+   "path": "fixture-server/current_ledger.py",
+   "bytes": 18307,
+   "sha256": "bf8f031de07709024e263cab50d9e05b41ad288e9695e735e3275899434532b2"
+  },
+  {
    "path": "fixture-server/dbcheck.py",
    "bytes": 2850,
    "sha256": "55a2b8d5e11513b0ba95983d132bd1862dad0427d0a330f4d1dee1db0f7b1ced"
@@ -1082,8 +1297,8 @@
   },
   {
    "path": "fixture-server/evidence_index.py",
-   "bytes": 3265,
-   "sha256": "c6d36a8fed09fe29a2a756827d2fc48225e02ad2e710f1a66c4b82a7e2a2e28c"
+   "bytes": 3672,
+   "sha256": "2b0d14612b06744c47a268a1e97031fddd7d184376d6d379a7f4a0323a5028ba"
   },
   {
    "path": "fixture-server/f08_cases.py",
@@ -1217,8 +1432,8 @@
   },
   {
    "path": "fixture-server/server.py",
-   "bytes": 20704,
-   "sha256": "061aa645c0a3066f4e63f590d2e40819d4386d36449a13fedf191ee0cf9cd49d"
+   "bytes": 22270,
+   "sha256": "f022c542f527b52ef9ce93a19be5bf62d54287dfc6f667584dd02effe4341066"
   },
   {
    "path": "fixture-server/set_provider_key.py",
