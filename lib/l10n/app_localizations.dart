@@ -5510,6 +5510,276 @@ abstract class AppLocalizations {
   /// **'Data restored, but API keys could not be fully saved. Restore this backup again or re-enter the keys.'**
   String get restoreApiKeysFailed;
 
+  /// No description provided for @interopImportPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Import preview'**
+  String get interopImportPreview;
+
+  /// No description provided for @interopContentCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Content entries: {count}'**
+  String interopContentCount(int count);
+
+  /// No description provided for @interopOrderCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Ordered entries: {ordered}; enabled: {enabled}'**
+  String interopOrderCount(int ordered, int enabled);
+
+  /// No description provided for @interopImportAsCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Creates a separate copy, including for duplicate names. Current conversation bindings stay unchanged.'**
+  String get interopImportAsCopy;
+
+  /// No description provided for @interopSamplingParameters.
+  ///
+  /// In en, this message translates to:
+  /// **'Available sampling parameters'**
+  String get interopSamplingParameters;
+
+  /// No description provided for @interopApplySampling.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply preset sampling parameters'**
+  String get interopApplySampling;
+
+  /// No description provided for @interopSamplingScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Supported for OpenAI Chat Completions only. Disable for other protocols. Model selection, provider, endpoint and credentials stay unchanged.'**
+  String get interopSamplingScope;
+
+  /// No description provided for @interopCompatibilityWarnings.
+  ///
+  /// In en, this message translates to:
+  /// **'Compatibility notes'**
+  String get interopCompatibilityWarnings;
+
+  /// No description provided for @interopConfirmImport.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm import'**
+  String get interopConfirmImport;
+
+  /// No description provided for @interopImportPreset.
+  ///
+  /// In en, this message translates to:
+  /// **'Import SillyTavern preset'**
+  String get interopImportPreset;
+
+  /// No description provided for @interopExportPreset.
+  ///
+  /// In en, this message translates to:
+  /// **'Export SillyTavern preset'**
+  String get interopExportPreset;
+
+  /// No description provided for @interopImportFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Import failed. Check the file and compatibility notes.'**
+  String get interopImportFailed;
+
+  /// No description provided for @interopExportFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Export failed.'**
+  String get interopExportFailed;
+
+  /// No description provided for @interopSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Save failed.'**
+  String get interopSaveFailed;
+
+  /// No description provided for @interopOrderUnresolved.
+  ///
+  /// In en, this message translates to:
+  /// **'The global order is unresolved or references missing definitions; import is blocked.'**
+  String get interopOrderUnresolved;
+
+  /// No description provided for @interopMissingEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing enabled value; disabled according to upstream behavior.'**
+  String get interopMissingEnabled;
+
+  /// No description provided for @interopUnsupportedTrigger.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported generation type or invalid trigger format; original data is preserved.'**
+  String get interopUnsupportedTrigger;
+
+  /// No description provided for @interopInertData.
+  ///
+  /// In en, this message translates to:
+  /// **'This runtime slot is preserved but is not executed.'**
+  String get interopInertData;
+
+  /// No description provided for @interopExtensionsPartial.
+  ///
+  /// In en, this message translates to:
+  /// **'Extension data is preserved. Supported Tavern Helper scripts and regex rules can run; other extensions remain inactive.'**
+  String get interopExtensionsPartial;
+
+  /// No description provided for @interopCardWorldbookPreserved.
+  ///
+  /// In en, this message translates to:
+  /// **'The embedded character book is preserved but is not automatically bound as an active world book.'**
+  String get interopCardWorldbookPreserved;
+
+  /// No description provided for @interopUnsupportedMacro.
+  ///
+  /// In en, this message translates to:
+  /// **'This macro is preserved literally and is not evaluated during generation.'**
+  String get interopUnsupportedMacro;
+
+  /// No description provided for @interopKeywordWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Keyword triggers cannot be represented as SillyTavern generation-type triggers.'**
+  String get interopKeywordWarning;
+
+  /// No description provided for @interopNativeCharacterWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'The native character definition slot exports as a description slot; SillyTavern personality and scenario need separate slots.'**
+  String get interopNativeCharacterWarning;
+
+  /// No description provided for @interopMarkerRelative.
+  ///
+  /// In en, this message translates to:
+  /// **'History/example slots use relative order rather than single-message depth injection.'**
+  String get interopMarkerRelative;
+
+  /// No description provided for @interopContinueWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue uses Kevera’s append lifecycle; SillyTavern assistant prefill is not reproduced.'**
+  String get interopContinueWarning;
+
+  /// No description provided for @interopPreservedOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'This parameter or capability is preserved without being applied.'**
+  String get interopPreservedOnly;
+
+  /// No description provided for @interopNoWarnings.
+  ///
+  /// In en, this message translates to:
+  /// **'No compatibility warnings for this mapping.'**
+  String get interopNoWarnings;
+
+  /// No description provided for @interopDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Character description'**
+  String get interopDescription;
+
+  /// No description provided for @interopPersonality.
+  ///
+  /// In en, this message translates to:
+  /// **'Personality'**
+  String get interopPersonality;
+
+  /// No description provided for @interopPostHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-history instructions'**
+  String get interopPostHistory;
+
+  /// No description provided for @interopFirstMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'First message'**
+  String get interopFirstMessage;
+
+  /// No description provided for @interopAlternateGreetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Alternate greetings'**
+  String get interopAlternateGreetings;
+
+  /// No description provided for @interopAddGreeting.
+  ///
+  /// In en, this message translates to:
+  /// **'Add alternate greeting'**
+  String get interopAddGreeting;
+
+  /// No description provided for @interopUnassignedPrompts.
+  ///
+  /// In en, this message translates to:
+  /// **'Prompts outside the active order'**
+  String get interopUnassignedPrompts;
+
+  /// No description provided for @interopInjectionOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Order at the same depth (preserves imported values)'**
+  String get interopInjectionOrder;
+
+  /// No description provided for @interopGenerationTriggers.
+  ///
+  /// In en, this message translates to:
+  /// **'Generation types (comma separated)'**
+  String get interopGenerationTriggers;
+
+  /// No description provided for @interopGenerationTriggersHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty means all: normal, continue, regenerate, impersonate. There is no swipe or quiet generation entry point yet.'**
+  String get interopGenerationTriggersHelp;
+
+  /// No description provided for @interopForbidOverrides.
+  ///
+  /// In en, this message translates to:
+  /// **'Forbid character card overrides'**
+  String get interopForbidOverrides;
+
+  /// No description provided for @interopRuntimeSlot.
+  ///
+  /// In en, this message translates to:
+  /// **'Runtime slot: content comes from the bound character, persona or history.'**
+  String get interopRuntimeSlot;
+
+  /// No description provided for @interopExampleRoles.
+  ///
+  /// In en, this message translates to:
+  /// **'Examples map to user/assistant messages, rather than SillyTavern’s named system messages.'**
+  String get interopExampleRoles;
+
+  /// No description provided for @interopMoreWarnings.
+  ///
+  /// In en, this message translates to:
+  /// **'The compatibility-note limit was reached. Remaining original data is still preserved.'**
+  String get interopMoreWarnings;
+
+  /// No description provided for @interopSamplingInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Sampling parameters are outside the supported range and cannot be applied. Original values are preserved.'**
+  String get interopSamplingInvalid;
+
+  /// No description provided for @interopExpansionLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Prompt macro expansion exceeds 10 MiB. Generation stopped; reduce repeated macros or character content.'**
+  String get interopExpansionLimit;
+
+  /// No description provided for @interopSamplingUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This preset enables sampling parameters for OpenAI Chat Completions. Disable preset sampling in the editor before using this protocol.'**
+  String get interopSamplingUnsupported;
+
+  /// No description provided for @interopImplicitSlot.
+  ///
+  /// In en, this message translates to:
+  /// **'Only explicitly ordered source slots are injected. SillyTavern may recreate this absent slot implicitly.'**
+  String get interopImplicitSlot;
+
   /// No description provided for @noMatchingOptions.
   ///
   /// In en, this message translates to:

@@ -11,7 +11,7 @@ import 'package:kevera_next/moments/moment_feed_page.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_detail_page.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
-import 'package:kevera_next/rp/rp_entity_editor_page.dart';
+import 'package:kevera_next/rp/character_card_editor_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -88,13 +88,20 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
 
   Future<void> _startNewChat() async {
     try {
+      final greetings = [
+        ?_character.firstMessage,
+        ..._character.alternateGreetings,
+      ];
+      int? greetingIndex;
+      if (greetings.length > 1) {
+        greetingIndex = await _chooseGreeting(greetings);
+        if (greetingIndex == null) return;
+      } else if (greetings.isNotEmpty) {
+        greetingIndex = 0;
+      }
       final newConv = await widget.core.createCharacterChat(
         characterId: _character.id,
-        greetingIndex:
-            _character.firstMessage != null ||
-                _character.alternateGreetings.isNotEmpty
-            ? 0
-            : null,
+        greetingIndex: greetingIndex,
       );
       if (!mounted) return;
       await _openChat(newConv.id);
@@ -107,6 +114,43 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
             : context.l10n.createConversationFailed,
       );
     }
+  }
+
+  Future<int?> _chooseGreeting(List<String> greetings) {
+    var selected = 0;
+    return showDialog<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => KeDialog(
+          title: Text(context.l10n.interopFirstMessage),
+          content: KeSelect<int>(
+            key: const ValueKey('character_greeting_selector'),
+            value: selected,
+            items: [
+              for (var index = 0; index < greetings.length; index++)
+                KeSelectItem(value: index, label: greetings[index]),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => selected = value);
+            },
+            label: context.l10n.interopFirstMessage,
+            isExpanded: true,
+          ),
+          actions: [
+            KeButton(
+              onPressed: () => Navigator.pop(context),
+              role: KeButtonRole.plain,
+              label: context.l10n.cancel,
+            ),
+            KeButton(
+              onPressed: () => Navigator.pop(context, selected),
+              role: KeButtonRole.primary,
+              label: context.l10n.startChat,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _openChat(String conversationId) async {
@@ -126,23 +170,9 @@ class _CharacterHomePageState extends State<CharacterHomePage> {
   }
 
   Future<void> _editCharacter() async {
-    await RpEntityEditorPage.show(
-      context: context,
-      title: context.l10n.editCharacter,
-      initialName: _character.name,
-      initialContent: _character.definition,
-      nameLabel: context.l10n.characterName,
-      contentLabel: context.l10n.characterDefinition,
-      onSave: (name, content) async {
-        await widget.core.updateCharacter(
-          id: _character.id,
-          name: name,
-          definition: content,
-        );
-        widget.onCharacterChanged?.call();
-        await _loadData();
-      },
-    );
+    await CharacterCardEditorPage.show(context, widget.core, _character.id);
+    widget.onCharacterChanged?.call();
+    await _loadData();
   }
 
   @override

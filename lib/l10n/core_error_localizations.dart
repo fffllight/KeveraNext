@@ -6,6 +6,10 @@ String coreErrorMessage(AppLocalizations l10n, Object error) {
     if (code == 'restore_committed_reinitialize') {
       return l10n.restoreCommittedReinitialize;
     }
+    if (code == 'prompt_expansion_limit') return l10n.interopExpansionLimit;
+    if (code == 'preset_sampling_unsupported') {
+      return l10n.interopSamplingUnsupported;
+    }
     if (code == 'context_summary_failed') return l10n.contextSummaryFailed;
     if (code == 'tavern_conflict') return l10n.errorTavernConflict;
     if (code == 'tavern_unsupported') return l10n.tavernUnsupported;

@@ -207,6 +207,54 @@ void main() {
       });
     }
 
+    testWidgets('Start Chat lets the user choose an alternate greeting', (
+      tester,
+    ) async {
+      final char = CharacterView(
+        id: 'char-103',
+        name: 'Marcus',
+        definition: 'A loyal knight.',
+        firstMessage: 'PRIMARY_GREETING',
+        alternateGreetings: const ['ALTERNATE_GREETING'],
+        createdAtMs: 100,
+        updatedAtMs: 200,
+      );
+      final core = _FakeHomeCore(character: char);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.light(),
+          home: CharacterHomePage(
+            character: char,
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Start Chat'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('character_greeting_selector')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('PRIMARY_GREETING'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ALTERNATE_GREETING'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(KeDialog),
+          matching: find.widgetWithText(KeButton, 'Start Chat'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(core.lastCreatedCharId, 'char-103');
+      expect(core.lastGreetingIndex, 1);
+    });
+
     testWidgets('Character Home has exactly one Edit Character affordance', (
       tester,
     ) async {

@@ -12,6 +12,14 @@ import org.junit.Test
 class DocumentPlatformChannelTest {
 
     @Test
+    fun importedCacheNamePreservesSafeProviderName() {
+        val id = "123e4567-e89b-12d3-a456-426614174000"
+        assertEquals("import_${id}__preset.json", importCacheFileName("preset.json", id))
+        assertEquals("import_${id}__bad_name_.json", importCacheFileName("bad/name\n.json", id))
+        assertEquals("import_${id}__document", importCacheFileName(null, id))
+    }
+
+    @Test
     fun boundedCopyStopsAfterOneExcessByteAndClosesStreams() {
         var readBytes = 0
         var closed = false

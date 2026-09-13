@@ -3079,6 +3079,169 @@ class AppLocalizationsEn extends AppLocalizations {
       'Data restored, but API keys could not be fully saved. Restore this backup again or re-enter the keys.';
 
   @override
+  String get interopImportPreview => 'Import preview';
+
+  @override
+  String interopContentCount(int count) {
+    return 'Content entries: $count';
+  }
+
+  @override
+  String interopOrderCount(int ordered, int enabled) {
+    return 'Ordered entries: $ordered; enabled: $enabled';
+  }
+
+  @override
+  String get interopImportAsCopy =>
+      'Creates a separate copy, including for duplicate names. Current conversation bindings stay unchanged.';
+
+  @override
+  String get interopSamplingParameters => 'Available sampling parameters';
+
+  @override
+  String get interopApplySampling => 'Apply preset sampling parameters';
+
+  @override
+  String get interopSamplingScope =>
+      'Supported for OpenAI Chat Completions only. Disable for other protocols. Model selection, provider, endpoint and credentials stay unchanged.';
+
+  @override
+  String get interopCompatibilityWarnings => 'Compatibility notes';
+
+  @override
+  String get interopConfirmImport => 'Confirm import';
+
+  @override
+  String get interopImportPreset => 'Import SillyTavern preset';
+
+  @override
+  String get interopExportPreset => 'Export SillyTavern preset';
+
+  @override
+  String get interopImportFailed =>
+      'Import failed. Check the file and compatibility notes.';
+
+  @override
+  String get interopExportFailed => 'Export failed.';
+
+  @override
+  String get interopSaveFailed => 'Save failed.';
+
+  @override
+  String get interopOrderUnresolved =>
+      'The global order is unresolved or references missing definitions; import is blocked.';
+
+  @override
+  String get interopMissingEnabled =>
+      'Missing enabled value; disabled according to upstream behavior.';
+
+  @override
+  String get interopUnsupportedTrigger =>
+      'Unsupported generation type or invalid trigger format; original data is preserved.';
+
+  @override
+  String get interopInertData =>
+      'This runtime slot is preserved but is not executed.';
+
+  @override
+  String get interopExtensionsPartial =>
+      'Extension data is preserved. Supported Tavern Helper scripts and regex rules can run; other extensions remain inactive.';
+
+  @override
+  String get interopCardWorldbookPreserved =>
+      'The embedded character book is preserved but is not automatically bound as an active world book.';
+
+  @override
+  String get interopUnsupportedMacro =>
+      'This macro is preserved literally and is not evaluated during generation.';
+
+  @override
+  String get interopKeywordWarning =>
+      'Keyword triggers cannot be represented as SillyTavern generation-type triggers.';
+
+  @override
+  String get interopNativeCharacterWarning =>
+      'The native character definition slot exports as a description slot; SillyTavern personality and scenario need separate slots.';
+
+  @override
+  String get interopMarkerRelative =>
+      'History/example slots use relative order rather than single-message depth injection.';
+
+  @override
+  String get interopContinueWarning =>
+      'Continue uses Kevera’s append lifecycle; SillyTavern assistant prefill is not reproduced.';
+
+  @override
+  String get interopPreservedOnly =>
+      'This parameter or capability is preserved without being applied.';
+
+  @override
+  String get interopNoWarnings => 'No compatibility warnings for this mapping.';
+
+  @override
+  String get interopDescription => 'Character description';
+
+  @override
+  String get interopPersonality => 'Personality';
+
+  @override
+  String get interopPostHistory => 'Post-history instructions';
+
+  @override
+  String get interopFirstMessage => 'First message';
+
+  @override
+  String get interopAlternateGreetings => 'Alternate greetings';
+
+  @override
+  String get interopAddGreeting => 'Add alternate greeting';
+
+  @override
+  String get interopUnassignedPrompts => 'Prompts outside the active order';
+
+  @override
+  String get interopInjectionOrder =>
+      'Order at the same depth (preserves imported values)';
+
+  @override
+  String get interopGenerationTriggers => 'Generation types (comma separated)';
+
+  @override
+  String get interopGenerationTriggersHelp =>
+      'Empty means all: normal, continue, regenerate, impersonate. There is no swipe or quiet generation entry point yet.';
+
+  @override
+  String get interopForbidOverrides => 'Forbid character card overrides';
+
+  @override
+  String get interopRuntimeSlot =>
+      'Runtime slot: content comes from the bound character, persona or history.';
+
+  @override
+  String get interopExampleRoles =>
+      'Examples map to user/assistant messages, rather than SillyTavern’s named system messages.';
+
+  @override
+  String get interopMoreWarnings =>
+      'The compatibility-note limit was reached. Remaining original data is still preserved.';
+
+  @override
+  String get interopSamplingInvalid =>
+      'Sampling parameters are outside the supported range and cannot be applied. Original values are preserved.';
+
+  @override
+  String get interopExpansionLimit =>
+      'Prompt macro expansion exceeds 10 MiB. Generation stopped; reduce repeated macros or character content.';
+
+  @override
+  String get interopSamplingUnsupported =>
+      'This preset enables sampling parameters for OpenAI Chat Completions. Disable preset sampling in the editor before using this protocol.';
+
+  @override
+  String get interopImplicitSlot =>
+      'Only explicitly ordered source slots are injected. SillyTavern may recreate this absent slot implicitly.';
+
+  @override
   String get noMatchingOptions => 'No matching options';
 
   @override

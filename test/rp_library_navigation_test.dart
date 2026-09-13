@@ -209,8 +209,13 @@ void main() {
         expect(find.byType(KeSegmentedControl<int>), findsNothing);
         expect(
           find.byKey(const ValueKey('rp_library_overflow_menu')),
-          findsNothing,
+          findsOneWidget,
         );
+        await tester.tap(
+          find.byKey(const ValueKey('rp_library_overflow_menu')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Import SillyTavern preset'), findsOneWidget);
       },
     );
   });

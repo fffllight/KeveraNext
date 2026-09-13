@@ -2,6 +2,14 @@
 
 Repository: <https://github.com/fffllight/KeveraNext>
 
+## SillyTavern interoperability
+
+The current implementation and its compatibility boundaries are documented in
+[sillytavern_interop.md](sillytavern_interop.md). The Rust-owned card, preset,
+prompt and persistence behavior is exposed through the RP library and preset
+editor; it shares the current built-in Tavern Helper runtime instead of creating
+a second prompt engine.
+
 ## Built-in Tavern Helper work in progress
 
 The source audit and minimal phased port plan are in [tavern_helper.md](tavern_helper.md).

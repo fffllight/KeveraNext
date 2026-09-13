@@ -1,5 +1,9 @@
 # SillyTavern Character Card V3 Audit
 
+> **2026-09-14 implementation note:** 角色卡互操作已进入当前源码。实际支持范围、
+> 当前 Helper 的交互边界和本轮验证见 [SillyTavern 互操作](sillytavern_interop.md)；
+> 下文保留为历史研究基线，不代表当前实现状态。
+
 > Research date: 2026-09-03
 > 状态：只读调研报告（Investigation / Design Report）。本报告不含任何实现代码，
 > 不代表 Phase 14 已被批准。所有结论基于当日各仓库 HEAD 的实际源码，非二手资料。

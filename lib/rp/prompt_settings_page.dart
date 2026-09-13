@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/platform/document_platform_bridge.dart';
+import 'package:kevera_next/rp/interop_actions.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/interop.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
@@ -119,6 +122,7 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
   List<CustomPromptModuleView> _customModules = const [];
   List<PromptLayoutEntryView> _layout = const [];
   bool _isDefault = false;
+  bool _samplingEnabled = false;
   bool _loading = true;
   bool _saving = false;
 
@@ -153,6 +157,10 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
         );
         return;
       }
+      _samplingEnabled = await widget.core.presetSamplingEnabled(
+        id: widget.presetId,
+      );
+      if (!mounted) return;
       _replacePreset(preset);
     } on Object catch (error) {
       if (mounted) {
@@ -329,22 +337,89 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
       return;
     }
     try {
-      final preset = await widget.core.updateCustomPromptInPresetV2(
-        presetId: widget.presetId,
-        moduleId: module.id,
-        name: edit.name,
-        content: edit.content,
-        enabled: module.enabled,
-        role: edit.role,
-        placement: edit.placement,
-        injectionDepth: edit.injectionDepth,
-        triggers: edit.triggers,
-      );
+      final preset = module.interop == null
+          ? await widget.core.updateCustomPromptInPresetV2(
+              presetId: widget.presetId,
+              moduleId: module.id,
+              name: edit.name,
+              content: edit.content,
+              enabled: module.enabled,
+              role: edit.role,
+              placement: edit.placement,
+              injectionDepth: edit.injectionDepth,
+              triggers: edit.triggers,
+            )
+          : await widget.core.updatePromptModuleInterop(
+              presetId: widget.presetId,
+              moduleId: module.id,
+              input: PromptModuleEditInput(
+                name: edit.name,
+                content: edit.content,
+                enabled: module.enabled,
+                role: edit.role,
+                placement: edit.placement,
+                injectionDepth: edit.injectionDepth,
+                keywordTriggers: edit.triggers,
+                injectionOrder: edit.injectionOrder,
+                generationTriggers: edit.generationTriggers,
+                forbidOverrides: edit.forbidOverrides,
+              ),
+            );
       if (mounted) {
         _replacePreset(preset, preserveFieldDrafts: true);
       }
     } on Object catch (error) {
       _showError(error, l10n.updateCustomPromptFailed);
+    }
+  }
+
+  Future<void> _exportPreset() async {
+    if (!await _saveFields(notify: false) || !mounted) return;
+    try {
+      await exportPromptPresetDocument(
+        context,
+        widget.core,
+        DocumentPlatformBridge.instance,
+        widget.presetId,
+        _name.text,
+      );
+    } on Object catch (error) {
+      if (mounted) _showError(error, context.l10n.interopExportFailed);
+    }
+  }
+
+  Future<void> _showCompatibility() async {
+    try {
+      final warnings = await widget.core.previewPromptPresetExport(
+        id: widget.presetId,
+      );
+      if (mounted) await showInteropWarnings(context, warnings);
+    } on Object catch (error) {
+      if (mounted) _showError(error, context.l10n.loadPromptPresetFailed);
+    }
+  }
+
+  Future<void> _attach(CustomPromptModuleView module) async {
+    try {
+      final preset = await widget.core.attachPromptModule(
+        presetId: widget.presetId,
+        moduleId: module.id,
+      );
+      if (mounted) _replacePreset(preset, preserveFieldDrafts: true);
+    } on Object catch (error) {
+      if (mounted) _showError(error, context.l10n.addCustomPromptFailed);
+    }
+  }
+
+  Future<void> _toggleSampling(bool enabled) async {
+    try {
+      await widget.core.setPresetSamplingEnabled(
+        id: widget.presetId,
+        enabled: enabled,
+      );
+      if (mounted) setState(() => _samplingEnabled = enabled);
+    } on Object catch (error) {
+      if (mounted) _showError(error, context.l10n.interopSaveFailed);
     }
   }
 
@@ -456,6 +531,16 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
             ? context.l10n.editDefaultPreset(_name.text)
             : context.l10n.editPreset(_name.text),
         actions: [
+          KeIconButton(
+            tooltip: context.l10n.interopExportPreset,
+            onPressed: _loading || _saving ? null : _exportPreset,
+            icon: Icons.file_upload_outlined,
+          ),
+          KeIconButton(
+            tooltip: context.l10n.interopCompatibilityWarnings,
+            onPressed: _loading ? null : _showCompatibility,
+            icon: Icons.info_outline,
+          ),
           if (widget.conversationId != null)
             KeIconButton(
               tooltip: context.l10n.promptPreview,
@@ -514,6 +599,42 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
                           },
                         ),
                 ),
+                if (_customModules.any((module) => module.interop != null) ||
+                    _samplingEnabled)
+                  _PromptSection(
+                    title: context.l10n.interopSamplingParameters,
+                    child: KeSwitchRow(
+                      title: Text(context.l10n.interopApplySampling),
+                      subtitle: Text(context.l10n.interopSamplingScope),
+                      value: _samplingEnabled,
+                      onChanged: _toggleSampling,
+                    ),
+                  ),
+                if (_unassignedModules.isNotEmpty)
+                  _PromptSection(
+                    title: context.l10n.interopUnassignedPrompts,
+                    child: Column(
+                      children: [
+                        for (final module in _unassignedModules)
+                          KeCard(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: EdgeInsets.zero,
+                            child: KeListRow(
+                              title: module.name,
+                              subtitle: module.content,
+                              subtitleMaxLines: 1,
+                              onTap: () => _editCustomPrompt(module),
+                              trailing: KeIconButton(
+                                tooltip: context.l10n.add,
+                                onPressed: () => _attach(module),
+                                icon: Icons.add,
+                              ),
+                              showChevron: false,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 if (widget.conversationId != null) ...[
                   const SizedBox(height: 8),
                   KeButton(
@@ -530,6 +651,16 @@ class _PromptPresetEditorPageState extends State<PromptPresetEditorPage> {
 
   bool _isMandatoryAnchor(String entryId) =>
       entryId == 'system' || entryId == 'chat_history';
+
+  List<CustomPromptModuleView> get _unassignedModules => _customModules
+      .where(
+        (module) => !_layout.any(
+          (entry) =>
+              entry.entryKind == LayoutEntryKindView.module &&
+              entry.entryId == module.id,
+        ),
+      )
+      .toList();
 
   Widget _buildLayoutCard(PromptLayoutEntryView entry, int index) {
     if (entry.entryKind == LayoutEntryKindView.anchor) {
@@ -1071,6 +1202,9 @@ class _CustomPromptEdit {
     required this.placement,
     required this.injectionDepth,
     required this.triggers,
+    this.injectionOrder = 100,
+    this.generationTriggers = const [],
+    this.forbidOverrides = false,
   });
 
   final String name;
@@ -1079,6 +1213,9 @@ class _CustomPromptEdit {
   final PromptModulePlacementView placement;
   final int injectionDepth;
   final List<String> triggers;
+  final int injectionOrder;
+  final List<String> generationTriggers;
+  final bool forbidOverrides;
 }
 
 class _CustomPromptDialog extends StatefulWidget {
@@ -1095,6 +1232,9 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
   late final TextEditingController _content;
   late final TextEditingController _depthController;
   late final TextEditingController _triggersController;
+  late final TextEditingController _injectionOrderController;
+  late final TextEditingController _generationTriggersController;
+  bool _forbidOverrides = false;
 
   late PromptModuleRoleView _role;
   late PromptModulePlacementView _placement;
@@ -1111,6 +1251,13 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
     _triggersController = TextEditingController(
       text: widget.module?.triggers.join(', ') ?? '',
     );
+    _injectionOrderController = TextEditingController(
+      text: (widget.module?.interop?.injectionOrder ?? 100).toString(),
+    );
+    _generationTriggersController = TextEditingController(
+      text: widget.module?.interop?.generationTriggers.join(', ') ?? '',
+    );
+    _forbidOverrides = widget.module?.interop?.forbidOverrides ?? false;
     _role = widget.module?.role ?? PromptModuleRoleView.system;
     _placement = widget.module?.placement ?? PromptModulePlacementView.relative;
   }
@@ -1130,6 +1277,8 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
     _content.dispose();
     _depthController.dispose();
     _triggersController.dispose();
+    _injectionOrderController.dispose();
+    _generationTriggersController.dispose();
     super.dispose();
   }
 
@@ -1225,8 +1374,39 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                 helperText: context.l10n.triggerWordsHelp,
               ),
               const SizedBox(height: 12),
+              if (widget.module?.interop case final metadata?) ...[
+                Text(metadata.identifier),
+                if (metadata.marker || metadata.extension_)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(context.l10n.interopRuntimeSlot),
+                  ),
+                const SizedBox(height: 12),
+                KeTextField(
+                  controller: _injectionOrderController,
+                  keyboardType: TextInputType.number,
+                  label: context.l10n.interopInjectionOrder,
+                ),
+                const SizedBox(height: 12),
+                KeTextField(
+                  controller: _generationTriggersController,
+                  label: context.l10n.interopGenerationTriggers,
+                  helperText: context.l10n.interopGenerationTriggersHelp,
+                ),
+                const SizedBox(height: 12),
+                KeSwitchRow(
+                  title: Text(context.l10n.interopForbidOverrides),
+                  value: _forbidOverrides,
+                  onChanged: (value) =>
+                      setState(() => _forbidOverrides = value),
+                ),
+                const SizedBox(height: 12),
+              ],
               KeTextField(
                 controller: _content,
+                enabled:
+                    widget.module?.interop?.marker != true &&
+                    widget.module?.interop?.extension_ != true,
                 minLines: 4,
                 maxLines: 10,
                 label: context.l10n.promptContent,
@@ -1258,8 +1438,18 @@ class _CustomPromptDialogState extends State<_CustomPromptDialog> {
                       content: _content.text,
                       role: _role,
                       placement: _placement,
-                      injectionDepth: depth.clamp(0, 64).toInt(),
+                      injectionDepth: depth
+                          .clamp(0, widget.module?.interop == null ? 64 : 9999)
+                          .toInt(),
                       triggers: triggers,
+                      injectionOrder:
+                          int.tryParse(_injectionOrderController.text) ?? 100,
+                      generationTriggers: _generationTriggersController.text
+                          .split(RegExp(r'[,，\n]'))
+                          .map((item) => item.trim())
+                          .where((item) => item.isNotEmpty)
+                          .toList(),
+                      forbidOverrides: _forbidOverrides,
                     ),
                   );
                 },
