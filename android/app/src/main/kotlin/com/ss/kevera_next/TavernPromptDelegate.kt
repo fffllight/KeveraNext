@@ -23,11 +23,13 @@ import java.util.concurrent.Future
 
 internal fun copyPromptDocument(
     input: InputStream,
-    output: OutputStream,
+    openOutput: () -> OutputStream,
     isCancelled: () -> Boolean,
 ) {
+    // This helper owns both streams. Delay output creation until the input is
+    // protected so an output-open failure cannot leak the resolver stream.
     input.use { source ->
-        output.use { destination ->
+        openOutput().use { destination ->
             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
             while (true) {
                 if (isCancelled() || Thread.currentThread().isInterrupted) {
@@ -433,7 +435,7 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
         val file = File(directory, selectedName)
         val input = activity.contentResolver.openInputStream(uri)
             ?: throw IOException("Could not open the selected document")
-        copyPromptDocument(input, file.outputStream()) { stage.cancelled }
+        copyPromptDocument(input, file::outputStream) { stage.cancelled }
         return Uri.fromFile(file)
     }
 
