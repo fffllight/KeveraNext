@@ -4,11 +4,15 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.EditText
 import android.widget.FrameLayout
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSession.PromptDelegate
+import java.io.File
+import java.io.IOException
+import java.util.UUID
 
 /**
  * GeckoView ships the engine, not the browser chrome. A content prompt —
@@ -43,6 +47,10 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
     private var openDialog: AlertDialog? = null
     private var current: Pending? = null
     private var filePending: Pending? = null
+    private val stagedFiles = File(
+        File(activity.cacheDir, "tavern-file-prompts"),
+        UUID.randomUUID().toString(),
+    )
 
     /**
      * A prompt outlives the dialog that displays it: the page can invalidate it,
@@ -220,6 +228,7 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
         filePending?.let { open -> answer(open) { open.prompt.dismiss() } }
         openDialog?.dismiss()
         openDialog = null
+        stagedFiles.deleteRecursively()
     }
 
     /// `<optgroup>` nests its options, and neither a separator nor a disabled
@@ -283,10 +292,46 @@ internal class TavernPromptDelegate(private val activity: Activity) : PromptDele
             data?.data != null -> listOf(data.data!!)
             else -> emptyList()
         }
+        val readableUris = try {
+            uris.mapIndexed { index, uri -> stageFile(uri, index) }
+        } catch (error: Exception) {
+            DiagnosticJournal.error(TAG, "Could not stage the selected document", error)
+            emptyList()
+        }
         answer(awaiting) {
-            if (uris.isEmpty()) prompt.dismiss() else prompt.confirm(activity, uris.toTypedArray())
+            if (readableUris.isEmpty()) prompt.dismiss()
+            else prompt.confirm(activity, readableUris.toTypedArray())
         }
         return true
+    }
+
+    /**
+     * GeckoView 155 resolves external-storage document URIs to raw paths that
+     * are unreadable under scoped storage. A private copy gives Gecko a path
+     * owned by this UID; it lives only for the lifetime of the assistant view.
+     */
+    private fun stageFile(uri: Uri, index: Int): Uri {
+        val displayName = activity.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
+        }
+        val selectedName = displayName
+            ?.substringAfterLast('/')
+            ?.substringAfterLast('\\')
+            ?.takeIf { it.isNotBlank() && it != "." && it != ".." }
+            ?: "upload-$index"
+        val directory = File(stagedFiles, UUID.randomUUID().toString())
+        if (!directory.mkdirs()) throw IOException("Could not create the file prompt cache")
+        val file = File(directory, selectedName)
+        val input = activity.contentResolver.openInputStream(uri)
+            ?: throw IOException("Could not open the selected document")
+        input.use { source -> file.outputStream().use(source::copyTo) }
+        return Uri.fromFile(file)
     }
 
     companion object {

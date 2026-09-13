@@ -22226,20 +22226,21 @@ ${block.trim()}
   function createOutputPreparation(snapshot2, variables, send, getRegexes) {
     return (text, delta, is_final) => {
       variables.ensureReady();
+      const finalInput = is_final ? text : "";
       const values = Object.fromEntries(["global", "chat"].map((scope) => [scope, { variables_json: JSON.stringify(variables.api.getVariables({ type: scope })) }]));
       const result = JSON.parse(prepareOutput(JSON.stringify({ snapshot: {
         macro_environment: snapshot2.macro_environment,
         messages: snapshot2.messages,
         variables: values,
         regexes: getRegexes()
-      }, text, delta, is_final })));
+      }, text: finalInput, delta, is_final })));
       const writes = Object.entries(result.variables).map(([scope, value]) => [scope, variables.prepareWrite(value, { type: scope })]);
       for (const [, write] of writes) write.apply();
       let rejected;
       const committed = variables.enqueue(async () => {
         try {
           const receipt = await send("output", { epoch: snapshot2.epoch, command: { operation: "prepare", plan: {
-            text,
+            text: finalInput,
             delta,
             is_final,
             expected: ["global", "chat"].map((scope) => variables.version({ type: scope })),

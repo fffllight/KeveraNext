@@ -326,12 +326,16 @@ export function createInputPreparation(snapshot, variables, send, getRegexes) {
 export function createOutputPreparation(snapshot, variables, send, getRegexes) {
   return (text, delta, is_final) => {
     variables.ensureReady();
+    // Incremental cleanup only reads the new delta. Carry the cumulative text
+    // once for final cleanup instead of copying it across the bridge on every
+    // streamed token.
+    const finalInput = is_final ? text : '';
     const values = Object.fromEntries(['global', 'chat'].map(scope =>
       [scope, {variables_json: JSON.stringify(variables.api.getVariables({type: scope}))}]));
     const result = JSON.parse(prepareOutput(JSON.stringify({snapshot: {
       macro_environment:snapshot.macro_environment, messages:snapshot.messages,
       variables:values, regexes:getRegexes(),
-    }, text, delta, is_final})));
+    }, text:finalInput, delta, is_final})));
     const writes = Object.entries(result.variables).map(([scope, value]) =>
       [scope, variables.prepareWrite(value, {type: scope})]);
     for (const [, write] of writes) write.apply();
@@ -339,7 +343,7 @@ export function createOutputPreparation(snapshot, variables, send, getRegexes) {
     const committed = variables.enqueue(async () => {
       try {
         const receipt = await send('output', {epoch:snapshot.epoch, command:{operation:'prepare', plan:{
-          text, delta, is_final, expected:['global','chat'].map(scope => variables.version({type:scope})), result,
+          text:finalInput, delta, is_final, expected:['global','chat'].map(scope => variables.version({type:scope})), result,
         }}});
         for (const [scope, write] of writes) write.accept(receipt.variables[scope]);
       } catch (error) {

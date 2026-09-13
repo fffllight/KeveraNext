@@ -7372,12 +7372,12 @@ async fn trigger_prompt_wait_is_released_by_cancelling_the_native_generation() {
     assert!(core.cancel_generation(&generation).unwrap());
     assert!(matches!(
         next_event(&mut receiver).await,
-        GenerationEvent::Failed { error, .. } if error.code == "generation_cancelled"
+        GenerationEvent::Cancelled { .. }
     ));
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     let messages = core.storage.load_messages(&chat.id).unwrap();
     assert_eq!(messages.len(), 2);
-    assert_eq!(messages[1].status, MessageStatus::Failed);
+    assert_eq!(messages[1].status, MessageStatus::Cancelled);
     let row: (String, String) = core
         .storage
         .lock()
@@ -7388,7 +7388,7 @@ async fn trigger_prompt_wait_is_released_by_cancelling_the_native_generation() {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    assert_eq!(row, ("trigger".to_owned(), "failed".to_owned()));
+    assert_eq!(row, ("trigger".to_owned(), "cancelled".to_owned()));
 }
 
 #[tokio::test]

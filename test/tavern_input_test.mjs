@@ -197,7 +197,7 @@ test('public raw options reach both Core context and dispatch with one captured 
 test('stream cleanup publishes raw full, cleaned increments and cleaned end but resolves raw text', async () => {
   let engine, snapshot;
   const {prepareOutput}=await import('../tavern/input.js');
-  let stored={}, revision=0;
+  let stored={}, revision=0;const preparedTexts=[];
   const built=setup(async (method,args) => {
     if(method==='prepareInput') return {user_input:args.plan.result.text,variables:{}};
     if(method==='historyContext') return {snapshot:structuredClone(snapshot),transcript:'t',settings:{},history:[],history_budget:null,
@@ -207,6 +207,7 @@ test('stream cleanup publishes raw full, cleaned increments and cleaned end but 
       const command=args.command;
       if(command.operation==='prepare') {
         const plan=command.plan;
+        preparedTexts.push(plan.text);
         assert.equal(plan.expected[1].revision,String(revision));
         const current=structuredClone(snapshot);current.variables.chat.variables_json=JSON.stringify(stored);
         const actual=JSON.parse(prepareOutput(JSON.stringify({...plan,snapshot:current})));
@@ -241,6 +242,7 @@ test('stream cleanup publishes raw full, cleaned increments and cleaned end but 
   assert.deepEqual(events,[['full',first,'stream',1],['increment','*1*','stream'],
     ['full',raw,'stream',1],['increment','"tail"','stream'],
     ['full',raw,'stream',2],['increment','','stream'],['before','*2*\n"tail'],['ended','*2*\n"tail']]);
+  assert.deepEqual(preparedTexts,['','',raw]);
   assert.deepEqual(stored,{count:2});
 });
 

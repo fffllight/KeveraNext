@@ -85,6 +85,15 @@ pub(super) async fn run_session(
             .await
         {
             Ok(result) => result,
+            Err(error) if error.kind == crate::error::CoreErrorKind::Cancelled => {
+                return finish_cancelled(
+                    &storage,
+                    &generation_id,
+                    &assistant_message_id,
+                    &[],
+                    &sink,
+                );
+            }
             Err(error) => {
                 let mut parts = Vec::new();
                 return finish_failed(
