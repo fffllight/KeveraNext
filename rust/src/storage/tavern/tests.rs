@@ -485,6 +485,70 @@ fn tavern_restore_invalidates_runtime_even_when_database_revision_matches() {
 }
 
 #[test]
+fn tavern_api_rejects_oversized_variable_and_message_json_without_writes() {
+    use serde_json::{Value, json};
+
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_string_lossy().into_owned(), false).unwrap();
+    let chat = core
+        .inner
+        .storage
+        .create_conversation("Size boundary")
+        .unwrap();
+    let variables = core
+        .load_tavern_variables(chat.id.clone(), TavernVariableScope::Chat)
+        .unwrap();
+    let oversized_value = "x".repeat(crate::preset::MAX_PRESET_BYTES);
+    let oversized_variables = json!({"value": oversized_value}).to_string();
+    assert!(oversized_variables.len() > crate::preset::MAX_PRESET_BYTES);
+    assert_eq!(
+        core.replace_tavern_variables(
+            chat.id.clone(),
+            variables.version.clone(),
+            oversized_variables,
+        )
+        .unwrap_err()
+        .code,
+        "prompt_expansion_limit"
+    );
+    assert_eq!(
+        core.load_tavern_variables(chat.id.clone(), TavernVariableScope::Chat)
+            .unwrap(),
+        variables
+    );
+
+    let initial: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    core.create_tavern_messages(
+        chat.id.clone(),
+        initial["epoch"].as_str().unwrap().into(),
+        initial["transcript"].as_str().unwrap().into(),
+        json!([{"role":"assistant", "message":"retained"}]).to_string(),
+    )
+    .unwrap();
+    let before: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    let message_id = before["messages"][0]["id"].as_str().unwrap();
+    let oversized_changes =
+        json!([{"id":message_id, "text":"x".repeat(crate::preset::MAX_PRESET_BYTES)}]).to_string();
+    assert!(oversized_changes.len() > crate::preset::MAX_PRESET_BYTES);
+    assert_eq!(
+        core.apply_tavern_messages(
+            chat.id.clone(),
+            before["epoch"].as_str().unwrap().into(),
+            before["transcript"].as_str().unwrap().into(),
+            oversized_changes,
+        )
+        .unwrap_err()
+        .code,
+        "prompt_expansion_limit"
+    );
+    let after: Value = serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+    assert_eq!(after["messages"], before["messages"]);
+    assert_eq!(after["transcript"], before["transcript"]);
+}
+
+#[test]
 fn tavern_message_batch_is_atomic_preserves_tail_and_reopens() {
     use crate::domain::MessagePart;
     let dir = tempfile::tempdir().unwrap();

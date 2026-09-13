@@ -350,6 +350,9 @@ impl KeveraCore {
                 "Assistant runtime epoch changed",
             ));
         }
+        if changes_json.len() > crate::preset::MAX_PRESET_BYTES {
+            return Err(CoreError::prompt_expansion_limit());
+        }
         let changes: Vec<crate::storage::TavernMessageChange> = serde_json::from_str(&changes_json)
             .map_err(|_| CoreError::tavern_unsupported("Unsupported assistant message changes"))?;
         Ok(self
@@ -458,6 +461,9 @@ impl KeveraCore {
             .ok_or_else(CoreError::conversation_busy)?;
         if expected.epoch != self.inner.tavern_epoch()? {
             return Err(CoreError::tavern_conflict("runtime epoch changed"));
+        }
+        if variables_json.len() > crate::preset::MAX_PRESET_BYTES {
+            return Err(CoreError::prompt_expansion_limit());
         }
         self.inner
             .storage
