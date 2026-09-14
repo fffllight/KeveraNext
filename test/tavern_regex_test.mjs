@@ -3,13 +3,23 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { createRequire } from 'node:module';
-import { getRegexedString } from '../tavern/upstream/st/regex.js';
+import { getRegexedString, assertWebRegexSourceSafe } from '../tavern/upstream/st/regex.js';
 import { evaluateClassicMacros } from '../tavern/upstream/st/macros.js';
 import '../android/app/src/main/assets/tavern-host/variables.js';
 
 const rule = (value = {}) => ({ id: 'r', scriptName: 'Rule', findRegex: '/a/g', replaceString: 'b', disabled: false, placement: [2],
   markdownOnly: true, promptOnly: false, trimStrings: [], minDepth: null, maxDepth: null, substituteRegex: 0, runOnEdit: false, ...value });
 const plain = text => text;
+// Shapes whose repeated atom is a group: `{n,}` with an open upper bound must read as
+// repetition exactly like `+`/`*`, otherwise the nested/ambiguous guard misses them.
+const openRepeatedUnsafe = [
+  '(a+){1,}', '(a+){0,}', '(a*){1,}', '(a*){0,}', '(?:A|AA){1,}', '(?:A|AA){0,}',
+];
+const loadRuntime = () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  return context.KeveraRuntime;
+};
 
 test('ST regex destination, depth, lookbehind and callback capture semantics are retained', () => {
   const rules = [rule({ findRegex: '/(?<=a+)(?<letter>b)/g', replaceString: '$<letter>:$1:{{match}}:$&', trimStrings: ['b'], minDepth: 1, maxDepth: 2 })];
@@ -37,9 +47,7 @@ test('ST regex destination, depth, lookbehind and callback capture semantics are
 
 test('public regex APIs share versioned rules, ordered scopes and actual variable macro formatting', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
-  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
-  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
-  const runtime = context.KeveraRuntime;
+  const runtime = loadRuntime();
   const messages = [{ id: 'm', text: 'a', role: 'assistant', swipes: ['a'], swipe_id: 0 }];
   const versions = Object.fromEntries(['chat', 'global', 'message:m'].map(key => [key, {
     variables_json: JSON.stringify({ state: { a: 1, $hidden: 2, nested: { b: 3, $temp: 4 } } }),
@@ -129,4 +137,109 @@ test('public regex APIs share versioned rules, ordered scopes and actual variabl
   assert.equal(await request, 'reply');
   assert.deepEqual(order, ['commands','first','macro:assistant','waiting','last','submitted']);
   custom.unregister(); frame.dispatchEvent(new Event('pagehide'));
+});
+
+test('open-ended quantifier bounds count as repetition, matching + and *', () => {
+  for (const shape of openRepeatedUnsafe) {
+    assert.throws(() => assertWebRegexSourceSafe(shape, 'r'), /tavern_unsafe_regex: r/, shape);
+  }
+  for (const shape of ['(a+)+', '(a+)*', '(a*)+', '(?:A|AA)+', '(?:A|AA)*']) {
+    assert.throws(() => assertWebRegexSourceSafe(shape, 'r'), /tavern_unsafe_regex: r/, shape);
+  }
+  // Fixed counts, finite ranges and unambiguous open repeats stay usable.
+  for (const shape of ['a{2}', 'a{1,3}', 'a{1,}', '(ab){2}', '(ab){1,}', '(?:cat|dog){2}',
+    '(?:cat|dog){1,3}', '(?:cat|dog){1,}', 'a{,3}', '^(?:A|AA)$']) {
+    assert.doesNotThrow(() => assertWebRegexSourceSafe(shape, 'r'), shape);
+  }
+});
+
+test('the execution guard rejects open-ended shapes before any RegExp runs', () => {
+  // Short inputs are deliberate: the guard throws before execution, so a hang here
+  // would mean the guard did not run and no long pathological string is needed.
+  for (const shape of openRepeatedUnsafe) {
+    const findRegex = `/${shape}/g`;
+    assert.throws(() => getRegexedString('aaa', [rule({ findRegex })], 2, { isMarkdown: true }, plain),
+      /tavern_unsafe_regex: r/, findRegex);
+  }
+  assert.equal(getRegexedString('aaa', [rule({ findRegex: '/a{1,}/g' })], 2, { isMarkdown: true }, plain), 'b');
+  assert.equal(getRegexedString('catdog', [rule({ findRegex: '/(?:cat|dog){1,}/g', replaceString: 'x' })],
+    2, { isMarkdown: true }, plain), 'x');
+});
+
+test('the regex save entry point rejects open-ended shapes without mutating state', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const queue = { ensureReady() {}, enqueue: work => work() };
+  const writes = [];
+  const send = async (method, args) => {
+    assert.equal(method, 'replaceRegexes'); writes.push(JSON.parse(JSON.stringify(args)));
+    return Object.fromEntries(args.changes.map(change => [change.scope, { revision: `r${writes.length}` }]));
+  };
+  const bootstrap = { epoch: 'e', messages: [], macro_environment: { char: 'Character', user: 'User' }, labels: { unnamedRegex: 'Unnamed' }, regexes: {
+    global: { owner: 'global', revision: 'r0', enabled: true, rules: [rule({ id: 'g' })] },
+    preset: { owner: 'preset:p', revision: 'r0', enabled: true, rules: [rule({ id: 'p', findRegex: '/z/g', replaceString: 'y' })] },
+    character: { owner: 'character:c', revision: 'r0', enabled: true, rules: [rule({ id: 'c', findRegex: '/z/g', replaceString: 'y' })] },
+  } };
+  const regexes = runtime.initializeRegexes(bootstrap, queue, send, plain, () => {}, lodash,
+    target => ({ on: (event, listener) => target.addEventListener(event, listener) }));
+
+  for (const shape of openRepeatedUnsafe) {
+    const current = regexes.api.getTavernRegexes({ type: 'global' })[0];
+    await assert.rejects(regexes.api.replaceTavernRegexes([{ ...current, find_regex: `/${shape}/g` }], { type: 'global' }),
+      /tavern_unsafe_regex: g/, shape);
+    assert.equal(writes.length, 0, shape);
+    assert.equal(regexes.api.getTavernRegexes({ type: 'global' })[0].find_regex, '/a/g', shape);
+    assert.equal(regexes.api.formatAsTavernRegexedString('a', 'ai_output', 'display'), 'b', shape);
+  }
+  // The same entry point still accepts, persists and applies the safe neighbouring form.
+  await regexes.api.replaceTavernRegexes([{ ...regexes.api.getTavernRegexes({ type: 'global' })[0], find_regex: '/a{1,}/g' }], { type: 'global' });
+  assert.equal(writes.length, 1);
+  assert.equal(regexes.stores().global.rules[0].findRegex, '/a{1,}/g');
+  assert.equal(regexes.api.formatAsTavernRegexedString('aaa', 'ai_output', 'display'), 'b');
+});
+
+test('the regex enable entry points refuse stored open-ended rules until they are quarantined', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const queue = { ensureReady() {}, enqueue: work => work() };
+  const writes = [];
+  const send = async (method, args) => {
+    assert.equal(method, 'replaceRegexes'); writes.push(JSON.parse(JSON.stringify(args)));
+    return Object.fromEntries(args.changes.map(change => [change.scope, { revision: `r${writes.length}` }]));
+  };
+  const bootstrap = { epoch: 'e', messages: [], macro_environment: { char: 'Character', user: 'User' }, labels: { unnamedRegex: 'Unnamed' }, regexes: {
+    global: { owner: 'global', revision: 'r0', enabled: true, rules: [rule({ id: 'g' })] },
+    preset: { owner: 'preset:p', revision: 'r0', enabled: true, rules: [rule({ id: 'p', findRegex: '/(a+){0,}/g', replaceString: 'y' })] },
+    character: { owner: 'character:c', revision: 'r0', enabled: true, rules: [rule({ id: 'c', findRegex: '/(?:A|AA){1,}/g', replaceString: 'y' })] },
+  } };
+  const regexes = runtime.initializeRegexes(bootstrap, queue, send, plain, () => {}, lodash,
+    target => ({ on: (event, listener) => target.addEventListener(event, listener) }));
+  const display = () => regexes.api.formatAsTavernRegexedString('aaa', 'ai_output', 'display');
+
+  // A stored open-ended rule never reaches RegExp; the scope order surfaces preset first.
+  assert.throws(display, /tavern_unsafe_regex: p/);
+  // Rule-level toggle: already enabled, so re-enabling is refused, disabling is the rescue.
+  await assert.rejects(regexes.setRuleEnabled('preset', 0, true), /tavern_unsafe_regex: p/);
+  assert.equal(writes.length, 0);
+  assert.equal(regexes.stores().preset.rules[0].disabled, false);
+  await regexes.setRuleEnabled('preset', 0, false);
+  assert.equal(writes.length, 1);
+  assert.equal(regexes.stores().preset.rules[0].disabled, true);
+  await assert.rejects(regexes.setRuleEnabled('preset', 0, true), /tavern_unsafe_regex: p/);
+  assert.equal(writes.length, 1);
+  assert.equal(regexes.stores().preset.rules[0].disabled, true);
+  assert.equal(regexes.stores().preset.rules[0].findRegex, '/(a+){0,}/g');
+  // Quarantining the preset rule exposes the still-enabled character rule to the same guard.
+  assert.throws(display, /tavern_unsafe_regex: c/);
+  // Scope-level toggle: re-enabling a scope that still holds an enabled open-ended rule is refused.
+  await regexes.setEnabled('character', false);
+  assert.equal(writes.length, 2);
+  assert.equal(regexes.stores().character.enabled, false);
+  assert.equal(regexes.stores().character.revision, 'r2');
+  await assert.rejects(regexes.setEnabled('character', true), /tavern_unsafe_regex: c/);
+  assert.equal(writes.length, 2);
+  assert.equal(regexes.stores().character.enabled, false);
+  // Both quarantines hold: the display path applies the safe rule again and nothing was rewritten.
+  assert.equal(display(), 'bbb');
+  assert.equal(regexes.stores().character.rules[0].findRegex, '/(?:A|AA){1,}/g');
 });

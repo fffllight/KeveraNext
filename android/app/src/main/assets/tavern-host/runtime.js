@@ -21634,7 +21634,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   function repeatedAt(source, index) {
     if (source[index] === "*" || source[index] === "+") return true;
     if (source[index] !== "{") return false;
-    const match = /^\{(\d+)(?:,(\d*)?)?\}/.exec(source.slice(index));
+    const match = /^\{(\d+)(?:,(\d*))?\}/.exec(source.slice(index));
     if (!match) return false;
     const maximum = match[2] === void 0 ? Number(match[1]) : match[2] === "" ? Infinity : Number(match[2]);
     return maximum > 1;

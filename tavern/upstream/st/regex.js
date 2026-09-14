@@ -18,7 +18,10 @@ export function sanitizeRegexMacro(value) {
 function repeatedAt(source, index) {
   if (source[index] === '*' || source[index] === '+') return true;
   if (source[index] !== '{') return false;
-  const match = /^\{(\d+)(?:,(\d*)?)?\}/.exec(source.slice(index));
+  // `(\d*)?` would let the optional wrap win with the group unmatched, leaving
+  // match[2] undefined for `{1,}`/`{0,}` and reading the open upper bound as a
+  // fixed count — the exact shape this guard exists to catch.
+  const match = /^\{(\d+)(?:,(\d*))?\}/.exec(source.slice(index));
   if (!match) return false;
   const maximum = match[2] === undefined ? Number(match[1]) : match[2] === '' ? Infinity : Number(match[2]);
   return maximum > 1;
