@@ -1,0 +1,10 @@
+{
+  "manifest_version": 2,
+  "name": "Kevera bridge identity probe",
+  "version": "1.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "tavern-bridge-probe@kevera.local"
+    }
+  }
+}

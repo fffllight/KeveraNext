@@ -5,6 +5,9 @@
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application>
+        <receiver
+            android:name=".TavernSecurityProbeReceiver"
+            android:exported="true" />
         <provider
             android:name=".SlowDocumentsProvider"
             android:authorities="${applicationId}.slowdocuments"

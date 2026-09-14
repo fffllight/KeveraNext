@@ -328,3 +328,47 @@ APP-05 角色生成的前两次尝试因外部 fixture 尚未识别 JSON 中转�
 - 设备：APP-04/05/06/08 均保留 UI hierarchy、截图、Provider/MCP ledger 或 SQLite/JSONL 证据；API 37 x86_64 仍不等于 HyperOS 4 / Android 17 真机验收。
 
 本轮没有产品缺陷修复需要生成新 APK。未修改的已关闭输入流、通知、就绪门和草稿路径没有重复执行；它们仍沿用第七轮同候选链证据。
+
+## 10. 第九轮：剩余 PARTIAL 与最终候选收口（2026-09-14）
+
+本轮只补齐第八轮明确列出的 `GEN-07`、`APP-07`、`SEC-03/07/08`、`PER-02/07` 缺口。`APP-04/05/08` 已在第八轮闭合，且从其受测产品源码 `d68901f` 到当前 `12bac55` 只有文档、Dart/Rust 回归、`tavern/build.mjs` 变化；Rust 新增内容均位于测试模块，已打包的 `android/app/src/main/assets/tavern-host/runtime.js` 未变化。因此这些用例保留原源码、APK 与 provenance，不冒充本轮 APK 重跑。
+
+### 10.1 最终候选身份
+
+| 身份 | 值 |
+| --- | --- |
+| 分支 / HEAD | `codex/builtin-tavern-helper` / `12bac553b5abf40966627879a3c9d6e584dcdd2f` |
+| 当前 debug APK | 793119592 bytes / `a0277c5c1b8e48dd2af2038a6c83ce631891dc836befb3cae48ff3230fb9b074` |
+| 设备 APK | 与本地 debug APK 大小、SHA-256 完全一致 |
+| debug 测试夹具 | 仅 `android/app/src/debug` 下的 SEC-03 Receiver、替代扩展资产及 manifest 项；组合身份记录在 `candidate-map.json` |
+| 最新 arm64 release | 243872393 bytes / `19534f356204df88a60f24c7764801d0110fb604905fd290ef49c3fd87988100` |
+| 设备边界 | `emulator-5554` / API 37 / x86_64 / 16 KiB page；不是 HyperOS 真机验收 |
+
+三个 debug 夹具在验收时以 `12bac55` 之上的工作树内容存在，并随本报告一并提交；它们只用于真实 native 身份故障注入。最终账本逐条保留 `source_sha`、`apk_sha256` 与 `provenance`：只有本轮受影响或新闭合断言指向当前 debug/release 产物，旧证据不被重标为当前 APK 执行。
+
+### 10.2 缺口闭合结果
+
+| 用例 | 状态 | 本轮直接证据 |
+| --- | --- | --- |
+| GEN-07 | PASS | 在设备实际 `runtime.js:21080:12` 的 `await flush();` 设置 ThreadActor 断点：未取消对照命中 1 次，第一阶段和第二阶段取消各命中 0 次；第二阶段确实已进入，公开 Promise 为 `generation_cancelled`，`completePrompt` 与模型请求均为 0 |
+| APP-07 | PASS | 33/33 个命名 `*Page` 类全部有清单结论；45/45 条操作与结果断言通过，其中 44 条为设备可达，10 条覆盖非 Page 控件/对话框/sheet；每条均记录入口、可见结果、返回层级与布局，高风险页面有截图，未发现 RenderFlex overflow。仅 `PromptSettingsPage` 在生产 `lib/` 无构造入口，明确标为 static-only |
+| SEC-03 | PASS | debug-only Receiver 直接调用生产 `TavernPlatformView.messages.onConnect`：错误真实 `GeckoSession` 与错误内置扩展 ID 均被断开，合法端口对象保持不变且未断开；随后同一进程合法宿主仍能读取 canonical message |
+| SEC-07 | PASS | 使用真实社区样本“渐变带 · 自由回路” 1.7.1（上游 commit `796e706`）的 681857-byte 脚本和 96730-byte 前端卡，经生产 `createScriptDocument` / `bindTavernFrame` 与 fenced-HTML 路径运行；两个 realm 的凭据和任意 MCP accessor 均明确 `tavern_unsupported`，Provider/MCP 调用均为 0，同 PID 宿主继续可用并恢复原状态。此证据不声称覆盖脚本编辑器持久化 |
+| SEC-08 | PASS | 在最新 debug DocumentsProvider、SEC-03 Receiver 和替代扩展均存在于源码后重新构建 release；编译 manifest 不可调试，包内 9 个 debug 类/authority/资源/资产标识零命中，仅含 arm64-v8a，SDK/target 37、16 KiB zipalign 与 APK 签名验证通过 |
+| PER-02 | PASS | 设备上临时全局 AI_OUTPUT 正则把 `/KEVERA/g` 替换为 `{{incvar::per02_count}}`：完整流事件观察到计数 `[1,2]`，对应单增量清理一次与最终完整清理一次；Web→native 为 2 次 `prepare` + 1 次 `finish`，Provider 仅 1 个请求。原始公开结果仍为 `KEVERA_TEST_OK`，临时正则和会话变量已恢复 |
+| PER-07 | PASS | 固定 HEAD、debug 夹具组合哈希、设备 APK 与 release APK；当前受影响的 GEN-07/APP-07/SEC-03/SEC-07/PER-02 均在当前 debug APK 上执行，SEC-08 对当前 release 执行；其余复用结果保留原候选身份，最终台账与候选映射可追溯 |
+
+SEC-08 的 APK 虽然签名校验成功，但证书 DN 为 `C=US, O=Android, CN=Android Debug`。因此该用例只证明 release source-set 隔离、包结构与对齐，不把它描述为已具备分发签名，也不把未能安装到 x86_64 模拟器的 arm64 包描述为设备运行验收。
+
+### 10.3 最终台账与门禁
+
+第八轮 `cases/resume-20260914/subassertions.jsonl` 保留不变；本轮新台账位于 `cases/final-20260914/subassertions.jsonl`，只覆盖有新证据的 canonical 子断言：
+
+| 粒度 | PASS | PARTIAL | FAIL | NOT_RUN | BLOCKED |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 父用例（90） | 42 | 0 | 1 | 47 | 0 |
+| 子断言（286） | 132 | 0 | 3 | 151 | 0 |
+
+最终门禁：`git diff --check`、`:app:compileDebugKotlin`、`flutter analyze --no-pub` 均通过；Tavern Node 回归 10 passed / 0 failed；APP-04/06 相关 Flutter 定向回归 11 passed / 0 failed；Rust `cargo test --lib` 为 588 passed / 0 failed / 8 ignored；arm64 release 构建成功。
+
+本轮列出的七个 PARTIAL 已全部闭合，但完整 90 用例计划并非全绿：唯一父级 FAIL 仍为 GEO-05 的外部销毁同步 prompt 残留；另有 47 个父用例 / 151 个子断言未执行。API 37 x86_64 模拟器结果、arm64 包静态审计和单测均不能替代 HyperOS 4 / Android 17 真机验收。

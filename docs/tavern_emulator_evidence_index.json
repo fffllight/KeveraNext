@@ -1,4 +1,17 @@
 {
+ "latest_round": {
+  "run_id": "20260914T013406Z-12bac55",
+  "round": 9,
+  "source_head": "12bac553b5abf40966627879a3c9d6e584dcdd2f",
+  "debug_apk_sha256": "a0277c5c1b8e48dd2af2038a6c83ce631891dc836befb3cae48ff3230fb9b074",
+  "release_apk_sha256": "19534f356204df88a60f24c7764801d0110fb604905fd290ef49c3fd87988100",
+  "index": "/home/ss/kevera-tavern-acceptance-evidence/20260914T013406Z-12bac55/evidence-index.json",
+  "index_sha256": "2e15c1ddada93fc41e0f73d00371924e067cea5f125ca2f49e4b2f08d1661461",
+  "final_ledger": "/home/ss/kevera-tavern-acceptance-evidence/20260914T013406Z-12bac55/cases/final-20260914/subassertions.jsonl",
+  "coverage": "/home/ss/kevera-tavern-acceptance-evidence/20260914T013406Z-12bac55/cases/final-20260914/coverage.json",
+  "candidate_map": "/home/ss/kevera-tavern-acceptance-evidence/20260914T013406Z-12bac55/cases/final-20260914/candidate-map.json",
+  "boundary": "API 37 x86_64 emulator plus arm64 package inspection; not HyperOS physical-device acceptance"
+ },
  "run_id": "20260912T092244Z-6ed7a96",
  "rounds": 8,
  "candidate": {
