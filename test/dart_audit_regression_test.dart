@@ -27,6 +27,8 @@ import 'conversation_backup_restore_ui_test.dart' as backup;
 import 'local_search_ui_test.dart' as search;
 import 'rp/album_photo_viewer_test.dart' as album;
 
+import 'toast_test_support.dart';
+
 class SlowRepo extends album.FakeAlbumRepository {
   final pending = Completer<void>();
   @override
@@ -238,6 +240,7 @@ void momentSettingsRegressions() {
 }
 
 void main() {
+  setUpToastMock();
   searchAndAlbumRegressions();
   chatRegressions();
   momentSettingsRegressions();
@@ -363,7 +366,7 @@ void loadingAndRestoreRegressions() {
     await tester.pumpAndSettle();
     expect(core.importCalled, isFalse);
     expect(bridge.deletedPaths, contains(file.path));
-    expect(find.text('Character card exceeds 10 MiB.'), findsOneWidget);
+    expectToast('Character card exceeds 10 MiB.');
   });
   testWidgets('restore reloads mounted chat and character tabs', (
     tester,

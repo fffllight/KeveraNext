@@ -1,37 +1,25 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
-import '../../theme/kevera_theme.dart';
+import '../../logging/application_log_capture.dart';
 
-/// Glass notice; ScaffoldMessenger only owns queuing, dismissal and safe insets.
-void showKeNotice(
+const _toastChannel = MethodChannel('kevera/platform/toast');
+
+/// Submits a text toast; Android owns presentation, timing and queuing.
+Future<void> showKeNotice(
   BuildContext context,
   String message, {
   Duration duration = const Duration(seconds: 4),
-}) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      duration: duration,
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      padding: EdgeInsets.zero,
-      content: Builder(
-        builder: (context) {
-          final tokens = context.keTokens;
-          return KeGlassSurface(
-            role: KeGlassRole.popover,
-            child: Padding(
-              padding: EdgeInsets.all(tokens.spacing.lg),
-              child: Text(
-                message,
-                style: tokens.typography.body.copyWith(
-                  color: tokens.colors.textPrimary,
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    ),
-  );
+}) async {
+  try {
+    await _toastChannel.invokeMethod<void>('show', {
+      'message': message,
+      'duration': duration <= const Duration(seconds: 2) ? 'short' : 'long',
+    });
+  } on Object catch (error, stack) {
+    // Platform errors may echo arguments, including private notice text.
+    final diagnostic = StateError('System toast failed (${error.runtimeType})');
+    ApplicationLogCapture.captureHandled('platform/toast', diagnostic, stack);
+    debugPrint(diagnostic.toString());
+  }
 }

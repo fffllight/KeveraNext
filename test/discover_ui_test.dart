@@ -9,6 +9,8 @@ import 'package:kevera_next/shell/kevera_shell_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
+import 'toast_test_support.dart';
+
 class _FakeShellCore implements KeveraCore {
   @override
   Future<List<ConversationSummaryView>> listConversationSummaries({
@@ -42,6 +44,7 @@ class _FakeShellCore implements KeveraCore {
 }
 
 void main() {
+  setUpToastMock();
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
   });
@@ -61,7 +64,7 @@ void main() {
       expect(find.byIcon(Icons.chevron_right), findsNWidgets(2));
     });
 
-    testWidgets('tapping Moments without core shows coming soon snackbar', (
+    testWidgets('tapping Moments without core shows coming soon toast', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -72,13 +75,13 @@ void main() {
       await tester.tap(find.text('Moments'));
       await tester.pump();
 
-      expect(
-        find.text('Moments will be available in a future update.'),
-        findsOneWidget,
+      expectToast(
+        'Moments will be available in a future update.',
+        duration: 'short',
       );
     });
 
-    testWidgets('tapping Gallery without core shows coming soon snackbar', (
+    testWidgets('tapping Gallery without core shows coming soon toast', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -89,9 +92,9 @@ void main() {
       await tester.tap(find.text('Gallery'));
       await tester.pump();
 
-      expect(
-        find.text('Gallery will be available in a future update.'),
-        findsOneWidget,
+      expectToast(
+        'Gallery will be available in a future update.',
+        duration: 'short',
       );
     });
 

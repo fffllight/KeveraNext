@@ -8,6 +8,8 @@ import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
+import '../toast_test_support.dart';
+
 class FakeAlbumRepository implements AlbumRepository {
   List<AlbumBucketView> buckets = [];
   bool failLoad = false;
@@ -48,6 +50,7 @@ class FakeAlbumRepository implements AlbumRepository {
 }
 
 void main() {
+  setUpToastMock();
   testWidgets('shelf load failure offers a working retry', (tester) async {
     final repo = FakeAlbumRepository()..failLoad = true;
     await tester.pumpWidget(
@@ -137,7 +140,7 @@ void main() {
     });
 
     testWidgets(
-      'tapping scan calls scanUnmaterializedImages and shows snackbar',
+      'tapping scan calls scanUnmaterializedImages and shows system toast',
       (tester) async {
         final repo = FakeAlbumRepository()
           ..scanResult = ScanReportView(
@@ -161,7 +164,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
-        expect(find.text('成功恢复 3 张生成图片'), findsOneWidget);
+        expectToast('成功恢复 3 张生成图片');
       },
     );
 

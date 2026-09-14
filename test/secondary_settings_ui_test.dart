@@ -10,6 +10,8 @@ import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
+import 'toast_test_support.dart';
+
 class _SecondarySettingsCore implements KeveraCore {
   _SecondarySettingsCore({
     this.profiles = const [],
@@ -56,6 +58,7 @@ class _SecondarySettingsCore implements KeveraCore {
 }
 
 void main() {
+  setUpToastMock();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   testWidgets('provider menu uses the shared secondary-page vocabulary', (
@@ -164,18 +167,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Connect'));
     await tester.pumpAndSettle();
+    expectToast('Another operation is still running. Try again shortly.');
     expect(
-      find.text('Another operation is still running. Try again shortly.'),
-      findsOneWidget,
+      toastCalls.map((call) => call.arguments['message']),
+      isNot(contains('Could not connect to the MCP server.')),
     );
-    expect(find.text('Could not connect to the MCP server.'), findsNothing);
 
     core.connectError = null;
-    ScaffoldMessenger.of(tester.element(find.byType(McpServersPage)))
-        .removeCurrentSnackBar();
-    await tester.pumpAndSettle();
+    toastCalls.clear();
     await tester.tap(find.byTooltip('Connect'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Connected to Local tools'), findsOneWidget);
+    expectToast('Connected to Local tools (0 tools)');
   });
 }

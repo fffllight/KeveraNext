@@ -7,6 +7,8 @@ import 'package:kevera_next/rp/album/album_repository.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
+import '../toast_test_support.dart';
+
 class FakeAlbumRepository implements AlbumRepository {
   List<AlbumPhotoView> photos = [];
   bool failLoad = false;
@@ -51,6 +53,7 @@ class FakeAlbumRepository implements AlbumRepository {
 }
 
 void main() {
+  setUpToastMock();
   testWidgets('load failure can retry and hide failure keeps the photo', (
     tester,
   ) async {
@@ -99,7 +102,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('隐藏照片'));
     await tester.pumpAndSettle();
-    expect(find.text('隐藏照片失败，请重试。'), findsOneWidget);
+    expectToast('隐藏照片失败，请重试。');
     expect(tile, findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -17,6 +17,8 @@ import 'package:kevera_next/src/rust/moments/domain.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
+import 'toast_test_support.dart';
+
 class _FakeMomentsCore implements KeveraCore {
   final List<MomentPostView> feed = [];
   final Map<String, AssetView> assets = {};
@@ -152,6 +154,7 @@ class _FakeMomentsCore implements KeveraCore {
 }
 
 void main() {
+  setUpToastMock();
   group('Moments UI and Repository Tests', () {
     late _FakeMomentsCore fakeCore;
     late MomentRepository repository;
@@ -224,7 +227,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('加载动态失败'), findsOneWidget);
+      expectToast('加载动态失败。');
     });
 
     testWidgets('MomentFeedPage renders posts with likes and comments', (
@@ -684,7 +687,7 @@ void main() {
 
         expect(fakeCore.lastUpdatePatchJson, isNull);
         expect(await credentialStore.getMomentsApiKey(), 'existing-key');
-        expect(find.textContaining('保存设置失败'), findsOneWidget);
+        expectToast('保存设置失败。');
       },
     );
 
@@ -749,7 +752,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(await credentialStore.getMomentsApiKey(), 'existing-key');
-      expect(find.textContaining('保存设置失败'), findsOneWidget);
+      expectToast('保存设置失败。');
     });
 
     testWidgets('stale MCP tool loads cannot overwrite the selected server', (

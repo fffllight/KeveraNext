@@ -9,6 +9,8 @@ import 'package:kevera_next/rp/album/album_repository.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
+import '../toast_test_support.dart';
+
 class FakeAlbumRepository implements AlbumRepository {
   final Set<String> hiddenAssets = {};
   final Map<String, bool> favoriteMap = {};
@@ -52,6 +54,7 @@ class FakeAlbumRepository implements AlbumRepository {
 }
 
 void main() {
+  setUpToastMock();
   group('AlbumPhotoViewer UI', () {
     final photos = [
       AlbumPhotoView(
@@ -215,7 +218,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(repo.favoriteMap['asset-1'], true);
-      expect(find.text('已添加到收藏'), findsOneWidget);
+      expectToast('已添加到收藏');
       // Now shows favorite icon
       expect(find.byIcon(Icons.favorite), findsOneWidget);
     });
@@ -250,7 +253,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(repo.hiddenAssets.contains('asset-1'), isTrue);
-      expect(find.text('照片已隐藏'), findsOneWidget);
+      expectToast('照片已隐藏');
       // After hiding asset-1, remaining is 1 photo
       expect(find.text('山间日落'), findsOneWidget);
       expect(

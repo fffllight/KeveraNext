@@ -7,6 +7,8 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 
+import 'toast_test_support.dart';
+
 class FakeExportKeveraCore implements KeveraCore {
   FakeExportKeveraCore({
     required this.conversations,
@@ -91,6 +93,7 @@ class FakeExportKeveraCore implements KeveraCore {
 }
 
 void main() {
+  setUpToastMock();
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
   });
@@ -145,7 +148,7 @@ void main() {
   );
 
   testWidgets(
-    'Exporting as Markdown calls platform bridge, cleans up, and shows snackbar',
+    'Exporting as Markdown calls platform bridge, cleans up, and shows toast',
     (tester) async {
       final core = FakeExportKeveraCore(
         conversations: [
@@ -202,7 +205,7 @@ void main() {
         'mimeType': 'text/markdown',
       });
       expect(core.lastCleanedUpPath, contains('/tmp/exports/fake_export.md'));
-      expect(find.text('Conversation exported'), findsOneWidget);
+      expectToast('Conversation exported');
     },
   );
 
@@ -264,8 +267,7 @@ void main() {
         'mimeType': 'application/json',
       });
       expect(core.lastCleanedUpPath, contains('/tmp/exports/fake_export.json'));
-      // No success snackbar when cancelled
-      expect(find.byType(SnackBar), findsNothing);
+      expect(toastCalls, isEmpty);
     },
   );
 
@@ -304,9 +306,6 @@ void main() {
     await tester.tap(find.text('Markdown (.md)'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('A generation is running. Stop it before exporting.'),
-      findsOneWidget,
-    );
+    expectToast('A generation is running. Stop it before exporting.');
   });
 }

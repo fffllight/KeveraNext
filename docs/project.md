@@ -404,7 +404,13 @@ presses; the old Ink widgets and their redundant Material paint layers are remov
 Segmented controls grow with text scale and provide at least 44 pixels per target,
 keyboard activation and selected semantics. Disabled switches and selectable pills
 have explicit feedback. Provider avatars use an owned surface.
-`showKeNotice` supplies glass notice content while ScaffoldMessenger retains its queue, dismissal and safe-inset lifecycle.
+`showKeNotice` submits localized text through `kevera/platform/toast` to Android's
+standard `Toast.makeText`. Android/HyperOS owns appearance, queuing and timing;
+each notice is submitted without cancelling earlier ones. Durations up to two
+seconds select SHORT, otherwise LONG (including the four-second default); these
+are system duration categories, not exact timers. Text is passed unchanged and
+may be limited to two lines by the system. Submission success does not guarantee
+display. Bridge failures are logged without notice text, with no in-app fallback.
 Text editing and selectable content use `KeSelectionToolbar` with Cupertino handles,
 Flutter-owned clipboard actions and the shared glass surface. Tooltips use the same
 tokens. MaterialApp, Scaffold, Theme, text editing and route/menu mechanics remain

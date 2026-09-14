@@ -17,6 +17,8 @@ import 'package:kevera_next/src/rust/error.dart';
 
 import 'conversation_mutation_ui_test.dart' show FakeKeveraCore;
 
+import 'toast_test_support.dart';
+
 const conversation = ConversationView(
   id: 'c',
   title: 'Chat',
@@ -352,6 +354,7 @@ class _BatchFailureCore extends LifecycleCore {
 }
 
 void main() {
+  setUpToastMock();
   final calls = <MethodCall>[];
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
@@ -495,10 +498,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.text(appLocalizationsFor(const Locale('en')).contextSummaryFailed),
-        findsOneWidget,
-      );
+      expectToast(appLocalizationsFor(const Locale('en')).contextSummaryFailed);
       expect(find.byTooltip('Stop'), findsOneWidget);
       expect(core.cancelled, isEmpty);
     });

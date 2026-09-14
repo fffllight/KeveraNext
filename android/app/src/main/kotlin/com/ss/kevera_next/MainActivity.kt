@@ -17,10 +17,15 @@ class MainActivity : FlutterActivity() {
     private var generationPlatformChannel: GenerationPlatformChannel? = null
     private var appLocalePlatformChannel: AppLocalePlatformChannel? = null
     private var documentPlatformChannel: DocumentPlatformChannel? = null
+    private var toastPlatformChannel: ToastPlatformChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         DiagnosticJournal.bind(flutterEngine.dartExecutor.binaryMessenger)
+        toastPlatformChannel = ToastPlatformChannel(
+            applicationContext,
+            flutterEngine.dartExecutor.binaryMessenger
+        )
         generationPlatformChannel = GenerationPlatformChannel(
             this,
             flutterEngine.dartExecutor.binaryMessenger
@@ -43,6 +48,8 @@ class MainActivity : FlutterActivity() {
         appLocalePlatformChannel = null
         documentPlatformChannel?.cleanUp()
         documentPlatformChannel = null
+        toastPlatformChannel?.cleanUp()
+        toastPlatformChannel = null
         DiagnosticJournal.unbind()
         super.cleanUpFlutterEngine(flutterEngine)
     }

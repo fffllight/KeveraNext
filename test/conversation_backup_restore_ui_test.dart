@@ -15,6 +15,8 @@ import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
+import 'toast_test_support.dart';
+
 /// Records import-copy deletions without touching the real file system;
 /// [openDocument] is answered from [onOpenDocument] instead of the channel.
 class FakeImportCleanupBridge extends DocumentPlatformBridge {
@@ -138,6 +140,7 @@ class FakeBackupRestoreKeveraCore implements KeveraCore {
 }
 
 void main() {
+  setUpToastMock();
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
   });
@@ -183,7 +186,7 @@ void main() {
   );
 
   testWidgets(
-    'Backup flow prompts user, saves via platform bridge, cleans up, and shows snackbar',
+    'Backup flow prompts user, saves via platform bridge, cleans up, and shows toast',
     (tester) async {
       final core = FakeBackupRestoreKeveraCore(
         summaries: [
@@ -273,7 +276,7 @@ void main() {
         core.lastCleanedUpPath,
         contains('/tmp/backups/fake_backup.kevera-backup'),
       );
-      expect(find.text('Backup saved'), findsOneWidget);
+      expectToast('Backup saved');
     },
   );
 
@@ -366,19 +369,16 @@ void main() {
         expect(bridge.deletedPaths, [
           '/cache/imports/import_123.kevera-backup',
         ]);
-        expect(
-          find.text(
-            committedFailure
-                ? 'Backup restored, but runtime initialization failed. Restart the app before generating again.'
-                : 'Backup restored.',
-          ),
-          findsOneWidget,
+        expectToast(
+          committedFailure
+              ? 'Backup restored, but runtime initialization failed. Restart the app before generating again.'
+              : 'Backup restored.',
         );
       },
     );
   }
 
-  testWidgets('Backup and restore show busy snackbar when system is busy', (
+  testWidgets('Backup and restore show busy toast when system is busy', (
     tester,
   ) async {
     final core = FakeBackupRestoreKeveraCore(
@@ -416,9 +416,6 @@ void main() {
     await tester.tap(find.widgetWithText(KeButton, 'Back Up'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('A generation is running. Stop it before backing up.'),
-      findsOneWidget,
-    );
+    expectToast('A generation is running. Stop it before backing up.');
   });
 }

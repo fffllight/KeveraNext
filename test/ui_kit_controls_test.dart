@@ -11,6 +11,8 @@ import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
+import 'toast_test_support.dart';
+
 Widget host(Widget child, {bool dark = false}) => MaterialApp(
   theme: dark ? KeveraTheme.dark() : KeveraTheme.light(),
   locale: const Locale('en'),
@@ -20,6 +22,7 @@ Widget host(Widget child, {bool dark = false}) => MaterialApp(
 );
 
 void main() {
+  setUpToastMock();
   testWidgets(
     'overflowing Android menus paint token scrollbars and retain selection',
     (tester) async {
@@ -196,7 +199,7 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('glass notices keep queue and dismissal semantics', (
+  testWidgets('notices submit every message to the system without painting', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -206,7 +209,11 @@ void main() {
             label: 'Notify',
             onPressed: () {
               showKeNotice(context, 'First');
-              showKeNotice(context, 'Second');
+              showKeNotice(
+                context,
+                '第二条\n完整文案',
+                duration: const Duration(seconds: 2),
+              );
             },
           ),
         ),
@@ -214,21 +221,56 @@ void main() {
     );
     await tester.tap(find.text('Notify'));
     await tester.pumpAndSettle();
-    expect(find.text('First'), findsOneWidget);
-    expect(find.text('Second'), findsNothing);
-    expect(
-      find.ancestor(
-        of: find.text('First'),
-        matching: find.byType(KeGlassSurface),
-      ),
-      findsOneWidget,
-    );
-    ScaffoldMessenger.of(tester.element(find.text('Notify')))
-        .removeCurrentSnackBar();
-    await tester.pumpAndSettle();
+    expect(toastCalls.map((call) => call.method), ['show', 'show']);
+    expect(toastCalls.map((call) => call.arguments), [
+      {'message': 'First', 'duration': 'long'},
+      {'message': '第二条\n完整文案', 'duration': 'short'},
+    ]);
     expect(find.text('First'), findsNothing);
-    expect(find.text('Second'), findsOneWidget);
+    expect(find.text('第二条\n完整文案'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
   });
+
+  testWidgets(
+    'toast channel failures do not interrupt the caller or leak text',
+    (tester) async {
+      final diagnostics = <String>[];
+      final originalDebugPrint = debugPrint;
+      debugPrint = (message, {wrapWidth}) => diagnostics.add(message ?? '');
+      addTearDown(() => debugPrint = originalDebugPrint);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        toastChannel,
+        (call) async {
+          throw PlatformException(
+            code: 'FAILED',
+            message: 'private notice text',
+          );
+        },
+      );
+      var completed = false;
+      await tester.pumpWidget(
+        host(
+          Builder(
+            builder: (context) => KeButton(
+              label: 'Notify',
+              onPressed: () async {
+                await showKeNotice(context, 'private notice text');
+                completed = true;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Notify'));
+      await tester.pumpAndSettle();
+      debugPrint = originalDebugPrint;
+      expect(completed, isTrue);
+      expect(tester.takeException(), isNull);
+      expect(diagnostics.join(), contains('PlatformException'));
+      expect(diagnostics.join(), isNot(contains('private notice text')));
+      expect(find.byType(SnackBar), findsNothing);
+    },
+  );
 
   testWidgets('glass text menu cuts and pastes using the existing selection', (
     tester,

@@ -8,6 +8,8 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 
+import 'toast_test_support.dart';
+
 class FakeManagementKeveraCore implements KeveraCore {
   FakeManagementKeveraCore({
     List<ConversationSummaryView>? activeSummaries,
@@ -189,6 +191,7 @@ class FakeManagementKeveraCore implements KeveraCore {
 }
 
 void main() {
+  setUpToastMock();
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
   });
@@ -529,7 +532,7 @@ void main() {
   });
 
   testWidgets(
-    'Delete conversation aborts when inspectMutationImpact throws and shows snackbar error',
+    'Delete conversation aborts when inspectMutationImpact throws and shows toast error',
     (tester) async {
       final core = FakeManagementKeveraCore(
         activeSummaries: [
@@ -569,11 +572,8 @@ void main() {
 
       // Dialog must NOT be shown
       expect(find.text('Delete conversation?'), findsNothing);
-      // Error snackbar must be shown
-      expect(
-        find.text('Could not verify external tool activity.'),
-        findsOneWidget,
-      );
+      // Error toast must be shown
+      expectToast('Could not verify external tool activity.');
       expect(core.lastDeletedId, isNull);
       expect(find.text('Doomed Conversation'), findsOneWidget);
     },

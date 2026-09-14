@@ -23,7 +23,6 @@ class DiscoverPage extends StatelessWidget {
   final DocumentPlatformBridge? documentBridge;
 
   void _showComingSoon(BuildContext context, String feature) {
-    ScaffoldMessenger.of(context).clearSnackBars();
     showKeNotice(
       context,
       context.l10n.comingSoon(feature),

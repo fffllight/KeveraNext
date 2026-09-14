@@ -22,7 +22,10 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 
+import 'toast_test_support.dart';
+
 void main() {
+  setUpToastMock();
   testWidgets(
     'Tapping message text reveals direct actions below a compact bubble',
     (tester) async {
@@ -470,11 +473,8 @@ void main() {
       await tester.tap(find.text('Save only'));
       await tester.pumpAndSettle();
 
-      // Core failed -> error snackbar must be shown
-      expect(
-        find.text('A generation is already running. Stop it first.'),
-        findsOneWidget,
-      );
+      // Core failed -> error toast must be shown
+      expectToast('A generation is already running. Stop it first.');
 
       // Crucial invariant: edit banner and modified draft text MUST still be preserved!
       expect(find.text('Editing message'), findsOneWidget);
@@ -717,8 +717,8 @@ void main() {
 
     // Deletion dialog must NOT be shown
     expect(find.text('Delete from here?'), findsNothing);
-    // Error snackbar must be shown
-    expect(find.text('Could not access local app data.'), findsOneWidget);
+    // Error toast must be shown
+    expectToast('Could not access local app data.');
     expect(deleteCalled, isFalse);
   });
 
@@ -791,7 +791,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Error shown, still in editing mode, edit was not performed
-      expect(find.text('Could not access local app data.'), findsOneWidget);
+      expectToast('Could not access local app data.');
       expect(find.text('Editing message'), findsOneWidget);
       expect(editCalled, isFalse);
     },
@@ -883,10 +883,7 @@ void main() {
     await tester.pump();
 
     // Should show error in UI
-    expect(
-      find.widgetWithText(SnackBar, 'Could not access local app data.'),
-      findsOneWidget,
-    );
+    expectToast('Could not access local app data.');
     expect(
       tester.widget<ChatTimeline>(find.byType(ChatTimeline)).liveText,
       'recoverable text',
@@ -986,7 +983,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.text('Could not access local app data.'), findsOneWidget);
+      expectToast('Could not access local app data.');
       expect(find.text('Editing message'), findsOneWidget);
       expect(find.text('Modified draft'), findsOneWidget);
 

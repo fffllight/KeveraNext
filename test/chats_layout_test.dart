@@ -10,6 +10,8 @@ import 'package:kevera_next/theme/kevera_theme.dart';
 
 import 'conversation_management_ui_test.dart' show FakeManagementKeveraCore;
 
+import 'toast_test_support.dart';
+
 class _LayoutCore extends FakeManagementKeveraCore {
   _LayoutCore()
     : super(
@@ -46,6 +48,7 @@ class _LayoutCore extends FakeManagementKeveraCore {
 }
 
 void main() {
+  setUpToastMock();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   for (final dark in [false, true]) {
@@ -107,7 +110,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(core.createCalled, isTrue);
         expect(core.lastAutoTitle, isTrue);
-        expect(find.text('Something went wrong.'), findsOneWidget);
+        expectToast('Something went wrong.');
         expect(tester.takeException(), isNull);
 
         core.activeSummaries = [];

@@ -11,6 +11,8 @@ import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 
+import 'toast_test_support.dart';
+
 class FakeInteropBridge extends DocumentPlatformBridge {
   FakeInteropBridge({
     this.openDocumentResult,
@@ -124,6 +126,7 @@ class FakeInteropCore implements KeveraCore {
 }
 
 void main() {
+  setUpToastMock();
   group('Character Card Interop UI', () {
     late Directory tempDir;
 
@@ -173,7 +176,7 @@ void main() {
 
       // Verify imported character rendered in list
       expect(find.text('Imported Hero'), findsOneWidget);
-      expect(find.text('Character “Imported Hero” imported.'), findsOneWidget);
+      expectToast('Character “Imported Hero” imported.');
     });
 
     testWidgets('Export character card opens format dialog and exports', (
@@ -223,7 +226,7 @@ void main() {
       expect(bridge.lastSavedSuggestedName, 'Sera.png');
       expect(bridge.lastSavedMimeType, 'image/png');
       expect(File(core.lastExportDestPath!).existsSync(), isFalse);
-      expect(find.text('Card exported for “Sera”.'), findsOneWidget);
+      expectToast('Card exported for “Sera”.');
     });
 
     testWidgets('Export failure still removes the temporary card file', (
@@ -257,13 +260,10 @@ void main() {
 
       expect(core.lastExportDestPath, isNotNull);
       expect(File(core.lastExportDestPath!).existsSync(), isFalse);
-      expect(
-        find.textContaining('Could not export character card'),
-        findsOneWidget,
-      );
+      expectToast('Could not export character card.');
     });
 
-    testWidgets('Import failure displays error SnackBar and cleans up', (
+    testWidgets('Import failure displays error toast and cleans up', (
       tester,
     ) async {
       final sampleCardFile = File('${tempDir.path}/corrupt.json');
@@ -291,7 +291,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(bridge.deletedPaths, contains(sampleCardFile.path));
-      expect(find.text('The provided information is invalid.'), findsOneWidget);
+      expectToast('The provided information is invalid.');
     });
 
     testWidgets('Import PNG without stored card image warns user', (
@@ -338,12 +338,9 @@ void main() {
 
       expect(core.importCalled, isTrue);
       // The fake core returns a CharacterView without a card image asset, so
-      // the snackbar must mention the missing card image.
-      expect(
-        find.text(
-          'Character “Imported Hero” imported (card image could not be stored).',
-        ),
-        findsOneWidget,
+      // the toast must mention the missing card image.
+      expectToast(
+        'Character “Imported Hero” imported (card image could not be stored).',
       );
       expect(bridge.deletedPaths, contains(sampleCardFile.path));
     });
