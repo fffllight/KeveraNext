@@ -539,3 +539,52 @@ APK 路径为该 worktree 的 `build/app/outputs/flutter-apk/`。release 沿用 
 | PER-07 | PARTIAL：候选归档 PASS，全量验收 NOT_MET；哈希齐全不能关闭以上缺口。 |
 
 结论：**可在已验证边界内自用试运行，原全量验收要求尚未满足。** 用户真实预设、HyperOS 真机、未定契约、低内存组合和 GEO-05 限制均已具体记录；不会以通过的单测、静态包检查或 API 37 冒烟替代这些结果。
+
+## 15. 正则量词漏判修复与交付冻结（2026-09-15）
+
+本轮只修正 `tavern/upstream/st/regex.js` 的开放上界量词漏判并冻结交付，未开启新的验收轮次，因此没有新增模拟器证据，`tavern_emulator_evidence_index.json` 未改动（该索引按模拟器验收轮次记录，本轮无对应 run）。
+
+### 15.1 根因与修复
+
+`repeatedAt()` 原用 `/^\{(\d+)(?:,(\d*)?)?\}/` 解析量词上界。内层的可选包裹 `(\d*)?` 让捕获组以“未参与”的方式匹配成功，`{1,}`／`{0,}` 的 `match[2]` 因此为 `undefined`，函数退化为按 `Number(match[1])` 的固定次数处理：`{1,}` 得到 1、`{0,}` 得到 0，均不满足 `> 1`，于是返回 false。
+
+影响不是少识别一个形状，而是防护在这类形状上整体失效：`assertWebRegexSafe` 的嵌套重复与前缀歧义分支只在 `repeatedAt()` 为真时才求值，所以 `(a+){1,}`、`(a+){0,}`、`(a*){1,}`、`(a*){0,}`、`(?:A|AA){1,}`、`(?:A|AA){0,}` 在修复前全部放行。
+
+修复为 `/^\{(\d+)(?:,(\d*))?\}/`，去掉内层可选包裹，使 `{1,}`／`{0,}` 的 `match[2]` 为空串并走既有 `Infinity` 分支。防护结构、拒绝范围、错误码与调用点均未改动，未引入新的正则安全框架或执行预算机制。
+
+### 15.2 针对性回归
+
+`test/tavern_regex_test.mjs` 新增 3 个用例（该文件共 6 个）：
+
+- 开放上界与 `+`／`*` 一致：6 个危险形状全部拒绝；`(a+)+`、`(a+)*`、`(a*)+`、`(?:A|AA)+`、`(?:A|AA)*` 作为既有对照；`a{2}`、`a{1,3}`、`a{1,}`、`(ab){2}`、`(ab){1,}`、`(?:cat|dog){2}`、`(?:cat|dog){1,3}`、`(?:cat|dog){1,}`、`a{,3}`、`^(?:A|AA)$` 保持可用。
+- 执行前检查：公开显示入口对 6 个形状抛 `tavern_unsafe_regex`。输入使用短串（`aaa`、`catdog`），未构造长病理字符串；防护在求值前抛错，此处不抛即等于防护未生效。
+- 公开保存/启用入口：`replaceTavernRegexes` 拒绝 6 个形状后，写入数为 0、投影仍为 `/a/g`、显示入口仍返回安全结果，同入口随后仍接受并持久化 `a{1,}`；`setRuleEnabled`／`setEnabled` 对已存危险规则拒绝重新启用，`writes` 与 store 均不变，降级（禁用）保持为允许路径。
+
+双向确认过该回归不是恒真断言：把源码临时改回旧模式后，两个源码级用例失败而两个打包件用例通过；在重建 `runtime.js` 之前则相反，两个打包件用例失败而源码级用例通过。
+
+### 15.3 产物一致性与验证
+
+- `tavern/build.mjs` 连续两次重建 `runtime.js` 得到相同 SHA-256，产出可复现；`tavern-host` 资源中只有 `runtime.js` 变动，源码与打包件的差异就是这一行模式替换（esbuild 会剥离行注释，因此注释不出现在打包件中）。
+- APK 内 `assets/tavern-host/runtime.js` 与源码构建产物逐字节一致；`tavern-host` 全部 24 个资源均与源码匹配。
+- 直接从 APK 解出的 `runtime.js` 复跑入口验证：6/6 拒绝、持久化写入 0、投影保持 `/a/g`、安全规则仍正常格式化。
+
+只运行正则相关及直接加载该产物的 Tavern 回归（`test/tavern_regex_test.mjs`、`tavern_runtime_test.mjs`、`tavern_macros_test.mjs`、`tavern_input_test.mjs`、`tavern_worldbook_test.mjs`）：**76 passed / 0 failed**。未重跑 90 项验收、Rust 全套与 Flutter 全套。
+
+### 15.4 交付身份
+
+构建沿用既有配置 `flutter build apk --release --target-platform android-arm64 --split-per-abi`；签名仍为本机 Android Debug 证书（V2，`CN=Android Debug`，证书 SHA-256 `1e840e79164a3b2603818e39df7cb01f9c1066b99d04ca0fc9b68f9f6290e608`），未更改签名配置，未升级依赖（`pubspec.lock`、`pubspec.yaml`、`tavern/package-lock.json`、`tavern/package.json`、`android/app/build.gradle` 均无差异）。
+
+| 产物 | 路径 | 字节数 | SHA-256 |
+| --- | --- | ---: | --- |
+| arm64 release | `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` | 243873285 | `4b04ecf31a83d48ce4a3b9487b5def8f942885828a251db28ed2d1c9087d5689` |
+| 包内 runtime.js | `assets/tavern-host/runtime.js` | 1190977 | `02d3bce8df5fb779d3efb19814dfc29f28c4b24a67ca76ccefad6150ce78bae3` |
+
+本节产物身份用于本次交付，替代 14.2 的候选身份；14.2 的验收结论及其旧候选哈希保留为历史记录，未重标重跑。
+
+### 15.5 保持不变的范围与已知限制
+
+原有未闭合项与设备轴状态不变：`GEO-05` FAIL、`LIF-05` PARTIAL、`PER-04` PARTIAL、`PRM-05`／`SEC-02` NEEDS_CONTRACT、`PER-06` BLOCKED、`PER-07` PARTIAL；HyperOS 4 / Android 17 真机仍无证据，本 arm64 release 仍未在真机安装验证。
+
+本轮未关闭的相邻限制（与本次修复无关，也未扩展）：`literalAlternatives` 只检查被量化组自身的字面分支，更深一层的歧义分支（例如 `(?:(?:A|AA))+`）在 `+`、`*`、`{n,}`、`{n}` 下仍一律放行。该行为在修复前后完全一致；要拦住它需要扩展防护结构，而不是修正量词解析，因此本次未纳入拒绝范围。
+
+结论：**本次只修正量词漏判并冻结候选，不改变第 14 节的全量验收结论。** 后续转入有备份的自用试运行，由真实使用问题驱动修复。
