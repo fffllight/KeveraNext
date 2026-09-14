@@ -1,17 +1,16 @@
 {
  "latest_round": {
-  "run_id": "20260914T050139Z-0f79795",
-  "round": 11,
-  "source_head": "0f79795d42e279b71eb8596bcd9bba2ca1201238",
+  "run_id": "20260914T080938Z-5163416",
+  "round": 12,
+  "source_head": "516341633b570da9552f81c39ea8897878f71021",
+  "product_source": "0f79795d42e279b71eb8596bcd9bba2ca1201238",
   "working_tree_delta": "acceptance evidence and report only; product source unchanged",
   "debug_apk_sha256": "00053ffad430ade944930f6e0797fd00a07188084c10a381a58aa67f45cd16c4",
-  "index": "/home/ss/kevera-tavern-acceptance-evidence/20260914T050139Z-0f79795/evidence-index.json",
-  "index_sha256": "c613d23aea15b55740eede8c32d2bf9c1a634750fc561850941610cedc12f0ac",
-  "index_files": 126,
-  "remaining_47_ledger": "/home/ss/kevera-tavern-acceptance-evidence/20260914T050139Z-0f79795/cases/round-11/remaining-47-results.jsonl",
-  "coverage": "/home/ss/kevera-tavern-acceptance-evidence/20260914T050139Z-0f79795/cases/round-11/coverage-v3.json",
-  "previous_round_index": "/home/ss/kevera-tavern-acceptance-evidence/20260914T041927Z-ddeb973/evidence-index.json",
-  "boundary": "comprehensive verification is separate from API 37 emulator and HyperOS physical-device coverage; LIF-05 bootstrap-before-disconnect and PER-06 user preset remain open"
+  "index": "/home/ss/kevera-tavern-acceptance-evidence/20260914T080938Z-5163416/evidence-index.json",
+  "index_sha256": "78df8ece20b5f58dc1a893f5857b8516bee6e6047c13d190d3c148eff12d4f73",
+  "index_files": 98,
+  "previous_round_index": "/home/ss/kevera-tavern-acceptance-evidence/20260914T050139Z-0f79795/evidence-index.json",
+  "boundary": "PRM-07 is a real Gecko display-thread FAIL; LIF-05 lostBeforeStart and a valid API 37 2 GiB/2-core/1000-history performance run remain open; HyperOS physical-device coverage is unchanged"
  },
  "run_id": "20260912T092244Z-6ed7a96",
  "rounds": 8,

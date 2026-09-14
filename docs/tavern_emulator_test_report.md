@@ -465,3 +465,35 @@ LIF-06 期间删除一个原本不存在的 `development_settings_enabled` setti
 全 90 项当前唯一 FAIL 仍是 `GEO-05`。六个 PARTIAL 为 `PRM-07`、`GEO-08/09/10/11`、`LIF-05`；两个 NEEDS_CONTRACT 为 `PRM-05`、`SEC-02`；唯一 BLOCKED 为 `PER-06`。综合口径已经没有 NOT_RUN，但大量 Core/合同通过项在 API 37 或 HyperOS 设备轴仍未执行，不能据此声称全设备矩阵通过。
 
 本轮验证：`flutter test --no-pub test/tavern_bridge_barrier_test.dart` 为 1 passed / 0 failed；`flutter analyze --no-pub` 无问题。产品源码未修改，最终 `git diff --check` 和证据索引校验见本轮索引。
+
+## 13. 第十二轮：中文组合输入、Web 准备退出与 1000 条历史资源边界（2026-09-14）
+
+本轮只补用户指定的高真实使用风险空白，并继续既有连续 HTML 替换、主题／提示框和病理正则清单；没有增加产品兼容功能。受测分支/HEAD 为 `codex/builtin-tavern-helper` / `516341633b570da9552f81c39ea8897878f71021`，该 HEAD 相对产品源 `0f79795d42e279b71eb8596bcd9bba2ca1201238` 只有验收文档变化。设备仍安装 Round 11 已逐字节核对的 debug APK：767433499 bytes / `00053ffad430ade944930f6e0797fd00a07188084c10a381a58aa67f45cd16c4`。产品源码未修改，也没有安装本轮非确定性重建产物。
+
+### 13.1 本轮结果
+
+| 用例 | 综合状态 | API 37 直接结论或缺口 |
+| --- | --- | --- |
+| PRM-07 | FAIL | 在真实 Gecko 宿主执行 display 目标的 `/^PRM07(?:A\|AA)+$/`：34/36/38 个 `A` 分别耗时 330/826/2199 ms；38 时预先排入的 `setTimeout(0)` 同步延迟 2199 ms，直接证明显示事件循环被阻塞。无匹配输出保持、宿主存活、临时规则已删除，但按既有 oracle 必须判 FAIL |
+| GEO-08 | PASS | 经 Gboard UI 选用简体中文拼音，真实触控输入 `nihao`；预编辑候选可见时 textarea DOM 值仍为空，点选后精确提交 `你好`，选择区为 2/2。闭合 API 37 中文组合输入，不替代 HyperOS 真机 IME 验收 |
+| GEO-09 | PASS | 同一消息连续 `v1 → v2 → v3 → v1-return`；v1 外部慢图仍 pending 时替换成功，旧 frame 断连并触发 pagehide，返回 v1 后真实触控按钮得到 `clicked-touch`，原消息逐字恢复。不声称支持半截 token 的 HTML 流式重建 |
+| GEO-11 | PASS | App 明／暗主题下，confirm 取消均为 `false`、prompt 取消均为 `null`、select 取消均保留 `keep`；宿主恢复 ready 且无黑面残留。暗色 App 下 Web `prefers-color-scheme` 仍为 light 只记录观察，不新增主题兼容要求 |
+| LIF-04 | PASS | 在 Core 已创建 generation、Provider 尚未 dispatch 时，用真实 `world_info_activated` 异步 listener 阻塞 Web prompt receipt；隐藏面板保持 pending 且 Provider 为 0，离开聊天后 Core 变为 `cancelled/Cancelled/generation_cancelled`，非终结 generation 为 0、数据库完整、无迟到 Provider 请求 |
+| LIF-05 | PARTIAL | 1000 条／约 4.1 MB 历史下多次真实杀 Gecko tab 进程，所有有效尝试都已进入 runtime-started-lost 分支；约 42–69 ms 的定时杀进程也未可靠命中 Port 已连接而首个 bootstrap request 尚未发出的窗口，因此仍不声称命中 `lostBeforeStart`，单测不拔高为设备证据 |
+| PER-04 | PARTIAL | 通过公开 Helper API 建立精确 1000 条／约 4.1 MB 历史；受支持的 4 GiB／2核对照可反复打开，宿主 count=1000，App TOTAL PSS/RSS 为 446521/612916 KiB。QEMU 强制真 2 GiB 后 guest 为 2014376 KiB／2核，但 API 37 Play image 的 4 GiB 最低要求被绕过后出现全系统 LMK 风暴，Kevera 前台主进程多次 LOW_MEMORY，69.647 s 内未进入 shell；这是实测失败现象，但不能归因为 Kevera 的有效性能基准，故组合轴不判 PASS |
+
+`PRM-07` 的 FAIL 没有通过兼容 fallback 或产品修复掩盖。`LIF-04` 的新证据替代 Round 11 被明确排除的 `GENERATION_AFTER_COMMANDS` 假 gate：这次阻塞点确实位于 Core generation 已创建、Web 历史／世界书准备未完成、Provider 请求尚未发出之间。
+
+### 13.2 当前台账与未闭合项
+
+| 范围 / 口径 | PASS | PARTIAL | FAIL | NEEDS_CONTRACT | NOT_RUN | BLOCKED |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 全部 90 项：综合验证 | 82 | 3 | 2 | 2 | 0 | 1 |
+
+三个 PARTIAL 为 `GEO-10`（模拟器无可听输出验收）、`LIF-05`（设备路径仍未直接命中 `lostBeforeStart`）和 `PER-04`（缺可作为有效 API 37 运行环境的真 2 GiB／2核／1000 条组合结果）。两个 FAIL 为既有 `GEO-05` 与本轮实测 `PRM-07`；两个 NEEDS_CONTRACT 仍为 `PRM-05`、`SEC-02`；`PER-06` 继续因缺用户真实预设样本而 BLOCKED。HyperOS 4 / Android 17 物理设备轴没有新增证据，不能用 API 37 模拟器结果替代。
+
+### 13.3 证据与环境恢复
+
+本轮证据位于 `/home/ss/kevera-tavern-acceptance-evidence/20260914T080938Z-5163416/`，索引共 98 个文件；`evidence-index.json` SHA-256 为 `78df8ece20b5f58dc1a893f5857b8516bee6e6047c13d190d3c148eff12d4f73`，上轮索引 SHA-256 为 `c613d23aea15b55740eede8c32d2bf9c1a634750fc561850941610cedc12f0ac`。所有 verdict JSON 均通过 `jq empty`，索引内容与哈希重新核对。
+
+2 GiB 观测期间临时禁用的八个非必要 Google package 均已重新启用，模拟器已移除 QEMU 内存覆盖并按原配置重启。专用验收 AVD 保留明确标注的 1000 条合成消息，未混入真实用户内容。本轮没有修改产品源码、没有新增依赖，也没有引入新的产品兼容路径。
