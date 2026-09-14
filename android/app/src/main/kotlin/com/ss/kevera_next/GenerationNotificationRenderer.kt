@@ -49,6 +49,37 @@ object GenerationNotificationRenderer {
         manager.createNotificationChannel(channel)
     }
 
+    /**
+     * Notification used only to satisfy the startForegroundService() contract on
+     * a start that turns out to have nothing to show.
+     *
+     * It is posted and removed within the same main-thread turn by
+     * GenerationForegroundService, so it is not meant to be seen; the content is
+     * deliberately neutral rather than a real generation state.
+     */
+    fun buildContractNotification(context: Context): Notification {
+        createNotificationChannel(context)
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val tapPendingIntent = PendingIntent.getActivity(
+            context,
+            0,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setContentIntent(tapPendingIntent)
+            .build()
+    }
+
     fun buildNotification(context: Context, payload: GenerationPresentationPayload): Notification {
         createNotificationChannel(context)
         val localizedPayload = payload.copy(
