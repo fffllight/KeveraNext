@@ -100,6 +100,7 @@ impl Provider for OpenAiCompatibleProvider {
         if let Err(error) = self.options.validate_request(&request) {
             return Box::pin(async move { Err(error) });
         }
+        let sampling = request.sampling.clone();
         let headers = self.options.headers.clone();
         let client = self.client.clone();
         let endpoint = self.endpoint.clone();
@@ -109,10 +110,25 @@ impl Provider for OpenAiCompatibleProvider {
             Ok(body) => body,
             Err(error) => return Box::pin(async move { Err(error) }),
         };
-        let body = match self.options.apply(body) {
+        let mut body = match self.options.apply(body) {
             Ok(body) => body,
             Err(error) => return Box::pin(async move { Err(error) }),
         };
+        if let Some(sampling) = sampling {
+            for (key, value) in [
+                ("temperature", sampling.temperature),
+                ("top_p", sampling.top_p),
+                ("frequency_penalty", sampling.frequency_penalty),
+                ("presence_penalty", sampling.presence_penalty),
+            ] {
+                if let Some(value) = value {
+                    body[key] = serde_json::json!(value);
+                }
+            }
+            if let Some(tokens) = sampling.max_output_tokens {
+                body["max_tokens"] = serde_json::json!(tokens);
+            }
+        }
         Box::pin(async move {
             if let Some(c) = &cancellation
                 && c.is_cancelled()
@@ -159,6 +175,8 @@ struct ChatCompletionRequest {
 #[derive(Serialize, Debug, PartialEq)]
 struct ChatMessage {
     role: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     content: Option<ChatMessageContent>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -249,6 +267,7 @@ fn build_request(
                 }
                 messages.push(ChatMessage {
                     role: "system",
+                    name: message.name.clone(),
                     content: Some(ChatMessageContent::Text(text)),
                     tool_calls: Vec::new(),
                     tool_call_id: None,
@@ -320,6 +339,7 @@ fn build_request(
                     }
                     messages.push(ChatMessage {
                         role: "user",
+                        name: message.name.clone(),
                         content: Some(ChatMessageContent::Parts(content_parts)),
                         tool_calls: Vec::new(),
                         tool_call_id: None,
@@ -340,6 +360,7 @@ fn build_request(
                     }
                     messages.push(ChatMessage {
                         role: "user",
+                        name: message.name.clone(),
                         content: Some(ChatMessageContent::Text(text)),
                         tool_calls: Vec::new(),
                         tool_call_id: None,
@@ -368,6 +389,7 @@ fn build_request(
                             if !text.is_empty() || !calls.is_empty() {
                                 messages.push(ChatMessage {
                                     role: "assistant",
+                                    name: message.name.clone(),
                                     content: (!text.is_empty()).then_some(
                                         ChatMessageContent::Text(std::mem::take(&mut text)),
                                     ),
@@ -377,6 +399,7 @@ fn build_request(
                             }
                             messages.push(ChatMessage {
                                 role: "tool",
+                                name: None,
                                 content: Some(ChatMessageContent::Text(tool_result_content(
                                     result,
                                 )?)),
@@ -389,6 +412,7 @@ fn build_request(
                 if !text.is_empty() || !calls.is_empty() {
                     messages.push(ChatMessage {
                         role: "assistant",
+                        name: message.name.clone(),
                         content: (!text.is_empty()).then_some(ChatMessageContent::Text(text)),
                         tool_calls: calls,
                         tool_call_id: None,
@@ -796,7 +820,9 @@ mod tests {
         tools: Vec<ToolDefinition>,
     ) -> CanonicalGenerationRequest {
         CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![super::super::CanonicalMessage {
+                name: None,
                 source_message_id: None,
                 role,
                 parts,
@@ -807,6 +833,23 @@ mod tests {
             asset_resolver: None,
             cancellation: None,
         }
+    }
+
+    #[test]
+    fn named_example_serializes_as_metadata_without_rewriting_content() {
+        let mut req = request(
+            CanonicalMessageRole::System,
+            vec![CanonicalMessagePart::Text("unchanged example".into())],
+            vec![],
+        );
+        req.messages[0].name = Some("example_user".into());
+        let body = serde_json::to_value(build_request("model", None, req).unwrap()).unwrap();
+        assert_eq!(
+            body["messages"][0],
+            serde_json::json!({
+                "role":"system", "name":"example_user", "content":"unchanged example"
+            })
+        );
     }
 
     fn tool_call(id: &str, name: &str, arguments: serde_json::Value) -> ToolCall {

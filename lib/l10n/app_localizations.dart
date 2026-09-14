@@ -98,11 +98,107 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @tavernWorldbookEntryName.
+  ///
+  /// In en, this message translates to:
+  /// **'Entry name'**
+  String get tavernWorldbookEntryName;
+
+  /// No description provided for @tavernWorldbooks.
+  ///
+  /// In en, this message translates to:
+  /// **'Worldbooks'**
+  String get tavernWorldbooks;
+
+  /// No description provided for @tavernNewWorldbook.
+  ///
+  /// In en, this message translates to:
+  /// **'New worldbook'**
+  String get tavernNewWorldbook;
+
+  /// No description provided for @tavernNewWorldbookEntry.
+  ///
+  /// In en, this message translates to:
+  /// **'New entry'**
+  String get tavernNewWorldbookEntry;
+
+  /// No description provided for @tavernWorldbookName.
+  ///
+  /// In en, this message translates to:
+  /// **'Worldbook name'**
+  String get tavernWorldbookName;
+
+  /// No description provided for @tavernWorldbookContent.
+  ///
+  /// In en, this message translates to:
+  /// **'Entry content'**
+  String get tavernWorldbookContent;
+
+  /// No description provided for @tavernBindChatWorldbook.
+  ///
+  /// In en, this message translates to:
+  /// **'Bind to this chat'**
+  String get tavernBindChatWorldbook;
+
   /// No description provided for @restoreCommittedReinitialize.
   ///
   /// In en, this message translates to:
   /// **'Backup restored, but runtime initialization failed. Restart the app before generating again.'**
   String get restoreCommittedReinitialize;
+
+  /// No description provided for @tavernScriptSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Script settings'**
+  String get tavernScriptSettings;
+
+  /// No description provided for @tavernScripts.
+  ///
+  /// In en, this message translates to:
+  /// **'Assistant scripts'**
+  String get tavernScripts;
+
+  /// No description provided for @tavernRegexes.
+  ///
+  /// In en, this message translates to:
+  /// **'Tavern regular expressions'**
+  String get tavernRegexes;
+
+  /// No description provided for @tavernGlobalRegexes.
+  ///
+  /// In en, this message translates to:
+  /// **'Global regular expressions'**
+  String get tavernGlobalRegexes;
+
+  /// No description provided for @tavernUnnamedRegex.
+  ///
+  /// In en, this message translates to:
+  /// **'Unnamed'**
+  String get tavernUnnamedRegex;
+
+  /// No description provided for @tavernGlobalScripts.
+  ///
+  /// In en, this message translates to:
+  /// **'Global scripts'**
+  String get tavernGlobalScripts;
+
+  /// No description provided for @tavernNewScript.
+  ///
+  /// In en, this message translates to:
+  /// **'New script'**
+  String get tavernNewScript;
+
+  /// No description provided for @tavernScriptName.
+  ///
+  /// In en, this message translates to:
+  /// **'Script name'**
+  String get tavernScriptName;
+
+  /// No description provided for @tavernScriptSource.
+  ///
+  /// In en, this message translates to:
+  /// **'JavaScript source'**
+  String get tavernScriptSource;
 
   /// No description provided for @appTitle.
   ///
@@ -505,6 +601,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The provided information is invalid.'**
   String get errorInvalidInput;
+
+  /// No description provided for @errorTavernConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'The script state has changed. Reload the assistant before continuing.'**
+  String get errorTavernConflict;
+
+  /// No description provided for @tavernHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Tavern Helper'**
+  String get tavernHelper;
+
+  /// No description provided for @tavernNoFrontend.
+  ///
+  /// In en, this message translates to:
+  /// **'This conversation has no complete frontend HTML blocks.'**
+  String get tavernNoFrontend;
+
+  /// No description provided for @tavernEngineFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The built-in browser or assistant connection failed.'**
+  String get tavernEngineFailed;
+
+  /// No description provided for @tavernFlushFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Script changes could not be saved. Keep this panel open and retry.'**
+  String get tavernFlushFailed;
+
+  /// No description provided for @tavernUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This Tavern Helper capability is not supported yet.'**
+  String get tavernUnsupported;
+
+  /// No description provided for @worldbookContextUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Activating the World Book needs a context window for this model. Fill in the context window and response reserve in model settings.'**
+  String get worldbookContextUnknown;
+
+  /// No description provided for @namedMessagesUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This connection does not support messages with participant names. Use an OpenAI Chat Completions connection.'**
+  String get namedMessagesUnsupported;
 
   /// No description provided for @errorPromptBudgetExceeded.
   ///
@@ -5366,11 +5510,287 @@ abstract class AppLocalizations {
   /// **'Data restored, but API keys could not be fully saved. Restore this backup again or re-enter the keys.'**
   String get restoreApiKeysFailed;
 
+  /// No description provided for @interopImportPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Import preview'**
+  String get interopImportPreview;
+
+  /// No description provided for @interopContentCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Content entries: {count}'**
+  String interopContentCount(int count);
+
+  /// No description provided for @interopOrderCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Ordered entries: {ordered}; enabled: {enabled}'**
+  String interopOrderCount(int ordered, int enabled);
+
+  /// No description provided for @interopImportAsCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Creates a separate copy, including for duplicate names. Current conversation bindings stay unchanged.'**
+  String get interopImportAsCopy;
+
+  /// No description provided for @interopSamplingParameters.
+  ///
+  /// In en, this message translates to:
+  /// **'Available sampling parameters'**
+  String get interopSamplingParameters;
+
+  /// No description provided for @interopApplySampling.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply preset sampling parameters'**
+  String get interopApplySampling;
+
+  /// No description provided for @interopSamplingScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Supported for OpenAI Chat Completions only. Disable for other protocols. Model selection, provider, endpoint and credentials stay unchanged.'**
+  String get interopSamplingScope;
+
+  /// No description provided for @interopCompatibilityWarnings.
+  ///
+  /// In en, this message translates to:
+  /// **'Compatibility notes'**
+  String get interopCompatibilityWarnings;
+
+  /// No description provided for @interopConfirmImport.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm import'**
+  String get interopConfirmImport;
+
+  /// No description provided for @interopImportPreset.
+  ///
+  /// In en, this message translates to:
+  /// **'Import SillyTavern preset'**
+  String get interopImportPreset;
+
+  /// No description provided for @interopExportPreset.
+  ///
+  /// In en, this message translates to:
+  /// **'Export SillyTavern preset'**
+  String get interopExportPreset;
+
+  /// No description provided for @interopImportFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Import failed. Check the file and compatibility notes.'**
+  String get interopImportFailed;
+
+  /// No description provided for @interopExportFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Export failed.'**
+  String get interopExportFailed;
+
+  /// No description provided for @interopSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Save failed.'**
+  String get interopSaveFailed;
+
+  /// No description provided for @interopOrderUnresolved.
+  ///
+  /// In en, this message translates to:
+  /// **'The global order is unresolved or references missing definitions; import is blocked.'**
+  String get interopOrderUnresolved;
+
+  /// No description provided for @interopMissingEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing enabled value; disabled according to upstream behavior.'**
+  String get interopMissingEnabled;
+
+  /// No description provided for @interopUnsupportedTrigger.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported generation type or invalid trigger format; original data is preserved.'**
+  String get interopUnsupportedTrigger;
+
+  /// No description provided for @interopInertData.
+  ///
+  /// In en, this message translates to:
+  /// **'This runtime slot is preserved but is not executed.'**
+  String get interopInertData;
+
+  /// No description provided for @interopExtensionsPartial.
+  ///
+  /// In en, this message translates to:
+  /// **'Extension data is preserved. Supported Tavern Helper scripts and regex rules can run; other extensions remain inactive.'**
+  String get interopExtensionsPartial;
+
+  /// No description provided for @interopCardWorldbookPreserved.
+  ///
+  /// In en, this message translates to:
+  /// **'The embedded character book is preserved but is not automatically bound as an active world book.'**
+  String get interopCardWorldbookPreserved;
+
+  /// No description provided for @interopUnsupportedMacro.
+  ///
+  /// In en, this message translates to:
+  /// **'This macro is preserved literally and is not evaluated during generation.'**
+  String get interopUnsupportedMacro;
+
+  /// No description provided for @interopKeywordWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Keyword triggers cannot be represented as SillyTavern generation-type triggers.'**
+  String get interopKeywordWarning;
+
+  /// No description provided for @interopNativeCharacterWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'The native character definition slot exports as a description slot; SillyTavern personality and scenario need separate slots.'**
+  String get interopNativeCharacterWarning;
+
+  /// No description provided for @interopMarkerRelative.
+  ///
+  /// In en, this message translates to:
+  /// **'History/example slots use relative order rather than single-message depth injection.'**
+  String get interopMarkerRelative;
+
+  /// No description provided for @interopContinueWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue uses Kevera’s append lifecycle; SillyTavern assistant prefill is not reproduced.'**
+  String get interopContinueWarning;
+
+  /// No description provided for @interopPreservedOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'This parameter or capability is preserved without being applied.'**
+  String get interopPreservedOnly;
+
+  /// No description provided for @interopNoWarnings.
+  ///
+  /// In en, this message translates to:
+  /// **'No compatibility warnings for this mapping.'**
+  String get interopNoWarnings;
+
+  /// No description provided for @interopDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Character description'**
+  String get interopDescription;
+
+  /// No description provided for @interopPersonality.
+  ///
+  /// In en, this message translates to:
+  /// **'Personality'**
+  String get interopPersonality;
+
+  /// No description provided for @interopPostHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-history instructions'**
+  String get interopPostHistory;
+
+  /// No description provided for @interopFirstMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'First message'**
+  String get interopFirstMessage;
+
+  /// No description provided for @interopAlternateGreetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Alternate greetings'**
+  String get interopAlternateGreetings;
+
+  /// No description provided for @interopAddGreeting.
+  ///
+  /// In en, this message translates to:
+  /// **'Add alternate greeting'**
+  String get interopAddGreeting;
+
+  /// No description provided for @interopUnassignedPrompts.
+  ///
+  /// In en, this message translates to:
+  /// **'Prompts outside the active order'**
+  String get interopUnassignedPrompts;
+
+  /// No description provided for @interopInjectionOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Order at the same depth (preserves imported values)'**
+  String get interopInjectionOrder;
+
+  /// No description provided for @interopGenerationTriggers.
+  ///
+  /// In en, this message translates to:
+  /// **'Generation types (comma separated)'**
+  String get interopGenerationTriggers;
+
+  /// No description provided for @interopGenerationTriggersHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty means all: normal, continue, regenerate, impersonate. There is no swipe or quiet generation entry point yet.'**
+  String get interopGenerationTriggersHelp;
+
+  /// No description provided for @interopForbidOverrides.
+  ///
+  /// In en, this message translates to:
+  /// **'Forbid character card overrides'**
+  String get interopForbidOverrides;
+
+  /// No description provided for @interopRuntimeSlot.
+  ///
+  /// In en, this message translates to:
+  /// **'Runtime slot: content comes from the bound character, persona or history.'**
+  String get interopRuntimeSlot;
+
+  /// No description provided for @interopExampleRoles.
+  ///
+  /// In en, this message translates to:
+  /// **'Examples map to user/assistant messages, rather than SillyTavern’s named system messages.'**
+  String get interopExampleRoles;
+
+  /// No description provided for @interopMoreWarnings.
+  ///
+  /// In en, this message translates to:
+  /// **'The compatibility-note limit was reached. Remaining original data is still preserved.'**
+  String get interopMoreWarnings;
+
+  /// No description provided for @interopSamplingInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Sampling parameters are outside the supported range and cannot be applied. Original values are preserved.'**
+  String get interopSamplingInvalid;
+
+  /// No description provided for @interopExpansionLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Prompt macro expansion exceeds 10 MiB. Generation stopped; reduce repeated macros or character content.'**
+  String get interopExpansionLimit;
+
+  /// No description provided for @interopSamplingUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This preset enables sampling parameters for OpenAI Chat Completions. Disable preset sampling in the editor before using this protocol.'**
+  String get interopSamplingUnsupported;
+
+  /// No description provided for @interopImplicitSlot.
+  ///
+  /// In en, this message translates to:
+  /// **'Only explicitly ordered source slots are injected. SillyTavern may recreate this absent slot implicitly.'**
+  String get interopImplicitSlot;
+
   /// No description provided for @noMatchingOptions.
   ///
   /// In en, this message translates to:
   /// **'No matching options'**
   String get noMatchingOptions;
+
+  /// No description provided for @tavernCloseUnsaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Close and discard unsaved assistant changes'**
+  String get tavernCloseUnsaved;
 }
 
 class _AppLocalizationsDelegate

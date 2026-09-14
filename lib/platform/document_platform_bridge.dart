@@ -55,6 +55,12 @@ class DocumentPlatformBridge {
     return result;
   }
 
+  /// Recovers the provider display name from the uniquely named SAF cache copy.
+  static String importedDocumentName(String path) => path
+      .split(Platform.pathSeparator)
+      .last
+      .replaceFirst(RegExp(r'^import_[0-9a-f-]{36}__'), '');
+
   /// Deletes the temporary copy created by [openDocument] on the Kotlin side
   /// (`<cacheDir>/imports/import_*`).
   ///

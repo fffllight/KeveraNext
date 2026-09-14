@@ -26,6 +26,10 @@ class MainActivity : FlutterActivity() {
             applicationContext,
             flutterEngine.dartExecutor.binaryMessenger
         )
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "kevera/tavern",
+            TavernPlatformViewFactory(this, flutterEngine.dartExecutor.binaryMessenger)
+        )
         generationPlatformChannel = GenerationPlatformChannel(
             this,
             flutterEngine.dartExecutor.binaryMessenger
@@ -72,6 +76,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         if (documentPlatformChannel?.handleActivityResult(requestCode, resultCode, data) == true) {
+            return
+        }
+        if (TavernPromptDelegate.handleActivityResult(requestCode, resultCode, data)) {
             return
         }
         super.onActivityResult(requestCode, resultCode, data)

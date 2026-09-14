@@ -29,6 +29,7 @@ pub(crate) mod model_tasks;
 pub(crate) mod observation;
 mod provider_config;
 mod session;
+pub(crate) mod tavern;
 
 pub trait EventSink: Send + Sync {
     fn add(&self, event: GenerationEvent);
@@ -108,6 +109,9 @@ pub struct CoreInner {
     summary_model: Mutex<Option<context_summary::BoundSummaryModel>>,
     pub(crate) moments_model_credentials: Mutex<Option<MomentsModelCredentials>>,
     pub(crate) logs: Arc<LogStore>,
+    tavern_epoch: Mutex<String>,
+    tavern_sessions: Mutex<HashMap<String, tavern::TavernSessionControl>>,
+    pub(crate) tavern_prompt_hooks: std::sync::Arc<tavern::TavernPromptHooks>,
 }
 
 struct GenerationState {
@@ -272,7 +276,17 @@ impl CoreInner {
             summary_model: Mutex::new(None),
             moments_model_credentials: Mutex::new(None),
             logs,
+            tavern_epoch: Mutex::new(uuid::Uuid::new_v4().to_string()),
+            tavern_sessions: Mutex::new(HashMap::new()),
+            tavern_prompt_hooks: std::sync::Arc::new(tavern::TavernPromptHooks::default()),
         })
+    }
+
+    pub(crate) fn tavern_epoch(&self) -> Result<String, CoreError> {
+        self.tavern_epoch
+            .lock()
+            .map(|epoch| epoch.clone())
+            .map_err(|_| CoreError::internal("Tavern epoch lock poisoned"))
     }
 
     pub fn async_handle(&self) -> &tokio::runtime::Handle {
@@ -484,6 +498,91 @@ impl CoreInner {
         })
     }
 
+    pub(crate) async fn start_tavern_trigger(
+        self: &Arc<Self>,
+        conversation_id: String,
+        epoch: String,
+        sink: Arc<dyn EventSink>,
+        hook_sink: Arc<dyn tavern::TavernGenerationSink>,
+        plan: Option<crate::prompt::tavern_raw::HistoryPlan>,
+        prepared: impl FnOnce(serde_json::Value),
+    ) -> Result<String, CoreError> {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        let reservation = loop {
+            let reservation = match self.reserve_conversation(&conversation_id) {
+                Ok(value) => value,
+                Err(error)
+                    if error.code == "conversation_busy"
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            if epoch != self.tavern_epoch()? {
+                return Err(CoreError::tavern_conflict(
+                    "Assistant runtime epoch changed",
+                ));
+            }
+            break reservation;
+        };
+        let mut configuration = self
+            .storage
+            .resolve_prompt_configuration(&conversation_id)?;
+        let preparation = crate::prompt::tavern_raw::PreparationOptions::default();
+        let macro_stamp = crate::prompt::tavern_raw::MacroStamp::from_plan(plan.as_ref(), || {
+            self.fresh_macro_stamp()
+        })?;
+        let (history, variables) = self.prepare_tavern_history(
+            &conversation_id,
+            &epoch,
+            &configuration,
+            None,
+            "",
+            &preparation,
+            plan.as_ref(),
+            true,
+            true,
+            &macro_stamp,
+        )?;
+        prepared(serde_json::json!({"type":"history_prepared", "variables":variables}));
+        history.ensure_valid()?;
+        history.apply_preset_worldbook(&mut configuration)?;
+        history.apply_expanded_fields(&mut configuration);
+        self.expand_native_prompt_macros(
+            &conversation_id,
+            &mut configuration,
+            true,
+            &macro_stamp,
+            &history.outlets,
+            // The JS field pass above already evaluated the creator notes.
+            false,
+        )?;
+        let (provider, summary) = self.snapshot_active_provider()?;
+        let provider_name = summary.kind.as_str();
+        let started = self
+            .storage
+            .start_triggered_generation(&conversation_id, provider_name)?;
+        let prompt_hook = tavern::TavernPromptHook {
+            hooks: Arc::clone(&self.tavern_prompt_hooks),
+            sink: hook_sink,
+        };
+        self.launch_generation_session(
+            conversation_id,
+            started,
+            provider,
+            provider_name,
+            summary.model,
+            sink,
+            reservation,
+            "trigger",
+            None,
+            Some((configuration, &preparation, &history)),
+            Some(prompt_hook),
+        )
+    }
+
     pub fn start_generation(
         self: &Arc<Self>,
         conversation_id: String,
@@ -517,6 +616,8 @@ impl CoreInner {
             sink,
             reservation,
             "send",
+            None,
+            None,
             None,
         )
     }
@@ -583,6 +684,8 @@ impl CoreInner {
             reservation,
             "edit",
             None,
+            None,
+            None,
         )
     }
 
@@ -610,6 +713,8 @@ impl CoreInner {
             reservation,
             "regenerate",
             None,
+            None,
+            None,
         )
     }
 
@@ -636,6 +741,8 @@ impl CoreInner {
             sink,
             reservation,
             "retry",
+            None,
+            None,
             None,
         )
     }
@@ -667,6 +774,8 @@ impl CoreInner {
             reservation,
             "continue",
             Some(CONTINUE_INSTRUCTION),
+            None,
+            None,
         )
     }
 
@@ -698,6 +807,8 @@ impl CoreInner {
             reservation,
             "impersonate",
             Some(IMPERSONATE_INSTRUCTION),
+            None,
+            None,
         )
     }
 
@@ -744,6 +855,12 @@ impl CoreInner {
         reservation: ConversationReservation,
         operation: &str,
         control_instruction: Option<&str>,
+        tavern_request: Option<(
+            crate::prompt::PromptConfiguration,
+            &crate::prompt::tavern_raw::PreparationOptions,
+            &crate::prompt::tavern_raw::RawHistory,
+        )>,
+        prompt_hook: Option<tavern::TavernPromptHook>,
     ) -> Result<String, CoreError> {
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
@@ -777,14 +894,27 @@ impl CoreInner {
             let mandatory_history_message_id = (control_instruction == Some(CONTINUE_INSTRUCTION))
                 .then_some(assistant_message_id.as_str());
             let tool_definitions = self.chat_tool_definitions(&conversation_id)?;
-            let prompt = self.assemble_prompt_with_mandatory_history(
+            let prompt = self.assemble_prompt_with_summary(
                 &conversation_id,
                 "",
                 user_message_id.as_deref(),
                 mandatory_history_message_id,
                 control_instruction,
                 &tool_definitions,
+                None,
+                operation,
+                tavern_request,
+                prompt_hook.is_some(),
+                true,
             )?;
+            if operation == "trigger"
+                && prompt_hook.is_none()
+                && tavern::requires_macro_like(&prompt.messages)
+            {
+                return Err(CoreError::tavern_unsupported(
+                    "Triggered prompt macro-like expansion requires the Web hook",
+                ));
+            }
             let scene_settings = self.storage.get_scene_state_settings()?;
             let (base_scene_state, parent_snapshot_id) =
                 self.storage.get_base_scene_state_for_generation(
@@ -863,6 +993,7 @@ impl CoreInner {
         };
         let task_cancellation = cancellation.clone();
         let mut request = CanonicalGenerationRequest {
+            sampling: prompt.sampling,
             messages: prompt.messages,
             continuations,
             tool_definitions,
@@ -879,12 +1010,14 @@ impl CoreInner {
         let task_generation_id = generation_id.clone();
         let task_conversation_id = conversation_id.clone();
         let task_control_instruction = control_instruction.map(str::to_owned);
-        let summary_needed = prompt.inspection.iter().any(|e| {
-            matches!(
-                e.source,
-                crate::prompt::PromptSource::HistoryTruncation { .. }
-            )
-        });
+        let task_generation_type = operation.to_owned();
+        let summary_needed = operation != "trigger"
+            && prompt.inspection.iter().any(|e| {
+                matches!(
+                    e.source,
+                    crate::prompt::PromptSource::HistoryTruncation { .. }
+                )
+            });
         let task = self.executor.handle().spawn(
             async move {
                 if start_receiver.await.is_err() {
@@ -902,6 +1035,7 @@ impl CoreInner {
                             task_control_instruction.as_deref(),
                             &request.tool_definitions,
                             &task_cancellation,
+                            &task_generation_type,
                         )
                         .await
                     {
@@ -939,6 +1073,7 @@ impl CoreInner {
                         },
                         scene_state_enabled: scene_settings.enabled,
                         prompt_budget,
+                        prompt_hook,
                     },
                     task_cancellation,
                     Arc::clone(&sink) as Arc<dyn EventSink>,
@@ -1054,9 +1189,12 @@ impl CoreInner {
             None,
             None,
             &tools,
+            "normal",
         )
     }
 
+    // Keep the generation type explicit across budget/summary retries without a second request model.
+    #[allow(clippy::too_many_arguments)]
     fn assemble_prompt_with_mandatory_history(
         &self,
         conversation_id: &str,
@@ -1065,6 +1203,7 @@ impl CoreInner {
         mandatory_history_message_id: Option<&str>,
         control_instruction: Option<&str>,
         tools: &[crate::tool::ToolDefinition],
+        generation_type: &str,
     ) -> Result<PromptAssembly, CoreError> {
         self.assemble_prompt_with_summary(
             conversation_id,
@@ -1074,6 +1213,10 @@ impl CoreInner {
             control_instruction,
             tools,
             None,
+            generation_type,
+            None,
+            false,
+            false,
         )
     }
 
@@ -1087,16 +1230,68 @@ impl CoreInner {
         control_instruction: Option<&str>,
         tools: &[crate::tool::ToolDefinition],
         summary_override: Option<&crate::storage::context_summary::ContextSummary>,
+        generation_type: &str,
+        tavern_request: Option<(
+            crate::prompt::PromptConfiguration,
+            &crate::prompt::tavern_raw::PreparationOptions,
+            &crate::prompt::tavern_raw::RawHistory,
+        )>,
+        allow_history_macro_like: bool,
+        commit_tavern_effects: bool,
     ) -> Result<PromptAssembly, CoreError> {
-        let mut configuration = self.storage.resolve_prompt_configuration(conversation_id)?;
+        let (mut configuration, preparation, prepared_history) = match tavern_request {
+            Some((configuration, preparation, history)) => {
+                (configuration, Some(preparation), Some(history))
+            }
+            None => {
+                let mut configuration =
+                    self.storage.resolve_prompt_configuration(conversation_id)?;
+                // One stamp for both passes, so a card description and a preset
+                // module render the same clock and the same seeded draw.
+                let macro_stamp = self.fresh_macro_stamp()?;
+                // Native chat has no Web prompt hook, so Core evaluates the shared
+                // worldbook scan itself. Prompt inspection passes `false` and must
+                // not write the scan's entry macro effects.
+                let outlets = self.apply_native_worldbook(
+                    conversation_id,
+                    &mut configuration,
+                    current_user_input,
+                    commit_tavern_effects,
+                    &macro_stamp,
+                )?;
+                // Preset fields reach the provider as assembled text, so the
+                // classic macro pass runs here too: without it the request would
+                // carry template text such as a literal `{{getvar::x}}`.
+                self.expand_native_prompt_macros(
+                    conversation_id,
+                    &mut configuration,
+                    commit_tavern_effects,
+                    &macro_stamp,
+                    &outlets,
+                    // The scan turned the JS card-field pass off for this path, so
+                    // the unrendered card fields are evaluated here instead.
+                    true,
+                )?;
+                (configuration, None, None)
+            }
+        };
+        let replaces_history = preparation.is_some_and(|options| options.replaces_history());
+        configuration.generation_type = match generation_type {
+            "retry" | "send" | "edit" | "trigger" => "normal",
+            other => other,
+        }
+        .to_owned();
         let global = model_tasks::load(
             &*self.storage.lock()?,
             crate::api::model_tasks::ModelTask::Chat,
         )?
         .prompt;
-        if configuration.system_prompt == crate::prompt::DEFAULT_SYSTEM_PROMPT {
+        if configuration.interop.is_none()
+            && configuration.system_prompt == crate::prompt::DEFAULT_SYSTEM_PROMPT
+        {
             configuration.system_prompt = global;
-        } else if global != crate::prompt::DEFAULT_SYSTEM_PROMPT
+        } else if configuration.interop.is_none()
+            && global != crate::prompt::DEFAULT_SYSTEM_PROMPT
             && configuration.system_prompt != global
         {
             configuration.system_prompt = format!("{global}\n\n{}", configuration.system_prompt);
@@ -1104,6 +1299,7 @@ impl CoreInner {
         let scene_settings = self.storage.get_scene_state_settings()?;
         if scene_settings.enabled
             && scene_settings.inject_into_prompt
+            && !replaces_history
             && let Some(snapshot) = self.storage.get_active_scene_snapshot(conversation_id)?
         {
             let mut character_names = std::collections::HashMap::new();
@@ -1121,7 +1317,11 @@ impl CoreInner {
                 configuration.scene_state_anchor_id = snapshot.anchor_message_id;
             }
         }
-        let summary_enabled = self.storage.context_summary_enabled()?;
+        // Helper history limits refer to canonical messages. A saved native-chat
+        // summary must not replace that public API input, including the "all" case.
+        let summary_enabled = preparation.is_none()
+            && generation_type != "trigger"
+            && self.storage.context_summary_enabled()?;
         let (messages, stored_summary) = if summary_enabled {
             match self.storage.summary_transcript(conversation_id) {
                 Ok(transcript) => transcript,
@@ -1151,7 +1351,21 @@ impl CoreInner {
         } else {
             None
         };
-        let projected = ContextProjection::project(messages, None)?;
+        let mut projected = if generation_type == "trigger" {
+            ContextProjection::project_tavern(messages)?
+        } else {
+            ContextProjection::project(messages, None)?
+        };
+        if let Some(history) = prepared_history {
+            projected.messages = history.preset_messages()?;
+        }
+        if let Some(preparation) = preparation {
+            projected.messages = preparation.preset_history(
+                projected.messages,
+                &configuration,
+                allow_history_macro_like,
+            )?;
+        }
         if mandatory_history_message_id.is_some_and(|target_id| {
             !projected
                 .messages
@@ -1164,7 +1378,14 @@ impl CoreInner {
         }
         let trigger_text = crate::prompt::trigger_text(&projected, current_user_input);
         let tool_tokens = crate::prompt::estimator::estimate_tool_definitions_tokens(tools);
-        let budget = self.get_prompt_budget()?;
+        let budget = self.get_prompt_budget()?.map(|mut spec| {
+            if let Some(runtime) = configuration.interop.as_ref().filter(|r| r.apply_sampling) {
+                spec.response_reserve_tokens = spec
+                    .response_reserve_tokens
+                    .max(runtime.settings["openai_max_tokens"].as_u64().unwrap_or(0));
+            }
+            spec
+        });
         if let Some((summary, live)) = summary_projection {
             configuration.context_summary = Some(summary.clone());
             let candidate = PromptAssembler::assemble(
@@ -1173,7 +1394,7 @@ impl CoreInner {
                 current_user_input,
                 Some(&trigger_text),
                 control_instruction,
-            );
+            )?;
             let tokens = candidate
                 .messages
                 .iter()
@@ -1197,7 +1418,7 @@ impl CoreInner {
                 current_user_input,
                 Some(&trigger_text),
                 control_instruction,
-            )),
+            )?),
             Some(spec) => {
                 let (mandatory_tokens, history_messages, current_turn_msg) =
                     calculate_mandatory_and_split_history(
@@ -1208,7 +1429,7 @@ impl CoreInner {
                         mandatory_history_message_id,
                         &trigger_text,
                         control_instruction,
-                    );
+                    )?;
                 let total_needed = spec
                     .response_reserve_tokens
                     .saturating_add(mandatory_tokens)
@@ -1245,7 +1466,7 @@ impl CoreInner {
                         current_user_input,
                         Some(&trigger_text),
                         control_instruction,
-                    );
+                    )?;
                     let candidate_tokens = candidate
                         .messages
                         .iter()
@@ -1322,11 +1543,14 @@ fn calculate_mandatory_and_split_history(
     mandatory_history_message_id: Option<&str>,
     trigger_text: &str,
     control_instruction: Option<&str>,
-) -> (
-    u64,
-    Vec<crate::provider::CanonicalMessage>,
-    Option<crate::provider::CanonicalMessage>,
-) {
+) -> Result<
+    (
+        u64,
+        Vec<crate::provider::CanonicalMessage>,
+        Option<crate::provider::CanonicalMessage>,
+    ),
+    CoreError,
+> {
     let (history, current_msg) = if let Some(target_id) = mandatory_history_message_id {
         let mut history = messages;
         let current_msg = history
@@ -1372,14 +1596,14 @@ fn calculate_mandatory_and_split_history(
         current_user_input,
         Some(trigger_text),
         control_instruction,
-    );
+    )?;
     let mandatory = mandatory_assembly
         .messages
         .iter()
         .map(crate::prompt::estimator::estimate_canonical_message_tokens)
         .sum();
 
-    (mandatory, history, current_msg)
+    Ok((mandatory, history, current_msg))
 }
 
 impl CoreInner {
@@ -1431,6 +1655,7 @@ impl CoreInner {
 
     pub fn delete_conversation(self: &Arc<Self>, conversation_id: &str) -> Result<(), CoreError> {
         let _reservation = self.reserve_conversation(conversation_id)?;
+        self.ensure_no_tavern_generation(conversation_id)?;
         self.storage.delete_conversation(conversation_id)
     }
 
@@ -1634,6 +1859,13 @@ impl CoreInner {
             .lock()
             .map_err(|_| CoreError::internal("Summary model lock poisoned."))? = None;
         self.set_moments_preset_api_key(None);
+        // Reject projections from the pre-restore database even if its revision
+        // happens to match the restored backup. The system reservation excludes writers.
+        *self
+            .tavern_epoch
+            .lock()
+            .map_err(|_| CoreError::internal("Tavern epoch lock poisoned"))? =
+            uuid::Uuid::new_v4().to_string();
         *self
             .moments_model_credentials
             .lock()

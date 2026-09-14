@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/l10n/app_localizations.dart';
+import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_photo_viewer.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -51,6 +52,37 @@ class FakeAlbumRepository implements AlbumRepository {
     materializedImages: BigInt.zero,
     failedImages: BigInt.zero,
   );
+}
+
+class FakeDocumentBridge extends DocumentPlatformBridge {
+  FakeDocumentBridge({this.galleryResult = false, this.documentResult = false});
+
+  final bool galleryResult;
+  final bool documentResult;
+  bool throwOnGallery = false;
+  int galleryCalls = 0;
+  int documentCalls = 0;
+
+  @override
+  Future<bool> saveImageToGallery({
+    required String sourcePath,
+    required String filename,
+    required String mimeType,
+  }) async {
+    galleryCalls++;
+    if (throwOnGallery) throw StateError('gallery rejected');
+    return galleryResult;
+  }
+
+  @override
+  Future<bool> saveDocument({
+    required String sourcePath,
+    required String suggestedName,
+    required String mimeType,
+  }) async {
+    documentCalls++;
+    return documentResult;
+  }
 }
 
 void main() {
@@ -149,6 +181,56 @@ void main() {
 
       final image = tester.widget<Image>(find.byType(Image).first);
       expect((image.image as FileImage).file.path, file.path);
+    });
+
+    testWidgets('cancelled or rejected gallery save never reports success', (
+      tester,
+    ) async {
+      final tempDirectory = Directory.systemTemp.createTempSync(
+        'kevera-album-save-test-',
+      );
+      addTearDown(() => tempDirectory.deleteSync(recursive: true));
+      final file = File('${tempDirectory.path}/photo.png')
+        ..writeAsBytesSync(
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          ),
+        );
+      final repo = FakeAlbumRepository();
+      repo.assets['asset-1'] = AssetView(
+        id: 'asset-1',
+        mimeType: 'image/png',
+        byteSize: BigInt.from(file.lengthSync()),
+        width: 1,
+        height: 1,
+        displayPath: file.path,
+      );
+      final bridge = FakeDocumentBridge();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          home: AlbumPhotoViewer(
+            repository: repo,
+            photos: [photos.first],
+            documentBridge: bridge,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Save to gallery'));
+      await tester.pumpAndSettle();
+      expect(bridge.galleryCalls, 1);
+      expect(bridge.documentCalls, 1);
+      expect(toastCalls, isEmpty);
+
+      bridge.throwOnGallery = true;
+      await tester.tap(find.byTooltip('Save to gallery'));
+      await tester.pumpAndSettle();
+      expectToast('Could not save image.');
+      expect(toastCalls, hasLength(1));
     });
 
     testWidgets('navigates to original message when chat button is tapped', (

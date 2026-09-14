@@ -43,6 +43,17 @@ internal fun copyDocument(
     }
 }
 
+internal fun importCacheFileName(
+    displayName: String?,
+    uniqueId: String = UUID.randomUUID().toString()
+): String {
+    val safeName = displayName.orEmpty()
+        .replace(Regex("[\\p{Cntrl}/\\\\]"), "_")
+        .take(60)
+        .ifBlank { "document" }
+    return "import_${uniqueId}__$safeName"
+}
+
 class DocumentPlatformChannel(
     private val activity: Activity,
     messenger: BinaryMessenger
@@ -249,7 +260,12 @@ class DocumentPlatformChannel(
                     val uri = data.data!!
                     runDocumentIo(res, "OPEN_FAILED") {
                         val importDir = File(activity.cacheDir, "imports").apply { mkdirs() }
-                        val tempFile = File(importDir, "import_${UUID.randomUUID()}.kevera-backup")
+                        val displayName = runCatching { activity.contentResolver.query(
+                            uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        } }.getOrNull()
+                        val tempFile = File(importDir, importCacheFileName(displayName))
                         try {
                             copyDocument(
                                 { activity.contentResolver.openInputStream(uri) },

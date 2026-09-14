@@ -1,0 +1,128 @@
+import { from_tavern_regex, to_tavern_regex } from './upstream/tavern_regex';
+import { assertWebRegexSourceSafe, getRegexedString } from './upstream/st/regex.js';
+import { macros, _registerMacroLike, unregisterMacroLike, demacroOnPrompt } from './upstream/macro_like';
+import { eventSource } from './host';
+
+export const regex_placement = { USER_INPUT: 1, AI_OUTPUT: 2, SLASH_COMMAND: 3, WORLD_INFO: 5, REASONING: 6 };
+export let _: any;
+export let $: any;
+let queue: any;
+let snapshot: any;
+export const get_variables_without_clone = (option: any) => queue.api.getVariables(option);
+export const getMacroMessages = () => snapshot.messages.map((message: any, index: number) => ({
+  swipe_id: 0, variables: queue.hasMessageVariables(index) ? [queue.api.getVariables({ type: 'message', message_id: index })] : undefined,
+}));
+
+export function bindMacroLike(frame: Window) {
+  return { registerMacroLike: _registerMacroLike.bind(frame), unregisterMacroLike };
+}
+
+export function initializeRegexes(bootstrap: any, variables: any, send: Function, substitute: Function, refresh: Function, lodash: any, jquery: any) {
+  _ = lodash; $ = jquery; queue = variables; snapshot = bootstrap;
+  eventSource.on('generate_after_data', demacroOnPrompt);
+  let stores = _.cloneDeep(bootstrap.regexes);
+  const scopeOrder = ['global', 'preset', 'character'];
+  function store(scope: string) {
+    queue.ensureReady();
+    if (!scopeOrder.includes(scope) || !stores[scope]) throw new Error(`tavern_unsupported: regex scope ${scope}`);
+    return stores[scope];
+  }
+  function namedScope(option: any) {
+    const scope = option.type;
+    store(scope);
+    if (option.name !== undefined && option.name !== (scope === 'character' ? 'current' : 'in_use')) {
+      throw new Error('tavern_unsupported: regex name lookup outside current binding');
+    }
+    return scope;
+  }
+  function getTavernRegexes(option: any = {}) {
+    queue.ensureReady();
+    if (option.type !== undefined) return _.cloneDeep(store(namedScope(option)).rules.map(to_tavern_regex));
+    const scope = option.scope ?? 'all'; const enabled = option.enable_state ?? 'all';
+    if (!['all', 'global', 'character'].includes(scope) || !['all', 'enabled', 'disabled'].includes(enabled)) {
+      throw new Error('tavern_invalid_regex_options');
+    }
+    return _.cloneDeep(['global', 'character'].filter(key => stores[key] && (scope === 'all' || scope === key))
+      .flatMap(key => stores[key].rules.map((rule: any) => ({ ...to_tavern_regex(rule), scope: key })))
+      .filter(rule => enabled === 'all' || rule.enabled === (enabled === 'enabled')));
+  }
+  async function save(changes: any[]) {
+    queue.ensureReady();
+    const captured = changes.map(change => ({ target: store(change.scope), scope: change.scope, enabled: change.enabled, rules: _.cloneDeep(change.rules) }));
+    JSON.stringify(captured.map(change => change.rules), (_key, value) => {
+      if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('tavern_invalid_regex_number');
+      return value;
+    });
+    for (const change of captured) {
+      if (!change.enabled) continue;
+      for (const rule of change.rules) {
+        if (!rule.disabled && rule.findRegex) assertWebRegexSourceSafe(rule.findRegex, rule.id);
+      }
+    }
+    // Persistence is ordered, but render/listeners run after the queue operation:
+    // pagehide and CHAT_CHANGED listeners may enqueue more variable writes.
+    for (const change of captured) { change.target.enabled = change.enabled; change.target.rules = _.cloneDeep(change.rules); }
+    await queue.enqueue(async () => {
+      const saved = await send('replaceRegexes', { epoch: bootstrap.epoch, changes: captured.map(change => ({
+        scope: change.scope, owner: change.target.owner, revision: change.target.revision,
+        enabled: change.enabled, rules: change.rules,
+      })) });
+      for (const change of captured) change.target.revision = saved[change.scope].revision;
+    });
+    await refresh();
+  }
+  async function replaceTavernRegexes(rules: any[], option: any = {}) {
+    queue.ensureReady();
+    if (!Array.isArray(rules)) throw new TypeError('tavern_regexes_must_be_array');
+    for (const rule of rules) if (rule.script_name === '') rule.script_name = `${bootstrap.labels.unnamedRegex}-${rule.id}`;
+    const convert = (items: any[]) => items.map(from_tavern_regex);
+    if (option.type !== undefined) {
+      const scope = namedScope(option);
+      return save([{ scope, enabled: store(scope).enabled, rules: convert(rules) }]);
+    }
+    const scope = option.scope ?? 'all';
+    if (!['all', 'global', 'character'].includes(scope)) throw new Error('tavern_invalid_regex_options');
+    const scopes = ['global', 'character'].filter(key => stores[key] && (scope === 'all' || scope === key));
+    if (!scopes.length) return;
+    return save(scopes.map(key => ({ scope: key, enabled: stores[key].enabled,
+      rules: convert(rules.filter(rule => (rule.scope === 'global' ? 'global' : 'character') === key)) })));
+  }
+  function apply(text: string, source: string, destination: string, options: any = {}) {
+    queue.ensureReady();
+    const placement = { user_input: 1, ai_output: 2, slash_command: 3, world_info: 5, reasoning: 6 }[source];
+    if (!placement || !['display', 'prompt'].includes(destination)) throw new Error('tavern_invalid_regex_options');
+    for (const key of Object.keys(options)) if (!['depth', 'character_name'].includes(key)) throw new Error(`tavern_unsupported: regex option ${key}`);
+    const rules = scopeOrder.filter(key => stores[key]?.enabled).flatMap(key => stores[key].rules);
+    let result = getRegexedString(text, rules, placement, {
+      isMarkdown: destination === 'display', isPrompt: destination === 'prompt',
+      depth: options.depth, characterOverride: options.character_name,
+    }, substitute);
+    result = substitute(result, options.character_name === undefined ? {} : { char: options.character_name });
+    for (const macro of macros) result = result.replace(macro.regex, (substring: string, ...args: any[]) => macro.replace({
+      role: source === 'user_input' ? 'user' : source === 'ai_output' ? 'assistant' : 'system',
+      message_id: options.depth !== undefined ? bootstrap.messages.length - options.depth - 1 : undefined,
+    }, substring, ...args));
+    return result;
+  }
+  return {
+    api: {
+      getTavernRegexes, replaceTavernRegexes,
+      updateTavernRegexesWith: async (updater: Function, option?: any) => {
+        const result = await updater(getTavernRegexes(option)); await replaceTavernRegexes(result, option); return result;
+      },
+      isCharacterTavernRegexesEnabled: () => { queue.ensureReady(); return stores.character?.enabled ?? false; },
+      formatAsTavernRegexedString: (text: string, source: string, destination: string, options?: any) => {
+        if (!['display', 'prompt'].includes(destination)) throw new Error('tavern_invalid_regex_options');
+        return apply(text, source, destination, options);
+      },
+    },
+    stores: () => { queue.ensureReady(); return _.cloneDeep(stores); },
+    setEnabled: (scope: string, enabled: boolean) => save([{ scope, enabled, rules: store(scope).rules }]),
+    setRuleEnabled: (scope: string, index: number, enabled: boolean) => {
+      const rules = _.cloneDeep(store(scope).rules); rules[index].disabled = !enabled;
+      return save([{ scope, enabled: store(scope).enabled, rules }]);
+    },
+    replaceSnapshots: (incoming: any) => { queue.ensureReady(); stores = _.cloneDeep(incoming); },
+    render: (text: string, source: string, depth: number) => apply(text, source, 'display', { depth }),
+  };
+}

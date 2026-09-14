@@ -105,6 +105,9 @@ pub fn base64_encoded_len(raw_bytes: usize) -> usize {
 
 impl Provider for GeminiInteractionsProvider {
     fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+        if request.sampling.is_some() {
+            return Box::pin(async { Err(CoreError::preset_sampling_unsupported()) });
+        }
         if let Err(error) = self.options.validate_request(&request) {
             return Box::pin(async move { Err(error) });
         }
@@ -255,6 +258,13 @@ fn build_request(
         return Err(CoreError::cancelled());
     }
     // Pre-flight check on estimated payload size
+    if request
+        .messages
+        .iter()
+        .any(|message| message.name.is_some())
+    {
+        return Err(CoreError::named_messages_unsupported());
+    }
     let mut estimated_size: usize = 4096;
     for message in &request.messages {
         for part in &message.parts {
@@ -1166,14 +1176,26 @@ mod tests {
         text: &str,
     ) -> CanonicalMessage {
         CanonicalMessage {
+            name: None,
             source_message_id: source_message_id.map(str::to_owned),
             role,
             parts: vec![CanonicalMessagePart::Text(text.to_owned())],
         }
     }
 
+    #[test]
+    fn named_messages_are_rejected_before_serialization() {
+        let mut req = request_with(vec![]);
+        req.messages[0].name = Some("example_user".into());
+        assert_eq!(
+            build_request("model", None, req).unwrap_err().code,
+            "named_messages_unsupported"
+        );
+    }
+
     fn request_with(continuations: Vec<ProviderContinuation>) -> CanonicalGenerationRequest {
         CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![
                 text_message(Some("user-1"), CanonicalMessageRole::User, "first"),
                 text_message(
@@ -1197,6 +1219,7 @@ mod tests {
             "gemini-3.7-flash",
             None,
             CanonicalGenerationRequest {
+                sampling: None,
                 messages: vec![
                     text_message(
                         Some("system-1"),
@@ -1423,9 +1446,11 @@ mod tests {
             "gemini-test",
             None,
             CanonicalGenerationRequest {
+                sampling: None,
                 messages: vec![
                     text_message(None, CanonicalMessageRole::User, "use echo"),
                     CanonicalMessage {
+                        name: None,
                         source_message_id: Some("assistant-tool".to_owned()),
                         role: CanonicalMessageRole::Assistant,
                         parts: vec![
@@ -1477,6 +1502,7 @@ mod tests {
     #[test]
     fn replay_does_not_duplicate_a_persisted_function_result() {
         let message = CanonicalMessage {
+            name: None,
             source_message_id: Some("assistant-tool".to_owned()),
             role: CanonicalMessageRole::Assistant,
             parts: vec![CanonicalMessagePart::ToolResult {
@@ -1630,6 +1656,7 @@ mod tests {
         .unwrap();
         let mut stream = provider
             .generate(CanonicalGenerationRequest {
+                sampling: None,
                 messages: vec![text_message(
                     None,
                     CanonicalMessageRole::User,
@@ -1704,7 +1731,9 @@ mod tests {
         });
 
         let req = CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![CanonicalMessage {
+                name: None,
                 source_message_id: Some("user-1".to_owned()),
                 role: CanonicalMessageRole::User,
                 parts: vec![
@@ -1772,7 +1801,9 @@ mod tests {
         });
 
         let req = CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![CanonicalMessage {
+                name: None,
                 source_message_id: Some("user-1".to_owned()),
                 role: CanonicalMessageRole::User,
                 parts: vec![CanonicalMessagePart::Image {
@@ -1797,7 +1828,9 @@ mod tests {
     #[test]
     fn gemini_gif_format_is_explicitly_rejected() {
         let req = CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![CanonicalMessage {
+                name: None,
                 source_message_id: Some("user-1".to_owned()),
                 role: CanonicalMessageRole::User,
                 parts: vec![CanonicalMessagePart::Image {
@@ -1820,6 +1853,7 @@ mod tests {
     #[test]
     fn thinking_level_wire_serialization() {
         let make_req = || CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![text_message(None, CanonicalMessageRole::User, "hi")],
             continuations: Vec::new(),
             tool_definitions: Vec::new(),

@@ -107,6 +107,9 @@ impl OpenAiResponsesProvider {
 
 impl Provider for OpenAiResponsesProvider {
     fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+        if request.sampling.is_some() {
+            return Box::pin(async { Err(CoreError::preset_sampling_unsupported()) });
+        }
         if let Err(error) = self.options.validate_request(&request) {
             return Box::pin(async move { Err(error) });
         }
@@ -259,6 +262,9 @@ fn build_request(
     let mut input = Vec::new();
 
     for message in request.messages {
+        if message.name.is_some() {
+            return Err(CoreError::named_messages_unsupported());
+        }
         match message.role {
             CanonicalMessageRole::System => {
                 for part in message.parts {
@@ -816,13 +822,29 @@ mod tests {
     use super::*;
     use crate::{error::CoreErrorKind, provider::CanonicalMessage, tool::ToolDefinition};
 
+    #[test]
+    fn named_messages_are_rejected_before_serialization() {
+        let mut req = request(
+            CanonicalMessageRole::System,
+            vec![CanonicalMessagePart::Text("example".into())],
+            vec![],
+        );
+        req.messages[0].name = Some("example_user".into());
+        assert_eq!(
+            build_request("model", None, req).unwrap_err().code,
+            "named_messages_unsupported"
+        );
+    }
+
     fn request(
         role: CanonicalMessageRole,
         parts: Vec<CanonicalMessagePart>,
         tools: Vec<ToolDefinition>,
     ) -> CanonicalGenerationRequest {
         CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![CanonicalMessage {
+                name: None,
                 source_message_id: None,
                 role,
                 parts,
@@ -860,18 +882,22 @@ mod tests {
     #[test]
     fn input_conversion_system_user_assistant_tools() {
         let req = CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![
                 CanonicalMessage {
+                    name: None,
                     source_message_id: None,
                     role: CanonicalMessageRole::System,
                     parts: vec![CanonicalMessagePart::Text("Be helpful.".to_owned())],
                 },
                 CanonicalMessage {
+                    name: None,
                     source_message_id: None,
                     role: CanonicalMessageRole::User,
                     parts: vec![CanonicalMessagePart::Text("hello".to_owned())],
                 },
                 CanonicalMessage {
+                    name: None,
                     source_message_id: None,
                     role: CanonicalMessageRole::Assistant,
                     parts: vec![
@@ -1200,6 +1226,7 @@ mod regression_reasoning {
         let expected = openai_normalize_effort(model, Some(ReasoningEffort::Off));
         assert_eq!(expected, Some("none"));
         let request = CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![],
             continuations: vec![],
             tool_definitions: vec![],

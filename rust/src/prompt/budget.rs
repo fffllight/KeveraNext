@@ -22,10 +22,17 @@ impl PromptBudgetSpec {
             .saturating_add(super::estimator::estimate_tool_definitions_tokens(
                 &request.tool_definitions,
             ));
-        if tokens.saturating_add(self.response_reserve_tokens) > self.context_window_tokens {
+        let reserve = self.response_reserve_tokens.max(
+            request
+                .sampling
+                .as_ref()
+                .and_then(|s| s.max_output_tokens)
+                .unwrap_or(0),
+        );
+        if tokens.saturating_add(reserve) > self.context_window_tokens {
             return Err(CoreError::prompt_budget_exceeded(format!(
                 "Request {tokens} + reserve {} exceeds context window {}",
-                self.response_reserve_tokens, self.context_window_tokens
+                reserve, self.context_window_tokens
             )));
         }
         Ok(())
@@ -92,6 +99,7 @@ mod tests {
 
     fn make_msg(id: &str, text: &str) -> CanonicalMessage {
         CanonicalMessage {
+            name: None,
             source_message_id: Some(id.to_owned()),
             role: CanonicalMessageRole::User,
             parts: vec![CanonicalMessagePart::Text(text.to_owned())],

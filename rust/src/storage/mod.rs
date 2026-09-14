@@ -13,6 +13,7 @@ pub mod provider_profiles;
 pub mod scene_state;
 pub mod schema;
 pub mod search;
+mod tavern;
 pub mod tool;
 
 #[cfg(test)]
@@ -20,6 +21,10 @@ mod tests;
 
 pub use generation::StartedGeneration;
 pub use mutation::EditUserMessageParams;
+pub(crate) use tavern::TavernRegexChange;
+pub(crate) use tavern::TavernScriptChange;
+pub(crate) use tavern::WorldbookCommand;
+pub(crate) use tavern::{TavernMessageChange, TavernMessageCreating, TavernSwipeVariableChange};
 pub use tool::MutationImpact;
 
 use std::{
@@ -329,6 +334,16 @@ impl Storage {
         let conn = self.lock()?;
         mcp_servers::next_mcp_server_position(&conn)
     }
+}
+
+/// One UTC stamp for prompt macros. SQLite supplies the calendar fields so no
+/// date arithmetic lives here; Core's JS side converts it to device-local time.
+pub(crate) fn now_rfc3339(connection: &rusqlite::Connection) -> Result<String, CoreError> {
+    connection
+        .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .map_err(Into::into)
 }
 
 pub(crate) fn now_ms() -> Result<i64, CoreError> {

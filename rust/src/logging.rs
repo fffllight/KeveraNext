@@ -940,11 +940,15 @@ fn canonical_request_details(
                     }
                 })
                 .collect::<Vec<_>>();
-            json!({
+            let mut value = json!({
                 "source_message_id": message.source_message_id,
                 "role": role,
                 "parts": parts,
-            })
+            });
+            if let Some(name) = &message.name {
+                value["name"] = json!(redact_text(name));
+            }
+            value
         })
         .collect::<Vec<_>>();
     let tools = request
@@ -1274,7 +1278,9 @@ mod tests {
             },
         ));
         let request = CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![CanonicalMessage {
+                name: None,
                 source_message_id: Some("message-1".to_owned()),
                 role: CanonicalMessageRole::User,
                 parts: vec![CanonicalMessagePart::Text("hello".to_owned())],
@@ -1314,7 +1320,9 @@ mod tests {
             None,
         );
         let request = CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![CanonicalMessage {
+                name: None,
                 source_message_id: Some("message-1".to_owned()),
                 role: CanonicalMessageRole::User,
                 parts: vec![CanonicalMessagePart::Text("hello".to_owned())],
@@ -1352,6 +1360,7 @@ mod tests {
 
     fn diagnostic_request() -> CanonicalGenerationRequest {
         CanonicalGenerationRequest {
+            sampling: None,
             messages: vec![],
             continuations: vec![],
             tool_definitions: vec![],
@@ -1375,6 +1384,7 @@ mod tests {
             .unwrap();
         let mut request = diagnostic_request();
         request.messages.push(CanonicalMessage {
+            name: None,
             source_message_id: None,
             role: CanonicalMessageRole::User,
             parts: vec![CanonicalMessagePart::Text(body.clone())],

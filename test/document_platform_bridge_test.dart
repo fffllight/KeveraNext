@@ -24,6 +24,19 @@ void main() {
     });
   });
 
+  test('recovers the provider display name from an imported cache path', () {
+    expect(
+      DocumentPlatformBridge.importedDocumentName(
+        '/cache/imports/import_123e4567-e89b-12d3-a456-426614174000__preset.json',
+      ),
+      'preset.json',
+    );
+    expect(
+      DocumentPlatformBridge.importedDocumentName('/tmp/plain-name.json'),
+      'plain-name.json',
+    );
+  });
+
   group('DocumentPlatformBridge.deleteImportedDocument', () {
     late Directory tempRoot;
 

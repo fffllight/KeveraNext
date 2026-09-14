@@ -252,6 +252,9 @@ class _MockEditorCore implements KeveraCore {
       preset;
 
   @override
+  Future<bool> presetSamplingEnabled({required String id}) async => false;
+
+  @override
   Future<PromptPresetView> updatePromptPreset({
     required String id,
     required PromptPresetInput input,

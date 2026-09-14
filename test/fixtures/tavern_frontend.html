@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Kevera integration fixture</title></head>
+<body>
+<p>Synthetic integration fixture — separate from real-card acceptance.</p>
+<p>Saved count: <output id="count"></output></p>
+<button id="generate">Generate and save</button>
+<output id="result"></output>
+<script>
+const floor = getCurrentMessageId();
+const scope = { type: 'message', message_id: floor };
+const count = document.querySelector('#count');
+const result = document.querySelector('#result');
+const button = document.querySelector('#generate');
+count.textContent = String(getVariables(scope).count ?? 0);
+button.onclick = errorCatched(async () => {
+  button.disabled = true;
+  try {
+    const reply = await generate({ generation_id: 'kevera-fixture', user_input: 'KEVERA_FRONTEND_ACCEPTANCE' });
+    const data = getVariables(scope);
+    data.count = (data.count ?? 0) + 1;
+    data.reply = reply;
+    const message = getChatMessages(floor)[0].message;
+    await setChatMessages([{ message_id: floor, message: message + '\n' + reply, data }], { refresh: 'none' });
+    count.textContent = String(getVariables(scope).count);
+    result.textContent = reply;
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

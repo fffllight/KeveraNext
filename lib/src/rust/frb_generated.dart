@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/core.dart';
+import 'api/interop.dart';
 import 'api/logging.dart';
 import 'api/model_tasks.dart';
 import 'api/providers.dart';
@@ -18,6 +19,8 @@ import 'frb_generated.io.dart'
 import 'moments/domain.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+
+import 'tavern.dart';
 
 /// Main entrypoint of the Rust API
 class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
@@ -74,7 +77,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 893891771;
+  int get rustContentHash => -1901628234;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -148,6 +151,20 @@ abstract class RustLibApi extends BaseApi {
     required String backupPath,
   });
 
+  Future<String> crateApiCoreKeveraCoreApplyTavernMessages({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String expectedTranscript,
+    required String changesJson,
+  });
+
+  Future<PromptPresetView> crateApiCoreKeveraCoreAttachPromptModule({
+    required KeveraCore that,
+    required String presetId,
+    required String moduleId,
+  });
+
   Future<void> crateApiCoreKeveraCoreBindContextSummaryModel({
     required KeveraCore that,
     required String modelId,
@@ -190,6 +207,15 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore that,
   });
 
+  Future<void> crateApiCoreKeveraCoreCompleteTavernPrompt({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String generationId,
+    required String requestId,
+    required String dataJson,
+  });
+
   Future<MomentPostView> crateApiCoreKeveraCoreComposeUserMoment({
     required KeveraCore that,
     required String body,
@@ -215,6 +241,12 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore that,
     required String name,
     required String definition,
+  });
+
+  Future<ConversationView> crateApiCoreKeveraCoreCreateCharacterChat({
+    required KeveraCore that,
+    required String characterId,
+    int? greetingIndex,
   });
 
   Future<ConversationView> crateApiCoreKeveraCoreCreateConversation({
@@ -261,6 +293,14 @@ abstract class RustLibApi extends BaseApi {
   Future<ProviderProfileView> crateApiCoreKeveraCoreCreateProviderProfile({
     required KeveraCore that,
     required ProviderProfileInput input,
+  });
+
+  Future<String> crateApiCoreKeveraCoreCreateTavernMessages({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String expectedTranscript,
+    required String messagesJson,
   });
 
   Future<void> crateApiCoreKeveraCoreDeleteCharacter({
@@ -362,6 +402,12 @@ abstract class RustLibApi extends BaseApi {
     required String destPath,
   });
 
+  Future<void> crateApiCoreKeveraCoreExportPromptPreset({
+    required KeveraCore that,
+    required String id,
+    required String destPath,
+  });
+
   Future<SceneStateSnapshotView?> crateApiCoreKeveraCoreGetActiveSceneSnapshot({
     required KeveraCore that,
     required String conversationId,
@@ -373,6 +419,11 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<CharacterView?> crateApiCoreKeveraCoreGetCharacter({
+    required KeveraCore that,
+    required String id,
+  });
+
+  Future<CharacterCardEditInput> crateApiCoreKeveraCoreGetCharacterCardFields({
     required KeveraCore that,
     required String id,
   });
@@ -421,6 +472,13 @@ abstract class RustLibApi extends BaseApi {
   Future<CharacterView> crateApiCoreKeveraCoreImportCharacterCard({
     required KeveraCore that,
     required List<int> bytes,
+  });
+
+  Future<PromptPresetView> crateApiCoreKeveraCoreImportPromptPreset({
+    required KeveraCore that,
+    required List<int> bytes,
+    required String fileName,
+    required bool applySampling,
   });
 
   Future<MutationImpactView> crateApiCoreKeveraCoreInspectMutationImpact({
@@ -504,6 +562,26 @@ abstract class RustLibApi extends BaseApi {
     required String conversationId,
   });
 
+  Future<String> crateApiCoreKeveraCoreLoadTavernHistoryContext({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String userInput,
+    required String orderedPromptsJson,
+    String? preparationJson,
+  });
+
+  Future<String> crateApiCoreKeveraCoreLoadTavernSnapshot({
+    required KeveraCore that,
+    required String conversationId,
+  });
+
+  Future<TavernVariableSnapshot> crateApiCoreKeveraCoreLoadTavernVariables({
+    required KeveraCore that,
+    required String conversationId,
+    required TavernVariableScope scope,
+  });
+
   Future<List<MomentPostView>> crateApiCoreKeveraCoreMomentFeed({
     required KeveraCore that,
   });
@@ -529,10 +607,39 @@ abstract class RustLibApi extends BaseApi {
     String? apiKeysJson,
   });
 
+  Future<String> crateApiCoreKeveraCorePrepareTavernInput({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String planJson,
+  });
+
+  Future<bool> crateApiCoreKeveraCorePresetSamplingEnabled({
+    required KeveraCore that,
+    required String id,
+  });
+
+  Future<ImportPreviewView> crateApiCoreKeveraCorePreviewCharacterCardImport({
+    required KeveraCore that,
+    required List<int> bytes,
+  });
+
   Future<PromptInspectionView> crateApiCoreKeveraCorePreviewPrompt({
     required KeveraCore that,
     required String conversationId,
     required String currentUserInput,
+  });
+
+  Future<List<InteropWarningView>>
+  crateApiCoreKeveraCorePreviewPromptPresetExport({
+    required KeveraCore that,
+    required String id,
+  });
+
+  Future<ImportPreviewView> crateApiCoreKeveraCorePreviewPromptPresetImport({
+    required KeveraCore that,
+    required List<int> bytes,
+    required String fileName,
   });
 
   Future<ProviderSummaryView> crateApiCoreKeveraCoreProviderSummary({
@@ -579,6 +686,34 @@ abstract class RustLibApi extends BaseApi {
     required List<String> ids,
   });
 
+  Future<String> crateApiCoreKeveraCoreReplaceTavernHostSettings({
+    required KeveraCore that,
+    required String epoch,
+    required String expectedRevision,
+    required String settingsJson,
+  });
+
+  Future<String> crateApiCoreKeveraCoreReplaceTavernRegexes({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String changesJson,
+  });
+
+  Future<String> crateApiCoreKeveraCoreReplaceTavernScripts({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String changesJson,
+  });
+
+  Future<TavernVariableSnapshot> crateApiCoreKeveraCoreReplaceTavernVariables({
+    required KeveraCore that,
+    required String conversationId,
+    required TavernVariableVersion expected,
+    required String variablesJson,
+  });
+
   Future<String> crateApiCoreKeveraCoreRetryGeneration({
     required KeveraCore that,
     required String conversationId,
@@ -595,6 +730,20 @@ abstract class RustLibApi extends BaseApi {
     required ModelTaskRequest request,
     required String apiKey,
     required List<RequestHeader> headers,
+  });
+
+  Stream<String> crateApiCoreKeveraCoreRunTavernGeneration({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String optionsJson,
+  });
+
+  Stream<String> crateApiCoreKeveraCoreRunTavernTrigger({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String historyPlanJson,
   });
 
   Future<ModelView> crateApiCoreKeveraCoreSaveModel({
@@ -617,6 +766,14 @@ abstract class RustLibApi extends BaseApi {
     required SupplierInput input,
     String? apiKey,
     required List<RequestHeader> headers,
+  });
+
+  Future<String> crateApiCoreKeveraCoreSaveTavernSwipeVariables({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String expectedTranscript,
+    required String changesJson,
   });
 
   Future<ScanReportView> crateApiCoreKeveraCoreScanUnmaterializedToolImages({
@@ -702,6 +859,12 @@ abstract class RustLibApi extends BaseApi {
     String? apiKey,
   });
 
+  Future<void> crateApiCoreKeveraCoreSetPresetSamplingEnabled({
+    required KeveraCore that,
+    required String id,
+    required bool enabled,
+  });
+
   Future<SceneStateSnapshotView> crateApiCoreKeveraCoreSetSceneStateFieldLock({
     required KeveraCore that,
     required String conversationId,
@@ -731,6 +894,12 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore that,
   });
 
+  Future<bool> crateApiCoreKeveraCoreStopTavernGeneration({
+    required KeveraCore that,
+    required String conversationId,
+    required String generationId,
+  });
+
   Future<List<GenerationSnapshot>>
   crateApiCoreKeveraCoreTakeCompletedGenerations({required KeveraCore that});
 
@@ -738,6 +907,20 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore that,
     required String conversationId,
     required String generationId,
+  });
+
+  Future<String> crateApiCoreKeveraCoreTavernOutputCommand({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String commandJson,
+  });
+
+  Future<String> crateApiCoreKeveraCoreTavernWorldbookCommand({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String commandJson,
   });
 
   Future<ProviderTestResult> crateApiCoreKeveraCoreTestModel({
@@ -778,6 +961,12 @@ abstract class RustLibApi extends BaseApi {
     required String id,
     required String name,
     required String definition,
+  });
+
+  Future<void> crateApiCoreKeveraCoreUpdateCharacterCardFields({
+    required KeveraCore that,
+    required String id,
+    required CharacterCardEditInput input,
   });
 
   Future<CharacterView> crateApiCoreKeveraCoreUpdateCharacterFull({
@@ -835,6 +1024,13 @@ abstract class RustLibApi extends BaseApi {
     required String id,
     required String name,
     required String content,
+  });
+
+  Future<PromptPresetView> crateApiCoreKeveraCoreUpdatePromptModuleInterop({
+    required KeveraCore that,
+    required String presetId,
+    required String moduleId,
+    required PromptModuleEditInput input,
   });
 
   Future<PromptPresetView> crateApiCoreKeveraCoreUpdatePromptPreset({
@@ -1355,6 +1551,102 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiCoreKeveraCoreApplyTavernMessages({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String expectedTranscript,
+    required String changesJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_String(epoch, serializer);
+          sse_encode_String(expectedTranscript, serializer);
+          sse_encode_String(changesJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreApplyTavernMessagesConstMeta,
+        argValues: [
+          that,
+          conversationId,
+          epoch,
+          expectedTranscript,
+          changesJson,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreApplyTavernMessagesConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_apply_tavern_messages",
+        argNames: [
+          "that",
+          "conversationId",
+          "epoch",
+          "expectedTranscript",
+          "changesJson",
+        ],
+      );
+
+  @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreAttachPromptModule({
+    required KeveraCore that,
+    required String presetId,
+    required String moduleId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(presetId, serializer);
+          sse_encode_String(moduleId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreAttachPromptModuleConstMeta,
+        argValues: [that, presetId, moduleId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreAttachPromptModuleConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_attach_prompt_module",
+        argNames: ["that", "presetId", "moduleId"],
+      );
+
+  @override
   Future<void> crateApiCoreKeveraCoreBindContextSummaryModel({
     required KeveraCore that,
     required String modelId,
@@ -1377,7 +1669,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 13,
             port: port_,
           );
         },
@@ -1415,7 +1707,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 14,
             port: port_,
           );
         },
@@ -1454,7 +1746,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 15,
             port: port_,
           );
         },
@@ -1492,7 +1784,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 16,
             port: port_,
           );
         },
@@ -1530,7 +1822,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 17,
             port: port_,
           );
         },
@@ -1568,7 +1860,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 18,
             port: port_,
           );
         },
@@ -1606,7 +1898,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 19,
             port: port_,
           );
         },
@@ -1642,7 +1934,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 20,
             port: port_,
           );
         },
@@ -1664,6 +1956,66 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiCoreKeveraCoreCompleteTavernPrompt({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String generationId,
+    required String requestId,
+    required String dataJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_String(epoch, serializer);
+          sse_encode_String(generationId, serializer);
+          sse_encode_String(requestId, serializer);
+          sse_encode_String(dataJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 21,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreCompleteTavernPromptConstMeta,
+        argValues: [
+          that,
+          conversationId,
+          epoch,
+          generationId,
+          requestId,
+          dataJson,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreCompleteTavernPromptConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_complete_tavern_prompt",
+        argNames: [
+          "that",
+          "conversationId",
+          "epoch",
+          "generationId",
+          "requestId",
+          "dataJson",
+        ],
+      );
+
+  @override
   Future<MomentPostView> crateApiCoreKeveraCoreComposeUserMoment({
     required KeveraCore that,
     required String body,
@@ -1682,7 +2034,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 22,
             port: port_,
           );
         },
@@ -1718,7 +2070,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 23,
             port: port_,
           );
         },
@@ -1756,7 +2108,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 24,
             port: port_,
           );
         },
@@ -1796,7 +2148,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1836,7 +2188,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1858,6 +2210,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<ConversationView> crateApiCoreKeveraCoreCreateCharacterChat({
+    required KeveraCore that,
+    required String characterId,
+    int? greetingIndex,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(characterId, serializer);
+          sse_encode_opt_box_autoadd_u_32(greetingIndex, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 27,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_conversation_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreCreateCharacterChatConstMeta,
+        argValues: [that, characterId, greetingIndex],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreCreateCharacterChatConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_create_character_chat",
+        argNames: ["that", "characterId", "greetingIndex"],
+      );
+
+  @override
   Future<ConversationView> crateApiCoreKeveraCoreCreateConversation({
     required KeveraCore that,
     required String title,
@@ -1876,7 +2268,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1922,7 +2314,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1974,7 +2366,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 30,
             port: port_,
           );
         },
@@ -2013,7 +2405,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 31,
             port: port_,
           );
         },
@@ -2053,7 +2445,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 32,
             port: port_,
           );
         },
@@ -2093,7 +2485,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 33,
             port: port_,
           );
         },
@@ -2131,7 +2523,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 34,
             port: port_,
           );
         },
@@ -2169,7 +2561,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 35,
             port: port_,
           );
         },
@@ -2191,6 +2583,62 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiCoreKeveraCoreCreateTavernMessages({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String expectedTranscript,
+    required String messagesJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_String(epoch, serializer);
+          sse_encode_String(expectedTranscript, serializer);
+          sse_encode_String(messagesJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 36,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreCreateTavernMessagesConstMeta,
+        argValues: [
+          that,
+          conversationId,
+          epoch,
+          expectedTranscript,
+          messagesJson,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreCreateTavernMessagesConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_create_tavern_messages",
+        argNames: [
+          "that",
+          "conversationId",
+          "epoch",
+          "expectedTranscript",
+          "messagesJson",
+        ],
+      );
+
+  @override
   Future<void> crateApiCoreKeveraCoreDeleteCharacter({
     required KeveraCore that,
     required String id,
@@ -2207,7 +2655,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 37,
             port: port_,
           );
         },
@@ -2245,7 +2693,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 38,
             port: port_,
           );
         },
@@ -2285,7 +2733,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 39,
             port: port_,
           );
         },
@@ -2324,7 +2772,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 40,
             port: port_,
           );
         },
@@ -2364,7 +2812,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 41,
             port: port_,
           );
         },
@@ -2403,7 +2851,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 42,
             port: port_,
           );
         },
@@ -2441,7 +2889,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 43,
             port: port_,
           );
         },
@@ -2479,7 +2927,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 44,
             port: port_,
           );
         },
@@ -2517,7 +2965,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 45,
             port: port_,
           );
         },
@@ -2555,7 +3003,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 46,
             port: port_,
           );
         },
@@ -2597,7 +3045,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 42,
+            funcId: 47,
             port: port_,
           );
         },
@@ -2635,7 +3083,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 43,
+            funcId: 48,
             port: port_,
           );
         },
@@ -2673,7 +3121,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 49,
             port: port_,
           );
         },
@@ -2711,7 +3159,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 50,
             port: port_,
           );
         },
@@ -2757,7 +3205,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 51,
             port: port_,
           );
         },
@@ -2817,7 +3265,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 47,
+            funcId: 52,
             port: port_,
           );
         },
@@ -2874,7 +3322,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 53,
             port: port_,
           );
         },
@@ -2896,6 +3344,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiCoreKeveraCoreExportPromptPreset({
+    required KeveraCore that,
+    required String id,
+    required String destPath,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_String(destPath, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 54,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreExportPromptPresetConstMeta,
+        argValues: [that, id, destPath],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreExportPromptPresetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_export_prompt_preset",
+        argNames: ["that", "id", "destPath"],
+      );
+
+  @override
   Future<SceneStateSnapshotView?> crateApiCoreKeveraCoreGetActiveSceneSnapshot({
     required KeveraCore that,
     required String conversationId,
@@ -2912,7 +3400,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 55,
             port: port_,
           );
         },
@@ -2951,7 +3439,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 50,
+            funcId: 56,
             port: port_,
           );
         },
@@ -2989,7 +3477,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 51,
+            funcId: 57,
             port: port_,
           );
         },
@@ -3011,6 +3499,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<CharacterCardEditInput> crateApiCoreKeveraCoreGetCharacterCardFields({
+    required KeveraCore that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 58,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_character_card_edit_input,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreGetCharacterCardFieldsConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreGetCharacterCardFieldsConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_get_character_card_fields",
+        argNames: ["that", "id"],
+      );
+
+  @override
   Future<bool> crateApiCoreKeveraCoreGetContextSummaryEnabled({
     required KeveraCore that,
   }) {
@@ -3025,7 +3551,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 52,
+            funcId: 59,
             port: port_,
           );
         },
@@ -3061,7 +3587,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 53,
+            funcId: 60,
             port: port_,
           );
         },
@@ -3099,7 +3625,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 54,
+            funcId: 61,
             port: port_,
           );
         },
@@ -3135,7 +3661,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 55,
+            funcId: 62,
             port: port_,
           );
         },
@@ -3173,7 +3699,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 56,
+            funcId: 63,
             port: port_,
           );
         },
@@ -3211,7 +3737,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 57,
+            funcId: 64,
             port: port_,
           );
         },
@@ -3249,7 +3775,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 58,
+            funcId: 65,
             port: port_,
           );
         },
@@ -3285,7 +3811,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 59,
+            funcId: 66,
             port: port_,
           );
         },
@@ -3323,7 +3849,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 60,
+            funcId: 67,
             port: port_,
           );
         },
@@ -3362,7 +3888,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 61,
+            funcId: 68,
             port: port_,
           );
         },
@@ -3384,6 +3910,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreImportPromptPreset({
+    required KeveraCore that,
+    required List<int> bytes,
+    required String fileName,
+    required bool applySampling,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_list_prim_u_8_loose(bytes, serializer);
+          sse_encode_String(fileName, serializer);
+          sse_encode_bool(applySampling, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 69,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreImportPromptPresetConstMeta,
+        argValues: [that, bytes, fileName, applySampling],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreImportPromptPresetConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_import_prompt_preset",
+        argNames: ["that", "bytes", "fileName", "applySampling"],
+      );
+
+  @override
   Future<MutationImpactView> crateApiCoreKeveraCoreInspectMutationImpact({
     required KeveraCore that,
     required String conversationId,
@@ -3402,7 +3970,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 62,
+            funcId: 70,
             port: port_,
           );
         },
@@ -3442,7 +4010,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 63,
+            funcId: 71,
             port: port_,
           );
         },
@@ -3478,7 +4046,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 64,
+            funcId: 72,
             port: port_,
           );
         },
@@ -3517,7 +4085,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 65,
+            funcId: 73,
             port: port_,
           );
         },
@@ -3553,7 +4121,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 66,
+            funcId: 74,
             port: port_,
           );
         },
@@ -3591,7 +4159,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 67,
+            funcId: 75,
             port: port_,
           );
         },
@@ -3627,7 +4195,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 68,
+            funcId: 76,
             port: port_,
           );
         },
@@ -3665,7 +4233,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 69,
+            funcId: 77,
             port: port_,
           );
         },
@@ -3701,7 +4269,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 70,
+            funcId: 78,
             port: port_,
           );
         },
@@ -3737,7 +4305,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 71,
+            funcId: 79,
             port: port_,
           );
         },
@@ -3772,7 +4340,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 72,
+            funcId: 80,
             port: port_,
           );
         },
@@ -3808,7 +4376,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 73,
+            funcId: 81,
             port: port_,
           );
         },
@@ -3849,7 +4417,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 74,
+            funcId: 82,
             port: port_,
           );
         },
@@ -3885,7 +4453,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 75,
+            funcId: 83,
             port: port_,
           );
         },
@@ -3923,7 +4491,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 76,
+            funcId: 84,
             port: port_,
           );
         },
@@ -3961,7 +4529,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 77,
+            funcId: 85,
             port: port_,
           );
         },
@@ -3999,7 +4567,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 78,
+            funcId: 86,
             port: port_,
           );
         },
@@ -4021,6 +4589,144 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiCoreKeveraCoreLoadTavernHistoryContext({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String userInput,
+    required String orderedPromptsJson,
+    String? preparationJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_String(epoch, serializer);
+          sse_encode_String(userInput, serializer);
+          sse_encode_String(orderedPromptsJson, serializer);
+          sse_encode_opt_String(preparationJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 87,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreLoadTavernHistoryContextConstMeta,
+        argValues: [
+          that,
+          conversationId,
+          epoch,
+          userInput,
+          orderedPromptsJson,
+          preparationJson,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreLoadTavernHistoryContextConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_load_tavern_history_context",
+        argNames: [
+          "that",
+          "conversationId",
+          "epoch",
+          "userInput",
+          "orderedPromptsJson",
+          "preparationJson",
+        ],
+      );
+
+  @override
+  Future<String> crateApiCoreKeveraCoreLoadTavernSnapshot({
+    required KeveraCore that,
+    required String conversationId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 88,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreLoadTavernSnapshotConstMeta,
+        argValues: [that, conversationId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreLoadTavernSnapshotConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_load_tavern_snapshot",
+        argNames: ["that", "conversationId"],
+      );
+
+  @override
+  Future<TavernVariableSnapshot> crateApiCoreKeveraCoreLoadTavernVariables({
+    required KeveraCore that,
+    required String conversationId,
+    required TavernVariableScope scope,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_box_autoadd_tavern_variable_scope(scope, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 89,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_tavern_variable_snapshot,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreLoadTavernVariablesConstMeta,
+        argValues: [that, conversationId, scope],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreLoadTavernVariablesConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_load_tavern_variables",
+        argNames: ["that", "conversationId", "scope"],
+      );
+
+  @override
   Future<List<MomentPostView>> crateApiCoreKeveraCoreMomentFeed({
     required KeveraCore that,
   }) {
@@ -4035,7 +4741,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 79,
+            funcId: 90,
             port: port_,
           );
         },
@@ -4070,7 +4776,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 80,
+            funcId: 91,
             port: port_,
           );
         },
@@ -4108,7 +4814,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 81,
+            funcId: 92,
             port: port_,
           );
         },
@@ -4148,7 +4854,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 82,
+            funcId: 93,
             port: port_,
           );
         },
@@ -4186,7 +4892,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 83,
+            funcId: 94,
             port: port_,
           );
         },
@@ -4208,6 +4914,125 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiCoreKeveraCorePrepareTavernInput({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String planJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_String(epoch, serializer);
+          sse_encode_String(planJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 95,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCorePrepareTavernInputConstMeta,
+        argValues: [that, conversationId, epoch, planJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCorePrepareTavernInputConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_prepare_tavern_input",
+        argNames: ["that", "conversationId", "epoch", "planJson"],
+      );
+
+  @override
+  Future<bool> crateApiCoreKeveraCorePresetSamplingEnabled({
+    required KeveraCore that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 96,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCorePresetSamplingEnabledConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCorePresetSamplingEnabledConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_preset_sampling_enabled",
+        argNames: ["that", "id"],
+      );
+
+  @override
+  Future<ImportPreviewView> crateApiCoreKeveraCorePreviewCharacterCardImport({
+    required KeveraCore that,
+    required List<int> bytes,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_list_prim_u_8_loose(bytes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 97,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_import_preview_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCorePreviewCharacterCardImportConstMeta,
+        argValues: [that, bytes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiCoreKeveraCorePreviewCharacterCardImportConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_preview_character_card_import",
+        argNames: ["that", "bytes"],
+      );
+
+  @override
   Future<PromptInspectionView> crateApiCoreKeveraCorePreviewPrompt({
     required KeveraCore that,
     required String conversationId,
@@ -4226,7 +5051,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 84,
+            funcId: 98,
             port: port_,
           );
         },
@@ -4248,6 +5073,85 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<List<InteropWarningView>>
+  crateApiCoreKeveraCorePreviewPromptPresetExport({
+    required KeveraCore that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 99,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_interop_warning_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCorePreviewPromptPresetExportConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCorePreviewPromptPresetExportConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_preview_prompt_preset_export",
+        argNames: ["that", "id"],
+      );
+
+  @override
+  Future<ImportPreviewView> crateApiCoreKeveraCorePreviewPromptPresetImport({
+    required KeveraCore that,
+    required List<int> bytes,
+    required String fileName,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_list_prim_u_8_loose(bytes, serializer);
+          sse_encode_String(fileName, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 100,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_import_preview_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCorePreviewPromptPresetImportConstMeta,
+        argValues: [that, bytes, fileName],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCorePreviewPromptPresetImportConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_preview_prompt_preset_import",
+        argNames: ["that", "bytes", "fileName"],
+      );
+
+  @override
   Future<ProviderSummaryView> crateApiCoreKeveraCoreProviderSummary({
     required KeveraCore that,
   }) {
@@ -4262,7 +5166,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 85,
+            funcId: 101,
             port: port_,
           );
         },
@@ -4302,7 +5206,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 86,
+            funcId: 102,
             port: port_,
           );
         },
@@ -4340,7 +5244,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 87,
+            funcId: 103,
             port: port_,
           );
         },
@@ -4380,7 +5284,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 88,
+            funcId: 104,
             port: port_,
           );
         },
@@ -4420,7 +5324,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 89,
+            funcId: 105,
             port: port_,
           );
         },
@@ -4461,7 +5365,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 90,
+            funcId: 106,
             port: port_,
           );
         },
@@ -4501,7 +5405,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 91,
+            funcId: 107,
             port: port_,
           );
         },
@@ -4539,7 +5443,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 92,
+            funcId: 108,
             port: port_,
           );
         },
@@ -4561,6 +5465,174 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiCoreKeveraCoreReplaceTavernHostSettings({
+    required KeveraCore that,
+    required String epoch,
+    required String expectedRevision,
+    required String settingsJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(epoch, serializer);
+          sse_encode_String(expectedRevision, serializer);
+          sse_encode_String(settingsJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 109,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreReplaceTavernHostSettingsConstMeta,
+        argValues: [that, epoch, expectedRevision, settingsJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreReplaceTavernHostSettingsConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_replace_tavern_host_settings",
+        argNames: ["that", "epoch", "expectedRevision", "settingsJson"],
+      );
+
+  @override
+  Future<String> crateApiCoreKeveraCoreReplaceTavernRegexes({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String changesJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_String(epoch, serializer);
+          sse_encode_String(changesJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 110,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreReplaceTavernRegexesConstMeta,
+        argValues: [that, conversationId, epoch, changesJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreReplaceTavernRegexesConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_replace_tavern_regexes",
+        argNames: ["that", "conversationId", "epoch", "changesJson"],
+      );
+
+  @override
+  Future<String> crateApiCoreKeveraCoreReplaceTavernScripts({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String changesJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_String(epoch, serializer);
+          sse_encode_String(changesJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 111,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreReplaceTavernScriptsConstMeta,
+        argValues: [that, conversationId, epoch, changesJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreReplaceTavernScriptsConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_replace_tavern_scripts",
+        argNames: ["that", "conversationId", "epoch", "changesJson"],
+      );
+
+  @override
+  Future<TavernVariableSnapshot> crateApiCoreKeveraCoreReplaceTavernVariables({
+    required KeveraCore that,
+    required String conversationId,
+    required TavernVariableVersion expected,
+    required String variablesJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_box_autoadd_tavern_variable_version(expected, serializer);
+          sse_encode_String(variablesJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 112,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_tavern_variable_snapshot,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreReplaceTavernVariablesConstMeta,
+        argValues: [that, conversationId, expected, variablesJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreReplaceTavernVariablesConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_replace_tavern_variables",
+        argNames: ["that", "conversationId", "expected", "variablesJson"],
+      );
+
+  @override
   Future<String> crateApiCoreKeveraCoreRetryGeneration({
     required KeveraCore that,
     required String conversationId,
@@ -4579,7 +5651,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 93,
+            funcId: 113,
             port: port_,
           );
         },
@@ -4617,7 +5689,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 94,
+            funcId: 114,
             port: port_,
           );
         },
@@ -4659,7 +5731,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 95,
+            funcId: 115,
             port: port_,
           );
         },
@@ -4678,6 +5750,106 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "KeveraCore_run_model_task",
         argNames: ["that", "request", "apiKey", "headers"],
+      );
+
+  @override
+  Stream<String> crateApiCoreKeveraCoreRunTavernGeneration({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String optionsJson,
+  }) {
+    final sink = RustStreamSink<String>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+              that,
+              serializer,
+            );
+            sse_encode_String(conversationId, serializer);
+            sse_encode_String(epoch, serializer);
+            sse_encode_String(optionsJson, serializer);
+            sse_encode_StreamSink_String_Sse(sink, serializer);
+            pdeCallFfi(
+              generalizedFrbRustBinding,
+              serializer,
+              funcId: 116,
+              port: port_,
+            );
+          },
+          codec: SseCodec(
+            decodeSuccessData: sse_decode_unit,
+            decodeErrorData: null,
+          ),
+          constMeta: kCrateApiCoreKeveraCoreRunTavernGenerationConstMeta,
+          argValues: [that, conversationId, epoch, optionsJson, sink],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreRunTavernGenerationConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_run_tavern_generation",
+        argNames: ["that", "conversationId", "epoch", "optionsJson", "sink"],
+      );
+
+  @override
+  Stream<String> crateApiCoreKeveraCoreRunTavernTrigger({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String historyPlanJson,
+  }) {
+    final sink = RustStreamSink<String>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+              that,
+              serializer,
+            );
+            sse_encode_String(conversationId, serializer);
+            sse_encode_String(epoch, serializer);
+            sse_encode_String(historyPlanJson, serializer);
+            sse_encode_StreamSink_String_Sse(sink, serializer);
+            pdeCallFfi(
+              generalizedFrbRustBinding,
+              serializer,
+              funcId: 117,
+              port: port_,
+            );
+          },
+          codec: SseCodec(
+            decodeSuccessData: sse_decode_unit,
+            decodeErrorData: null,
+          ),
+          constMeta: kCrateApiCoreKeveraCoreRunTavernTriggerConstMeta,
+          argValues: [that, conversationId, epoch, historyPlanJson, sink],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreRunTavernTriggerConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_run_tavern_trigger",
+        argNames: [
+          "that",
+          "conversationId",
+          "epoch",
+          "historyPlanJson",
+          "sink",
+        ],
       );
 
   @override
@@ -4705,7 +5877,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 96,
+            funcId: 118,
             port: port_,
           );
         },
@@ -4743,7 +5915,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 97,
+            funcId: 119,
             port: port_,
           );
         },
@@ -4787,7 +5959,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 98,
+            funcId: 120,
             port: port_,
           );
         },
@@ -4809,6 +5981,62 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiCoreKeveraCoreSaveTavernSwipeVariables({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String expectedTranscript,
+    required String changesJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_String(epoch, serializer);
+          sse_encode_String(expectedTranscript, serializer);
+          sse_encode_String(changesJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 121,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreSaveTavernSwipeVariablesConstMeta,
+        argValues: [
+          that,
+          conversationId,
+          epoch,
+          expectedTranscript,
+          changesJson,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreSaveTavernSwipeVariablesConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_save_tavern_swipe_variables",
+        argNames: [
+          "that",
+          "conversationId",
+          "epoch",
+          "expectedTranscript",
+          "changesJson",
+        ],
+      );
+
+  @override
   Future<ScanReportView> crateApiCoreKeveraCoreScanUnmaterializedToolImages({
     required KeveraCore that,
   }) {
@@ -4823,7 +6051,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 99,
+            funcId: 122,
             port: port_,
           );
         },
@@ -4864,7 +6092,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 100,
+            funcId: 123,
             port: port_,
           );
         },
@@ -4904,7 +6132,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 101,
+            funcId: 124,
             port: port_,
           );
         },
@@ -4946,7 +6174,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 102,
+            funcId: 125,
             port: port_,
           );
         },
@@ -4986,7 +6214,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 103,
+            funcId: 126,
             port: port_,
           );
         },
@@ -5026,7 +6254,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 104,
+            funcId: 127,
             port: port_,
           );
         },
@@ -5066,7 +6294,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 105,
+            funcId: 128,
             port: port_,
           );
         },
@@ -5104,7 +6332,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 106,
+            funcId: 129,
             port: port_,
           );
         },
@@ -5144,7 +6372,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 107,
+            funcId: 130,
             port: port_,
           );
         },
@@ -5184,7 +6412,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 108,
+            funcId: 131,
             port: port_,
           );
         },
@@ -5222,7 +6450,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 109,
+            funcId: 132,
             port: port_,
           );
         },
@@ -5262,7 +6490,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 110,
+            funcId: 133,
             port: port_,
           );
         },
@@ -5308,7 +6536,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 111,
+            funcId: 134,
             port: port_,
           );
         },
@@ -5347,7 +6575,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 112,
+            funcId: 135,
             port: port_,
           );
         },
@@ -5366,6 +6594,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "KeveraCore_set_moments_preset_api_key",
         argNames: ["that", "apiKey"],
+      );
+
+  @override
+  Future<void> crateApiCoreKeveraCoreSetPresetSamplingEnabled({
+    required KeveraCore that,
+    required String id,
+    required bool enabled,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_bool(enabled, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 136,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreSetPresetSamplingEnabledConstMeta,
+        argValues: [that, id, enabled],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreSetPresetSamplingEnabledConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_set_preset_sampling_enabled",
+        argNames: ["that", "id", "enabled"],
       );
 
   @override
@@ -5393,7 +6661,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 113,
+            funcId: 137,
             port: port_,
           );
         },
@@ -5448,7 +6716,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 114,
+            funcId: 138,
             port: port_,
           );
         },
@@ -5486,7 +6754,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 115,
+            funcId: 139,
             port: port_,
           );
         },
@@ -5526,7 +6794,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 116,
+            funcId: 140,
             port: port_,
           );
         },
@@ -5562,7 +6830,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 117,
+            funcId: 141,
             port: port_,
           );
         },
@@ -5584,6 +6852,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateApiCoreKeveraCoreStopTavernGeneration({
+    required KeveraCore that,
+    required String conversationId,
+    required String generationId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_String(generationId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 142,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreStopTavernGenerationConstMeta,
+        argValues: [that, conversationId, generationId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreStopTavernGenerationConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_stop_tavern_generation",
+        argNames: ["that", "conversationId", "generationId"],
+      );
+
+  @override
   Future<List<GenerationSnapshot>>
   crateApiCoreKeveraCoreTakeCompletedGenerations({required KeveraCore that}) {
     return handler.executeNormal(
@@ -5597,7 +6905,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 118,
+            funcId: 143,
             port: port_,
           );
         },
@@ -5637,7 +6945,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 119,
+            funcId: 144,
           )!;
         },
         codec: SseCodec(
@@ -5655,6 +6963,90 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "KeveraCore_take_impersonate_draft",
         argNames: ["that", "conversationId", "generationId"],
+      );
+
+  @override
+  Future<String> crateApiCoreKeveraCoreTavernOutputCommand({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String commandJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_String(epoch, serializer);
+          sse_encode_String(commandJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 145,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreTavernOutputCommandConstMeta,
+        argValues: [that, conversationId, epoch, commandJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreTavernOutputCommandConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_tavern_output_command",
+        argNames: ["that", "conversationId", "epoch", "commandJson"],
+      );
+
+  @override
+  Future<String> crateApiCoreKeveraCoreTavernWorldbookCommand({
+    required KeveraCore that,
+    required String conversationId,
+    required String epoch,
+    required String commandJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(conversationId, serializer);
+          sse_encode_String(epoch, serializer);
+          sse_encode_String(commandJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 146,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreTavernWorldbookCommandConstMeta,
+        argValues: [that, conversationId, epoch, commandJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreTavernWorldbookCommandConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_tavern_worldbook_command",
+        argNames: ["that", "conversationId", "epoch", "commandJson"],
       );
 
   @override
@@ -5682,7 +7074,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 120,
+            funcId: 147,
             port: port_,
           );
         },
@@ -5726,7 +7118,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 121,
+            funcId: 148,
             port: port_,
           );
         },
@@ -5764,7 +7156,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 122,
+            funcId: 149,
             port: port_,
           );
         },
@@ -5804,7 +7196,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 123,
+            funcId: 150,
             port: port_,
           );
         },
@@ -5842,7 +7234,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 124,
+            funcId: 151,
             port: port_,
           );
         },
@@ -5884,7 +7276,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 125,
+            funcId: 152,
             port: port_,
           );
         },
@@ -5903,6 +7295,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "KeveraCore_update_character",
         argNames: ["that", "id", "name", "definition"],
+      );
+
+  @override
+  Future<void> crateApiCoreKeveraCoreUpdateCharacterCardFields({
+    required KeveraCore that,
+    required String id,
+    required CharacterCardEditInput input,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_box_autoadd_character_card_edit_input(input, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 153,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreUpdateCharacterCardFieldsConstMeta,
+        argValues: [that, id, input],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreUpdateCharacterCardFieldsConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_update_character_card_fields",
+        argNames: ["that", "id", "input"],
       );
 
   @override
@@ -5930,7 +7362,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 126,
+            funcId: 154,
             port: port_,
           );
         },
@@ -5988,7 +7420,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 127,
+            funcId: 155,
             port: port_,
           );
         },
@@ -6046,7 +7478,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 128,
+            funcId: 156,
             port: port_,
           );
         },
@@ -6108,7 +7540,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 129,
+            funcId: 157,
             port: port_,
           );
         },
@@ -6171,7 +7603,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 130,
+            funcId: 158,
             port: port_,
           );
         },
@@ -6209,7 +7641,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 131,
+            funcId: 159,
             port: port_,
           );
         },
@@ -6251,7 +7683,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 132,
+            funcId: 160,
             port: port_,
           );
         },
@@ -6273,6 +7705,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<PromptPresetView> crateApiCoreKeveraCoreUpdatePromptModuleInterop({
+    required KeveraCore that,
+    required String presetId,
+    required String moduleId,
+    required PromptModuleEditInput input,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerKeveraCore(
+            that,
+            serializer,
+          );
+          sse_encode_String(presetId, serializer);
+          sse_encode_String(moduleId, serializer);
+          sse_encode_box_autoadd_prompt_module_edit_input(input, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 161,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_prompt_preset_view,
+          decodeErrorData: sse_decode_core_error,
+        ),
+        constMeta: kCrateApiCoreKeveraCoreUpdatePromptModuleInteropConstMeta,
+        argValues: [that, presetId, moduleId, input],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreKeveraCoreUpdatePromptModuleInteropConstMeta =>
+      const TaskConstMeta(
+        debugName: "KeveraCore_update_prompt_module_interop",
+        argNames: ["that", "presetId", "moduleId", "input"],
+      );
+
+  @override
   Future<PromptPresetView> crateApiCoreKeveraCoreUpdatePromptPreset({
     required KeveraCore that,
     required String id,
@@ -6291,7 +7765,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 133,
+            funcId: 162,
             port: port_,
           );
         },
@@ -6336,7 +7810,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 134,
+            funcId: 163,
             port: port_,
           );
         },
@@ -6389,7 +7863,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 135,
+              funcId: 164,
               port: port_,
             );
           },
@@ -6430,7 +7904,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 136,
+              funcId: 165,
               port: port_,
             );
           },
@@ -6462,7 +7936,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 137,
+            funcId: 166,
             port: port_,
           );
         },
@@ -6501,7 +7975,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 138,
+            funcId: 167,
           )!;
         },
         codec: SseCodec(
@@ -6538,7 +8012,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 139,
+            funcId: 168,
             port: port_,
           );
         },
@@ -6570,7 +8044,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 140,
+            funcId: 169,
             port: port_,
           );
         },
@@ -6597,7 +8071,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 141,
+            funcId: 170,
             port: port_,
           );
         },
@@ -6624,7 +8098,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 142,
+            funcId: 171,
             port: port_,
           );
         },
@@ -6660,7 +8134,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 143,
+            funcId: 172,
             port: port_,
           );
         },
@@ -6698,7 +8172,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 144,
+            funcId: 173,
             port: port_,
           );
         },
@@ -6728,7 +8202,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 145,
+            funcId: 174,
             port: port_,
           );
         },
@@ -6759,7 +8233,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 146,
+            funcId: 175,
           )!;
         },
         codec: SseCodec(
@@ -6800,7 +8274,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 147,
+            funcId: 176,
             port: port_,
           );
         },
@@ -6838,7 +8312,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 148,
+            funcId: 177,
             port: port_,
           );
         },
@@ -6868,7 +8342,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 149,
+            funcId: 178,
             port: port_,
           );
         },
@@ -6895,7 +8369,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 150,
+            funcId: 179,
             port: port_,
           );
         },
@@ -6930,7 +8404,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 151,
+            funcId: 180,
             port: port_,
           );
         },
@@ -6990,6 +8464,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return KeveraCoreImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  RustStreamSink<String> dco_decode_StreamSink_String_Sse(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
   }
 
   @protected
@@ -7104,6 +8584,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CharacterCardEditInput dco_decode_box_autoadd_character_card_edit_input(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_character_card_edit_input(raw);
+  }
+
+  @protected
   CharacterView dco_decode_box_autoadd_character_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_character_view(raw);
@@ -7192,6 +8680,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PromptInteropView dco_decode_box_autoadd_prompt_interop_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_prompt_interop_view(raw);
+  }
+
+  @protected
+  PromptModuleEditInput dco_decode_box_autoadd_prompt_module_edit_input(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_prompt_module_edit_input(raw);
+  }
+
+  @protected
   PromptPresetInput dco_decode_box_autoadd_prompt_preset_input(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_prompt_preset_input(raw);
@@ -7246,6 +8748,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TavernVariableScope dco_decode_box_autoadd_tavern_variable_scope(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_tavern_variable_scope(raw);
+  }
+
+  @protected
+  TavernVariableVersion dco_decode_box_autoadd_tavern_variable_version(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_tavern_variable_version(raw);
+  }
+
+  @protected
   ToolStateView dco_decode_box_autoadd_tool_state_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_tool_state_view(raw);
@@ -7261,6 +8779,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt dco_decode_box_autoadd_u_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_u_64(raw);
+  }
+
+  @protected
+  CharacterCardEditInput dco_decode_character_card_edit_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return CharacterCardEditInput(
+      name: dco_decode_String(arr[0]),
+      description: dco_decode_String(arr[1]),
+      personality: dco_decode_String(arr[2]),
+      scenario: dco_decode_String(arr[3]),
+      exampleDialogue: dco_decode_String(arr[4]),
+      systemPrompt: dco_decode_String(arr[5]),
+      postHistoryInstructions: dco_decode_String(arr[6]),
+      firstMessage: dco_decode_String(arr[7]),
+      alternateGreetings: dco_decode_list_String(arr[8]),
+    );
   }
 
   @protected
@@ -7386,18 +8923,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   CustomPromptModuleView dco_decode_custom_prompt_module_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return CustomPromptModuleView(
-      id: dco_decode_String(arr[0]),
-      name: dco_decode_String(arr[1]),
-      content: dco_decode_String(arr[2]),
-      enabled: dco_decode_bool(arr[3]),
-      order: dco_decode_u_32(arr[4]),
-      role: dco_decode_prompt_module_role_view(arr[5]),
-      placement: dco_decode_prompt_module_placement_view(arr[6]),
-      injectionDepth: dco_decode_u_32(arr[7]),
-      triggers: dco_decode_list_String(arr[8]),
+      interop: dco_decode_opt_box_autoadd_prompt_interop_view(arr[0]),
+      id: dco_decode_String(arr[1]),
+      name: dco_decode_String(arr[2]),
+      content: dco_decode_String(arr[3]),
+      enabled: dco_decode_bool(arr[4]),
+      order: dco_decode_u_32(arr[5]),
+      role: dco_decode_prompt_module_role_view(arr[6]),
+      placement: dco_decode_prompt_module_placement_view(arr[7]),
+      injectionDepth: dco_decode_u_32(arr[8]),
+      triggers: dco_decode_list_String(arr[9]),
     );
   }
 
@@ -7638,6 +9176,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ImportPreviewView dco_decode_import_preview_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return ImportPreviewView(
+      name: dco_decode_String(arr[0]),
+      contentCount: dco_decode_u_32(arr[1]),
+      orderedCount: dco_decode_u_32(arr[2]),
+      enabledCount: dco_decode_u_32(arr[3]),
+      warnings: dco_decode_list_interop_warning_view(arr[4]),
+      canImport: dco_decode_bool(arr[5]),
+      samplingParameters: dco_decode_list_String(arr[6]),
+    );
+  }
+
+  @protected
+  InteropWarningView dco_decode_interop_warning_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return InteropWarningView(
+      code: dco_decode_String(arr[0]),
+      context: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
   LayoutEntryKindView dco_decode_layout_entry_kind_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return LayoutEntryKindView.values[raw as int];
@@ -7739,6 +9306,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<GenerationSnapshot> dco_decode_list_generation_snapshot(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_generation_snapshot).toList();
+  }
+
+  @protected
+  List<InteropWarningView> dco_decode_list_interop_warning_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_interop_warning_view).toList();
   }
 
   @protected
@@ -8362,6 +9935,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PromptInteropView? dco_decode_opt_box_autoadd_prompt_interop_view(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_prompt_interop_view(raw);
+  }
+
+  @protected
   PromptPresetView? dco_decode_opt_box_autoadd_prompt_preset_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_prompt_preset_view(raw);
@@ -8479,6 +10060,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PromptInteropView dco_decode_prompt_interop_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return PromptInteropView(
+      identifier: dco_decode_String(arr[0]),
+      marker: dco_decode_bool(arr[1]),
+      extension_: dco_decode_bool(arr[2]),
+      injectionOrder: dco_decode_i_64(arr[3]),
+      generationTriggers: dco_decode_list_String(arr[4]),
+      forbidOverrides: dco_decode_bool(arr[5]),
+    );
+  }
+
+  @protected
   PromptLayoutEntryView dco_decode_prompt_layout_entry_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -8496,6 +10093,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PromptMessageRoleView dco_decode_prompt_message_role_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return PromptMessageRoleView.values[raw as int];
+  }
+
+  @protected
+  PromptModuleEditInput dco_decode_prompt_module_edit_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    return PromptModuleEditInput(
+      name: dco_decode_String(arr[0]),
+      content: dco_decode_String(arr[1]),
+      enabled: dco_decode_bool(arr[2]),
+      role: dco_decode_prompt_module_role_view(arr[3]),
+      placement: dco_decode_prompt_module_placement_view(arr[4]),
+      injectionDepth: dco_decode_u_32(arr[5]),
+      keywordTriggers: dco_decode_list_String(arr[6]),
+      injectionOrder: dco_decode_i_64(arr[7]),
+      generationTriggers: dco_decode_list_String(arr[8]),
+      forbidOverrides: dco_decode_bool(arr[9]),
+    );
   }
 
   @protected
@@ -8842,6 +10459,53 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TavernVariableScope dco_decode_tavern_variable_scope(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return TavernVariableScope_Global();
+      case 1:
+        return TavernVariableScope_Preset();
+      case 2:
+        return TavernVariableScope_Character();
+      case 3:
+        return TavernVariableScope_Chat();
+      case 4:
+        return TavernVariableScope_Message(
+          messageId: dco_decode_String(raw[1]),
+        );
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
+  TavernVariableSnapshot dco_decode_tavern_variable_snapshot(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return TavernVariableSnapshot(
+      version: dco_decode_tavern_variable_version(arr[0]),
+      variablesJson: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  TavernVariableVersion dco_decode_tavern_variable_version(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return TavernVariableVersion(
+      scope: dco_decode_tavern_variable_scope(arr[0]),
+      owner: dco_decode_String(arr[1]),
+      revision: dco_decode_String(arr[2]),
+      epoch: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
   ToolStateView dco_decode_tool_state_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return ToolStateView.values[raw as int];
@@ -8918,6 +10582,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
+  }
+
+  @protected
+  RustStreamSink<String> sse_decode_StreamSink_String_Sse(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
   }
 
   @protected
@@ -9051,6 +10723,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CharacterCardEditInput sse_decode_box_autoadd_character_card_edit_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_character_card_edit_input(deserializer));
+  }
+
+  @protected
   CharacterView sse_decode_box_autoadd_character_view(
     SseDeserializer deserializer,
   ) {
@@ -9155,6 +10835,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PromptInteropView sse_decode_box_autoadd_prompt_interop_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_prompt_interop_view(deserializer));
+  }
+
+  @protected
+  PromptModuleEditInput sse_decode_box_autoadd_prompt_module_edit_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_prompt_module_edit_input(deserializer));
+  }
+
+  @protected
   PromptPresetInput sse_decode_box_autoadd_prompt_preset_input(
     SseDeserializer deserializer,
   ) {
@@ -9219,6 +10915,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TavernVariableScope sse_decode_box_autoadd_tavern_variable_scope(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_tavern_variable_scope(deserializer));
+  }
+
+  @protected
+  TavernVariableVersion sse_decode_box_autoadd_tavern_variable_version(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_tavern_variable_version(deserializer));
+  }
+
+  @protected
   ToolStateView sse_decode_box_autoadd_tool_state_view(
     SseDeserializer deserializer,
   ) {
@@ -9236,6 +10948,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_64(deserializer));
+  }
+
+  @protected
+  CharacterCardEditInput sse_decode_character_card_edit_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_description = sse_decode_String(deserializer);
+    var var_personality = sse_decode_String(deserializer);
+    var var_scenario = sse_decode_String(deserializer);
+    var var_exampleDialogue = sse_decode_String(deserializer);
+    var var_systemPrompt = sse_decode_String(deserializer);
+    var var_postHistoryInstructions = sse_decode_String(deserializer);
+    var var_firstMessage = sse_decode_String(deserializer);
+    var var_alternateGreetings = sse_decode_list_String(deserializer);
+    return CharacterCardEditInput(
+      name: var_name,
+      description: var_description,
+      personality: var_personality,
+      scenario: var_scenario,
+      exampleDialogue: var_exampleDialogue,
+      systemPrompt: var_systemPrompt,
+      postHistoryInstructions: var_postHistoryInstructions,
+      firstMessage: var_firstMessage,
+      alternateGreetings: var_alternateGreetings,
+    );
   }
 
   @protected
@@ -9400,6 +11139,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_interop = sse_decode_opt_box_autoadd_prompt_interop_view(
+      deserializer,
+    );
     var var_id = sse_decode_String(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_content = sse_decode_String(deserializer);
@@ -9410,6 +11152,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_injectionDepth = sse_decode_u_32(deserializer);
     var var_triggers = sse_decode_list_String(deserializer);
     return CustomPromptModuleView(
+      interop: var_interop,
       id: var_id,
       name: var_name,
       content: var_content,
@@ -9725,6 +11468,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ImportPreviewView sse_decode_import_preview_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_contentCount = sse_decode_u_32(deserializer);
+    var var_orderedCount = sse_decode_u_32(deserializer);
+    var var_enabledCount = sse_decode_u_32(deserializer);
+    var var_warnings = sse_decode_list_interop_warning_view(deserializer);
+    var var_canImport = sse_decode_bool(deserializer);
+    var var_samplingParameters = sse_decode_list_String(deserializer);
+    return ImportPreviewView(
+      name: var_name,
+      contentCount: var_contentCount,
+      orderedCount: var_orderedCount,
+      enabledCount: var_enabledCount,
+      warnings: var_warnings,
+      canImport: var_canImport,
+      samplingParameters: var_samplingParameters,
+    );
+  }
+
+  @protected
+  InteropWarningView sse_decode_interop_warning_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_code = sse_decode_String(deserializer);
+    var var_context = sse_decode_String(deserializer);
+    return InteropWarningView(code: var_code, context: var_context);
+  }
+
+  @protected
   LayoutEntryKindView sse_decode_layout_entry_kind_view(
     SseDeserializer deserializer,
   ) {
@@ -9909,6 +11685,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <GenerationSnapshot>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_generation_snapshot(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<InteropWarningView> sse_decode_list_interop_warning_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <InteropWarningView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_interop_warning_view(deserializer));
     }
     return ans_;
   }
@@ -10870,6 +12660,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PromptInteropView? sse_decode_opt_box_autoadd_prompt_interop_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_prompt_interop_view(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   PromptPresetView? sse_decode_opt_box_autoadd_prompt_preset_view(
     SseDeserializer deserializer,
   ) {
@@ -11031,6 +12834,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PromptInteropView sse_decode_prompt_interop_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_identifier = sse_decode_String(deserializer);
+    var var_marker = sse_decode_bool(deserializer);
+    var var_extension_ = sse_decode_bool(deserializer);
+    var var_injectionOrder = sse_decode_i_64(deserializer);
+    var var_generationTriggers = sse_decode_list_String(deserializer);
+    var var_forbidOverrides = sse_decode_bool(deserializer);
+    return PromptInteropView(
+      identifier: var_identifier,
+      marker: var_marker,
+      extension_: var_extension_,
+      injectionOrder: var_injectionOrder,
+      generationTriggers: var_generationTriggers,
+      forbidOverrides: var_forbidOverrides,
+    );
+  }
+
+  @protected
   PromptLayoutEntryView sse_decode_prompt_layout_entry_view(
     SseDeserializer deserializer,
   ) {
@@ -11054,6 +12878,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return PromptMessageRoleView.values[inner];
+  }
+
+  @protected
+  PromptModuleEditInput sse_decode_prompt_module_edit_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_content = sse_decode_String(deserializer);
+    var var_enabled = sse_decode_bool(deserializer);
+    var var_role = sse_decode_prompt_module_role_view(deserializer);
+    var var_placement = sse_decode_prompt_module_placement_view(deserializer);
+    var var_injectionDepth = sse_decode_u_32(deserializer);
+    var var_keywordTriggers = sse_decode_list_String(deserializer);
+    var var_injectionOrder = sse_decode_i_64(deserializer);
+    var var_generationTriggers = sse_decode_list_String(deserializer);
+    var var_forbidOverrides = sse_decode_bool(deserializer);
+    return PromptModuleEditInput(
+      name: var_name,
+      content: var_content,
+      enabled: var_enabled,
+      role: var_role,
+      placement: var_placement,
+      injectionDepth: var_injectionDepth,
+      keywordTriggers: var_keywordTriggers,
+      injectionOrder: var_injectionOrder,
+      generationTriggers: var_generationTriggers,
+      forbidOverrides: var_forbidOverrides,
+    );
   }
 
   @protected
@@ -11479,6 +13332,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TavernVariableScope sse_decode_tavern_variable_scope(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        return TavernVariableScope_Global();
+      case 1:
+        return TavernVariableScope_Preset();
+      case 2:
+        return TavernVariableScope_Character();
+      case 3:
+        return TavernVariableScope_Chat();
+      case 4:
+        var var_messageId = sse_decode_String(deserializer);
+        return TavernVariableScope_Message(messageId: var_messageId);
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
+  TavernVariableSnapshot sse_decode_tavern_variable_snapshot(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_version = sse_decode_tavern_variable_version(deserializer);
+    var var_variablesJson = sse_decode_String(deserializer);
+    return TavernVariableSnapshot(
+      version: var_version,
+      variablesJson: var_variablesJson,
+    );
+  }
+
+  @protected
+  TavernVariableVersion sse_decode_tavern_variable_version(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_scope = sse_decode_tavern_variable_scope(deserializer);
+    var var_owner = sse_decode_String(deserializer);
+    var var_revision = sse_decode_String(deserializer);
+    var var_epoch = sse_decode_String(deserializer);
+    return TavernVariableVersion(
+      scope: var_scope,
+      owner: var_owner,
+      revision: var_revision,
+      epoch: var_epoch,
+    );
+  }
+
+  @protected
   ToolStateView sse_decode_tool_state_view(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
@@ -11558,6 +13465,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
       (self as KeveraCoreImpl).frbInternalSseEncode(move: null),
+      serializer,
+    );
+  }
+
+  @protected
+  void sse_encode_StreamSink_String_Sse(
+    RustStreamSink<String> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+      ),
       serializer,
     );
   }
@@ -11688,6 +13612,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_character_card_edit_input(
+    CharacterCardEditInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_character_card_edit_input(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_character_view(
     CharacterView self,
     SseSerializer serializer,
@@ -11811,6 +13744,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_prompt_interop_view(
+    PromptInteropView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_prompt_interop_view(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_prompt_module_edit_input(
+    PromptModuleEditInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_prompt_module_edit_input(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_prompt_preset_input(
     PromptPresetInput self,
     SseSerializer serializer,
@@ -11883,6 +13834,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_tavern_variable_scope(
+    TavernVariableScope self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_tavern_variable_scope(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_tavern_variable_version(
+    TavernVariableVersion self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_tavern_variable_version(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_tool_state_view(
     ToolStateView self,
     SseSerializer serializer,
@@ -11901,6 +13870,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_64(self, serializer);
+  }
+
+  @protected
+  void sse_encode_character_card_edit_input(
+    CharacterCardEditInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.description, serializer);
+    sse_encode_String(self.personality, serializer);
+    sse_encode_String(self.scenario, serializer);
+    sse_encode_String(self.exampleDialogue, serializer);
+    sse_encode_String(self.systemPrompt, serializer);
+    sse_encode_String(self.postHistoryInstructions, serializer);
+    sse_encode_String(self.firstMessage, serializer);
+    sse_encode_list_String(self.alternateGreetings, serializer);
   }
 
   @protected
@@ -12014,6 +14000,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_prompt_interop_view(self.interop, serializer);
     sse_encode_String(self.id, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_String(self.content, serializer);
@@ -12285,6 +14272,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_import_preview_view(
+    ImportPreviewView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_u_32(self.contentCount, serializer);
+    sse_encode_u_32(self.orderedCount, serializer);
+    sse_encode_u_32(self.enabledCount, serializer);
+    sse_encode_list_interop_warning_view(self.warnings, serializer);
+    sse_encode_bool(self.canImport, serializer);
+    sse_encode_list_String(self.samplingParameters, serializer);
+  }
+
+  @protected
+  void sse_encode_interop_warning_view(
+    InteropWarningView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.code, serializer);
+    sse_encode_String(self.context, serializer);
+  }
+
+  @protected
   void sse_encode_layout_entry_kind_view(
     LayoutEntryKindView self,
     SseSerializer serializer,
@@ -12443,6 +14455,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_generation_snapshot(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_interop_warning_view(
+    List<InteropWarningView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_interop_warning_view(item, serializer);
     }
   }
 
@@ -13239,6 +15263,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_prompt_interop_view(
+    PromptInteropView? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_prompt_interop_view(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_prompt_preset_view(
     PromptPresetView? self,
     SseSerializer serializer,
@@ -13369,6 +15406,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_prompt_interop_view(
+    PromptInteropView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.identifier, serializer);
+    sse_encode_bool(self.marker, serializer);
+    sse_encode_bool(self.extension_, serializer);
+    sse_encode_i_64(self.injectionOrder, serializer);
+    sse_encode_list_String(self.generationTriggers, serializer);
+    sse_encode_bool(self.forbidOverrides, serializer);
+  }
+
+  @protected
   void sse_encode_prompt_layout_entry_view(
     PromptLayoutEntryView self,
     SseSerializer serializer,
@@ -13387,6 +15438,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_prompt_module_edit_input(
+    PromptModuleEditInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.content, serializer);
+    sse_encode_bool(self.enabled, serializer);
+    sse_encode_prompt_module_role_view(self.role, serializer);
+    sse_encode_prompt_module_placement_view(self.placement, serializer);
+    sse_encode_u_32(self.injectionDepth, serializer);
+    sse_encode_list_String(self.keywordTriggers, serializer);
+    sse_encode_i_64(self.injectionOrder, serializer);
+    sse_encode_list_String(self.generationTriggers, serializer);
+    sse_encode_bool(self.forbidOverrides, serializer);
   }
 
   @protected
@@ -13698,6 +15767,49 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_tavern_variable_scope(
+    TavernVariableScope self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case TavernVariableScope_Global():
+        sse_encode_i_32(0, serializer);
+      case TavernVariableScope_Preset():
+        sse_encode_i_32(1, serializer);
+      case TavernVariableScope_Character():
+        sse_encode_i_32(2, serializer);
+      case TavernVariableScope_Chat():
+        sse_encode_i_32(3, serializer);
+      case TavernVariableScope_Message(messageId: final messageId):
+        sse_encode_i_32(4, serializer);
+        sse_encode_String(messageId, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_tavern_variable_snapshot(
+    TavernVariableSnapshot self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_tavern_variable_version(self.version, serializer);
+    sse_encode_String(self.variablesJson, serializer);
+  }
+
+  @protected
+  void sse_encode_tavern_variable_version(
+    TavernVariableVersion self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_tavern_variable_scope(self.scope, serializer);
+    sse_encode_String(self.owner, serializer);
+    sse_encode_String(self.revision, serializer);
+    sse_encode_String(self.epoch, serializer);
+  }
+
+  @protected
   void sse_encode_tool_state_view(
     ToolStateView self,
     SseSerializer serializer,
@@ -13841,6 +15953,28 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
         backupPath: backupPath,
       );
 
+  Future<String> applyTavernMessages({
+    required String conversationId,
+    required String epoch,
+    required String expectedTranscript,
+    required String changesJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreApplyTavernMessages(
+    that: this,
+    conversationId: conversationId,
+    epoch: epoch,
+    expectedTranscript: expectedTranscript,
+    changesJson: changesJson,
+  );
+
+  Future<PromptPresetView> attachPromptModule({
+    required String presetId,
+    required String moduleId,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreAttachPromptModule(
+    that: this,
+    presetId: presetId,
+    moduleId: moduleId,
+  );
+
   Future<void> bindContextSummaryModel({
     required String modelId,
     required String credentialTarget,
@@ -13886,6 +16020,21 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
   Future<ProviderSummaryView> clearActiveProvider() => RustLib.instance.api
       .crateApiCoreKeveraCoreClearActiveProvider(that: this);
 
+  Future<void> completeTavernPrompt({
+    required String conversationId,
+    required String epoch,
+    required String generationId,
+    required String requestId,
+    required String dataJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreCompleteTavernPrompt(
+    that: this,
+    conversationId: conversationId,
+    epoch: epoch,
+    generationId: generationId,
+    requestId: requestId,
+    dataJson: dataJson,
+  );
+
   Future<MomentPostView> composeUserMoment({
     required String body,
     required List<String> imagePaths,
@@ -13921,6 +16070,16 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     that: this,
     name: name,
     definition: definition,
+  );
+
+  /// Starts a new character chat with an explicitly selected greeting; no existing chat is modified.
+  Future<ConversationView> createCharacterChat({
+    required String characterId,
+    int? greetingIndex,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreCreateCharacterChat(
+    that: this,
+    characterId: characterId,
+    greetingIndex: greetingIndex,
   );
 
   Future<ConversationView> createConversation({
@@ -13987,6 +16146,19 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
   }) => RustLib.instance.api.crateApiCoreKeveraCoreCreateProviderProfile(
     that: this,
     input: input,
+  );
+
+  Future<String> createTavernMessages({
+    required String conversationId,
+    required String epoch,
+    required String expectedTranscript,
+    required String messagesJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreCreateTavernMessages(
+    that: this,
+    conversationId: conversationId,
+    epoch: epoch,
+    expectedTranscript: expectedTranscript,
+    messagesJson: messagesJson,
   );
 
   Future<void> deleteCharacter({required String id}) => RustLib.instance.api
@@ -14106,6 +16278,15 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     destPath: destPath,
   );
 
+  Future<void> exportPromptPreset({
+    required String id,
+    required String destPath,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreExportPromptPreset(
+    that: this,
+    id: id,
+    destPath: destPath,
+  );
+
   Future<SceneStateSnapshotView?> getActiveSceneSnapshot({
     required String conversationId,
   }) => RustLib.instance.api.crateApiCoreKeveraCoreGetActiveSceneSnapshot(
@@ -14120,6 +16301,12 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
       .instance
       .api
       .crateApiCoreKeveraCoreGetCharacter(that: this, id: id);
+
+  Future<CharacterCardEditInput> getCharacterCardFields({required String id}) =>
+      RustLib.instance.api.crateApiCoreKeveraCoreGetCharacterCardFields(
+        that: this,
+        id: id,
+      );
 
   Future<bool> getContextSummaryEnabled() => RustLib.instance.api
       .crateApiCoreKeveraCoreGetContextSummaryEnabled(that: this);
@@ -14170,6 +16357,17 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
         that: this,
         bytes: bytes,
       );
+
+  Future<PromptPresetView> importPromptPreset({
+    required List<int> bytes,
+    required String fileName,
+    required bool applySampling,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreImportPromptPreset(
+    that: this,
+    bytes: bytes,
+    fileName: fileName,
+    applySampling: applySampling,
+  );
 
   Future<MutationImpactView> inspectMutationImpact({
     required String conversationId,
@@ -14263,6 +16461,36 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
         conversationId: conversationId,
       );
 
+  Future<String> loadTavernHistoryContext({
+    required String conversationId,
+    required String epoch,
+    required String userInput,
+    required String orderedPromptsJson,
+    String? preparationJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreLoadTavernHistoryContext(
+    that: this,
+    conversationId: conversationId,
+    epoch: epoch,
+    userInput: userInput,
+    orderedPromptsJson: orderedPromptsJson,
+    preparationJson: preparationJson,
+  );
+
+  Future<String> loadTavernSnapshot({required String conversationId}) =>
+      RustLib.instance.api.crateApiCoreKeveraCoreLoadTavernSnapshot(
+        that: this,
+        conversationId: conversationId,
+      );
+
+  Future<TavernVariableSnapshot> loadTavernVariables({
+    required String conversationId,
+    required TavernVariableScope scope,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreLoadTavernVariables(
+    that: this,
+    conversationId: conversationId,
+    scope: scope,
+  );
+
   Future<List<MomentPostView>> momentFeed() =>
       RustLib.instance.api.crateApiCoreKeveraCoreMomentFeed(that: this);
 
@@ -14286,6 +16514,29 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
         apiKeysJson: apiKeysJson,
       );
 
+  Future<String> prepareTavernInput({
+    required String conversationId,
+    required String epoch,
+    required String planJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCorePrepareTavernInput(
+    that: this,
+    conversationId: conversationId,
+    epoch: epoch,
+    planJson: planJson,
+  );
+
+  Future<bool> presetSamplingEnabled({required String id}) => RustLib
+      .instance
+      .api
+      .crateApiCoreKeveraCorePresetSamplingEnabled(that: this, id: id);
+
+  Future<ImportPreviewView> previewCharacterCardImport({
+    required List<int> bytes,
+  }) => RustLib.instance.api.crateApiCoreKeveraCorePreviewCharacterCardImport(
+    that: this,
+    bytes: bytes,
+  );
+
   Future<PromptInspectionView> previewPrompt({
     required String conversationId,
     required String currentUserInput,
@@ -14293,6 +16544,22 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     that: this,
     conversationId: conversationId,
     currentUserInput: currentUserInput,
+  );
+
+  Future<List<InteropWarningView>> previewPromptPresetExport({
+    required String id,
+  }) => RustLib.instance.api.crateApiCoreKeveraCorePreviewPromptPresetExport(
+    that: this,
+    id: id,
+  );
+
+  Future<ImportPreviewView> previewPromptPresetImport({
+    required List<int> bytes,
+    required String fileName,
+  }) => RustLib.instance.api.crateApiCoreKeveraCorePreviewPromptPresetImport(
+    that: this,
+    bytes: bytes,
+    fileName: fileName,
   );
 
   Future<ProviderSummaryView> providerSummary() =>
@@ -14354,6 +16621,50 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
       .api
       .crateApiCoreKeveraCoreReorderSuppliers(that: this, ids: ids);
 
+  Future<String> replaceTavernHostSettings({
+    required String epoch,
+    required String expectedRevision,
+    required String settingsJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreReplaceTavernHostSettings(
+    that: this,
+    epoch: epoch,
+    expectedRevision: expectedRevision,
+    settingsJson: settingsJson,
+  );
+
+  Future<String> replaceTavernRegexes({
+    required String conversationId,
+    required String epoch,
+    required String changesJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreReplaceTavernRegexes(
+    that: this,
+    conversationId: conversationId,
+    epoch: epoch,
+    changesJson: changesJson,
+  );
+
+  Future<String> replaceTavernScripts({
+    required String conversationId,
+    required String epoch,
+    required String changesJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreReplaceTavernScripts(
+    that: this,
+    conversationId: conversationId,
+    epoch: epoch,
+    changesJson: changesJson,
+  );
+
+  Future<TavernVariableSnapshot> replaceTavernVariables({
+    required String conversationId,
+    required TavernVariableVersion expected,
+    required String variablesJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreReplaceTavernVariables(
+    that: this,
+    conversationId: conversationId,
+    expected: expected,
+    variablesJson: variablesJson,
+  );
+
   Future<String> retryGeneration({
     required String conversationId,
     required String assistantMessageId,
@@ -14375,6 +16686,28 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     request: request,
     apiKey: apiKey,
     headers: headers,
+  );
+
+  Stream<String> runTavernGeneration({
+    required String conversationId,
+    required String epoch,
+    required String optionsJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreRunTavernGeneration(
+    that: this,
+    conversationId: conversationId,
+    epoch: epoch,
+    optionsJson: optionsJson,
+  );
+
+  Stream<String> runTavernTrigger({
+    required String conversationId,
+    required String epoch,
+    required String historyPlanJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreRunTavernTrigger(
+    that: this,
+    conversationId: conversationId,
+    epoch: epoch,
+    historyPlanJson: historyPlanJson,
   );
 
   Future<ModelView> saveModel({
@@ -14409,6 +16742,19 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     input: input,
     apiKey: apiKey,
     headers: headers,
+  );
+
+  Future<String> saveTavernSwipeVariables({
+    required String conversationId,
+    required String epoch,
+    required String expectedTranscript,
+    required String changesJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreSaveTavernSwipeVariables(
+    that: this,
+    conversationId: conversationId,
+    epoch: epoch,
+    expectedTranscript: expectedTranscript,
+    changesJson: changesJson,
   );
 
   Future<ScanReportView> scanUnmaterializedToolImages() => RustLib.instance.api
@@ -14524,6 +16870,15 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
   Future<void> setMomentsPresetApiKey({String? apiKey}) => RustLib.instance.api
       .crateApiCoreKeveraCoreSetMomentsPresetApiKey(that: this, apiKey: apiKey);
 
+  Future<void> setPresetSamplingEnabled({
+    required String id,
+    required bool enabled,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreSetPresetSamplingEnabled(
+    that: this,
+    id: id,
+    enabled: enabled,
+  );
+
   Future<SceneStateSnapshotView> setSceneStateFieldLock({
     required String conversationId,
     required String path,
@@ -14563,6 +16918,15 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
   Future<void> startMomentRunner() =>
       RustLib.instance.api.crateApiCoreKeveraCoreStartMomentRunner(that: this);
 
+  Future<bool> stopTavernGeneration({
+    required String conversationId,
+    required String generationId,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreStopTavernGeneration(
+    that: this,
+    conversationId: conversationId,
+    generationId: generationId,
+  );
+
   Future<List<GenerationSnapshot>> takeCompletedGenerations() => RustLib
       .instance
       .api
@@ -14575,6 +16939,28 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     that: this,
     conversationId: conversationId,
     generationId: generationId,
+  );
+
+  Future<String> tavernOutputCommand({
+    required String conversationId,
+    required String epoch,
+    required String commandJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreTavernOutputCommand(
+    that: this,
+    conversationId: conversationId,
+    epoch: epoch,
+    commandJson: commandJson,
+  );
+
+  Future<String> tavernWorldbookCommand({
+    required String conversationId,
+    required String epoch,
+    required String commandJson,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreTavernWorldbookCommand(
+    that: this,
+    conversationId: conversationId,
+    epoch: epoch,
+    commandJson: commandJson,
   );
 
   Future<ProviderTestResult> testModel({
@@ -14635,6 +17021,15 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     id: id,
     name: name,
     definition: definition,
+  );
+
+  Future<void> updateCharacterCardFields({
+    required String id,
+    required CharacterCardEditInput input,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreUpdateCharacterCardFields(
+    that: this,
+    id: id,
+    input: input,
   );
 
   Future<CharacterView> updateCharacterFull({
@@ -14728,6 +17123,17 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
     id: id,
     name: name,
     content: content,
+  );
+
+  Future<PromptPresetView> updatePromptModuleInterop({
+    required String presetId,
+    required String moduleId,
+    required PromptModuleEditInput input,
+  }) => RustLib.instance.api.crateApiCoreKeveraCoreUpdatePromptModuleInterop(
+    that: this,
+    presetId: presetId,
+    moduleId: moduleId,
+    input: input,
   );
 
   Future<PromptPresetView> updatePromptPreset({

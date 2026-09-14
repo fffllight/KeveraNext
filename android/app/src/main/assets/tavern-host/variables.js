@@ -1,0 +1,202 @@
+// Kevera projection of Tavern Helper's synchronous variable API.
+// The browser owns neither durable state nor generation. Rust acknowledges every write.
+globalThis.createTavernVariables = function(snapshots, messages, send, reportError, lodash) {
+  const slots = new Map(Object.entries(snapshots).map(([key, snapshot]) => [key, {
+    version: snapshot.version,
+    value: JSON.parse(snapshot.variables_json),
+    initialized: snapshot.version.revision !== '',
+    queuedJson: JSON.stringify(JSON.parse(snapshot.variables_json)),
+    queuedInitialized: snapshot.version.revision !== '',
+  }]));
+  let pending = Promise.resolve();
+  let failure;
+  let scriptRuntime;
+  let sequence = 0;
+  function scriptId(option) {
+    if (!scriptRuntime || !option.script_id) throw new Error('tavern_script_id_required');
+    return option.script_id;
+  }
+
+  function slot(option = { type: 'chat' }) {
+    if (failure) throw failure;
+    let key = option.type;
+    if (key === 'message') {
+      let index = option.message_id ?? 'latest';
+      if (index === 'latest') index = messages.findLastIndex(message => !message.is_hidden);
+      else if (Number.isInteger(index) && index < 0) index += messages.length;
+      if (!Number.isInteger(index) || index < 0 || index >= messages.length) {
+        throw new RangeError('tavern_message_out_of_range');
+      }
+      key = `message:${messages[index].id}`;
+    }
+    const result = slots.get(key);
+    if (!result) throw new Error(`tavern_unsupported: variables.${option.type}`);
+    return result;
+  }
+
+  function getVariables(option) {
+    if (failure) throw failure;
+    if (option?.type === 'script') { const id = scriptId(option); return scriptRuntime.getScriptData(id); }
+    return lodash.cloneDeep(slot(option).value);
+  }
+
+  function prepareWrite(value, option) {
+    return prepareTargetWrite(slot(option), value);
+  }
+  function prepareTargetWrite(target, value) {
+    if (!lodash.isPlainObject(value)) throw new TypeError('tavern_variables_must_be_object');
+    // Capture each write now. Later caller mutation must not change an enqueued transaction.
+    const variables_json = JSON.stringify(value);
+    const projection = lodash.cloneDeep(value);
+    return {
+      apply: () => { target.value = projection; target.initialized = true; target.queuedJson = variables_json; target.queuedInitialized = true; },
+      command: () => ({ expected: target.version, variables_json }),
+      accept: saved => { target.version = saved.version; },
+    };
+  }
+
+  function enqueue(operation) {
+    if (failure) throw failure;
+    sequence++;
+    pending = pending.then(operation);
+    pending.catch(error => {
+      if (!failure) {
+        failure = error;
+        reportError(error);
+      }
+    });
+    return pending;
+  }
+
+  function replaceVariables(value, option) {
+    if (failure) throw failure;
+    if (option?.type === 'script') { const id = scriptId(option); scriptRuntime.replaceScriptData(id, value); return; }
+    const write = prepareWrite(value, option);
+    write.apply();
+    enqueue(async () => write.accept(await send('replaceVariables', write.command())));
+  }
+
+  function updateVariablesWith(updater, option) {
+    const result = updater(getVariables(option));
+    if (result && typeof result.then === 'function') {
+      return result.then(value => { replaceVariables(value, option); return value; });
+    }
+    replaceVariables(result, option);
+    return result;
+  }
+
+  const api = {
+      getVariables,
+      replaceVariables,
+      updateVariablesWith,
+      insertOrAssignVariables: (value, option) => updateVariablesWith(
+        old => lodash.mergeWith(old, value, (_left, right) => Array.isArray(right) ? right : undefined), option,
+      ),
+      insertVariables: (value, option) => updateVariablesWith(
+        old => lodash.mergeWith({}, value, old, (_left, right) => Array.isArray(right) ? right : undefined), option,
+      ),
+      deleteVariable: (path, option) => {
+        const value = getVariables(option);
+        const deleted = lodash.unset(value, path);
+        replaceVariables(value, option);
+        return { variables: value, delete_occurred: deleted };
+      },
+  };
+
+  return {
+    api,
+    bindFrame: (scriptId, messageId) => {
+      const bound = { ...api };
+      if (scriptId) {
+        for (const name of Object.keys(api)) {
+          const optionIndex = name === 'getVariables' ? 0 : 1;
+          bound[name] = (...args) => {
+            if (args[optionIndex]?.type === 'script') args[optionIndex] = { type: 'script', script_id: scriptId };
+            return api[name](...args);
+          };
+        }
+      }
+      bound.getAllVariables = () => {
+        if (failure) throw failure;
+        // Upstream uses shallow assign, deliberately omits preset, and only includes
+        // message data up to this iframe's floor (not the most recent message).
+        const result = lodash.assign({}, slots.get('global')?.value, slots.get('character')?.value);
+        if (scriptId) lodash.assign(result, getVariables({ type: 'script', script_id: scriptId }));
+        else if (!Number.isInteger(messageId) || messageId < 0 || messageId >= messages.length) {
+          throw new Error('tavern_message_out_of_range');
+        }
+        lodash.assign(result, slot({ type: 'chat' }).value);
+        if (!scriptId) {
+          for (let index = 0; index <= messageId; index++) {
+            lodash.assign(result, slot({ type: 'message', message_id: index }).value);
+          }
+        }
+        return lodash.cloneDeep(result);
+      };
+      return bound;
+    },
+    flush: async () => {
+      while (true) { const barrier = pending; await barrier; if (barrier === pending) return; }
+    },
+    prepareWrite,
+    prepareMessageWrite: (id, value) => {
+      if (failure) throw failure;
+      const target = slots.get(`message:${id}`);
+      if (!target) throw new Error('tavern_conflict: swipe variables disappeared');
+      return prepareTargetWrite(target, value);
+    },
+    version: option => lodash.cloneDeep(slot(option).version),
+    enqueue,
+    ensureReady: () => { if (failure) throw failure; },
+    mutableMessageVariables: id => {
+      if (failure) throw failure;
+      const target = slots.get(`message:${id}`);
+      if (!target) throw new Error('tavern_conflict: swipe variables disappeared');
+      return target.initialized ? target.value : undefined;
+    },
+    replaceMutableMessageVariables: (id, value) => {
+      if (failure) throw failure;
+      if (!lodash.isPlainObject(value)) throw new TypeError('tavern_variables_must_be_object');
+      const target = slots.get(`message:${id}`);
+      if (!target) throw new Error('tavern_conflict: swipe variables disappeared');
+      target.value = lodash.cloneDeep(value);
+      target.initialized = true;
+    },
+    prepareMutableMessageWrites: () => {
+      if (failure) throw failure;
+      const writes = [];
+      for (const [key, target] of slots) {
+        if (!key.startsWith('message:')) continue;
+        const variables_json = JSON.stringify(target.value);
+        if (variables_json === target.queuedJson && target.initialized === target.queuedInitialized) continue;
+        if (!lodash.isPlainObject(target.value)) throw new TypeError('tavern_variables_must_be_object');
+        writes.push({
+          id: key.slice('message:'.length),
+          apply: () => { target.queuedJson = variables_json; target.queuedInitialized = target.initialized; },
+          command: () => ({ expected: target.version, variables_json }),
+          accept: saved => { target.version = saved.version; },
+        });
+      }
+      return writes;
+    },
+    attachScripts: value => { scriptRuntime = value; },
+    sequence: () => sequence,
+    hasMessageVariables: index => slot({ type: 'message', message_id: index }).initialized,
+    appendSnapshots: incoming => {
+      if (failure) throw failure;
+      for (const key of Object.keys(incoming)) {
+        if (slots.has(key) || !key.startsWith('message:')) throw new Error('tavern_conflict: duplicate message identity');
+      }
+      for (const [key, snapshot] of Object.entries(incoming)) {
+        slots.set(key, { version: snapshot.version, value: JSON.parse(snapshot.variables_json), initialized: snapshot.version.revision !== '', queuedJson: JSON.stringify(JSON.parse(snapshot.variables_json)), queuedInitialized: snapshot.version.revision !== '' });
+      }
+    },
+    replaceSnapshots: incoming => {
+      if (failure) throw failure;
+      slots.clear();
+      for (const [key, snapshot] of Object.entries(incoming)) {
+        slots.set(key, { version: snapshot.version, value: JSON.parse(snapshot.variables_json), initialized: snapshot.version.revision !== '', queuedJson: JSON.stringify(JSON.parse(snapshot.variables_json)), queuedInitialized: snapshot.version.revision !== '' });
+      }
+    },
+  };
+}

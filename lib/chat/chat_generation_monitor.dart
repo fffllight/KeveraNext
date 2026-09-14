@@ -130,6 +130,12 @@ class ChatGenerationMonitor extends ChangeNotifier {
       l10n: localizations?.call(),
     );
     if (next == null) return;
+    // Re-sending an unchanged snapshot changes nothing on screen but does start
+    // the foreground service again, and a snapshot that repeats an already
+    // delivered terminal state could wake it for a generation that is over
+    // (DEF-01). GenerationPresentation has value equality, so this also drops the
+    // usage-only and unchanged-tool-state repeats.
+    if (next == _presentation) return;
     _presentation = next;
     unawaited(_platform.updatePresentation(next));
   }

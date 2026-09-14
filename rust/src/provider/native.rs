@@ -172,6 +172,9 @@ fn build_body(
         {
             return Err(CoreError::cancelled());
         }
+        if message.name.is_some() {
+            return Err(CoreError::named_messages_unsupported());
+        }
         let role = match message.role {
             CanonicalMessageRole::System => "system",
             CanonicalMessageRole::User => "user",
@@ -357,6 +360,9 @@ fn build_body(
 
 impl Provider for NativeProvider {
     fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+        if request.sampling.is_some() {
+            return Box::pin(async { Err(CoreError::preset_sampling_unsupported()) });
+        }
         let prepared = self
             .options
             .validate_request(&request)
@@ -771,6 +777,7 @@ mod tests {
         };
         assert_eq!(calls[0].arguments, json!({"text":"ok"}));
         let message = CanonicalMessage {
+            name: None,
             source_message_id: Some("m".into()),
             role: CanonicalMessageRole::Assistant,
             parts: vec![CanonicalMessagePart::ToolResult {
@@ -849,13 +856,16 @@ mod tests {
                 favorite: false,
             };
             let mut request = CanonicalGenerationRequest {
+                sampling: None,
                 messages: vec![
                     CanonicalMessage {
+                        name: None,
                         source_message_id: Some("earlier".into()),
                         role: CanonicalMessageRole::Assistant,
                         parts: vec![CanonicalMessagePart::Text("Earlier reply".into())],
                     },
                     CanonicalMessage {
+                        name: None,
                         source_message_id: Some("response".into()),
                         role: CanonicalMessageRole::Assistant,
                         parts: vec![CanonicalMessagePart::Text("Original".into())],
@@ -873,6 +883,12 @@ mod tests {
                 asset_resolver: None,
                 cancellation: None,
             };
+            request.messages[0].name = Some("example_assistant".into());
+            assert_eq!(
+                build_body(&model, claude, &request).unwrap_err().code,
+                "named_messages_unsupported"
+            );
+            request.messages[0].name = None;
             let (_, prefix) = build_body(&model, claude, &request).unwrap();
             let mut decoder = NativeDecoder::new(claude, prefix);
             let events = if claude {

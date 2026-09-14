@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/interop.dart';
 import 'package:kevera_next/src/rust/error.dart';
 
 import 'toast_test_support.dart';
@@ -66,11 +67,13 @@ class FakeInteropCore implements KeveraCore {
   final bool failImport;
 
   bool importCalled = false;
+  Completer<void> previewReady = Completer<void>();
   Uint8List? lastImportBytes;
   bool exportCalled = false;
   String? lastExportId;
   String? lastExportFormat;
   String? lastExportDestPath;
+  CharacterCardEditInput? savedCardFields;
 
   @override
   Future<List<CharacterView>> listCharacters() async => characters;
@@ -80,6 +83,45 @@ class FakeInteropCore implements KeveraCore {
 
   @override
   Future<List<PromptPresetSummaryView>> listPromptPresets() async => [];
+
+  @override
+  Future<ImportPreviewView> previewCharacterCardImport({
+    required List<int> bytes,
+  }) async {
+    previewReady.complete();
+    return const ImportPreviewView(
+      name: 'Imported Hero',
+      contentCount: 2,
+      orderedCount: 0,
+      enabledCount: 0,
+      warnings: [],
+      canImport: true,
+      samplingParameters: [],
+    );
+  }
+
+  @override
+  Future<CharacterCardEditInput> getCharacterCardFields({
+    required String id,
+  }) async => const CharacterCardEditInput(
+    name: 'Sera',
+    description: 'Royal guard',
+    personality: 'Resolute',
+    scenario: 'At the palace',
+    exampleDialogue: '{{user}}: Halt',
+    systemPrompt: 'Stay in character',
+    postHistoryInstructions: 'Answer briefly',
+    firstMessage: 'Welcome',
+    alternateGreetings: ['Good evening'],
+  );
+
+  @override
+  Future<void> updateCharacterCardFields({
+    required String id,
+    required CharacterCardEditInput input,
+  }) async {
+    savedCardFields = input;
+  }
 
   @override
   Future<CharacterView> importCharacterCard({required List<int> bytes}) async {
@@ -160,14 +202,22 @@ void main() {
       );
 
       await tester.runAsync(() async {
+        core.previewReady = Completer<void>();
         // Start the menu action outside the fake async zone for real file I/O.
         tester
             .widget<KeMenuButton<String>>(
               find.byKey(const ValueKey('rp_library_overflow_menu')),
             )
             .onSelected!('import_card');
-        await bridge.importCleanup.future.timeout(const Duration(seconds: 5));
+        await core.previewReady.future.timeout(const Duration(seconds: 5));
       });
+      await tester.pumpAndSettle();
+
+      expect(core.importCalled, isFalse);
+      await tester.tap(find.text('Confirm import'));
+      await tester.runAsync(
+        () => bridge.importCleanup.future.timeout(const Duration(seconds: 5)),
+      );
       await tester.pumpAndSettle();
 
       // Verify core import called
@@ -177,6 +227,47 @@ void main() {
       // Verify imported character rendered in list
       expect(find.text('Imported Hero'), findsOneWidget);
       expectToast('Character “Imported Hero” imported.');
+    });
+
+    testWidgets('Edit character opens the structured card editor and saves', (
+      tester,
+    ) async {
+      final character = CharacterView(
+        id: 'char-1',
+        name: 'Sera',
+        definition: 'Royal guard',
+        alternateGreetings: const ['Good evening'],
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      );
+      final core = FakeInteropCore(characters: [character]);
+
+      await tester.pumpWidget(MaterialApp(home: RpLibraryPage(core: core)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('character_popup_char-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Character description'), findsOneWidget);
+      final nameField = find.byWidgetPredicate(
+        (widget) => widget is KeTextField && widget.label == 'Character Name',
+      );
+      tester.widget<KeTextField>(nameField).controller!.text = 'Sera II';
+      await tester.pump();
+      await tester.scrollUntilVisible(
+        find.text('Alternate greetings'),
+        500,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('Alternate greetings'), findsOneWidget);
+      expect(find.text('Good evening'), findsOneWidget);
+      await tester.tap(find.widgetWithText(KeButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(core.savedCardFields?.name, 'Sera II');
+      expect(core.savedCardFields?.personality, 'Resolute');
+      expect(core.savedCardFields?.alternateGreetings, ['Good evening']);
     });
 
     testWidgets('Export character card opens format dialog and exports', (
@@ -280,14 +371,22 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.runAsync(() async {
+        core.previewReady = Completer<void>();
         // Start the menu action outside the fake async zone for real file I/O.
         tester
             .widget<KeMenuButton<String>>(
               find.byKey(const ValueKey('rp_library_overflow_menu')),
             )
             .onSelected!('import_card');
-        await bridge.importCleanup.future.timeout(const Duration(seconds: 5));
+        await core.previewReady.future.timeout(const Duration(seconds: 5));
       });
+      await tester.pumpAndSettle();
+
+      expect(core.importCalled, isFalse);
+      await tester.tap(find.text('Confirm import'));
+      await tester.runAsync(
+        () => bridge.importCleanup.future.timeout(const Duration(seconds: 5)),
+      );
       await tester.pumpAndSettle();
 
       expect(bridge.deletedPaths, contains(sampleCardFile.path));
@@ -326,14 +425,22 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.runAsync(() async {
+        core.previewReady = Completer<void>();
         // Start the menu action outside the fake async zone for real file I/O.
         tester
             .widget<KeMenuButton<String>>(
               find.byKey(const ValueKey('rp_library_overflow_menu')),
             )
             .onSelected!('import_card');
-        await bridge.importCleanup.future.timeout(const Duration(seconds: 5));
+        await core.previewReady.future.timeout(const Duration(seconds: 5));
       });
+      await tester.pumpAndSettle();
+
+      expect(core.importCalled, isFalse);
+      await tester.tap(find.text('Confirm import'));
+      await tester.runAsync(
+        () => bridge.importCleanup.future.timeout(const Duration(seconds: 5)),
+      );
       await tester.pumpAndSettle();
 
       expect(core.importCalled, isTrue);

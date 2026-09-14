@@ -6,7 +6,9 @@ import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
+import 'package:kevera_next/rp/character_card_editor_page.dart';
 import 'package:kevera_next/rp/character_home_page.dart';
+import 'package:kevera_next/rp/interop_actions.dart';
 import 'package:kevera_next/rp/prompt_settings_page.dart';
 import 'package:kevera_next/rp/rp_entity_editor_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
@@ -103,22 +105,8 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
   }
 
   Future<void> _editCharacter(CharacterView character) async {
-    await RpEntityEditorPage.show(
-      context: context,
-      title: context.l10n.editCharacter,
-      initialName: character.name,
-      initialContent: character.definition,
-      nameLabel: context.l10n.characterName,
-      contentLabel: context.l10n.characterDefinition,
-      onSave: (name, content) async {
-        await widget.core.updateCharacter(
-          id: character.id,
-          name: name,
-          definition: content,
-        );
-        _loadAll();
-      },
-    );
+    await CharacterCardEditorPage.show(context, widget.core, character.id);
+    await _loadAll();
   }
 
   Future<void> _duplicateCharacter(CharacterView character) async {
@@ -184,6 +172,11 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
             bytes[1] == 0x50 &&
             bytes[2] == 0x4E &&
             bytes[3] == 0x47;
+        final preview = await widget.core.previewCharacterCardImport(
+          bytes: bytes,
+        );
+        if (!mounted) return;
+        if (await showInteropImportPreview(context, preview) == null) return;
         final character = await widget.core.importCharacterCard(bytes: bytes);
         _loadAll();
         if (mounted) {
@@ -332,6 +325,34 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
   }
 
   // --- Preset Handlers ---
+  Future<void> _importPreset() async {
+    try {
+      if (await importPromptPresetDocument(
+        context,
+        widget.core,
+        widget.documentBridge,
+      )) {
+        await _loadAll();
+      }
+    } on Object catch (error) {
+      if (mounted) _showError(error, context.l10n.interopImportFailed);
+    }
+  }
+
+  Future<void> _exportPreset(PromptPresetSummaryView preset) async {
+    try {
+      await exportPromptPresetDocument(
+        context,
+        widget.core,
+        widget.documentBridge,
+        preset.id,
+        preset.name,
+      );
+    } on Object catch (error) {
+      if (mounted) _showError(error, context.l10n.interopExportFailed);
+    }
+  }
+
   Future<void> _createPreset() async {
     final l10n = context.l10n;
     final name = await _showSingleInputDialog(
@@ -481,19 +502,25 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
               _ => _createPreset,
             },
           ),
-          if (isCharactersTab)
+          if (isCharactersTab || widget.initialTab == 2)
             KeMenuButton<String>(
               key: const ValueKey('rp_library_overflow_menu'),
               icon: const Icon(Icons.more_vert),
               onSelected: (value) {
                 if (value == 'import_card') {
                   _importCharacterCard();
+                } else if (value == 'import_preset') {
+                  _importPreset();
                 }
               },
               itemBuilder: (context) => [
                 KeMenuItem(
-                  value: 'import_card',
-                  child: Text(context.l10n.importCharacterCard),
+                  value: isCharactersTab ? 'import_card' : 'import_preset',
+                  child: Text(
+                    isCharactersTab
+                        ? context.l10n.importCharacterCard
+                        : context.l10n.interopImportPreset,
+                  ),
                 ),
               ],
             ),
@@ -772,6 +799,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                   _loadAll();
                 },
                 trailing: KeMenuButton<String>(
+                  key: ValueKey('preset_popup_${preset.id}'),
                   icon: Icon(
                     Icons.more_vert,
                     color: tokens.colors.textTertiary,
@@ -790,6 +818,8 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                         _loadAll();
                       case 'duplicate':
                         _duplicatePreset(preset);
+                      case 'export':
+                        await _exportPreset(preset);
                       case 'delete':
                         _deletePreset(preset);
                     }
@@ -799,6 +829,10 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
                     KeMenuItem(
                       value: 'duplicate',
                       child: Text(context.l10n.duplicate),
+                    ),
+                    KeMenuItem(
+                      value: 'export',
+                      child: Text(context.l10n.interopExportPreset),
                     ),
                     if (!preset.isDefault)
                       KeMenuItem(

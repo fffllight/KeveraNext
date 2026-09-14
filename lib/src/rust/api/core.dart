@@ -6,6 +6,8 @@
 import '../error.dart';
 import '../frb_generated.dart';
 import '../moments/domain.dart';
+import '../tavern.dart';
+import 'interop.dart';
 import 'model_tasks.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -65,6 +67,18 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<RestoredBackupView> applyRestore({required String backupPath});
 
+  Future<String> applyTavernMessages({
+    required String conversationId,
+    required String epoch,
+    required String expectedTranscript,
+    required String changesJson,
+  });
+
+  Future<PromptPresetView> attachPromptModule({
+    required String presetId,
+    required String moduleId,
+  });
+
   Future<void> bindContextSummaryModel({
     required String modelId,
     required String credentialTarget,
@@ -86,6 +100,14 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<ProviderSummaryView> clearActiveProvider();
 
+  Future<void> completeTavernPrompt({
+    required String conversationId,
+    required String epoch,
+    required String generationId,
+    required String requestId,
+    required String dataJson,
+  });
+
   Future<MomentPostView> composeUserMoment({
     required String body,
     required List<String> imagePaths,
@@ -105,6 +127,12 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<CharacterView> createCharacter({
     required String name,
     required String definition,
+  });
+
+  /// Starts a new character chat with an explicitly selected greeting; no existing chat is modified.
+  Future<ConversationView> createCharacterChat({
+    required String characterId,
+    int? greetingIndex,
   });
 
   Future<ConversationView> createConversation({
@@ -140,6 +168,13 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<ProviderProfileView> createProviderProfile({
     required ProviderProfileInput input,
+  });
+
+  Future<String> createTavernMessages({
+    required String conversationId,
+    required String epoch,
+    required String expectedTranscript,
+    required String messagesJson,
   });
 
   Future<void> deleteCharacter({required String id});
@@ -202,6 +237,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String destPath,
   });
 
+  Future<void> exportPromptPreset({
+    required String id,
+    required String destPath,
+  });
+
   Future<SceneStateSnapshotView?> getActiveSceneSnapshot({
     required String conversationId,
   });
@@ -209,6 +249,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<AssetView?> getAsset({required String id});
 
   Future<CharacterView?> getCharacter({required String id});
+
+  Future<CharacterCardEditInput> getCharacterCardFields({required String id});
 
   Future<bool> getContextSummaryEnabled();
 
@@ -235,6 +277,12 @@ abstract class KeveraCore implements RustOpaqueInterface {
   /// format is detected from the PNG magic bytes, so callers do not need to
   /// know (or guess from file extensions) which format they are holding.
   Future<CharacterView> importCharacterCard({required List<int> bytes});
+
+  Future<PromptPresetView> importPromptPreset({
+    required List<int> bytes,
+    required String fileName,
+    required bool applySampling,
+  });
 
   Future<MutationImpactView> inspectMutationImpact({
     required String conversationId,
@@ -285,6 +333,21 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<List<MessageView>> loadMessages({required String conversationId});
 
+  Future<String> loadTavernHistoryContext({
+    required String conversationId,
+    required String epoch,
+    required String userInput,
+    required String orderedPromptsJson,
+    String? preparationJson,
+  });
+
+  Future<String> loadTavernSnapshot({required String conversationId});
+
+  Future<TavernVariableSnapshot> loadTavernVariables({
+    required String conversationId,
+    required TavernVariableScope scope,
+  });
+
   Future<List<MomentPostView>> momentFeed();
 
   static Future<KeveraCore> open({
@@ -304,9 +367,30 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<PreparedBackupView> prepareFullBackup({String? apiKeysJson});
 
+  Future<String> prepareTavernInput({
+    required String conversationId,
+    required String epoch,
+    required String planJson,
+  });
+
+  Future<bool> presetSamplingEnabled({required String id});
+
+  Future<ImportPreviewView> previewCharacterCardImport({
+    required List<int> bytes,
+  });
+
   Future<PromptInspectionView> previewPrompt({
     required String conversationId,
     required String currentUserInput,
+  });
+
+  Future<List<InteropWarningView>> previewPromptPresetExport({
+    required String id,
+  });
+
+  Future<ImportPreviewView> previewPromptPresetImport({
+    required List<int> bytes,
+    required String fileName,
   });
 
   Future<ProviderSummaryView> providerSummary();
@@ -340,6 +424,30 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> reorderSuppliers({required List<String> ids});
 
+  Future<String> replaceTavernHostSettings({
+    required String epoch,
+    required String expectedRevision,
+    required String settingsJson,
+  });
+
+  Future<String> replaceTavernRegexes({
+    required String conversationId,
+    required String epoch,
+    required String changesJson,
+  });
+
+  Future<String> replaceTavernScripts({
+    required String conversationId,
+    required String epoch,
+    required String changesJson,
+  });
+
+  Future<TavernVariableSnapshot> replaceTavernVariables({
+    required String conversationId,
+    required TavernVariableVersion expected,
+    required String variablesJson,
+  });
+
   Future<String> retryGeneration({
     required String conversationId,
     required String assistantMessageId,
@@ -351,6 +459,18 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required ModelTaskRequest request,
     required String apiKey,
     required List<RequestHeader> headers,
+  });
+
+  Stream<String> runTavernGeneration({
+    required String conversationId,
+    required String epoch,
+    required String optionsJson,
+  });
+
+  Stream<String> runTavernTrigger({
+    required String conversationId,
+    required String epoch,
+    required String historyPlanJson,
   });
 
   Future<ModelView> saveModel({
@@ -368,6 +488,13 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required SupplierInput input,
     String? apiKey,
     required List<RequestHeader> headers,
+  });
+
+  Future<String> saveTavernSwipeVariables({
+    required String conversationId,
+    required String epoch,
+    required String expectedTranscript,
+    required String changesJson,
   });
 
   Future<ScanReportView> scanUnmaterializedToolImages();
@@ -424,6 +551,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> setMomentsPresetApiKey({String? apiKey});
 
+  Future<void> setPresetSamplingEnabled({
+    required String id,
+    required bool enabled,
+  });
+
   Future<SceneStateSnapshotView> setSceneStateFieldLock({
     required String conversationId,
     required String path,
@@ -445,11 +577,28 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<void> startMomentRunner();
 
+  Future<bool> stopTavernGeneration({
+    required String conversationId,
+    required String generationId,
+  });
+
   Future<List<GenerationSnapshot>> takeCompletedGenerations();
 
   String? takeImpersonateDraft({
     required String conversationId,
     required String generationId,
+  });
+
+  Future<String> tavernOutputCommand({
+    required String conversationId,
+    required String epoch,
+    required String commandJson,
+  });
+
+  Future<String> tavernWorldbookCommand({
+    required String conversationId,
+    required String epoch,
+    required String commandJson,
   });
 
   Future<ProviderTestResult> testModel({
@@ -480,6 +629,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String id,
     required String name,
     required String definition,
+  });
+
+  Future<void> updateCharacterCardFields({
+    required String id,
+    required CharacterCardEditInput input,
   });
 
   Future<CharacterView> updateCharacterFull({
@@ -528,6 +682,12 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String id,
     required String name,
     required String content,
+  });
+
+  Future<PromptPresetView> updatePromptModuleInterop({
+    required String presetId,
+    required String moduleId,
+    required PromptModuleEditInput input,
   });
 
   Future<PromptPresetView> updatePromptPreset({
@@ -957,6 +1117,7 @@ class ConversationView {
 }
 
 class CustomPromptModuleView {
+  final PromptInteropView? interop;
   final String id;
   final String name;
   final String content;
@@ -968,6 +1129,7 @@ class CustomPromptModuleView {
   final List<String> triggers;
 
   const CustomPromptModuleView({
+    this.interop,
     required this.id,
     required this.name,
     required this.content,
@@ -981,6 +1143,7 @@ class CustomPromptModuleView {
 
   @override
   int get hashCode =>
+      interop.hashCode ^
       id.hashCode ^
       name.hashCode ^
       content.hashCode ^
@@ -996,6 +1159,7 @@ class CustomPromptModuleView {
       identical(this, other) ||
       other is CustomPromptModuleView &&
           runtimeType == other.runtimeType &&
+          interop == other.interop &&
           id == other.id &&
           name == other.name &&
           content == other.content &&

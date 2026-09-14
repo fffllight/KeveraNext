@@ -90,6 +90,8 @@ impl CoreInner {
         Ok(())
     }
 
+    // Keep the generation type explicit across budget/summary retries without a second request model.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn prepare_context_summary(
         self: Arc<Self>,
         conversation_id: &str,
@@ -98,6 +100,7 @@ impl CoreInner {
         control: Option<&str>,
         tools: &[ToolDefinition],
         cancellation: &CancellationToken,
+        generation_type: &str,
     ) -> Result<Option<PromptAssembly>, CoreError> {
         if !self.storage.context_summary_enabled()? {
             return Ok(None);
@@ -190,6 +193,11 @@ impl CoreInner {
             control,
             tools,
             Some(&summary),
+            generation_type,
+            None,
+            false,
+            // A dry run selects the summary; it must not commit worldbook effects.
+            false,
         )?;
         if !prompt.inspection.iter().any(|e| matches!(&e.source, PromptSource::ContextSummary { fingerprint, .. } if *fingerprint == summary.fingerprint)) {
             return Err(CoreError::prompt_budget_exceeded("Summary and protected suffix do not fit the chat budget."));
@@ -209,6 +217,7 @@ impl CoreInner {
             mandatory_id,
             control,
             tools,
+            generation_type,
         )?))
     }
 }
@@ -283,13 +292,16 @@ fn summary_request(
     token: &CancellationToken,
 ) -> CanonicalGenerationRequest {
     CanonicalGenerationRequest {
+        sampling: None,
         messages: vec![
             CanonicalMessage {
+                name: None,
                 source_message_id: None,
                 role: CanonicalMessageRole::System,
                 parts: vec![CanonicalMessagePart::Text(prompt.to_owned())],
             },
             CanonicalMessage {
+                name: None,
                 source_message_id: None,
                 role: CanonicalMessageRole::User,
                 parts: vec![CanonicalMessagePart::Text(format!(
@@ -579,6 +591,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn summary_reassembly_does_not_repeat_macro_side_effects() {
+        use serde_json::{Value, json};
+
+        let (_dir, core, id, requests) = setup(false, None);
+        let preset_json = json!({
+            "name": "Summary macro preset",
+            "prompts": [
+                {"identifier": "main", "content": "RUNS {{incvar::runs}}"},
+                {"identifier": "chatHistory", "marker": true}
+            ],
+            "prompt_order": [{"character_id": 100001, "order": [
+                {"identifier": "main", "enabled": true},
+                {"identifier": "chatHistory", "enabled": true}
+            ]}]
+        });
+        let preset = core
+            .storage
+            .import_st_preset(
+                crate::preset::parse(&serde_json::to_vec(&preset_json).unwrap(), "summary-macro")
+                    .unwrap(),
+                true,
+            )
+            .unwrap();
+        core.storage
+            .update_conversation_profile(&id, None, None, &preset)
+            .unwrap();
+
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_generation(id.clone(), "CURRENT".into(), vec![], Arc::new(Sink(sender)))
+            .unwrap();
+        let events = terminal(&mut receiver).await;
+        assert!(matches!(
+            events.last(),
+            Some(GenerationEvent::Completed { .. })
+        ));
+        assert!(requests.lock().unwrap().len() >= 2);
+
+        let variables = core
+            .storage
+            .load_tavern_variables(
+                &id,
+                crate::tavern::TavernVariableScope::Chat,
+                &core.tavern_epoch().unwrap(),
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&variables.variables_json).unwrap(),
+            json!({"runs": 1}),
+            "summary planning and final prompt reassembly must not commit the macro again"
+        );
+    }
+
+    #[tokio::test]
     async fn summary_batches_use_model_budget_and_consume_every_unicode_character() {
         let requests = Arc::new(Mutex::new(vec![]));
         let provider = Arc::new(RecordingProvider {
@@ -626,7 +691,15 @@ mod tests {
         let (_dir, core, id, requests) = setup(false, None);
         let first = core
             .clone()
-            .prepare_context_summary(&id, None, None, None, &[], &CancellationToken::new())
+            .prepare_context_summary(
+                &id,
+                None,
+                None,
+                None,
+                &[],
+                &CancellationToken::new(),
+                "normal",
+            )
             .await
             .unwrap()
             .unwrap();
@@ -639,7 +712,15 @@ mod tests {
         requests.lock().unwrap().clear();
         add_turn(&core.storage, &id, "NEW_USER", "NEW_ANSWER");
         core.clone()
-            .prepare_context_summary(&id, None, None, None, &[], &CancellationToken::new())
+            .prepare_context_summary(
+                &id,
+                None,
+                None,
+                None,
+                &[],
+                &CancellationToken::new(),
+                "normal",
+            )
             .await
             .unwrap()
             .unwrap();
@@ -809,7 +890,15 @@ mod tests {
             waiting: None,
         });
         core.clone()
-            .prepare_context_summary(&id, None, None, None, &[], &CancellationToken::new())
+            .prepare_context_summary(
+                &id,
+                None,
+                None,
+                None,
+                &[],
+                &CancellationToken::new(),
+                "normal",
+            )
             .await
             .unwrap()
             .unwrap();
@@ -837,7 +926,15 @@ mod tests {
         let calls = requests.lock().unwrap().len();
         assert!(
             core.clone()
-                .prepare_context_summary(&id, None, None, None, &[], &CancellationToken::new())
+                .prepare_context_summary(
+                    &id,
+                    None,
+                    None,
+                    None,
+                    &[],
+                    &CancellationToken::new(),
+                    "normal"
+                )
                 .await
                 .is_err()
         );
@@ -900,7 +997,15 @@ mod tests {
         core.configure_prompt_budget(Some(400), Some(100)).unwrap();
         let error = core
             .clone()
-            .prepare_context_summary(&id, None, None, None, &[], &CancellationToken::new())
+            .prepare_context_summary(
+                &id,
+                None,
+                None,
+                None,
+                &[],
+                &CancellationToken::new(),
+                "normal",
+            )
             .await
             .unwrap_err();
         assert_eq!(error.code, "prompt_budget_exceeded");

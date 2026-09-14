@@ -452,6 +452,7 @@ pub struct PromptLayoutEntryView {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CustomPromptModuleView {
+    pub interop: Option<super::interop::PromptInteropView>,
     pub id: String,
     pub name: String,
     pub content: String,
@@ -3171,6 +3172,7 @@ impl From<PromptLayoutEntry> for PromptLayoutEntryView {
 impl From<CustomPromptModule> for CustomPromptModuleView {
     fn from(value: CustomPromptModule) -> Self {
         Self {
+            interop: value.interop.map(Into::into),
             id: value.id,
             name: value.name,
             content: value.content,

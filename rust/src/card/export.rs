@@ -23,7 +23,7 @@ pub fn export_character_card(
         .ok_or_else(|| CoreError::not_found("Character not found for export"))?;
 
     let raw_opt = storage.get_character_card_raw(character_id)?;
-    let merged_val = match raw_opt {
+    let mut merged_val = match raw_opt {
         Some(raw_bytes) => {
             let raw_val: serde_json::Value =
                 serde_json::from_slice(&raw_bytes).map_err(|error| {
@@ -35,6 +35,10 @@ pub fn export_character_card(
         }
         None => synthesize_card(&character),
     };
+    storage.export_tavern_settings(
+        &format!("character:{character_id}"),
+        &mut merged_val["data"],
+    )?;
 
     if let Some(parent) = dest_path.parent()
         && !parent.as_os_str().is_empty()

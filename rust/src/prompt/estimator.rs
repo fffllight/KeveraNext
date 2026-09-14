@@ -93,6 +93,7 @@ pub(crate) fn estimate_message_tokens(
 /// Helper to estimate tokens for a `CanonicalMessage`.
 pub(crate) fn estimate_canonical_message_tokens(message: &CanonicalMessage) -> u64 {
     estimate_message_tokens(message.role, &message.parts)
+        + message.name.as_deref().map_or(0, estimate_text_tokens)
 }
 
 pub(crate) fn estimate_tool_definitions_tokens(tools: &[crate::tool::ToolDefinition]) -> u64 {
@@ -112,9 +113,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn participant_name_is_charged_even_for_empty_content() {
+        let mut message = CanonicalMessage {
+            name: None,
+            source_message_id: None,
+            role: CanonicalMessageRole::System,
+            parts: vec![CanonicalMessagePart::Text(String::new())],
+        };
+        let unnamed = estimate_canonical_message_tokens(&message);
+        message.name = Some("example_assistant".into());
+        assert_eq!(
+            estimate_canonical_message_tokens(&message),
+            unnamed + estimate_text_tokens("example_assistant")
+        );
+    }
+
+    #[test]
     fn empty_text_is_message_overhead_only() {
         assert_eq!(estimate_text_tokens(""), 0);
         let msg = CanonicalMessage {
+            name: None,
             source_message_id: None,
             role: CanonicalMessageRole::System,
             parts: vec![CanonicalMessagePart::Text(String::new())],
@@ -168,6 +186,7 @@ mod tests {
     #[test]
     fn image_part_charges_conservative_constant() {
         let msg = CanonicalMessage {
+            name: None,
             source_message_id: None,
             role: CanonicalMessageRole::User,
             parts: vec![CanonicalMessagePart::Image {
@@ -183,6 +202,7 @@ mod tests {
     #[test]
     fn message_with_image_and_text_sums_both() {
         let msg = CanonicalMessage {
+            name: None,
             source_message_id: None,
             role: CanonicalMessageRole::User,
             parts: vec![

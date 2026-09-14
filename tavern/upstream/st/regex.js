@@ -1,0 +1,165 @@
+// Adapted 2026-09-08 from SillyTavern public/scripts/extensions/regex/engine.js
+// and public/scripts/utils.js, revision 8172dcd0ee672d3cd9a5e5f7af134f91a45cd2b8.
+// AGPL-3.0, see LICENSE. Rule selection is supplied by the Kevera Core snapshot.
+export function regexFromString(input) {
+  const match = input.match(/(\/?)(.+)\1([a-z]*)/i);
+  if (!match) throw new Error('tavern_invalid_regex');
+  // Preserve ST's legacy slash/flag parser, including its literal fallback.
+  if (match[3] && !/^(?!.*?(.).*?\1)[gmixXsuUAJ]+$/.test(match[3])) return new RegExp(input);
+  return new RegExp(match[2], match[3]);
+}
+
+export function sanitizeRegexMacro(value) {
+  return value && typeof value === 'string' ? value.replaceAll(/[\n\r\t\v\f\0.^$*+?{}[\]\\/|()]/gs, char => ({
+    '\n': '\\n', '\r': '\\r', '\t': '\\t', '\v': '\\v', '\f': '\\f', '\0': '\\0',
+  }[char] ?? '\\' + char)) : value;
+}
+
+function repeatedAt(source, index) {
+  if (source[index] === '*' || source[index] === '+') return true;
+  if (source[index] !== '{') return false;
+  // `(\d*)?` would let the optional wrap win with the group unmatched, leaving
+  // match[2] undefined for `{1,}`/`{0,}` and reading the open upper bound as a
+  // fixed count — the exact shape this guard exists to catch.
+  const match = /^\{(\d+)(?:,(\d*))?\}/.exec(source.slice(index));
+  if (!match) return false;
+  const maximum = match[2] === undefined ? Number(match[1]) : match[2] === '' ? Infinity : Number(match[2]);
+  return maximum > 1;
+}
+
+function literalAlternatives(source) {
+  const alternatives = [''];
+  let depth = 0;
+  let characterClass = false;
+  for (let index = 0; index < source.length; index++) {
+    const character = source[index];
+    if (character === '\\') {
+      const escaped = source[++index];
+      if (escaped === undefined || /[bBdDsSwWpPkK0-9]/.test(escaped)) return null;
+      alternatives[alternatives.length - 1] += escaped;
+    } else if (characterClass) {
+      if (character === ']') characterClass = false;
+      else return null;
+    } else if (character === '[') {
+      characterClass = true;
+    } else if (character === '(') {
+      depth++;
+      return null;
+    } else if (character === ')') {
+      depth--;
+      return null;
+    } else if (character === '|' && depth === 0) {
+      alternatives.push('');
+    } else if ('.^$*+?{}'.includes(character)) {
+      return null;
+    } else {
+      alternatives[alternatives.length - 1] += character;
+    }
+  }
+  return alternatives.length > 1 ? alternatives : null;
+}
+
+// JavaScript does not expose a regexp execution budget. Reject the two
+// backtracking shapes that can block Gecko's display thread before evaluating
+// them: nested repetition and a repeated literal alternation whose branch is a
+// prefix of another branch. Rust's prompt path has an interrupt handler, but
+// the Web display path cannot recover once synchronous RegExp execution starts.
+function assertWebRegexSafe(regex, ruleId) {
+  const source = regex.source;
+  const stack = [{ start: 0, contentStart: 0, repeated: false }];
+  let lastAtom = null;
+  for (let index = 0; index < source.length; index++) {
+    const character = source[index];
+    if (character === '\\') {
+      index++;
+      lastAtom = { repeated: false };
+      continue;
+    }
+    if (character === '[') {
+      while (++index < source.length) {
+        if (source[index] === '\\') index++;
+        else if (source[index] === ']') break;
+      }
+      lastAtom = { repeated: false };
+      continue;
+    }
+    if (character === '(') {
+      let contentStart = index + 1;
+      if (source[contentStart] === '?') {
+        contentStart += source.startsWith('?<=', contentStart) || source.startsWith('?<!', contentStart) ? 3 : 2;
+        index = contentStart - 1;
+      }
+      stack.push({ start: index, contentStart, repeated: false });
+      lastAtom = null;
+      continue;
+    }
+    if (character === ')' && stack.length > 1) {
+      const group = stack.pop();
+      group.end = index;
+      stack.at(-1).repeated ||= group.repeated;
+      lastAtom = group;
+      continue;
+    }
+    if ('*+?{'.includes(character)) {
+      const repeats = repeatedAt(source, index);
+      if (repeats && lastAtom?.end !== undefined) {
+        const alternatives = literalAlternatives(source.slice(lastAtom.contentStart, lastAtom.end));
+        const ambiguous = alternatives?.some((value, left) => alternatives.some((other, right) =>
+          left !== right && (value.startsWith(other) || other.startsWith(value))));
+        if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
+      }
+      if (lastAtom) lastAtom.repeated = true;
+      stack.at(-1).repeated = true;
+      continue;
+    }
+    if (character !== '|') lastAtom = { repeated: false };
+  }
+}
+
+export function assertWebRegexSourceSafe(source, ruleId) {
+  let regex;
+  try { regex = regexFromString(source); }
+  catch { return; }
+  assertWebRegexSafe(regex, ruleId);
+}
+
+export function getRegexedString(text, rules, placement, params = {}, substitute) {
+  if (typeof text !== 'string') throw new TypeError('tavern_regex_text_required');
+  if (!text || placement === undefined) return text;
+  const { isMarkdown, isPrompt, isEdit, depth, characterOverride } = params;
+  const overrides = characterOverride === undefined ? {} : { char: characterOverride };
+  for (const rule of rules) {
+    if (!(rule.markdownOnly && isMarkdown || rule.promptOnly && isPrompt ||
+      !rule.markdownOnly && !rule.promptOnly && !isMarkdown && !isPrompt)) continue;
+    if (isEdit && !rule.runOnEdit) continue;
+    if (typeof depth === 'number') {
+      if (!isNaN(rule.minDepth) && rule.minDepth !== null && rule.minDepth >= -1 && depth < rule.minDepth) continue;
+      if (!isNaN(rule.maxDepth) && rule.maxDepth !== null && rule.maxDepth >= 0 && depth > rule.maxDepth) continue;
+    }
+    if (!rule.placement.includes(placement) || rule.disabled || !rule.findRegex || !text) continue;
+    let find = rule.findRegex;
+    switch (Number(rule.substituteRegex)) {
+      case 0: break;
+      case 1: find = substitute(find); break;
+      case 2: find = substitute(find, {}, sanitizeRegexMacro); break;
+      default: throw new Error('tavern_unsupported: regex substitution mode');
+    }
+    let regex;
+    try { regex = regexFromString(find); }
+    catch { throw new Error(`tavern_invalid_regex: ${rule.id}`); }
+    assertWebRegexSafe(regex, rule.id);
+    text = text.replace(regex, (...args) => {
+      const replacement = rule.replaceString.replace(/{{match}}/gi, '$0');
+      const captured = replacement.replaceAll(/\$(\d+)|\$<([^>]+)>/g, (_match, num, groupName) => {
+        const groups = args.at(-1);
+        let match = num ? args[Number(num)] : groups && typeof groups === 'object' && groups[groupName];
+        if (!match) return '';
+        for (const trim of rule.trimStrings) match = match.replaceAll(substitute(trim, overrides), '');
+        return match;
+      });
+      return substitute(captured);
+    });
+    if (text.length > 10 * 1024 * 1024) throw new Error('tavern_regex_expansion_limit');
+  }
+  return text;
+}

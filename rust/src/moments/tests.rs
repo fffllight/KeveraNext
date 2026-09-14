@@ -1,4 +1,10 @@
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 use rusqlite::{Connection, params};
 
@@ -13,8 +19,12 @@ use super::{
 };
 use crate::{
     asset::{Asset, AssetOrigin},
-    error::CoreErrorKind,
-    generation::CoreInner,
+    error::{CoreError, CoreErrorKind},
+    generation::{ActiveProvider, CoreInner, ProviderKind, ProviderSummary},
+    provider::{
+        CanonicalGenerationRequest, Provider, ProviderEvent, ProviderFinishReason, ProviderFuture,
+        ProviderStream,
+    },
     storage::{Storage, schema::init_database},
 };
 
@@ -750,6 +760,220 @@ async fn wait_for_completed_job(storage: &Storage, job_id: &str) -> super::domai
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     panic!("job {job_id} did not complete within 5 seconds");
+}
+
+async fn wait_for_failed_job(storage: &Storage, job_id: &str) -> super::domain::MomentJobView {
+    for _ in 0..50 {
+        let job = super::queue::list_jobs(&storage.lock().unwrap())
+            .unwrap()
+            .into_iter()
+            .find(|job| job.id == job_id)
+            .expect("enqueued job must exist");
+        if job.state == "failed" {
+            return job;
+        }
+        assert!(
+            job.state != "done" && job.state != "partial" && job.state != "cancelled",
+            "job {job_id} unexpectedly ended as {}",
+            job.state,
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("job {job_id} did not fail within 5 seconds");
+}
+
+struct FixedMomentProvider {
+    response: String,
+}
+
+impl Provider for FixedMomentProvider {
+    fn generate(&self, _request: CanonicalGenerationRequest) -> ProviderFuture {
+        let response = self.response.clone();
+        Box::pin(async move {
+            Ok(Box::pin(futures_util::stream::iter([
+                ProviderEvent::TextDelta(response),
+                ProviderEvent::Completed {
+                    finish_reason: ProviderFinishReason::Stop,
+                    continuation: None,
+                },
+            ])) as ProviderStream)
+        })
+    }
+}
+
+struct FailingMomentProvider {
+    calls: Arc<AtomicUsize>,
+}
+
+impl Provider for FailingMomentProvider {
+    fn generate(&self, _request: CanonicalGenerationRequest) -> ProviderFuture {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async { Err(CoreError::provider("fixture failure")) })
+    }
+}
+
+fn set_test_provider(core: &CoreInner, provider: Arc<dyn Provider>) {
+    *core.provider.lock().unwrap() = ActiveProvider {
+        instance: provider,
+        summary: ProviderSummary {
+            kind: ProviderKind::Unconfigured,
+            base_url: None,
+            model: "moments-test".to_owned(),
+        },
+    };
+}
+
+#[tokio::test]
+async fn generated_post_keeps_text_and_prompt_without_an_image_tool() {
+    use super::queue::{MomentRunner, enqueue_post_job};
+
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+    let core = Arc::new(CoreInner::new(storage).unwrap());
+    let character = core.storage.create_character("Alice", "Painter").unwrap();
+    set_test_provider(
+        &core,
+        Arc::new(FixedMomentProvider {
+            response: r#"{"body":"Generated post","prompt":"blue fixture pixel"}"#.to_owned(),
+        }),
+    );
+
+    let job_id = {
+        let conn = core.storage.lock().unwrap();
+        enqueue_post_job(
+            &conn,
+            &character.id,
+            &[],
+            &MomentSettings {
+                stagger_enabled: false,
+                ..Default::default()
+            },
+            "moments-test",
+        )
+        .unwrap()
+    };
+    let runner = Arc::new(MomentRunner::new(Arc::clone(&core)));
+    runner.start();
+    runner.notify();
+    wait_for_completed_job(&core.storage, &job_id).await;
+    runner.stop();
+
+    let feed = get_feed(&core.storage.lock().unwrap(), "我").unwrap();
+    assert_eq!(feed.len(), 1);
+    assert_eq!(feed[0].body, "Generated post");
+    assert_eq!(feed[0].image_prompt.as_deref(), Some("blue fixture pixel"));
+    assert!(feed[0].images.is_empty());
+}
+
+#[tokio::test]
+async fn failed_post_job_is_not_replayed_after_runner_restart() {
+    use super::queue::{MomentRunner, enqueue_post_job};
+
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+    let core = Arc::new(CoreInner::new(storage).unwrap());
+    let character = core.storage.create_character("Alice", "Painter").unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    set_test_provider(
+        &core,
+        Arc::new(FailingMomentProvider {
+            calls: Arc::clone(&calls),
+        }),
+    );
+
+    let job_id = {
+        let conn = core.storage.lock().unwrap();
+        enqueue_post_job(
+            &conn,
+            &character.id,
+            &[],
+            &MomentSettings {
+                stagger_enabled: false,
+                ..Default::default()
+            },
+            "moments-test",
+        )
+        .unwrap()
+    };
+    let first_runner = Arc::new(MomentRunner::new(Arc::clone(&core)));
+    first_runner.start();
+    first_runner.notify();
+    let failed = wait_for_failed_job(&core.storage, &job_id).await;
+    first_runner.stop();
+    assert_eq!(failed.steps.len(), 1);
+    assert_eq!(failed.steps[0].state, "failed");
+
+    let second_runner = Arc::new(MomentRunner::new(Arc::clone(&core)));
+    second_runner.start();
+    second_runner.notify();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    second_runner.stop();
+
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let conn = core.storage.lock().unwrap();
+    let moment_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM moments", [], |row| row.get(0))
+        .unwrap();
+    let job_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM moment_jobs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!((moment_count, job_count), (0, 1));
+}
+
+#[test]
+fn automatic_replies_stop_at_the_comment_limit() {
+    use super::queue::enqueue_replies_job;
+
+    let conn = create_test_conn();
+    conn.execute(
+        "INSERT INTO characters(id, name, definition, created_at_ms, updated_at_ms)
+         VALUES ('c1', 'Alice', 'Painter', 1000, 1000)",
+        [],
+    )
+    .unwrap();
+    insert_post(
+        &conn,
+        &MomentPost {
+            id: "post-limit".to_owned(),
+            author_character_id: Some("c1".to_owned()),
+            created_at_ms: 1000,
+            body: "Hello".to_owned(),
+            image_prompt: None,
+            model: None,
+            prompt_version: "v1".to_owned(),
+        },
+    )
+    .unwrap();
+    for index in 0..20 {
+        insert_reaction(
+            &conn,
+            &MomentReaction {
+                id: format!("comment-{index}"),
+                moment_id: "post-limit".to_owned(),
+                author_character_id: None,
+                kind: "comment".to_owned(),
+                body: "reply".to_owned(),
+                reply_to_id: None,
+                created_at_ms: 1001 + index,
+            },
+        )
+        .unwrap();
+    }
+
+    let job = enqueue_replies_job(
+        &conn,
+        "post-limit",
+        "comment-19",
+        None,
+        &MomentSettings::default(),
+        "moments-test",
+    )
+    .unwrap();
+    let job_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM moment_jobs", [], |row| row.get(0))
+        .unwrap();
+    assert!(job.is_none());
+    assert_eq!(job_count, 0);
 }
 
 #[tokio::test]

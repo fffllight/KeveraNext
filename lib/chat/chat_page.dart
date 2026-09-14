@@ -2,6 +2,7 @@ import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:kevera_next/logging/application_log_capture.dart';
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -30,6 +31,7 @@ import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/tavern/tavern_page.dart';
 
 class _PendingSubmission {
   const _PendingSubmission({
@@ -64,6 +66,13 @@ class ChatPage extends StatefulWidget {
 }
 
 class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
+  final _tavernKey = GlobalKey<TavernPageState>();
+  bool _tavernVisible = false;
+  bool _leaving = false;
+  bool _allowPop = false;
+  // The composer's own PopScope consumes back while its actions menu is open, so
+  // leaving the chat must wait for the next back gesture.
+  bool _composerMenuOpen = false;
   final _composer = TextEditingController();
   final _composerFocus = FocusNode();
   final _scrollController = ScrollController();
@@ -236,6 +245,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _composerFocus.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _leaveChat({bool discard = false}) async {
+    if (_leaving) return;
+    _leaving = true;
+    try {
+      if (_tavernVisible && !discard) {
+        if (await _tavernKey.currentState?.checkpoint() != false && mounted) {
+          setState(() => _tavernVisible = false);
+        }
+        return;
+      }
+      if (!discard && await _tavernKey.currentState?.closeRuntime() == false) {
+        if (mounted) setState(() => _tavernVisible = true);
+        return;
+      }
+      if (!mounted) return;
+      setState(() => _allowPop = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).pop();
+      });
+    } finally {
+      _leaving = false;
+    }
   }
 
   Future<void> _loadInitialConversation() async {
@@ -619,6 +652,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<String> _startWithSummaryCredentials(
     Future<String> Function() start,
   ) async {
+    if (await _tavernKey.currentState?.checkpoint() == false) {
+      throw StateError('tavern_flush_failed');
+    }
     try {
       await widget.credentialStore.refreshContextSummaryCredentials(
         widget.core,
@@ -690,6 +726,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
     final confirmed = await _confirmToolSideEffects(conversation.id, editingId);
     if (!confirmed || !mounted) {
+      return;
+    }
+
+    if (!regenerate && await _tavernKey.currentState?.checkpoint() == false) {
       return;
     }
 
@@ -893,6 +933,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     try {
+      if (await _tavernKey.currentState?.checkpoint() == false || !mounted) {
+        return;
+      }
       await widget.core.selectVariant(
         conversationId: conversation.id,
         messageId: messageId,
@@ -963,6 +1006,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     try {
+      if (await _tavernKey.currentState?.checkpoint() == false || !mounted) {
+        return;
+      }
       await widget.core.deleteMessageAndSubsequent(
         conversationId: conversation.id,
         messageId: message.id,
@@ -1065,9 +1111,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
-  void _openPromptContextQuickSwitch() {
+  Future<void> _openPromptContextQuickSwitch() async {
     final conversation = _conversation;
     if (conversation == null) return;
+    if (await _tavernKey.currentState?.checkpoint() == false || !mounted) {
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     unawaited(
       PromptContextQuickSwitchSheet.show(
@@ -1081,6 +1130,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _onConversationProfileUpdated(ConversationView updated) {
+    unawaited(_tavernKey.currentState?.refreshNative());
     setState(() {
       _conversation = updated;
     });
@@ -1109,6 +1159,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _exportConversation() async {
     final conversation = _conversation;
     if (conversation == null) return;
+    if (await _tavernKey.currentState?.checkpoint() == false || !mounted) {
+      return;
+    }
     await handleConversationExport(
       context: context,
       core: widget.core,
@@ -1128,6 +1181,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     if (_generating) {
       _showError(context.l10n.conversationGeneratingStopFirst);
+      return;
+    }
+    if (await _tavernKey.currentState?.checkpoint() == false || !mounted) {
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
@@ -1320,6 +1376,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _liveToolState = null;
         }
       });
+      await _tavernKey.currentState?.refreshNative();
       await _modelTasks?.load(conversation.id);
       _scrollAfterLayout();
     } on Object {
@@ -1540,7 +1597,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom > 0
         ? 0.0
         : MediaQuery.viewPaddingOf(context).bottom;
-    return Scaffold(
+    final scaffold = Scaffold(
       body: Stack(
         children: [
           Positioned.fill(
@@ -1680,9 +1737,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 unawaited(_showConversationProfile());
                               case 'export':
                                 unawaited(_exportConversation());
+                              case 'tavern':
+                                _composerFocus.unfocus();
+                                setState(() => _tavernVisible = true);
                             }
                           },
                           itemBuilder: (context) => [
+                            KeMenuItem(
+                              value: 'tavern',
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.web_asset, size: 20),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(context.l10n.tavernHelper),
+                                  ),
+                                ],
+                              ),
+                            ),
                             KeMenuItem(
                               value: 'scene_state',
                               child: Row(
@@ -1825,14 +1897,51 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           _pendingImagePaths.removeAt(i);
                         });
                       },
+                      onMenuVisibilityChanged: (open) {
+                        if (_composerMenuOpen != open) {
+                          setState(() => _composerMenuOpen = open);
+                        }
+                      },
                     ),
                   ],
                 ),
               ),
             ),
           ),
+          if (Platform.isAndroid && _conversation != null)
+            Positioned.fill(
+              child: BlockSemantics(
+                blocking: _tavernVisible,
+                child: Offstage(
+                  offstage: !_tavernVisible,
+                  child: TavernPage(
+                    key: _tavernKey,
+                    core: widget.core,
+                    conversation: _conversation!,
+                    onDismiss: () => setState(() => _tavernVisible = false),
+                    onTriggerStarted: () => _composer.clear(),
+                    onMessagesChanged: () => unawaited(
+                      _reloadMessages(projectionEpoch: _projectionEpoch),
+                    ),
+                    onError: _showError,
+                    onDiscard: () => unawaited(_leaveChat(discard: true)),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
+    );
+    return PopScope(
+      canPop:
+          _allowPop ||
+          _conversation == null ||
+          (!Platform.isAndroid && !_composerMenuOpen),
+      onPopInvokedWithResult: (didPop, result) {
+        // An open composer menu closes on this same gesture; the chat stays.
+        if (!didPop && !_composerMenuOpen) unawaited(_leaveChat());
+      },
+      child: scaffold,
     );
   }
 

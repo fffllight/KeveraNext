@@ -4,4 +4,17 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <application>
+        <provider
+            android:name=".SlowDocumentsProvider"
+            android:authorities="${applicationId}.slowdocuments"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:label="@string/slow_documents_provider_label"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
 </manifest>

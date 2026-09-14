@@ -1,6 +1,7 @@
 use std::fmt;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum CoreErrorKind {
     Network,
     Authentication,
@@ -26,6 +27,25 @@ pub struct CoreError {
 }
 
 impl CoreError {
+    pub(crate) fn tavern_unsupported(context: impl Into<String>) -> Self {
+        Self::new(CoreErrorKind::InvalidInput, "tavern_unsupported", context)
+    }
+
+    pub(crate) fn tavern_conflict(context: impl Into<String>) -> Self {
+        Self::new(CoreErrorKind::InvalidInput, "tavern_conflict", context)
+    }
+
+    /// A worldbook scan measures entries against the model's context window. The
+    /// fix is a model setting, so this keeps its own code instead of reporting a
+    /// generic unsupported dependency.
+    pub(crate) fn worldbook_context_unknown(context: impl Into<String>) -> Self {
+        Self::new(
+            CoreErrorKind::InvalidInput,
+            "worldbook_context_unknown",
+            context,
+        )
+    }
+
     fn new(kind: CoreErrorKind, code: &'static str, debug_context: impl Into<String>) -> Self {
         Self {
             kind,
@@ -76,6 +96,30 @@ impl CoreError {
             CoreErrorKind::Internal,
             "context_summary_failed",
             format!("{}: {}", error.code, error.debug_context),
+        )
+    }
+
+    pub(crate) fn prompt_expansion_limit() -> Self {
+        Self::new(
+            CoreErrorKind::InvalidInput,
+            "prompt_expansion_limit",
+            "Expanded prompt exceeds the 10 MiB limit.",
+        )
+    }
+
+    pub(crate) fn preset_sampling_unsupported() -> Self {
+        Self::new(
+            CoreErrorKind::InvalidInput,
+            "preset_sampling_unsupported",
+            "Preset sampling requires OpenAI Chat Completions.",
+        )
+    }
+
+    pub(crate) fn named_messages_unsupported() -> Self {
+        Self::new(
+            CoreErrorKind::InvalidInput,
+            "named_messages_unsupported",
+            "This provider adapter does not support named messages.",
         )
     }
 

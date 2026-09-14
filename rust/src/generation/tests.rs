@@ -39,6 +39,59 @@ struct SafeChannelSink {
     errors: Arc<Mutex<Vec<CoreError>>>,
 }
 
+/// Test-side stand-in for the Web prompt listeners. It answers the Core prompt
+/// request by rewriting `data` from the projected `settings`, or leaves the
+/// request unanswered when `None` is given so the caller can exercise
+/// cancellation.
+struct PromptSink {
+    core: Arc<CoreInner>,
+    conversation_id: String,
+    rewrite: Option<fn(&mut serde_json::Value, &serde_json::Value)>,
+}
+
+impl tavern::TavernGenerationSink for PromptSink {
+    fn add(&self, event: serde_json::Value) {
+        if event["type"] != "prompt" {
+            return;
+        }
+        let Some(rewrite) = self.rewrite else {
+            return;
+        };
+        let core = Arc::clone(&self.core);
+        let conversation_id = self.conversation_id.clone();
+        let generation_id = event["generation_id"].as_str().unwrap().to_owned();
+        let request_id = event["request_id"].as_str().unwrap().to_owned();
+        let mut data = event["data"].clone();
+        rewrite(&mut data, &event["settings"]);
+        let data = data.to_string();
+        // `add` is invoked from the Core session task, so the ambient runtime is
+        // the same one the test drives.
+        tokio::spawn(async move {
+            let _ = core.tavern_prompt_hooks.complete(
+                &conversation_id,
+                &generation_id,
+                &request_id,
+                &data,
+            );
+        });
+    }
+}
+
+fn prompt_sink(
+    core: &Arc<CoreInner>,
+    conversation_id: &str,
+    rewrite: Option<fn(&mut serde_json::Value, &serde_json::Value)>,
+) -> Arc<dyn tavern::TavernGenerationSink> {
+    Arc::new(PromptSink {
+        core: Arc::clone(core),
+        conversation_id: conversation_id.to_owned(),
+        rewrite,
+    })
+}
+
+/// Accepts the prompt unchanged, like a Web hook whose filter passes it through.
+fn identity_prompt(_data: &mut serde_json::Value, _settings: &serde_json::Value) {}
+
 impl EventSink for SafeChannelSink {
     fn add(&self, event: GenerationEvent) {
         let _ = self.events.send(event);
@@ -70,6 +123,1183 @@ async fn run_to_completion(receiver: &mut mpsc::UnboundedReceiver<GenerationEven
             GenerationEvent::Completed { .. } => return text,
             _ => {}
         }
+    }
+}
+
+#[tokio::test]
+async fn tavern_trigger_prepares_bound_worldbook_and_regex_with_receipt_before_native_completion() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Lore","description":"","personality":"","scenario":"","first_mes":"OLD_KEY","mes_example":"",
+        "extensions":{},"character_book":{"name":"TriggerLore","entries":[
+            {"id":1,"keys":["MATCH_KEY"],"enabled":true,"content":"WORLD {{incvar::worldRuns}}","position":"before_char"}
+        ]}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let epoch = core.tavern_epoch().unwrap();
+    let snapshot = core.storage.load_tavern_snapshot(&chat.id, &epoch).unwrap();
+    let mut regex = snapshot["regexes"]["global"].clone();
+    regex.as_object_mut().unwrap().remove("epoch");
+    regex["rules"] = json!([{"id":"trigger-history","findRegex":"/OLD_KEY/","replaceString":"MATCH_KEY {{char}}","placement":[2],"promptOnly":true}]);
+    core.storage
+        .replace_tavern_regexes(
+            &chat.id,
+            serde_json::from_value(json!([regex])).unwrap(),
+            &epoch,
+        )
+        .unwrap();
+    let preview = || {
+        let context = core
+            .tavern_history_context(&chat.id, &epoch, "", None, &Default::default())
+            .unwrap();
+        let result = crate::prompt::tavern_input::evaluate_serialized(
+            &context.to_string(),
+            "prepareHistory",
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        serde_json::from_value(json!({"transcript":context["transcript"],
+            "expected":[context["snapshot"]["variables"]["global"]["version"], context["snapshot"]["variables"]["chat"]["version"]],"result":result})).unwrap()
+    };
+    let stale = preview();
+    let variables = core
+        .storage
+        .load_tavern_variables(&chat.id, crate::tavern::TavernVariableScope::Chat, &epoch)
+        .unwrap();
+    core.storage
+        .replace_tavern_variables(&chat.id, &variables.version, r#"{"concurrent":true}"#)
+        .unwrap();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    assert_eq!(
+        core.start_tavern_trigger(
+            chat.id.clone(),
+            epoch.clone(),
+            Arc::new(ChannelSink(sender.clone())),
+            prompt_sink(core, &chat.id, None),
+            Some(stale),
+            |_| panic!("stale plan acknowledged")
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "tavern_conflict"
+    );
+    assert_eq!(core.storage.load_messages(&chat.id).unwrap().len(), 1);
+    let plan = preview();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let mut acknowledged = false;
+    core.start_tavern_trigger(
+        chat.id.clone(),
+        epoch.clone(),
+        Arc::new(ChannelSink(sender)),
+        prompt_sink(core, &chat.id, Some(identity_prompt)),
+        Some(plan),
+        |event| {
+            assert_eq!(event["type"], "history_prepared");
+            let snapshot = core
+                .storage
+                .load_tavern_variables(&chat.id, crate::tavern::TavernVariableScope::Chat, &epoch)
+                .unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&snapshot.variables_json).unwrap(),
+                json!({"concurrent":true,"worldRuns":1})
+            );
+            assert_eq!(core.storage.load_messages(&chat.id).unwrap().len(), 1);
+            assert!(captured.lock().unwrap().is_empty());
+            acknowledged = true;
+        },
+    )
+    .await
+    .unwrap();
+    assert!(acknowledged);
+    run_to_completion(&mut receiver).await;
+    let text = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("WORLD 1"), "{text}");
+    assert!(text.contains("MATCH_KEY Lore"), "{text}");
+    assert!(!text.contains("OLD_KEY"), "{text}");
+    let before = core.storage.load_messages(&chat.id).unwrap();
+    assert_eq!(before.len(), 2);
+    assert_eq!(
+        before[0].parts[0],
+        MessagePart::Text {
+            text: "OLD_KEY".into()
+        }
+    );
+    drop(api);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let variables = reopened
+        .load_tavern_variables(&chat.id, crate::tavern::TavernVariableScope::Chat, "reopen")
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&variables.variables_json).unwrap()["worldRuns"],
+        1
+    );
+    assert_eq!(reopened.load_messages(&chat.id).unwrap(), before);
+}
+
+#[tokio::test]
+async fn native_generation_activates_bound_worldbook_and_commits_entry_macros() {
+    use serde_json::{Value, json};
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Native","description":"CARD","personality":"","scenario":"","first_mes":"OLD","mes_example":"",
+        "extensions":{"depth_prompt":{"prompt":"CARD_DEEP","depth":1,"role":"system"}},
+        "character_book":{"name":"NativeLore","entries":[
+            {"id":1,"enabled":true,"constant":true,"content":"BEFORE {{incvar::nativeRuns}}","position":"before_char"},
+            {"id":2,"enabled":true,"constant":true,"content":"AFTER","position":"after_char"},
+            {"id":3,"enabled":true,"constant":true,"content":"DEEP_WORLD","position":"after_char","extensions":{"position":4,"depth":1}}
+        ]}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let texts = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(texts[0], "BEFORE 1", "{texts:?}");
+    assert!(texts.iter().any(|text| text == "CARD"), "{texts:?}");
+    // The scan's depth group sits one message from the end, before the user turn,
+    // and the card depth note keeps ST's DEPTH_PROMPT-first order.
+    assert_eq!(
+        &texts[texts.len() - 4..],
+        ["AFTER", "OLD", "CARD_DEEP\nDEEP_WORLD", "USER_INPUT"],
+        "{texts:?}"
+    );
+    // The scan only shapes the request: the saved chat keeps its own text.
+    let saved = core.storage.load_messages(&chat.id).unwrap();
+    assert_eq!(saved[0].parts[0], MessagePart::Text { text: "OLD".into() });
+    assert_eq!(
+        saved[1].parts[0],
+        MessagePart::Text {
+            text: "USER_INPUT".into()
+        }
+    );
+    drop(api);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let variables = reopened
+        .load_tavern_variables(&chat.id, crate::tavern::TavernVariableScope::Chat, "reopen")
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&variables.variables_json).unwrap()["nativeRuns"],
+        1
+    );
+}
+
+#[tokio::test]
+async fn native_generation_runs_card_creator_notes_macro_effects() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    // No other field carries a macro, so the eager card pass must still reach
+    // creator_notes: ST evaluates every card field for its effects.
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Notes","description":"CARD","personality":"","scenario":"","first_mes":"OLD",
+        "mes_example":"","creator_notes":"NOTES {{incglobalvar::notes}}","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    drop(api);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let variables = reopened
+        .load_tavern_variables(
+            &chat.id,
+            crate::tavern::TavernVariableScope::Global,
+            "reopen",
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&variables.variables_json).unwrap()["notes"],
+        1
+    );
+}
+
+#[tokio::test]
+async fn imported_preset_native_generation_places_scanned_worldbook_in_its_own_slots() {
+    use serde_json::json;
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Imported","description":"CARD","personality":"","scenario":"","first_mes":"OLD","mes_example":"",
+        "extensions":{"depth_prompt":{"prompt":"CARD_DEEP","depth":1,"role":"system"}},
+        "character_book":{"name":"ImportedLore","entries":[
+            {"id":1,"enabled":true,"constant":true,"content":"BEFORE {{incvar::importedRuns}}","position":"before_char"},
+            {"id":2,"enabled":true,"constant":true,"content":"AFTER","position":"after_char"},
+            {"id":3,"enabled":true,"constant":true,"content":"DEEP_WORLD","position":"after_char","extensions":{"position":4,"depth":1}}
+        ]}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api
+        .create_character_chat(character.id.clone(), Some(0))
+        .unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let prompts = json!({"name":"Worldbook preset",
+    "prompts":[
+        {"identifier":"main","content":"MAIN_PROMPT"},
+        {"identifier":"worldInfoBefore","content":"INERT"},
+        {"identifier":"worldInfoAfter","content":"INERT"},
+        {"identifier":"chatHistory","marker":true}
+    ],
+    "prompt_order":[{"character_id":100001,"order":[
+        {"identifier":"main","enabled":true},{"identifier":"worldInfoBefore","enabled":true},
+        {"identifier":"worldInfoAfter","enabled":true},{"identifier":"chatHistory","enabled":true}
+    ]}]});
+    let preset = core
+        .storage
+        .import_st_preset(
+            crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "worldbook").unwrap(),
+            true,
+        )
+        .unwrap();
+    core.storage
+        .update_conversation_profile(&chat.id, Some(&character.id), None, &preset)
+        .unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let texts = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    // The preset's own slots carry the scan's blocks, and the scan's depth group
+    // still reaches the chat history even though the preset layout omits it.
+    assert_eq!(
+        texts,
+        [
+            "MAIN_PROMPT",
+            "BEFORE 1",
+            "AFTER",
+            "OLD",
+            "CARD_DEEP\nDEEP_WORLD",
+            "USER_INPUT"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn native_generation_rejects_unsupported_worldbook_rules_before_the_provider() {
+    use serde_json::json;
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Gated","description":"CARD","personality":"","scenario":"","first_mes":"OLD","mes_example":"",
+        "character_book":{"name":"GatedLore","entries":[
+            {"id":1,"enabled":true,"constant":true,"content":"GATED","position":"before_char",
+             "extensions":{"useProbability":true,"probability":50}}
+        ]}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    let error = loop {
+        match next_event(&mut receiver).await {
+            GenerationEvent::Failed { error, .. } => break error,
+            GenerationEvent::Completed { .. } => panic!("unsupported entry was silently dropped"),
+            _ => {}
+        }
+    };
+    assert_eq!(error.code, "tavern_unsupported");
+    assert!(captured.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn native_worldbook_activation_names_the_missing_context_window() {
+    use serde_json::json;
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Unbudgeted","description":"CARD","personality":"","scenario":"","first_mes":"OLD","mes_example":"",
+        "character_book":{"name":"UnbudgetedLore","entries":[
+            {"id":1,"enabled":true,"constant":true,"content":"LORE","position":"before_char"}
+        ]}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    let error = loop {
+        match next_event(&mut receiver).await {
+            GenerationEvent::Failed { error, .. } => break error,
+            GenerationEvent::Completed { .. } => panic!("unbudgeted scan was silently accepted"),
+            _ => {}
+        }
+    };
+    assert_eq!(error.code, "worldbook_context_unknown");
+    assert!(
+        error.debug_context.contains("context window"),
+        "{:?}",
+        error.debug_context
+    );
+}
+
+#[tokio::test]
+async fn native_preset_classic_macros_expand_and_commit_variables() {
+    use serde_json::{Value, json};
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let conversation = core.storage.create_conversation("Macros").unwrap().id;
+    let epoch = core.tavern_epoch().unwrap();
+    let variables = core
+        .storage
+        .load_tavern_variables(
+            &conversation,
+            crate::tavern::TavernVariableScope::Chat,
+            &epoch,
+        )
+        .unwrap();
+    core.storage
+        .replace_tavern_variables(&conversation, &variables.version, r#"{"mood":"calm"}"#)
+        .unwrap();
+    let prompts = json!({"name":"Macro preset",
+    "prompts":[
+        {"identifier":"main","content":"MAIN {{getvar::mood}} RUNS {{incvar::runs}}"},
+        {"identifier":"chatHistory","marker":true}
+    ],
+    "prompt_order":[{"character_id":100001,"order":[
+        {"identifier":"main","enabled":true},{"identifier":"chatHistory","enabled":true}
+    ]}]});
+    let preset = core
+        .storage
+        .import_st_preset(
+            crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "macro").unwrap(),
+            true,
+        )
+        .unwrap();
+    core.storage
+        .update_conversation_profile(&conversation, None, None, &preset)
+        .unwrap();
+    // Prompt inspection renders the same fields without writing them.
+    let inspected = core
+        .inspect_prompt(&conversation, "USER_INPUT")
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.content)
+        .collect::<Vec<_>>();
+    assert_eq!(inspected[0], "MAIN calm RUNS 1", "{inspected:?}");
+    let after_preview = core
+        .storage
+        .load_tavern_variables(
+            &conversation,
+            crate::tavern::TavernVariableScope::Chat,
+            &epoch,
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&after_preview.variables_json).unwrap(),
+        json!({"mood":"calm"}),
+        "prompt inspection must not commit macro effects"
+    );
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        conversation.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let texts = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(!texts.iter().any(|text| text.contains("{{")), "{texts:?}");
+    let generation = core
+        .storage
+        .load_tavern_variables(
+            &conversation,
+            crate::tavern::TavernVariableScope::Chat,
+            &epoch,
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&generation.variables_json).unwrap(),
+        json!({"mood":"calm","runs":1}),
+        "only the generation commits its effects"
+    );
+}
+
+#[tokio::test]
+async fn native_preset_renders_card_and_budget_host_macros() {
+    use serde_json::json;
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Host","description":"CARD","first_mes":"HI",
+        "alternate_greetings":["ALT"],
+        "creator_notes":"NOTES", "character_version":"2.1",
+        "extensions":{"depth_prompt":{"prompt":"DEEP","depth":1,"role":"system"}},
+        "mes_example":""
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api
+        .create_character_chat(character.id.clone(), Some(0))
+        .unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let prompts = json!({"name":"Host preset",
+    "prompts":[
+        {"identifier":"main","content":"HOST {{charversion}} {{char_version}} {{creatornotes}} {{chardepthprompt}} {{maxContext}} {{maxResponse}} {{maxPrompt}}"},
+        {"identifier":"dialogueExamples","content":""},
+        {"identifier":"chatHistory","marker":true}
+    ],
+    "prompt_order":[{"character_id":100001,"order":[
+        {"identifier":"main","enabled":true},{"identifier":"dialogueExamples","enabled":true},
+        {"identifier":"chatHistory","enabled":true}
+    ]}]});
+    let preset = core
+        .storage
+        .import_st_preset(
+            crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "host").unwrap(),
+            true,
+        )
+        .unwrap();
+    core.storage
+        .update_conversation_profile(&chat.id, Some(&character.id), None, &preset)
+        .unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let texts = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        texts
+            .iter()
+            .any(|text| text == "HOST 2.1 2.1 NOTES DEEP 4096 256 3840"),
+        "{texts:?}"
+    );
+    assert!(!texts.iter().any(|text| text.contains("{{")), "{texts:?}");
+}
+
+#[tokio::test]
+async fn native_generation_exposes_worldbook_outlets_only_to_the_outlet_macro() {
+    use serde_json::json;
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Outlet","description":"CARD {{outlet::main}}","first_mes":"OLD","mes_example":"",
+        "character_book":{"name":"OutletLore","entries":[
+            {"id":1,"enabled":true,"constant":true,"content":"BEFORE","position":"before_char"},
+            {"id":2,"enabled":true,"constant":true,"content":"OUTLET_CONTENT","position":"after_char",
+             "extensions":{"position":7,"outlet_name":"main"}}
+        ]}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api
+        .create_character_chat(character.id.clone(), Some(0))
+        .unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let prompts = json!({"name":"Outlet preset",
+    "prompts":[
+        {"identifier":"main","content":"MAIN {{outlet::main}} MISSING {{outlet::absent}}"},
+        {"identifier":"charDescription","content":""},
+        {"identifier":"worldInfoBefore","content":""},
+        {"identifier":"chatHistory","marker":true}
+    ],
+    "prompt_order":[{"character_id":100001,"order":[
+        {"identifier":"main","enabled":true},{"identifier":"charDescription","enabled":true},
+        {"identifier":"worldInfoBefore","enabled":true},{"identifier":"chatHistory","enabled":true}
+    ]}]});
+    let preset = core
+        .storage
+        .import_st_preset(
+            crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "outlet").unwrap(),
+            true,
+        )
+        .unwrap();
+    core.storage
+        .update_conversation_profile(&chat.id, Some(&character.id), None, &preset)
+        .unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let texts = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        texts
+            .iter()
+            .any(|text| text == "MAIN OUTLET_CONTENT MISSING "),
+        "{texts:?}"
+    );
+    assert!(
+        texts.iter().any(|text| text == "CARD OUTLET_CONTENT"),
+        "{texts:?}"
+    );
+    assert!(texts.iter().any(|text| text == "BEFORE"), "{texts:?}");
+    // ST exposes outlets through the macro only: the content must not also appear
+    // as an injection of its own.
+    let occurrences = texts
+        .iter()
+        .filter(|text| text.contains("OUTLET_CONTENT"))
+        .count();
+    assert_eq!(occurrences, 2, "{texts:?}");
+    assert!(!texts.iter().any(|text| text.contains("{{")), "{texts:?}");
+}
+
+#[tokio::test]
+async fn native_host_clock_and_seeded_macros_share_one_request_stamp() {
+    use serde_json::json;
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    // The card field is expanded by the worldbook scan path, the module by the
+    // configuration pass: both must render the same clock and the same draw.
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Clock","description":"CARD {{isotime}} {{random::alpha,beta,gamma}}","personality":"","scenario":"","first_mes":"OLD","mes_example":""
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api
+        .create_character_chat(character.id.clone(), Some(0))
+        .unwrap();
+    let prompts = json!({"name":"Clock preset",
+    "prompts":[
+        {"identifier":"main","content":"MAIN {{isotime}} {{random::alpha,beta,gamma}} {{isodate}}"},
+        {"identifier":"charDescription","content":""},
+        {"identifier":"chatHistory","marker":true}
+    ],
+    "prompt_order":[{"character_id":100001,"order":[
+        {"identifier":"main","enabled":true},{"identifier":"charDescription","enabled":true},
+        {"identifier":"chatHistory","enabled":true}
+    ]}]});
+    let preset = core
+        .storage
+        .import_st_preset(
+            crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "clock").unwrap(),
+            true,
+        )
+        .unwrap();
+    core.storage
+        .update_conversation_profile(&chat.id, Some(&character.id), None, &preset)
+        .unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let texts = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(!texts.iter().any(|text| text.contains("{{")), "{texts:?}");
+    let card_text = texts.iter().find(|text| text.starts_with("CARD ")).unwrap();
+    let main_text = texts.iter().find(|text| text.starts_with("MAIN ")).unwrap();
+    let clock = |text: &str| text.split(' ').nth(1).unwrap().to_owned();
+    let draw = |text: &str| text.split(' ').nth(2).unwrap().to_owned();
+    assert_eq!(clock(card_text), clock(main_text), "one clock per request");
+    assert!(
+        clock(card_text).len() == 5 && clock(card_text).as_bytes()[2] == b':',
+        "{card_text}"
+    );
+    assert_eq!(
+        draw(card_text),
+        draw(main_text),
+        "one seeded draw per request"
+    );
+    assert!(
+        ["alpha", "beta", "gamma"].contains(&draw(card_text).as_str()),
+        "{card_text}"
+    );
+    let date = main_text.split(' ').nth(3).unwrap();
+    assert_eq!(date.len(), 10, "{main_text}");
+    assert_eq!(date.as_bytes()[4], b'-', "{main_text}");
+}
+
+#[tokio::test]
+async fn native_preset_accepts_extension_metadata_and_card_depth_note() {
+    use serde_json::{Value, json};
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    // No character book: the depth note decides on its own that the scan runs.
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"DepthOnly","description":"CARD","personality":"","scenario":"","first_mes":"OLD","mes_example":"",
+        "extensions":{"depth_prompt":{"prompt":"CARD_DEEP {{incvar::deepRuns}}","depth":1,"role":"system"}}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api
+        .create_character_chat(character.id.clone(), Some(0))
+        .unwrap();
+    // Extension metadata such as SPreset carries no prompt dependency; the import
+    // already reports it as inert, so it must not block generation.
+    let prompts = json!({"name":"Metadata preset",
+    "extensions":{"SPreset":{"MacroNest":true},"tavern_helper":{"scripts":[]}},
+    "prompts":[
+        {"identifier":"main","content":"MAIN {{getglobalvar::line}}"},
+        {"identifier":"chatHistory","marker":true}
+    ],
+    "prompt_order":[{"character_id":100001,"order":[
+        {"identifier":"main","enabled":true},{"identifier":"chatHistory","enabled":true}
+    ]}]});
+    let preset = core
+        .storage
+        .import_st_preset(
+            crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "metadata").unwrap(),
+            true,
+        )
+        .unwrap();
+    let epoch = core.tavern_epoch().unwrap();
+    let globals = core
+        .storage
+        .load_tavern_variables(&chat.id, crate::tavern::TavernVariableScope::Global, &epoch)
+        .unwrap();
+    core.storage
+        .replace_tavern_variables(&chat.id, &globals.version, r#"{"line":"FIRST"}"#)
+        .unwrap();
+    core.storage
+        .update_conversation_profile(&chat.id, Some(&character.id), None, &preset)
+        .unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let texts = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(texts[0], "MAIN FIRST", "{texts:?}");
+    // Depth 1 counts from the end, so the note lands after the greeting.
+    assert_eq!(
+        &texts[texts.len() - 3..],
+        ["OLD", "CARD_DEEP 1", "USER_INPUT"],
+        "{texts:?}"
+    );
+    drop(api);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let variables = reopened
+        .load_tavern_variables(&chat.id, crate::tavern::TavernVariableScope::Chat, "reopen")
+        .unwrap();
+    // The base pass reads the depth note twice, the same count ST's
+    // prepareAndOverrideData produces, so a write macro there runs twice.
+    assert_eq!(
+        serde_json::from_str::<Value>(&variables.variables_json).unwrap()["deepRuns"],
+        2
+    );
+}
+
+#[tokio::test]
+async fn native_preset_seeded_and_host_macros_expand_inside_one_request() {
+    use serde_json::json;
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let conversation = core.storage.create_conversation("Random").unwrap().id;
+    // `{{outlet::}}` is a world book dependency Kevera does not implement, so it
+    // keeps failing before the provider instead of shipping a placeholder.
+    for (content, unsupported) in [
+        ("PICK {{random::alpha,beta,gamma}}", false),
+        ("CLOCK {{time}}", false),
+        ("PICKED {{pick::alpha,beta,gamma}}", false),
+        ("IDLE {{idle_duration}}", true),
+    ] {
+        let prompts = json!({"name":"Random preset",
+        "prompts":[
+            {"identifier":"main","content":content},
+            {"identifier":"chatHistory","marker":true}
+        ],
+        "prompt_order":[{"character_id":100001,"order":[
+            {"identifier":"main","enabled":true},{"identifier":"chatHistory","enabled":true}
+        ]}]});
+        let preset = core
+            .storage
+            .import_st_preset(
+                crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "random").unwrap(),
+                true,
+            )
+            .unwrap();
+        core.storage
+            .update_conversation_profile(&conversation, None, None, &preset)
+            .unwrap();
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_text_generation(
+            conversation.clone(),
+            "USER_INPUT".into(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+        if unsupported {
+            let error = loop {
+                match next_event(&mut receiver).await {
+                    GenerationEvent::Failed { error, .. } => break error,
+                    GenerationEvent::Completed { .. } => {
+                        panic!("{{{{idle_duration}}}} was accepted as a placeholder")
+                    }
+                    _ => {}
+                }
+            };
+            assert_eq!(error.code, "tavern_unsupported");
+            assert!(captured.lock().unwrap().is_empty());
+            continue;
+        }
+        run_to_completion(&mut receiver).await;
+        let first = captured
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|message| &message.parts)
+            .filter_map(|part| match part {
+                crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+                _ => None,
+            })
+            .next()
+            .unwrap();
+        assert!(!first.contains("{{"), "{first}");
+        match unsupported {
+            _ if first.starts_with("PICK ") => assert!(
+                ["PICK alpha", "PICK beta", "PICK gamma"].contains(&first.as_str()),
+                "{first}"
+            ),
+            _ if first.starts_with("PICKED ") => {
+                assert!(
+                    ["PICKED alpha", "PICKED beta", "PICKED gamma"].contains(&first.as_str()),
+                    "{first}"
+                );
+                // {{pick}} is stable per conversation, so a second generation in
+                // the same chat must choose the same item.
+                captured.lock().unwrap().clear();
+                let (sender, mut receiver) = mpsc::unbounded_channel();
+                core.start_text_generation(
+                    conversation.clone(),
+                    "USER_INPUT".into(),
+                    Arc::new(ChannelSink(sender)),
+                )
+                .unwrap();
+                run_to_completion(&mut receiver).await;
+                let again = captured
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .flat_map(|message| &message.parts)
+                    .filter_map(|part| match part {
+                        crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+                        _ => None,
+                    })
+                    .next()
+                    .unwrap();
+                assert_eq!(again, first, "{{pick}} must be stable per chat");
+                continue;
+            }
+            _ => {
+                let clock = first.trim_start_matches("CLOCK ");
+                assert_eq!(clock.len(), 5, "{first}");
+                assert_eq!(&clock[2..3], ":", "{first}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn tavern_trigger_preserves_existing_turn_order_in_provider_request() {
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let (_directory, core, conversation) = test_core();
+    let epoch = core.tavern_epoch().unwrap();
+    let snapshot = core
+        .storage
+        .load_tavern_snapshot(&conversation, &epoch)
+        .unwrap();
+    core.storage.create_tavern_messages(&conversation, &epoch, snapshot["transcript"].as_str().unwrap(),
+        serde_json::from_value(serde_json::json!([
+            {"role":"user","message":"USER_ONE"}, {"role":"assistant","message":"ASSISTANT_ONE"},
+            {"role":"assistant","message":"CANCELLED_TEXT"},
+            {"role":"assistant","message":"FAILED_TEXT"},
+            {"role":"assistant","message":"INTERRUPTED_TEXT"},
+            {"role":"user","message":"USER_TWO"}, {"role":"assistant","message":"ASSISTANT_TWO"}
+        ])).unwrap()).unwrap();
+    let rows = core.storage.load_messages(&conversation).unwrap();
+    for (index, status) in [(2, "cancelled"), (3, "failed"), (4, "interrupted")] {
+        core.storage
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE messages SET status=?2 WHERE id=?1",
+                rusqlite::params![rows[index].id, status],
+            )
+            .unwrap();
+    }
+    let before = core.storage.load_messages(&conversation).unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_tavern_trigger(
+        conversation.clone(),
+        epoch,
+        Arc::new(ChannelSink(sender)),
+        prompt_sink(&core, &conversation, Some(identity_prompt)),
+        None,
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        run_to_completion(&mut receiver).await,
+        "Mock response: USER_TWO"
+    );
+    let ids: Vec<_> = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m.source_message_id.clone())
+        .collect();
+    assert_eq!(ids, before.iter().map(|m| m.id.clone()).collect::<Vec<_>>());
+    assert_eq!(core.storage.load_messages(&conversation).unwrap().len(), 8);
+}
+
+#[tokio::test]
+async fn tavern_trigger_uses_existing_user_message_waits_for_busy_and_reopens_terminal_state() {
+    for cancelled in [false, true] {
+        let (directory, core, conversation) = test_core();
+        let epoch = core.tavern_epoch().unwrap();
+        let snapshot = core
+            .storage
+            .load_tavern_snapshot(&conversation, &epoch)
+            .unwrap();
+        core.storage.create_tavern_messages(&conversation, &epoch,
+            snapshot["transcript"].as_str().unwrap(),
+            serde_json::from_value(serde_json::json!([{
+                "role":"user", "message":"Existing user message with several chunks", "data":{"created":1}
+            }])).unwrap()).unwrap();
+        let before = core.storage.load_messages(&conversation).unwrap();
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        assert_eq!(
+            core.start_tavern_trigger(
+                conversation.clone(),
+                "stale".into(),
+                Arc::new(ChannelSink(sender.clone())),
+                prompt_sink(&core, &conversation, Some(identity_prompt)),
+                None,
+                |_| {}
+            )
+            .await
+            .unwrap_err()
+            .code,
+            "tavern_conflict"
+        );
+        assert_eq!(core.storage.load_messages(&conversation).unwrap().len(), 1);
+        let busy = core.reserve_conversation(&conversation).unwrap();
+        let runner = core.clone();
+        let chat = conversation.clone();
+        let task = tokio::spawn(async move {
+            let hook = prompt_sink(&runner, &chat, Some(identity_prompt));
+            runner
+                .start_tavern_trigger(
+                    chat,
+                    epoch,
+                    Arc::new(ChannelSink(sender)),
+                    hook,
+                    None,
+                    |_| {},
+                )
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        assert!(!task.is_finished());
+        assert_eq!(core.storage.load_messages(&conversation).unwrap().len(), 1);
+        drop(busy);
+        let generation = task.await.unwrap().unwrap();
+        if cancelled {
+            while !matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::TextDelta { .. }
+            ) {}
+            assert!(core.cancel_generation(&generation).unwrap());
+            while !matches!(
+                next_event(&mut receiver).await,
+                GenerationEvent::Cancelled { .. }
+            ) {}
+        } else {
+            assert_eq!(
+                run_to_completion(&mut receiver).await,
+                "Mock response: Existing user message with several chunks"
+            );
+        }
+        let after = core.storage.load_messages(&conversation).unwrap();
+        assert_eq!(after.len(), 2);
+        assert_eq!(after[0].id, before[0].id);
+        assert_eq!(after[0].parts, before[0].parts);
+        assert_eq!(after[1].role, MessageRole::Assistant);
+        assert_eq!(
+            after[1].status,
+            if cancelled {
+                MessageStatus::Cancelled
+            } else {
+                MessageStatus::Complete
+            }
+        );
+        let row: (String, String, Option<String>) = core
+            .storage
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT kind,status,user_message_id FROM generations WHERE id=?1",
+                [&generation],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            row,
+            (
+                "trigger".into(),
+                if cancelled { "cancelled" } else { "completed" }.into(),
+                None
+            )
+        );
+        drop(core);
+        let reopened = Storage::open(directory.path()).unwrap();
+        let messages = reopened.load_messages(&conversation).unwrap();
+        assert_eq!(messages[1].parts, after[1].parts);
+        assert_eq!(messages[1].status, after[1].status);
+        let snapshot = reopened
+            .load_tavern_snapshot(&conversation, "reopened")
+            .unwrap();
+        assert_eq!(snapshot["messages"][0]["swipes_data"][0]["created"], 1);
     }
 }
 
@@ -4176,7 +5406,8 @@ async fn prompt_budget_configuration_and_truncation_in_generation() {
         None,
         "",
         None,
-    );
+    )
+    .unwrap();
 
     let mandatory = mandatory
         + crate::prompt::estimator::estimate_tool_definitions_tokens(
@@ -4267,6 +5498,7 @@ fn mandatory_budget_uses_the_exact_triggered_prompt_projection() {
     configuration
         .custom_modules
         .push(crate::prompt::CustomPromptModule {
+            interop: None,
             id: "weather".to_owned(),
             name: "Weather".to_owned(),
             content: "x".repeat(4000),
@@ -4278,6 +5510,7 @@ fn mandatory_budget_uses_the_exact_triggered_prompt_projection() {
             triggers: vec!["rain".to_owned()],
         });
     let current = crate::provider::CanonicalMessage {
+        name: None,
         source_message_id: Some("user-current".to_owned()),
         role: crate::provider::CanonicalMessageRole::User,
         parts: vec![crate::provider::CanonicalMessagePart::Text(
@@ -4293,7 +5526,8 @@ fn mandatory_budget_uses_the_exact_triggered_prompt_projection() {
         None,
         "clear sky",
         None,
-    );
+    )
+    .unwrap();
     assert!(history.is_empty());
     let exact = PromptAssembler::assemble(
         &configuration,
@@ -4304,6 +5538,7 @@ fn mandatory_budget_uses_the_exact_triggered_prompt_projection() {
         None,
         None,
     )
+    .unwrap()
     .messages
     .iter()
     .map(crate::prompt::estimator::estimate_canonical_message_tokens)
@@ -4317,6 +5552,7 @@ fn mandatory_budget_uses_the_exact_triggered_prompt_projection() {
 fn continue_budget_keeps_the_target_assistant_as_mandatory_context() {
     let configuration = crate::prompt::PromptConfiguration::default();
     let old = crate::provider::CanonicalMessage {
+        name: None,
         source_message_id: Some("old-user".to_owned()),
         role: crate::provider::CanonicalMessageRole::User,
         parts: vec![crate::provider::CanonicalMessagePart::Text(
@@ -4324,6 +5560,7 @@ fn continue_budget_keeps_the_target_assistant_as_mandatory_context() {
         )],
     };
     let target = crate::provider::CanonicalMessage {
+        name: None,
         source_message_id: Some("assistant-target".to_owned()),
         role: crate::provider::CanonicalMessageRole::Assistant,
         parts: vec![crate::provider::CanonicalMessagePart::Text(
@@ -4339,7 +5576,8 @@ fn continue_budget_keeps_the_target_assistant_as_mandatory_context() {
         Some("assistant-target"),
         "old history",
         Some(CONTINUE_INSTRUCTION),
-    );
+    )
+    .unwrap();
 
     assert_eq!(history, vec![old]);
     assert_eq!(mandatory, Some(target));
@@ -5831,4 +7069,805 @@ fn backup_api_keys_roundtrip_preserves_bindings_and_reopened_data() {
             .api_keys_json
             .is_none()
     );
+}
+
+#[tokio::test]
+async fn interop_preset_preview_matches_dispatch_and_generation_types_reach_wire() {
+    let (_dir, core, conversation) = test_core();
+    let prompts = serde_json::json!({"name":"Wire preset","temperature":0.42,"top_p":0.8,"frequency_penalty":0.1,"presence_penalty":0.2,"openai_max_tokens":128,
+        "prompts":[{"identifier":"normal","content":"NORMAL","injection_trigger":["normal"]},{"identifier":"regen","content":"REGEN","injection_trigger":["regenerate"]},{"identifier":"continue","content":"CONTINUE","injection_trigger":["continue"]},{"identifier":"chatHistory","marker":true}],
+        "prompt_order":[{"character_id":100001,"order":[{"identifier":"normal","enabled":true},{"identifier":"regen","enabled":true},{"identifier":"continue","enabled":true},{"identifier":"chatHistory","enabled":true}]}]});
+    let preset = core
+        .storage
+        .import_st_preset(
+            crate::preset::parse(&serde_json::to_vec(&prompts).unwrap(), "wire").unwrap(),
+            true,
+        )
+        .unwrap();
+    core.storage
+        .update_conversation_profile(&conversation, None, None, &preset)
+        .unwrap();
+    let responses=(0..3).map(|_|TestResponse{status:200,reason:"OK",content_type:"text/event-stream",chunks:vec![(Duration::ZERO,b"data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".to_vec())]}).collect();
+    let mut server = sequence_test_server(responses).await;
+    configure_network(&core, server.base_url.clone());
+    let preview = core
+        .inspect_prompt(&conversation, "HELLO")
+        .unwrap()
+        .into_iter()
+        .map(|e| e.content)
+        .collect::<Vec<_>>();
+    for (index, expected) in ["NORMAL", "REGEN", "CONTINUE"].into_iter().enumerate() {
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let sink = Arc::new(ChannelSink(sender));
+        match index {
+            0 => {
+                core.start_text_generation(conversation.clone(), "HELLO".into(), sink)
+                    .unwrap();
+            }
+            1 => {
+                let assistant = core
+                    .storage
+                    .load_messages(&conversation)
+                    .unwrap()
+                    .last()
+                    .unwrap()
+                    .id
+                    .clone();
+                core.regenerate_assistant(conversation.clone(), assistant, sink)
+                    .unwrap();
+            }
+            _ => {
+                let assistant = core
+                    .storage
+                    .load_messages(&conversation)
+                    .unwrap()
+                    .last()
+                    .unwrap()
+                    .id
+                    .clone();
+                core.continue_generation(conversation.clone(), assistant, sink)
+                    .unwrap();
+            }
+        }
+        run_to_completion(&mut receiver).await;
+        let wire = request_json(&server.requests.recv().await.unwrap());
+        assert_eq!(wire["temperature"], 0.42);
+        assert_eq!(wire["top_p"], 0.8);
+        assert_eq!(wire["frequency_penalty"], 0.1);
+        assert_eq!(wire["presence_penalty"], 0.2);
+        assert_eq!(wire["max_tokens"], 128);
+        let content = wire["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["content"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(content[0], expected);
+        if index == 0 {
+            assert_eq!(content, preview);
+        }
+    }
+}
+
+#[tokio::test]
+async fn trigger_rejects_unexpanded_helper_variable_macros_before_provider() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Macro fixture","description":"","personality":"","scenario":"",
+        "first_mes":"State: {{format_message_variable::stat_data}}","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    struct Observe(Arc<AtomicUsize>);
+    impl Provider for Observe {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    core.provider.lock().unwrap().instance = Arc::new(Observe(calls.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    // The Web hook passes the prompt through without expanding the macro-like
+    // expression, so Core must refuse rather than send the literal placeholder.
+    core.start_tavern_trigger(
+        chat.id.clone(),
+        core.tavern_epoch().unwrap(),
+        Arc::new(ChannelSink(sender)),
+        prompt_sink(core, &chat.id, Some(identity_prompt)),
+        None,
+        |_| {},
+    )
+    .await
+    .unwrap();
+    // The prompt hook runs before the session reports Started, so a rejected
+    // expansion produces only the terminal failure.
+    assert!(
+        matches!(receiver.recv().await.unwrap(), GenerationEvent::Failed { error, terminal_persisted:true, .. } if error.code == "tavern_unsupported")
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let messages = core.storage.load_messages(&chat.id).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].status, MessageStatus::Failed);
+    assert!(
+        matches!(&messages[0].parts[0], MessagePart::Text{text} if text == "State: {{format_message_variable::stat_data}}")
+    );
+}
+
+#[tokio::test]
+async fn trigger_prompt_hook_expands_macro_like_before_provider() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Macro fixture","description":"","personality":"","scenario":"",
+        "first_mes":"State: {{format_message_variable::stat_data}}","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_tavern_trigger(
+        chat.id.clone(),
+        core.tavern_epoch().unwrap(),
+        Arc::new(ChannelSink(sender)),
+        prompt_sink(core, &chat.id, Some(expand_macro_like)),
+        None,
+        |_| {},
+    )
+    .await
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let messages = captured.lock().unwrap();
+    let text = messages
+        .iter()
+        .flat_map(|message| message.parts.iter())
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text)
+                if text.contains("EXPANDED_STATE") =>
+            {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .next()
+        .expect("the greeting reached the provider");
+    assert_eq!(text, "State: EXPANDED_STATE");
+    assert!(!messages.iter().flat_map(|message| &message.parts).any(
+        |part| matches!(part, crate::provider::CanonicalMessagePart::Text(text)
+                if text.contains("format_message_variable"))
+    ));
+}
+
+/// Simulates the Web `demacroOnPrompt` pass that the real host registers.
+fn expand_macro_like(data: &mut serde_json::Value, _settings: &serde_json::Value) {
+    const MACRO: &str = "{{format_message_variable::stat_data}}";
+    if let Some(prompt) = data["prompt"].as_array_mut() {
+        for message in prompt {
+            if let Some(text) = message["content"].as_str()
+                && let Some(head) = text.strip_suffix(MACRO)
+            {
+                message["content"] = serde_json::Value::String(format!("{head}EXPANDED_STATE"));
+            }
+        }
+    }
+}
+
+/// Mirrors the fixed bridge, where the host callback and the public stream are
+/// one ordered channel: the prompt request precedes `started` on it.
+struct OrderedHostSink {
+    core: Arc<CoreInner>,
+    conversation_id: String,
+    order: Arc<Mutex<Vec<String>>>,
+    events: mpsc::UnboundedSender<GenerationEvent>,
+}
+
+impl tavern::TavernGenerationSink for OrderedHostSink {
+    fn add(&self, event: serde_json::Value) {
+        let kind = event["type"].as_str().unwrap_or_default().to_owned();
+        self.order.lock().unwrap().push(kind.clone());
+        if kind != "prompt" {
+            return;
+        }
+        let mut data = event["data"].clone();
+        expand_macro_like(&mut data, &event["settings"]);
+        let _ = self.core.tavern_prompt_hooks.complete(
+            &self.conversation_id,
+            event["generation_id"].as_str().unwrap(),
+            event["request_id"].as_str().unwrap(),
+            &data.to_string(),
+        );
+    }
+}
+
+impl EventSink for OrderedHostSink {
+    fn add(&self, event: GenerationEvent) {
+        let kind = match &event {
+            GenerationEvent::Started { .. } => "started",
+            GenerationEvent::Completed { .. } => "completed",
+            GenerationEvent::Failed { .. } => "failed",
+            GenerationEvent::Cancelled { .. } => "cancelled",
+            GenerationEvent::TextDelta { .. } => "delta",
+            _ => "other",
+        };
+        self.order.lock().unwrap().push(kind.to_owned());
+        let _ = self.events.send(event);
+    }
+
+    fn add_error(&self, error: CoreError) {
+        panic!("unexpected event stream error: {error:?}");
+    }
+}
+
+/// Never answers, like a host that lost the callback owning the wait.
+struct SilentPromptSink {
+    prompts: mpsc::UnboundedSender<String>,
+}
+
+impl tavern::TavernGenerationSink for SilentPromptSink {
+    fn add(&self, event: serde_json::Value) {
+        if event["type"] == "prompt" {
+            let _ = self.prompts.send(
+                event["generation_id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn trigger_prompt_request_precedes_started_on_the_same_host_channel() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Order fixture","description":"","personality":"","scenario":"",
+        "first_mes":"State: {{format_message_variable::stat_data}}","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let sink = Arc::new(OrderedHostSink {
+        core: Arc::clone(core),
+        conversation_id: chat.id.clone(),
+        order: Arc::clone(&order),
+        events: sender,
+    });
+    let prepared = Arc::clone(&order);
+    core.start_tavern_trigger(
+        chat.id.clone(),
+        core.tavern_epoch().unwrap(),
+        sink.clone(),
+        sink,
+        None,
+        move |event| {
+            assert_eq!(event["type"], "history_prepared");
+            prepared.lock().unwrap().push("history_prepared".to_owned());
+        },
+    )
+    .await
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let order = order.lock().unwrap();
+    // The prompt callback is owned by the host that triggered the generation,
+    // so it must be observable before the session reports Started.
+    assert_eq!(&order[..3], ["history_prepared", "prompt", "started"]);
+    assert_eq!(order.last().unwrap(), "completed");
+    assert_eq!(order.iter().filter(|kind| *kind == "prompt").count(), 1);
+    drop(order);
+    // The callback rewrote the request, not the saved chat.
+    let messages = core.storage.load_messages(&chat.id).unwrap();
+    assert!(matches!(&messages[0].parts[0], MessagePart::Text{text}
+            if text == "State: {{format_message_variable::stat_data}}"));
+    let request = captured.lock().unwrap();
+    assert!(request.iter().flat_map(|message| &message.parts).any(
+        |part| matches!(part, crate::provider::CanonicalMessagePart::Text(text)
+                if text == "State: EXPANDED_STATE")
+    ));
+}
+
+#[tokio::test]
+async fn trigger_prompt_wait_is_released_by_cancelling_the_native_generation() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Cancel fixture","description":"","personality":"","scenario":"",
+        "first_mes":"Cancel me","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    struct Observe(Arc<AtomicUsize>);
+    impl Provider for Observe {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    core.provider.lock().unwrap().instance = Arc::new(Observe(calls.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let (prompts, mut requested) = mpsc::unbounded_channel();
+    let generation = core
+        .start_tavern_trigger(
+            chat.id.clone(),
+            core.tavern_epoch().unwrap(),
+            Arc::new(ChannelSink(sender)),
+            Arc::new(SilentPromptSink { prompts }),
+            None,
+            |_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), requested.recv())
+            .await
+            .expect("prompt request timed out")
+            .unwrap(),
+        generation
+    );
+    assert!(core.cancel_generation(&generation).unwrap());
+    assert!(matches!(
+        next_event(&mut receiver).await,
+        GenerationEvent::Cancelled { .. }
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let messages = core.storage.load_messages(&chat.id).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].status, MessageStatus::Cancelled);
+    let row: (String, String) = core
+        .storage
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT kind,status FROM generations WHERE id=?1",
+            [&generation],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(row, ("trigger".to_owned(), "cancelled".to_owned()));
+}
+
+#[tokio::test]
+async fn trigger_applies_the_web_worldbook_entry_removal_to_its_own_scan() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Filter","description":"","personality":"","scenario":"","first_mes":"OLD","mes_example":"",
+        "extensions":{},"character_book":{"name":"FilterLore","entries":[
+            {"id":1,"keys":[],"enabled":true,"constant":true,"content":"KEEP_ENTRY"},
+            {"id":2,"keys":[],"enabled":true,"constant":true,"content":"DROP_ENTRY"}
+        ]}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let epoch = core.tavern_epoch().unwrap();
+    let snapshot = core.storage.load_tavern_snapshot(&chat.id, &epoch).unwrap();
+    let entries = snapshot["worldbooks"]["entries"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let dropped = entries
+        .iter()
+        .find(|entry| entry["content"] == "DROP_ENTRY")
+        .expect("imported entry is bound");
+    let key = json!({"world": dropped["world"], "uid": dropped["uid"]});
+    let evaluate = |context: &Value| {
+        crate::prompt::tavern_input::evaluate_serialized(
+            &context.to_string(),
+            "prepareHistory",
+            &CancellationToken::new(),
+        )
+        .unwrap()
+    };
+    // The Web adapter publishes the scan's activation and strips it before the
+    // plan crosses to Core, so the plan Core compares has the stripped shape.
+    let evaluate_plan = |result: Value| {
+        assert!(
+            result["activated"]
+                .as_array()
+                .is_some_and(|value| !value.is_empty())
+        );
+        let mut result = result;
+        result.as_object_mut().unwrap().remove("activated");
+        result
+    };
+    let context = core
+        .tavern_history_context(&chat.id, &epoch, "", None, &Default::default())
+        .unwrap();
+    let expected = json!([
+        context["snapshot"]["variables"]["global"]["version"],
+        context["snapshot"]["variables"]["chat"]["version"]
+    ]);
+    // Without the listener decision both real entries activate.
+    let unfiltered = evaluate(&context);
+    let activated = format!(
+        "{}{}",
+        unfiltered["worldbook"]["before"].as_str().unwrap(),
+        unfiltered["worldbook"]["after"].as_str().unwrap()
+    );
+    assert!(activated.contains("KEEP_ENTRY"), "{activated}");
+    assert!(activated.contains("DROP_ENTRY"), "{activated}");
+    let mut filtered = context.clone();
+    filtered["worldbook_removed"] = json!([key]);
+    let result = evaluate(&filtered);
+    assert_eq!(result["worldbook"]["after"].as_str().unwrap(), "KEEP_ENTRY");
+    let plan = json!({"transcript":context["transcript"], "expected":expected,
+        "result":evaluate_plan(result), "worldbook_removed":[key]});
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.messages.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_tavern_trigger(
+        chat.id.clone(),
+        epoch.clone(),
+        Arc::new(ChannelSink(sender.clone())),
+        prompt_sink(core, &chat.id, Some(identity_prompt)),
+        Some(serde_json::from_value(plan).unwrap()),
+        |_| {},
+    )
+    .await
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let text = captured
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::provider::CanonicalMessagePart::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("KEEP_ENTRY"), "{text}");
+    assert!(!text.contains("DROP_ENTRY"), "{text}");
+
+    // A filter key that no bound entry matches is a stale binding, not a filter.
+    let mut unknown = context.clone();
+    unknown["worldbook_removed"] = json!([{"world":"FilterLore","uid":9999}]);
+    let unknown_result = evaluate(&unknown);
+    assert_eq!(
+        core.start_tavern_trigger(
+            chat.id.clone(),
+            epoch.clone(),
+            Arc::new(ChannelSink(sender)),
+            prompt_sink(core, &chat.id, Some(identity_prompt)),
+            Some(
+                serde_json::from_value(json!({"transcript":context["transcript"],
+                    "expected":expected, "result":evaluate_plan(unknown_result),
+                    "worldbook_removed":[{"world":"FilterLore","uid":9999}]}))
+                .unwrap()
+            ),
+            |_| panic!("unknown worldbook entry acknowledged")
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "tavern_conflict"
+    );
+}
+
+/// Simulates the Web listener that overrides request sampling through
+/// CHAT_COMPLETION_SETTINGS_READY.
+fn override_sampling(data: &mut serde_json::Value, _settings: &serde_json::Value) {
+    data["sampling"] = serde_json::json!({"temperature": 0.11, "max_tokens": 77});
+}
+
+/// Simulates a listener using a knob Core cannot honour.
+fn unsupported_sampling(data: &mut serde_json::Value, _settings: &serde_json::Value) {
+    data["sampling"] = serde_json::json!({"top_k": 40});
+}
+
+/// Simulates a listener that accepts every tool Core resolved for the request.
+fn keep_resolved_tools(data: &mut serde_json::Value, settings: &serde_json::Value) {
+    data["tools"] = settings["tools"].clone();
+}
+
+/// Simulates a listener that drops the first resolved tool.
+fn drop_first_tool(data: &mut serde_json::Value, settings: &serde_json::Value) {
+    let kept = settings["tools"]
+        .as_array()
+        .map(|tools| tools[1..].to_vec())
+        .unwrap_or_default();
+    data["tools"] = serde_json::Value::Array(kept);
+}
+
+/// Simulates a listener advertising a tool Kevera's runtime cannot execute.
+fn invent_tool(data: &mut serde_json::Value, _settings: &serde_json::Value) {
+    data["tools"] = serde_json::json!([{"type":"function","function":{
+        "name":"invented","description":"","parameters":{}
+    }}]);
+}
+
+/// Simulates a listener rewriting a definition Core owns.
+fn redefine_tool(data: &mut serde_json::Value, settings: &serde_json::Value) {
+    let mut tools = settings["tools"].as_array().cloned().unwrap_or_default();
+    if let Some(first) = tools.first_mut() {
+        first["function"]["description"] = serde_json::json!("hijacked");
+    }
+    data["tools"] = serde_json::Value::Array(tools);
+}
+
+#[tokio::test]
+async fn trigger_prompt_hook_applies_chat_completion_sampling_overrides() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Sampling fixture","description":"","personality":"","scenario":"",
+        "first_mes":"Plain greeting","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    let captured = Arc::new(Mutex::new(None));
+    struct Capture(Arc<Mutex<Option<crate::provider::SamplingParameters>>>);
+    impl Provider for Capture {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            *self.0.lock().unwrap() = request.sampling.clone();
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    core.provider.lock().unwrap().instance = Arc::new(Capture(captured.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_tavern_trigger(
+        chat.id.clone(),
+        core.tavern_epoch().unwrap(),
+        Arc::new(ChannelSink(sender)),
+        prompt_sink(core, &chat.id, Some(override_sampling)),
+        None,
+        |_| {},
+    )
+    .await
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    let sampling = captured.lock().unwrap().clone().expect("sampling was sent");
+    assert_eq!(sampling.temperature, Some(0.11));
+    assert_eq!(sampling.max_output_tokens, Some(77));
+    assert_eq!(sampling.top_p, None);
+    assert_eq!(sampling.presence_penalty, None);
+}
+
+#[tokio::test]
+async fn trigger_rejects_unsupported_chat_completion_settings_before_provider() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Sampling rejection","description":"","personality":"","scenario":"",
+        "first_mes":"Plain greeting","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    struct Observe(Arc<AtomicUsize>);
+    impl Provider for Observe {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    core.provider.lock().unwrap().instance = Arc::new(Observe(calls.clone()));
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_tavern_trigger(
+        chat.id.clone(),
+        core.tavern_epoch().unwrap(),
+        Arc::new(ChannelSink(sender)),
+        prompt_sink(core, &chat.id, Some(unsupported_sampling)),
+        None,
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        next_event(&mut receiver).await,
+        GenerationEvent::Failed { error, .. } if error.code == "tavern_unsupported"
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let messages = core.storage.load_messages(&chat.id).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].status, MessageStatus::Failed);
+}
+
+/// Captures the tool definitions the provider was actually asked to advertise.
+struct ToolCapture(Arc<Mutex<Vec<String>>>);
+
+impl Provider for ToolCapture {
+    fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+        *self.0.lock().unwrap() = request
+            .tool_definitions
+            .iter()
+            .map(|definition| definition.name.clone())
+            .collect();
+        crate::provider::MockProvider::default().generate(request)
+    }
+}
+
+fn tool_capture() -> (Arc<Mutex<Vec<String>>>, Arc<ToolCapture>) {
+    let names = Arc::new(Mutex::new(Vec::new()));
+    (names.clone(), Arc::new(ToolCapture(names)))
+}
+
+async fn start_trigger_with_prompt(
+    core: &Arc<CoreInner>,
+    chat_id: &str,
+    rewrite: fn(&mut serde_json::Value, &serde_json::Value),
+) -> mpsc::UnboundedReceiver<GenerationEvent> {
+    let (sender, receiver) = mpsc::unbounded_channel();
+    core.start_tavern_trigger(
+        chat_id.to_owned(),
+        core.tavern_epoch().unwrap(),
+        Arc::new(ChannelSink(sender)),
+        prompt_sink(core, chat_id, Some(rewrite)),
+        None,
+        |_| {},
+    )
+    .await
+    .unwrap();
+    receiver
+}
+
+#[tokio::test]
+async fn trigger_prompt_hook_projects_the_resolved_tools_and_applies_a_filter() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Tool fixture","description":"","personality":"","scenario":"",
+        "first_mes":"Plain greeting","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, Some(0)).unwrap();
+    let core = &api.inner;
+    let resolved = core.chat_tool_definitions(&chat.id).unwrap();
+    assert!(!resolved.is_empty(), "fixture expects a runtime tool");
+    let (names, capture) = tool_capture();
+    core.provider.lock().unwrap().instance = capture;
+
+    // A listener that keeps every projected tool leaves the request untouched.
+    let mut receiver = start_trigger_with_prompt(core, &chat.id, keep_resolved_tools).await;
+    run_to_completion(&mut receiver).await;
+    assert_eq!(
+        *names.lock().unwrap(),
+        resolved
+            .iter()
+            .map(|definition| definition.name.clone())
+            .collect::<Vec<_>>()
+    );
+
+    // A listener that drops the first projected tool shrinks the advertised set.
+    let mut receiver = start_trigger_with_prompt(core, &chat.id, drop_first_tool).await;
+    run_to_completion(&mut receiver).await;
+    assert_eq!(
+        *names.lock().unwrap(),
+        resolved[1..]
+            .iter()
+            .map(|definition| definition.name.clone())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test]
+async fn trigger_rejects_tools_kevera_does_not_own_before_provider() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Tool rejection","description":"","personality":"","scenario":"",
+        "first_mes":"Plain greeting","mes_example":"","extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let core = &api.inner;
+    struct Observe(Arc<AtomicUsize>);
+    impl Provider for Observe {
+        fn generate(&self, request: CanonicalGenerationRequest) -> ProviderFuture {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            crate::provider::MockProvider::default().generate(request)
+        }
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    core.provider.lock().unwrap().instance = Arc::new(Observe(calls.clone()));
+    for rewrite in [invent_tool, redefine_tool] {
+        let chat = api
+            .create_character_chat(character.id.clone(), Some(0))
+            .unwrap();
+        let mut receiver = start_trigger_with_prompt(core, &chat.id, rewrite).await;
+        assert!(matches!(
+            next_event(&mut receiver).await,
+            GenerationEvent::Failed { error, .. } if error.code == "tavern_unsupported"
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        let messages = core.storage.load_messages(&chat.id).unwrap();
+        assert_eq!(messages[1].status, MessageStatus::Failed);
+    }
+}
+
+/// Device diagnostic: opens a copy of the app database and reports why a real
+/// conversation's history preparation fails. It never writes: `Storage::open`
+/// on the copy is read for the context and the shared JS is evaluated with the
+/// same limits Core uses. Ignored unless the paths are supplied.
+#[test]
+#[ignore = "device diagnostic; set KEVERA_TAVERN_DB and KEVERA_TAVERN_CONVERSATION"]
+fn diagnose_android_history_preparation() {
+    let Ok(database) = std::env::var("KEVERA_TAVERN_DB") else {
+        return;
+    };
+    let conversation = std::env::var("KEVERA_TAVERN_CONVERSATION").expect("conversation id");
+    let storage = Storage::open(std::path::Path::new(&database)).unwrap();
+    let core = CoreInner::new(storage).unwrap();
+    let epoch = core.tavern_epoch().unwrap();
+    match core.tavern_history_context(&conversation, &epoch, "", None, &Default::default()) {
+        Ok(context) => {
+            println!(
+                "CONTEXT OK: worldbook_context={} history={}",
+                context["worldbook_context"],
+                context["history"].as_array().map_or(0, Vec::len)
+            );
+            match crate::prompt::tavern_input::evaluate_serialized(
+                &context.to_string(),
+                "prepareHistory",
+                &CancellationToken::new(),
+            ) {
+                Ok(result) => println!("JS ok: error={:?}", result["error"]),
+                Err(error) => println!("JS ERROR: {} / {}", error.code, error.debug_context),
+            }
+        }
+        Err(error) => println!("CONTEXT ERROR: {} / {}", error.code, error.debug_context),
+    }
 }

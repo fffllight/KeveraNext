@@ -1,0 +1,28 @@
+{
+  "manifest_version": 2,
+  "name": "Kevera internal assistant bridge",
+  "version": "1.4",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "tavern-bridge@kevera.local"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "geckoViewAddons",
+    "file:///*/tavern-host/index.html"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "file:///*/tavern-host/index.html"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Regex frontend acceptance</title></head>
+<body>
+<p>Synthetic regex frontend fixture</p>
+<p>Persisted count: <output id="regex-count"></output></p>
+<p>Last reply: <output id="regex-reply"></output></p>
+<button id="regex-generate">Generate and persist</button>
+<output id="regex-status"></output>
+<script>
+const floor = getCurrentMessageId();
+const data = getVariables({type: 'message', message_id: floor});
+document.querySelector('#regex-count').textContent = String(data.regexCount ?? 0);
+document.querySelector('#regex-reply').textContent = data.regexReply ?? '';
+document.querySelector('#regex-generate').onclick = async () => {
+  const status = document.querySelector('#regex-status');
+  try {
+    status.textContent = 'Generating';
+    const current = getVariables({type: 'message', message_id: floor});
+    const count = (current.regexCount ?? 0) + 1;
+    const reply = await generateRaw({
+      generation_id: 'regex-frontend-' + count,
+      ordered_prompts: [{role: 'system', content: 'Return KEVERA_TEST_OK.'}, 'user_input'],
+      user_input: 'KEVERA_REGEX_ACCEPTANCE_' + count,
+    });
+    await setChatMessages([{message_id: floor, message: 'REGEX_FRONTEND:' + count,
+      data: {...current, regexCount: count, regexReply: reply}}]);
+  } catch (error) { status.textContent = String(error); throw error; }
+};
+</script>
+</body>
+</html>

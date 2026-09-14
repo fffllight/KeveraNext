@@ -1,5 +1,9 @@
 # SillyTavern Prompt Manager 完整审计报告
 
+> **2026-09-14 implementation note:** 提示词预设互操作已进入当前源码。实际支持
+> 范围、当前 Helper 的交互边界和本轮验证见
+> [SillyTavern 互操作](sillytavern_interop.md)；下文保留为历史研究基线。
+
 > **Research date: 2026-09-03**
 > 项目：KeveraNext（`https://github.com/fffllight/KeveraNext`）
 > 研究对象：SillyTavern（`https://github.com/SillyTavern/SillyTavern`）当前 Chat Completion Prompt Manager

@@ -10,7 +10,55 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get tavernWorldbookEntryName => '条目名称';
+
+  @override
+  String get tavernWorldbooks => '世界书';
+
+  @override
+  String get tavernNewWorldbook => '新建世界书';
+
+  @override
+  String get tavernNewWorldbookEntry => '新建条目';
+
+  @override
+  String get tavernWorldbookName => '世界书名称';
+
+  @override
+  String get tavernWorldbookContent => '条目内容';
+
+  @override
+  String get tavernBindChatWorldbook => '绑定到当前聊天';
+
+  @override
   String get restoreCommittedReinitialize => '备份数据已恢复，但运行时初始化失败。请重启应用后再生成。';
+
+  @override
+  String get tavernScriptSettings => '脚本设置';
+
+  @override
+  String get tavernScripts => '助手脚本';
+
+  @override
+  String get tavernRegexes => '酒馆正则';
+
+  @override
+  String get tavernGlobalRegexes => '全局正则';
+
+  @override
+  String get tavernUnnamedRegex => '未命名';
+
+  @override
+  String get tavernGlobalScripts => '全局脚本';
+
+  @override
+  String get tavernNewScript => '新建脚本';
+
+  @override
+  String get tavernScriptName => '脚本名称';
+
+  @override
+  String get tavernScriptSource => 'JavaScript 源码';
 
   @override
   String get appTitle => 'Kevera Next';
@@ -214,6 +262,32 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errorInvalidInput => '提供的信息无效。';
+
+  @override
+  String get errorTavernConflict => '脚本状态已发生变化，请重新加载酒馆助手后继续。';
+
+  @override
+  String get tavernHelper => '酒馆助手';
+
+  @override
+  String get tavernNoFrontend => '此会话尚无完整的前端 HTML 代码块。';
+
+  @override
+  String get tavernEngineFailed => '内置浏览器或酒馆助手连接失败。';
+
+  @override
+  String get tavernFlushFailed => '无法保存脚本修改，请保持面板打开后重试。';
+
+  @override
+  String get tavernUnsupported => '暂不支持这项酒馆助手能力。';
+
+  @override
+  String get worldbookContextUnknown =>
+      '激活世界书需要该模型的上下文窗口，请在模型设置中为该模型填写上下文窗口与回复预留。';
+
+  @override
+  String get namedMessagesUnsupported =>
+      '此连接暂不支持带发言者名称的消息，请使用 OpenAI Chat Completions 连接。';
 
   @override
   String get errorPromptBudgetExceeded =>
@@ -2825,5 +2899,154 @@ class AppLocalizationsZh extends AppLocalizations {
   String get restoreApiKeysFailed => '数据已恢复，但 API 密钥未能全部保存。请重新恢复此备份，或手动填写密钥。';
 
   @override
+  String get interopImportPreview => '导入预览';
+
+  @override
+  String interopContentCount(int count) {
+    return '内容数量：$count';
+  }
+
+  @override
+  String interopOrderCount(int ordered, int enabled) {
+    return '编排条目：$ordered；启用：$enabled';
+  }
+
+  @override
+  String get interopImportAsCopy => '确认后创建副本；同名另存，不改变当前会话绑定。';
+
+  @override
+  String get interopSamplingParameters => '可应用的采样参数';
+
+  @override
+  String get interopApplySampling => '应用预设采样参数';
+
+  @override
+  String get interopSamplingScope =>
+      '仅支持 OpenAI Chat Completions。其他协议需关闭此项；模型名、Provider、地址和凭据不会被修改。';
+
+  @override
+  String get interopCompatibilityWarnings => '兼容性说明';
+
+  @override
+  String get interopConfirmImport => '确认导入';
+
+  @override
+  String get interopImportPreset => '导入酒馆预设';
+
+  @override
+  String get interopExportPreset => '导出酒馆预设';
+
+  @override
+  String get interopImportFailed => '导入失败，请检查文件及兼容性说明。';
+
+  @override
+  String get interopExportFailed => '导出失败。';
+
+  @override
+  String get interopSaveFailed => '保存失败。';
+
+  @override
+  String get interopOrderUnresolved => '无法唯一确定全局编排或存在缺失定义，不能导入。';
+
+  @override
+  String get interopMissingEnabled => '条目缺少启停值，按上游行为禁用。';
+
+  @override
+  String get interopUnsupportedTrigger => '生成类型未支持或格式无效，保留原数据。';
+
+  @override
+  String get interopInertData => '此运行时插槽会保留，但不会执行。';
+
+  @override
+  String get interopExtensionsPartial =>
+      '扩展数据会保留；已支持的酒馆助手脚本和正则规则可以执行，其他扩展保持停用。';
+
+  @override
+  String get interopCardWorldbookPreserved => '角色卡内嵌世界书会保留，但不会自动绑定为启用中的世界书。';
+
+  @override
+  String get interopUnsupportedMacro => '此宏保留原文，生成时不会解析。';
+
+  @override
+  String get interopKeywordWarning => '关键词触发无法等价导出为酒馆生成类型触发。';
+
+  @override
+  String get interopNativeCharacterWarning =>
+      '原生角色整体定义槽导出为描述槽；酒馆角色的性格与场景需另行编排。';
+
+  @override
+  String get interopMarkerRelative => '历史或示例插槽使用相对编排，不作单条深度注入。';
+
+  @override
+  String get interopContinueWarning =>
+      '继续生成使用 Kevera 的追加生命周期，不等价执行酒馆 assistant prefill。';
+
+  @override
+  String get interopPreservedOnly => '此参数或能力仅保留，不自动应用。';
+
+  @override
+  String get interopNoWarnings => '当前映射没有兼容性警告。';
+
+  @override
+  String get interopDescription => '角色描述';
+
+  @override
+  String get interopPersonality => '性格';
+
+  @override
+  String get interopPostHistory => '历史后指令';
+
+  @override
+  String get interopFirstMessage => '开场白';
+
+  @override
+  String get interopAlternateGreetings => '备用开场白';
+
+  @override
+  String get interopAddGreeting => '添加备用开场白';
+
+  @override
+  String get interopUnassignedPrompts => '未加入编排的提示词';
+
+  @override
+  String get interopInjectionOrder => '同深度排序（保留导入原值）';
+
+  @override
+  String get interopGenerationTriggers => '生成类型（逗号分隔）';
+
+  @override
+  String get interopGenerationTriggersHelp =>
+      '空值表示所有类型：normal、continue、regenerate、impersonate。swipe、quiet 暂无对应生成入口。';
+
+  @override
+  String get interopForbidOverrides => '禁止角色卡覆盖';
+
+  @override
+  String get interopRuntimeSlot => '运行时插槽：正文来自绑定的角色、Persona 或历史。';
+
+  @override
+  String get interopExampleRoles =>
+      '示例对话映射为 user/assistant 消息，不使用酒馆的具名 system 消息。';
+
+  @override
+  String get interopMoreWarnings => '兼容性说明已达到显示上限，其他原始数据仍保留。';
+
+  @override
+  String get interopSamplingInvalid => '采样参数超出支持范围，不能应用；原值仍保留。';
+
+  @override
+  String get interopExpansionLimit => '提示词宏展开超过 10 MiB，生成已停止。请缩短重复宏或角色内容。';
+
+  @override
+  String get interopSamplingUnsupported =>
+      '该预设启用了仅适用于 OpenAI Chat Completions 的采样参数。请在预设编辑器关闭采样参数后重试。';
+
+  @override
+  String get interopImplicitSlot => '只注入明确加入编排的来源槽；酒馆可能隐式补建这个缺失槽。';
+
+  @override
   String get noMatchingOptions => '没有匹配的选项';
+
+  @override
+  String get tavernCloseUnsaved => '关闭并丢弃未保存的助手修改';
 }

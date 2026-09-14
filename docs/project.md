@@ -2,6 +2,78 @@
 
 Repository: <https://github.com/fffllight/KeveraNext>
 
+## SillyTavern interoperability
+
+The current implementation and its compatibility boundaries are documented in
+[sillytavern_interop.md](sillytavern_interop.md). The Rust-owned card, preset,
+prompt and persistence behavior is exposed through the RP library and preset
+editor; it shares the current built-in Tavern Helper runtime instead of creating
+a second prompt engine.
+
+## Built-in Tavern Helper work in progress
+
+The source audit and minimal phased port plan are in [tavern_helper.md](tavern_helper.md).
+The work adds bundled Gecko rendering, Rust-owned helper metadata and independent
+helper generation to the existing chat domain, including explicit raw message sequences. A synthetic frontend has completed
+generation, atomic message/variable updates and force-stop/reopen on an API 37 emulator.
+Basic script scope toggles, source editing, buttons and persisted script data now run
+in the embedded realm, which stays mounted throughout the current chat page. Native
+message refresh preserves unchanged script windows. Imported-card prompt dependencies,
+complete script management, cross-chat runtime lifetime and the real-card loop remain incomplete. This is not a
+numbered delivered milestone or HyperOS proof.
+Display regex rules, current-scope regex APIs and variable macro formatting are now
+connected to Rust persistence and the iframe renderer. The supplied preset's original
+player HTML loads and its volume control operates on a real audio element; this does
+not establish compatibility for the entire preset or its generation dependencies.
+Bound named worldbooks now activate in ordinary native chat as well: Core runs the
+same shared scan the helper uses and feeds its before/after blocks and depth groups
+into the existing assembly, placing the two blocks in an imported preset's own
+`worldInfoBefore`/`worldInfoAfter` slots. Previously any conversation with an enabled
+bound book refused to generate outside helper raw generation. Entry-level rules that
+are still unsupported (extra injection positions, probability, sticky/cooldown/delay,
+groups, automation, character filters) keep failing visibly before the provider.
+Emulator evidence covers a deterministic fixture request (the real bound book's
+before block and its depth group, with entry macro effects committed) and one live
+run against the real provider; the same pass also finished the helper panel's Ke
+control migration and let the composer menu consume the back gesture instead of
+leaving the chat, which restored the Flutter test gate to green.
+Native assembly now runs the shared classic macro pass over the preset and card
+fields it renders, so `{{getvar}}`/`{{setvar}}`/`{{incvar}}` apply instead of
+reaching the provider as template text, and a seeded `{{random}}` re-rolls once per
+request. The dependency precheck that hard-rejected preset extension metadata,
+creator notes and the card depth note is gone: the same evaluator decides, and the
+card depth note is injected even when no world book is bound. Emulator runs show
+`RUNS 1` then `RUNS 2` (the committed variable read back) with no literal braces in
+any request.
+Card runtime macros (`{{chardepthprompt}}`, `{{creatornotes}}`,
+`{{charversion}}`, `{{greeting::N}}`) and the model budget macros
+(`{{maxPrompt}}`/`{{maxContext}}`/`{{maxResponse}}` and their `Tokens` forms) render
+from the same per-request projection. Nested macros stay explicitly unsupported
+because they belong to SillyTavern's opt-in experimental macro engine, not its
+default one, and `{{input}}` because Kevera's draft lives in Flutter rather than
+Core; a scan of 552 cached community card files shows the macros real cards use
+(`{{user}}`, `{{char}}`, `{{random}}`, `{{pick}}`, the time family, outlets) are
+covered.
+A defect audit round fixed three defects in this area: the signed clock form
+(`{{time_UTC±N}}`) leaked its literal text when no request stamp existed while every
+other clock macro failed, `{{greeting::N}}` failed for a card whose alternates exist
+without a `first_mes`, and a normal native send never evaluated the card's
+`creator_notes` for its effects because that eager field pass is switched off on the
+native path. The card field projection now carries `creator_notes` and native
+assembly asks for the unrendered card fields, so the notes' write macros apply while
+the helper and `/trigger` paths keep their single JS pass.
+World book outlet entries (position 7) activate like any other entry and reach the
+request only through `{{outlet::key}}`, matching SillyTavern's
+`extension_prompt_types.NONE` handling; the scan, the plan projection and the
+native field pass all carry them, and a device import confirmed the storage
+round-trip plus a preview where the outlet content appeared exactly once.
+Host clock macros (`{{time}}`, `{{date}}`, `{{weekday}}`, `{{isotime}}`,
+`{{isodate}}`, `{{datetimeformat}}`, `{{time_UTC±N}}`) render from one timestamp
+Core stamps per request, and the same stamp travels through the helper plan so the
+Web preview and Core's recompute agree. Core's QuickJS has no Intl, so these use
+fixed numeric/English forms instead of moment's locale strings; a device run read
+`CLOCK PROBE 03:19 2026-09-11 Friday 19:19` for the local and UTC forms.
+
 ## Provider/model management update
 
 Provider connections now own multiple independently configured models. The manager
@@ -734,3 +806,49 @@ Kevera 必须在参考目录不存在时仍能正常 build、test 和 run。参�
 更新；需要时由人工决定是否拉取，以保留问题排查时的 revision identity。
 参考 clone 保持 upstream clean，不在其中修改、提交、写笔记或加入
 Kevera-specific 配置。实验性修改应使用单独的临时 worktree。
+
+The built-in Tavern Helper raw-input path evaluates classic macros and prompt
+regexes with shared source in Gecko and bounded Core-owned QuickJS-NG. Stateful
+input macros are immediately visible in the existing Web projection; Core checks
+the result and atomically commits global/chat effects before generation. API 37
+acceptance confirmed single application of a non-idempotent regex, persistence of
+input effects after failure/cancellation, and canonical message-data recovery
+after restart. Assistant text requests now run ordered GENERATE_AFTER_DATA hooks
+with real JSON/YAML and custom macro-like callbacks, followed by Core validation.
+API 37 verified async waiting, cancellation, navigation cleanup and restart.
+Explicit raw chat_history now uses canonical active variants, depth-aware prompt
+regexes, classic macros and imported character depth notes. API 37
+verified the canonical history request order, unchanged message count, original
+message-data update and restart recovery. The existing Core token estimator
+retains upstream's individual-then-aggregate raw budget checks.
+Raw history effects now use the existing synchronous Web projection and Core
+versioned transaction, with private acknowledgement before public prompt hooks.
+Core regressions verify persistence after cancellation/budget failure and reject
+stale plans; Web regressions preserve newer writes across acknowledgements.
+API 37 verified sequential success, Provider failure and pre-request cancellation:
+each committed history effects once, and restart recovered both scopes and the
+original message's result with no added messages or running generation.
+Preset macro effects, preset-history/source regexes, worldbooks, native-send and
+multimodal hooks, and whole-card compatibility remain incomplete;
+see [tavern_helper.md](tavern_helper.md).
+
+
+Native `/trigger` shares the helper prompt hook: the assembled request passes real Web
+`GENERATE_AFTER_DATA` and `CHAT_COMPLETION_SETTINGS_READY` callbacks before any Provider
+work, and worldbook activation projects the real bound entries to
+`WORLDINFO_ENTRIES_LOADED` so listeners can remove them; Core revalidates messages,
+sampling and removals. `CHAT_COMPLETION_SETTINGS_READY` also carries the tool definitions
+the Core runtime resolved for that request, so a listener can drop a tool but cannot
+advertise one the runtime cannot execute; `tool_choice` stays unprojected because Core
+owns no such value. The scan's real activated entries reach `WORLD_INFO_ACTIVATED`
+through a host callback injected into the shared preparation, while
+`WORLDINFO_SCAN_DONE` stays unsupported because ST emits it from a scan loop whose
+mutable payload steers the scan. Device acceptance of that lifecycle is still
+outstanding.
+
+Assistant worldbook phase: named Core library, current bindings, public entry
+conversion/CRUD and actual Web editor; raw constant/selective before/after scan
+now reaches Provider input with versioned macro-effect commits and restart/export
+coverage. Depth groups now combine with character notes using the helper's macro phases
+and reverse-history insertion. Advanced activation, normal generation integration
+and real full community-card acceptance remain incomplete (`docs/tavern_helper.md`).

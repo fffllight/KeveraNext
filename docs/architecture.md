@@ -3,6 +3,33 @@
 Implementation baseline: `main` at `b658f85` (2026-09-05). Delivery status and
 historical validation records live in [project.md](project.md).
 
+Core raw assistant input uses bounded QuickJS-NG text evaluation with the same
+macro/regex source as the Gecko host. This runtime has no host IO or user script
+execution. Input macros update the existing synchronous Web projection, then Core
+re-evaluates the input and commits global/chat effects in one version-checked
+transaction before generation. Later failure or cancellation does not undo that
+input commit. Preset macro effects remain incomplete. Gecko owns HTML.
+
+Explicit raw `chat_history` slots use the existing active canonical projection.
+Core applies prompt regexes at their original history depths, then classic
+macros, and inserts the imported card's depth note. Temporary user input
+is placed according to the raw order without creating a message. Raw budgeting
+keeps upstream's individual affordability checks and final collection check;
+token counts use the existing Core estimator. Names-as-content is supported;
+completion names and multimodal history fail explicitly. Raw history macro
+effects use the same synchronous projection and versioned write queue as input
+effects. Core provides source context, then re-evaluates the preview and commits
+global/chat effects before the prompt hook. Its receipt updates versions only,
+preserving newer optimistic writes. Budget failure or cancellation retains that
+commit. Base-data note/regex effects also run when raw order omits history.
+
+Assistant text generation exposes an awaited prompt hook only after Core assembly.
+The existing session owns a one-shot reply bound to a unique request identity;
+Gecko runs the actual ordered listeners and macro-like callbacks. Core validates
+the returned text messages and final budget before starting the Provider. Closing
+a host cancels its waiting preparations. Native-send and multimodal hooks remain
+incomplete; no ST provider request object or second transcript is introduced.
+
 ## Ownership
 
 Kevera Next has three deliberately narrow owners:
@@ -15,8 +42,67 @@ Kevera Next has three deliberately narrow owners:
   foreground generation presentation, and Surface/display integration. HyperOS
   private integrations remain future work.
 
-There is no local HTTP server, compatibility layer, legacy importer, or second
+There is no local HTTP server, old-Kevera compatibility layer, legacy importer, or second
 Flutter business model.
+
+## Built-in Tavern Helper (in progress)
+
+A fixed APK-bundled GeckoView realm renders the assistant and actual frontend iframes.
+Flutter uses Android hybrid composition for Gecko's SurfaceView; browser updates
+must remain visible without a Flutter repaint. Frontend sizing retains the helper's
+minimum-vh conversion to the host viewport and measures body height on animation
+frames, with observers and viewport listeners removed when the iframe unloads.
+It stays mounted within the current Android chat page; hiding the panel checkpoints
+writes, while leaving the chat unloads iframes and flushes their final writes.
+The ST host boundary is centralized in the Tavern adapter; Flutter remains presentation,
+and Rust owns variables, revisions, SQLite and independent helper generations. These
+generations return text without creating chat messages. A fixed built-in WebExtension
+provides transport only; there is no general extension installation or update path.
+Regex rules and scope permissions are versioned in Rust and exported through the
+existing card/preset boundary. Gecko applies display rules to the canonical text
+projection; source text remains unchanged. Core runs helper input and history prompt
+regexes. Native preset helper requests share worldbook scanning and atomic macro
+effects with raw requests, apply field overrides to an ephemeral Core
+PromptConfiguration and use the existing assembler and budget pipeline. Helper
+history uses canonical messages without native-chat summaries; request-local
+history replacements also exclude scene snapshots derived from the saved chat.
+Streaming helper output shares ST's default Chat Completion cleanup and AI_OUTPUT
+source regexes between the synchronous Web preview and Core validation. Variable
+effects use the existing ordered write queue; Core waits for its final receipt
+before persisting completion. Already-observed effects survive cancellation, and
+output-dependent generations are cancelled when their browser realm disappears.
+Helper message creation appends to the same canonical transcript, atomically with
+explicit floor variables, without starting generation. Epoch/transcript checks and
+the existing conversation reservation protect the transaction. Its Web receipt
+merges only new UUIDs, preserving later optimistic writes to existing scopes;
+default creation events follow persistence and precede rendering.
+Raw default slots reuse that preparation boundary. ST eager character-field
+evaluation runs before overrides, including variable effects in fields omitted
+from the final order; Core validates and commits them before assembling the request.
+Named example-dialogue messages remain explicitly unsupported until their speaker
+metadata can cross the canonical/provider boundary without text substitution.
+Helper generation and native `/trigger` now share one Core-level prompt hook owner: the
+assembled request reaches the Web `GENERATE_AFTER_DATA` listeners before `Started`, and a
+failed or still-macro-like prompt is refused instead of reaching the Provider. The same
+callback publishes the real request data through `CHAT_COMPLETION_SETTINGS_READY`
+(model, stream, the sampling values Core resolved and the tools its runtime resolved)
+and accepts listener changes to messages, sampling and the tool set after revalidation;
+values Kevera cannot honour fail explicitly rather than being faked or ignored. A
+listener may drop a tool from the advertised set, but it cannot invent or redefine one:
+tool execution belongs to the Core runtime, so an unknown definition fails before the
+Provider instead of being advertised and then failing at call time. Worldbook scanning
+projects the real bound lore
+groups to `WORLDINFO_ENTRIES_LOADED` before activation, and entries a listener removes
+are validated against the current binding and applied to Core's own scan. After the
+scan, the real activated entries are published to `WORLD_INFO_ACTIVATED` through a host
+callback injected into the shared preparation, because that module is also evaluated by
+Core where no host event source exists; `WORLDINFO_SCAN_DONE` stays unsupported rather
+than being faked, since ST emits it from a scan loop whose mutable payload steers the
+scan.
+Imported preset preparation, preset history variable macros and ordinary-chat source-ingestion regexes remain incomplete
+and their dependencies fail explicitly before helper generation.
+The current partial implementation, Gecko 155 file-access configuration, API gaps and
+actual validation evidence are recorded in [tavern_helper.md](tavern_helper.md).
 
 ## Non-destructive context summaries
 
@@ -1130,3 +1216,13 @@ foundation is merged, while its remaining surface migration and HyperOS 4
 real-device validation are still pending. Anthropic is a reserved Provider
 extension point. Super Island, HyperOS focus/promoted notifications, CVW, and
 freeform windowing remain future work.
+
+
+Built-in assistant worldbooks use a Core-owned named SQLite library with versioned
+global/character/chat bindings. Embedded CC books initialize once atomically;
+exports overlay the current primary book. Raw generation shares a bounded pure JS
+single-pass scanner with its Web preview and verifies book/binding revisions
+before committing macro effects. Constant/selective before/after and depth/role groups
+are currently supported, including the helper's reverse-history insertion and macro phases. Ordinary generation rejects active bindings until its
+scan pipeline is implemented; it cannot silently omit an enabled worldbook.
+See `tavern_helper.md` for the exact compatibility and tokenizer limits.

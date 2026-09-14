@@ -658,7 +658,9 @@ impl KeveraCore {
         let test_future = tokio::time::timeout(std::time::Duration::from_secs(30), async {
             let mut stream = instance
                 .generate(crate::provider::CanonicalGenerationRequest {
+                    sampling: None,
                     messages: vec![crate::provider::CanonicalMessage {
+                        name: None,
                         source_message_id: None,
                         role: crate::provider::CanonicalMessageRole::User,
                         parts: vec![crate::provider::CanonicalMessagePart::Text(
