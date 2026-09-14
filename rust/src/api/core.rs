@@ -2071,6 +2071,10 @@ impl KeveraCore {
         Ok(self.list_mcp_servers().await)
     }
 
+    pub async fn connect_enabled_mcp_servers(&self) {
+        self.inner.connect_enabled_mcp_servers().await;
+    }
+
     pub async fn connect_mcp_server(&self, id: String) -> Result<McpServerView, CoreError> {
         self.inner.connect_mcp_server(&id).await.map(Into::into)
     }

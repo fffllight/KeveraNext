@@ -1465,6 +1465,22 @@ impl CoreInner {
         self.mcp_manager.list_status().await
     }
 
+    pub(crate) async fn connect_enabled_mcp_servers(self: &Arc<Self>) {
+        let servers = self.list_mcp_servers().await;
+        futures_util::future::join_all(servers.into_iter().filter(|server| server.enabled).map(
+            |server| async move {
+                if let Err(error) = self.connect_mcp_server(&server.server_id).await {
+                    self.logs.append_application_best_effort(
+                        "warn",
+                        "MCP",
+                        &format!("Startup connection failed: {}", error.code),
+                    );
+                }
+            },
+        ))
+        .await;
+    }
+
     pub(crate) async fn connect_mcp_server(
         self: &Arc<Self>,
         id: &str,

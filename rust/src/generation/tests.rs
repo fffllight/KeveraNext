@@ -4695,6 +4695,77 @@ async fn openai_provider_profile_with_responses_api_activation() {
 }
 
 #[tokio::test]
+async fn startup_mcp_connects_enabled_servers_and_isolates_failures() {
+    use crate::mcp::McpConnectionState;
+
+    let server = crate::mcp::tests::spawn_custom_server(vec!["startup_tool"]).await;
+    let retry_server = crate::mcp::tests::spawn_custom_server(vec!["retry_tool"]).await;
+    let disabled_server = crate::mcp::tests::spawn_hanging_server().await;
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+    let mut failed_row = None;
+    for (position, (id, url, enabled)) in [
+        ("failed", retry_server.url.replace("/mcp", "/missing"), true),
+        ("healthy", server.url.clone(), true),
+        ("disabled", disabled_server.url.clone(), false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let row = crate::storage::mcp_servers::McpServerRow {
+            id: id.to_owned(),
+            display_name: id.to_owned(),
+            server_url: url,
+            allow_insecure_http: true,
+            enabled,
+            position: position as i64,
+            created_at_ms: 0,
+            updated_at_ms: 0,
+        };
+        storage.insert_mcp_server(&row).unwrap();
+        if id == "failed" {
+            failed_row = Some(row);
+        }
+    }
+    let core = Arc::new(CoreInner::new_with_debug_tools(storage, false).unwrap());
+    tokio::time::timeout(Duration::from_secs(5), core.connect_enabled_mcp_servers())
+        .await
+        .unwrap();
+    let statuses = core.list_mcp_servers().await;
+    assert_eq!(statuses[0].state, McpConnectionState::Error);
+    assert!(statuses[0].error.is_some());
+    assert_eq!(statuses[1].state, McpConnectionState::Connected);
+    assert_eq!(statuses[1].tool_count, 1);
+    assert_eq!(statuses[2].state, McpConnectionState::Disabled);
+    assert_eq!(
+        core.tool_runtime.definitions_from("healthy")[0].name,
+        "startup_tool"
+    );
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(50),
+            disabled_server.delay_started.notified()
+        )
+        .await
+        .is_err()
+    );
+
+    // A failed startup attempt still permits the normal manual connection path.
+    let mut row = failed_row.unwrap();
+    row.server_url = retry_server.url.clone();
+    core.mcp_manager
+        .apply_config_change(&row.id, Some(&row), &core.tool_runtime)
+        .await;
+    let retried = core.connect_mcp_server(&row.id).await.unwrap();
+    assert_eq!(retried.state, McpConnectionState::Connected);
+    assert_eq!(
+        core.tool_runtime.definitions_from("failed")[0].name,
+        "retry_tool"
+    );
+    assert_eq!(core.tool_runtime.definitions_from("healthy").len(), 1);
+}
+
+#[tokio::test]
 async fn core_open_with_mcp_servers_loads_disconnected_status() {
     let temp = tempfile::tempdir().unwrap();
     let storage = Storage::open(temp.path()).unwrap();

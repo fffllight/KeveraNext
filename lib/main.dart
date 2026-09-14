@@ -82,8 +82,17 @@ Future<void> main() async {
         displaySettings: displaySettings,
       ),
     );
+    unawaited(_connectStartupMcpServers(core));
   } on Object catch (error, stack) {
     await ApplicationLogCapture.capture('Startup', error, stack);
     runApp(const KeveraBootstrapFailure());
+  }
+}
+
+Future<void> _connectStartupMcpServers(KeveraCore core) async {
+  try {
+    await core.connectEnabledMcpServers();
+  } on Object catch (error, stack) {
+    await ApplicationLogCapture.capture('Startup', error, stack);
   }
 }

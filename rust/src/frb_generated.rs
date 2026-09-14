@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2046168281;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 893891771;
 
 // Section: executor
 
@@ -1086,6 +1086,66 @@ fn wire__crate__api__core__KeveraCore_compose_user_moment_impl(
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
+            }
+        },
+    )
+}
+fn wire__crate__api__core__KeveraCore_connect_enabled_mcp_servers_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "KeveraCore_connect_enabled_mcp_servers",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeveraCore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = Ok::<_, ()>({
+                            crate::api::core::KeveraCore::connect_enabled_mcp_servers(
+                                &*api_that_guard,
+                            )
+                            .await;
+                        })?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
             }
         },
     )
@@ -10741,686 +10801,692 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        20 => wire__crate__api__core__KeveraCore_connect_mcp_server_impl(
+        20 => wire__crate__api__core__KeveraCore_connect_enabled_mcp_servers_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        21 => wire__crate__api__core__KeveraCore_continue_generation_impl(
+        21 => wire__crate__api__core__KeveraCore_connect_mcp_server_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        22 => wire__crate__api__core__KeveraCore_create_character_impl(
+        22 => wire__crate__api__core__KeveraCore_continue_generation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__core__KeveraCore_create_conversation_impl(
+        23 => wire__crate__api__core__KeveraCore_create_character_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => wire__crate__api__core__KeveraCore_create_conversation_with_profile_impl(
+        24 => wire__crate__api__core__KeveraCore_create_conversation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        25 => wire__crate__api__core__KeveraCore_create_generation_subscription_impl(
+        25 => wire__crate__api__core__KeveraCore_create_conversation_with_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        26 => wire__crate__api__core__KeveraCore_create_mcp_server_impl(
+        26 => wire__crate__api__core__KeveraCore_create_generation_subscription_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        27 => wire__crate__api__core__KeveraCore_create_moment_post_job_impl(
+        27 => wire__crate__api__core__KeveraCore_create_mcp_server_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        28 => wire__crate__api__core__KeveraCore_create_persona_impl(
+        28 => wire__crate__api__core__KeveraCore_create_moment_post_job_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        29 => wire__crate__api__core__KeveraCore_create_prompt_preset_impl(
+        29 => wire__crate__api__core__KeveraCore_create_persona_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        30 => wire__crate__api__core__KeveraCore_create_provider_profile_impl(
+        30 => wire__crate__api__core__KeveraCore_create_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        31 => wire__crate__api__core__KeveraCore_delete_character_impl(
+        31 => wire__crate__api__core__KeveraCore_create_provider_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        32 => wire__crate__api__core__KeveraCore_delete_conversation_impl(
+        32 => wire__crate__api__core__KeveraCore_delete_character_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        33 => wire__crate__api__core__KeveraCore_delete_custom_prompt_from_preset_impl(
+        33 => wire__crate__api__core__KeveraCore_delete_conversation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        34 => wire__crate__api__core__KeveraCore_delete_mcp_server_impl(
+        34 => wire__crate__api__core__KeveraCore_delete_custom_prompt_from_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        35 => wire__crate__api__core__KeveraCore_delete_message_and_subsequent_impl(
+        35 => wire__crate__api__core__KeveraCore_delete_mcp_server_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        36 => {
+        36 => wire__crate__api__core__KeveraCore_delete_message_and_subsequent_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        37 => {
             wire__crate__api__core__KeveraCore_delete_models_impl(port, ptr, rust_vec_len, data_len)
         }
-        37 => wire__crate__api__core__KeveraCore_delete_persona_impl(
+        38 => wire__crate__api__core__KeveraCore_delete_persona_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        38 => wire__crate__api__core__KeveraCore_delete_prompt_preset_impl(
+        39 => wire__crate__api__core__KeveraCore_delete_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        39 => wire__crate__api__core__KeveraCore_delete_supplier_impl(
+        40 => wire__crate__api__core__KeveraCore_delete_supplier_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        40 => wire__crate__api__core__KeveraCore_disconnect_mcp_server_impl(
+        41 => wire__crate__api__core__KeveraCore_disconnect_mcp_server_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        41 => wire__crate__api__core__KeveraCore_discover_models_impl(
+        42 => wire__crate__api__core__KeveraCore_discover_models_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        42 => wire__crate__api__core__KeveraCore_duplicate_character_impl(
+        43 => wire__crate__api__core__KeveraCore_duplicate_character_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        43 => wire__crate__api__core__KeveraCore_duplicate_persona_impl(
+        44 => wire__crate__api__core__KeveraCore_duplicate_persona_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        44 => wire__crate__api__core__KeveraCore_duplicate_prompt_preset_impl(
+        45 => wire__crate__api__core__KeveraCore_duplicate_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        45 => wire__crate__api__core__KeveraCore_edit_user_message_impl(
+        46 => wire__crate__api__core__KeveraCore_edit_user_message_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        46 => wire__crate__api__core__KeveraCore_edit_user_message_and_regenerate_impl(
+        47 => wire__crate__api__core__KeveraCore_edit_user_message_and_regenerate_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        47 => wire__crate__api__core__KeveraCore_export_character_card_impl(
+        48 => wire__crate__api__core__KeveraCore_export_character_card_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        48 => wire__crate__api__core__KeveraCore_get_active_scene_snapshot_impl(
+        49 => wire__crate__api__core__KeveraCore_get_active_scene_snapshot_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        49 => wire__crate__api__core__KeveraCore_get_asset_impl(port, ptr, rust_vec_len, data_len),
-        50 => {
+        50 => wire__crate__api__core__KeveraCore_get_asset_impl(port, ptr, rust_vec_len, data_len),
+        51 => {
             wire__crate__api__core__KeveraCore_get_character_impl(port, ptr, rust_vec_len, data_len)
         }
-        51 => wire__crate__api__core__KeveraCore_get_context_summary_enabled_impl(
+        52 => wire__crate__api__core__KeveraCore_get_context_summary_enabled_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        52 => wire__crate__api__core__KeveraCore_get_display_settings_impl(
+        53 => wire__crate__api__core__KeveraCore_get_display_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        53 => wire__crate__api__core__KeveraCore_get_model_task_settings_impl(
+        54 => wire__crate__api__core__KeveraCore_get_model_task_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        54 => wire__crate__api__core__KeveraCore_get_moment_settings_impl(
+        55 => wire__crate__api__core__KeveraCore_get_moment_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        55 => {
+        56 => {
             wire__crate__api__core__KeveraCore_get_persona_impl(port, ptr, rust_vec_len, data_len)
         }
-        56 => wire__crate__api__core__KeveraCore_get_prompt_preset_impl(
+        57 => wire__crate__api__core__KeveraCore_get_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        57 => wire__crate__api__core__KeveraCore_get_scene_state_impl(
+        58 => wire__crate__api__core__KeveraCore_get_scene_state_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        58 => wire__crate__api__core__KeveraCore_get_scene_state_settings_impl(
+        59 => wire__crate__api__core__KeveraCore_get_scene_state_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        59 => wire__crate__api__core__KeveraCore_impersonate_next_user_message_impl(
+        60 => wire__crate__api__core__KeveraCore_impersonate_next_user_message_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        60 => wire__crate__api__core__KeveraCore_import_character_card_impl(
+        61 => wire__crate__api__core__KeveraCore_import_character_card_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        61 => wire__crate__api__core__KeveraCore_inspect_mutation_impact_impl(
+        62 => wire__crate__api__core__KeveraCore_inspect_mutation_impact_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        62 => wire__crate__api__core__KeveraCore_invite_moment_reactions_impl(
+        63 => wire__crate__api__core__KeveraCore_invite_moment_reactions_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        63 => wire__crate__api__core__KeveraCore_list_characters_impl(
+        64 => wire__crate__api__core__KeveraCore_list_characters_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        64 => wire__crate__api__core__KeveraCore_list_conversation_summaries_impl(
+        65 => wire__crate__api__core__KeveraCore_list_conversation_summaries_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        65 => wire__crate__api__core__KeveraCore_list_conversations_impl(
+        66 => wire__crate__api__core__KeveraCore_list_conversations_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        66 => wire__crate__api__core__KeveraCore_list_mcp_server_tools_impl(
+        67 => wire__crate__api__core__KeveraCore_list_mcp_server_tools_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        67 => wire__crate__api__core__KeveraCore_list_mcp_servers_impl(
+        68 => wire__crate__api__core__KeveraCore_list_mcp_servers_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        68 => {
+        69 => {
             wire__crate__api__core__KeveraCore_list_models_impl(port, ptr, rust_vec_len, data_len)
         }
-        69 => wire__crate__api__core__KeveraCore_list_moment_jobs_impl(
+        70 => wire__crate__api__core__KeveraCore_list_moment_jobs_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        70 => {
+        71 => {
             wire__crate__api__core__KeveraCore_list_personas_impl(port, ptr, rust_vec_len, data_len)
         }
-        71 => wire__crate__api__core__KeveraCore_list_prompt_presets_impl(
+        72 => wire__crate__api__core__KeveraCore_list_prompt_presets_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        72 => wire__crate__api__core__KeveraCore_list_provider_profiles_impl(
+        73 => wire__crate__api__core__KeveraCore_list_provider_profiles_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        73 => wire__crate__api__core__KeveraCore_list_scene_state_changes_impl(
+        74 => wire__crate__api__core__KeveraCore_list_scene_state_changes_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        74 => wire__crate__api__core__KeveraCore_list_suppliers_impl(
+        75 => wire__crate__api__core__KeveraCore_list_suppliers_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        75 => wire__crate__api__core__KeveraCore_list_swipe_groups_impl(
+        76 => wire__crate__api__core__KeveraCore_list_swipe_groups_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        76 => wire__crate__api__core__KeveraCore_load_chat_suggestions_impl(
+        77 => wire__crate__api__core__KeveraCore_load_chat_suggestions_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        77 => {
+        78 => {
             wire__crate__api__core__KeveraCore_load_messages_impl(port, ptr, rust_vec_len, data_len)
         }
-        78 => {
+        79 => {
             wire__crate__api__core__KeveraCore_moment_feed_impl(port, ptr, rust_vec_len, data_len)
         }
-        79 => wire__crate__api__core__KeveraCore_open_impl(port, ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__core__KeveraCore_open_album_asset_impl(
+        80 => wire__crate__api__core__KeveraCore_open_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__core__KeveraCore_open_album_asset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        81 => wire__crate__api__core__KeveraCore_prepare_conversation_export_impl(
+        82 => wire__crate__api__core__KeveraCore_prepare_conversation_export_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        82 => wire__crate__api__core__KeveraCore_prepare_full_backup_impl(
+        83 => wire__crate__api__core__KeveraCore_prepare_full_backup_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        83 => wire__crate__api__core__KeveraCore_preview_prompt_impl(
+        84 => wire__crate__api__core__KeveraCore_preview_prompt_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        84 => wire__crate__api__core__KeveraCore_provider_summary_impl(
+        85 => wire__crate__api__core__KeveraCore_provider_summary_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        85 => wire__crate__api__core__KeveraCore_regenerate_assistant_impl(
+        86 => wire__crate__api__core__KeveraCore_regenerate_assistant_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        86 => wire__crate__api__core__KeveraCore_regenerate_moment_reaction_impl(
+        87 => wire__crate__api__core__KeveraCore_regenerate_moment_reaction_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        87 => wire__crate__api__core__KeveraCore_rename_conversation_impl(
+        88 => wire__crate__api__core__KeveraCore_rename_conversation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        88 => wire__crate__api__core__KeveraCore_reorder_custom_prompts_in_preset_impl(
+        89 => wire__crate__api__core__KeveraCore_reorder_custom_prompts_in_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        89 => wire__crate__api__core__KeveraCore_reorder_models_impl(
+        90 => wire__crate__api__core__KeveraCore_reorder_models_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        90 => wire__crate__api__core__KeveraCore_reorder_prompt_preset_layout_impl(
+        91 => wire__crate__api__core__KeveraCore_reorder_prompt_preset_layout_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        91 => wire__crate__api__core__KeveraCore_reorder_suppliers_impl(
+        92 => wire__crate__api__core__KeveraCore_reorder_suppliers_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        92 => wire__crate__api__core__KeveraCore_retry_generation_impl(
+        93 => wire__crate__api__core__KeveraCore_retry_generation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        93 => wire__crate__api__core__KeveraCore_retry_moment_job_impl(
+        94 => wire__crate__api__core__KeveraCore_retry_moment_job_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        94 => wire__crate__api__core__KeveraCore_run_model_task_impl(
+        95 => wire__crate__api__core__KeveraCore_run_model_task_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        95 => wire__crate__api__core__KeveraCore_save_model_impl(port, ptr, rust_vec_len, data_len),
-        96 => wire__crate__api__core__KeveraCore_save_model_task_settings_impl(
+        96 => wire__crate__api__core__KeveraCore_save_model_impl(port, ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__core__KeveraCore_save_model_task_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        97 => {
+        98 => {
             wire__crate__api__core__KeveraCore_save_supplier_impl(port, ptr, rust_vec_len, data_len)
         }
-        98 => wire__crate__api__core__KeveraCore_scan_unmaterialized_tool_images_impl(
+        99 => wire__crate__api__core__KeveraCore_scan_unmaterialized_tool_images_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        99 => wire__crate__api__core__KeveraCore_search_impl(port, ptr, rust_vec_len, data_len),
-        100 => wire__crate__api__core__KeveraCore_select_variant_impl(
+        100 => wire__crate__api__core__KeveraCore_search_impl(port, ptr, rust_vec_len, data_len),
+        101 => wire__crate__api__core__KeveraCore_select_variant_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        101 => {
+        102 => {
             wire__crate__api__core__KeveraCore_send_message_impl(port, ptr, rust_vec_len, data_len)
         }
-        102 => wire__crate__api__core__KeveraCore_set_album_asset_favorite_impl(
+        103 => wire__crate__api__core__KeveraCore_set_album_asset_favorite_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        103 => wire__crate__api__core__KeveraCore_set_album_asset_hidden_impl(
+        104 => wire__crate__api__core__KeveraCore_set_album_asset_hidden_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        104 => wire__crate__api__core__KeveraCore_set_character_image_asset_id_impl(
+        105 => wire__crate__api__core__KeveraCore_set_character_image_asset_id_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        105 => wire__crate__api__core__KeveraCore_set_context_summary_enabled_impl(
+        106 => wire__crate__api__core__KeveraCore_set_context_summary_enabled_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        106 => wire__crate__api__core__KeveraCore_set_conversation_archived_impl(
+        107 => wire__crate__api__core__KeveraCore_set_conversation_archived_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        107 => wire__crate__api__core__KeveraCore_set_conversation_pinned_impl(
+        108 => wire__crate__api__core__KeveraCore_set_conversation_pinned_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        108 => wire__crate__api__core__KeveraCore_set_display_settings_impl(
+        109 => wire__crate__api__core__KeveraCore_set_display_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        109 => wire__crate__api__core__KeveraCore_set_model_favorite_impl(
+        110 => wire__crate__api__core__KeveraCore_set_model_favorite_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        110 => wire__crate__api__core__KeveraCore_set_moments_model_credentials_impl(
+        111 => wire__crate__api__core__KeveraCore_set_moments_model_credentials_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        111 => wire__crate__api__core__KeveraCore_set_moments_preset_api_key_impl(
+        112 => wire__crate__api__core__KeveraCore_set_moments_preset_api_key_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        112 => wire__crate__api__core__KeveraCore_set_scene_state_field_lock_impl(
+        113 => wire__crate__api__core__KeveraCore_set_scene_state_field_lock_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        113 => wire__crate__api__core__KeveraCore_set_scene_state_settings_impl(
+        114 => wire__crate__api__core__KeveraCore_set_scene_state_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        114 => wire__crate__api__core__KeveraCore_start_moment_banter_impl(
+        115 => wire__crate__api__core__KeveraCore_start_moment_banter_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        115 => wire__crate__api__core__KeveraCore_start_moment_outreach_impl(
+        116 => wire__crate__api__core__KeveraCore_start_moment_outreach_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        116 => wire__crate__api__core__KeveraCore_start_moment_runner_impl(
+        117 => wire__crate__api__core__KeveraCore_start_moment_runner_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        117 => wire__crate__api__core__KeveraCore_take_completed_generations_impl(
+        118 => wire__crate__api__core__KeveraCore_take_completed_generations_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        119 => {
+        120 => {
             wire__crate__api__core__KeveraCore_test_model_impl(port, ptr, rust_vec_len, data_len)
         }
-        120 => wire__crate__api__core__KeveraCore_toggle_layout_entry_impl(
+        121 => wire__crate__api__core__KeveraCore_toggle_layout_entry_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        121 => wire__crate__api__core__KeveraCore_toggle_user_moment_like_impl(
+        122 => wire__crate__api__core__KeveraCore_toggle_user_moment_like_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        122 => wire__crate__api__core__KeveraCore_truncate_conversation_after_impl(
+        123 => wire__crate__api__core__KeveraCore_truncate_conversation_after_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        123 => wire__crate__api__core__KeveraCore_unwatch_generations_impl(
+        124 => wire__crate__api__core__KeveraCore_unwatch_generations_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        124 => wire__crate__api__core__KeveraCore_update_character_impl(
+        125 => wire__crate__api__core__KeveraCore_update_character_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        125 => wire__crate__api__core__KeveraCore_update_character_full_impl(
+        126 => wire__crate__api__core__KeveraCore_update_character_full_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        126 => wire__crate__api__core__KeveraCore_update_conversation_profile_impl(
+        127 => wire__crate__api__core__KeveraCore_update_conversation_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        127 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_impl(
+        128 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        128 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_v2_impl(
+        129 => wire__crate__api__core__KeveraCore_update_custom_prompt_in_preset_v2_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        129 => wire__crate__api__core__KeveraCore_update_mcp_server_impl(
+        130 => wire__crate__api__core__KeveraCore_update_mcp_server_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        130 => wire__crate__api__core__KeveraCore_update_moment_settings_impl(
+        131 => wire__crate__api__core__KeveraCore_update_moment_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        131 => wire__crate__api__core__KeveraCore_update_persona_impl(
+        132 => wire__crate__api__core__KeveraCore_update_persona_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        132 => wire__crate__api__core__KeveraCore_update_prompt_preset_impl(
+        133 => wire__crate__api__core__KeveraCore_update_prompt_preset_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        133 => wire__crate__api__core__KeveraCore_update_scene_state_manually_impl(
+        134 => wire__crate__api__core__KeveraCore_update_scene_state_manually_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        134 => wire__crate__api__core__KeveraCore_watch_generations_impl(
+        135 => wire__crate__api__core__KeveraCore_watch_generations_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        135 => {
+        136 => {
             wire__crate__api__core__KeveraCore_watch_moments_impl(port, ptr, rust_vec_len, data_len)
         }
-        136 => wire__crate__api__core__affect_state_view_default_impl(
+        137 => wire__crate__api__core__affect_state_view_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        138 => wire__crate__api__logging__clear_logs_impl(port, ptr, rust_vec_len, data_len),
-        139 => wire__crate__api__model_tasks__default_task_prompt_impl(
+        139 => wire__crate__api__logging__clear_logs_impl(port, ptr, rust_vec_len, data_len),
+        140 => wire__crate__api__model_tasks__default_task_prompt_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        140 => {
+        141 => {
             wire__crate__api__core__display_settings_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        141 => wire__crate__api__core__environment_state_view_default_impl(
+        142 => wire__crate__api__core__environment_state_view_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        142 => {
+        143 => {
             wire__crate__api__logging__get_logging_settings_impl(port, ptr, rust_vec_len, data_len)
         }
-        143 => {
+        144 => {
             wire__crate__api__logging__import_native_logs_impl(port, ptr, rust_vec_len, data_len)
         }
-        144 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
-        146 => wire__crate__api__logging__list_log_entries_impl(port, ptr, rust_vec_len, data_len),
-        147 => {
+        145 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
+        147 => wire__crate__api__logging__list_log_entries_impl(port, ptr, rust_vec_len, data_len),
+        148 => {
             wire__crate__api__logging__prepare_log_export_impl(port, ptr, rust_vec_len, data_len)
         }
-        148 => wire__crate__api__core__scene_state_input_default_impl(
+        149 => wire__crate__api__core__scene_state_input_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        149 => {
+        150 => {
             wire__crate__api__core__scene_state_view_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        150 => {
+        151 => {
             wire__crate__api__logging__set_logging_settings_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -11435,13 +11501,13 @@ fn pde_ffi_dispatcher_sync_impl(
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        118 => wire__crate__api__core__KeveraCore_take_impersonate_draft_impl(
+        119 => wire__crate__api__core__KeveraCore_take_impersonate_draft_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        137 => wire__crate__api__logging__append_application_log_impl(ptr, rust_vec_len, data_len),
-        145 => {
+        138 => wire__crate__api__logging__append_application_log_impl(ptr, rust_vec_len, data_len),
+        146 => {
             wire__crate__api__logging__install_rust_diagnostics_impl(ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),

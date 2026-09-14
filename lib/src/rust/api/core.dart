@@ -91,6 +91,8 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<String> imagePaths,
   });
 
+  Future<void> connectEnabledMcpServers();
+
   Future<McpServerView> connectMcpServer({required String id});
 
   /// Phase 17 continue: extends the visible tail assistant message; the
