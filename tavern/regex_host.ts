@@ -1,5 +1,5 @@
 import { from_tavern_regex, to_tavern_regex } from './upstream/tavern_regex';
-import { getRegexedString } from './upstream/st/regex.js';
+import { assertWebRegexSourceSafe, getRegexedString } from './upstream/st/regex.js';
 import { macros, _registerMacroLike, unregisterMacroLike, demacroOnPrompt } from './upstream/macro_like';
 import { eventSource } from './host';
 
@@ -53,6 +53,12 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
       if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('tavern_invalid_regex_number');
       return value;
     });
+    for (const change of captured) {
+      if (!change.enabled) continue;
+      for (const rule of change.rules) {
+        if (!rule.disabled && rule.findRegex) assertWebRegexSourceSafe(rule.findRegex, rule.id);
+      }
+    }
     // Persistence is ordered, but render/listeners run after the queue operation:
     // pagehide and CHAT_CHANGED listeners may enqueue more variable writes.
     for (const change of captured) { change.target.enabled = change.enabled; change.target.rules = _.cloneDeep(change.rules); }

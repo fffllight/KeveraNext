@@ -24,6 +24,15 @@ test('ST regex destination, depth, lookbehind and callback capture semantics are
   assert.equal(getRegexedString('a.b axb', [rule({ findRegex: '/{{char}}/g', replaceString: 'OK', substituteRegex: 2 })], 2, { isMarkdown: true }, substitute), 'OK axb');
   assert.equal(getRegexedString('😀', [rule({ findRegex: '/./g', replaceString: 'x' })], 2, { isMarkdown: true }, plain), 'xx');
   assert.equal(getRegexedString('😀', [rule({ findRegex: '/./gu', replaceString: 'x' })], 2, { isMarkdown: true }, plain), 'x');
+  assert.throws(() => getRegexedString(`${'A'.repeat(38)}!`, [rule({
+    findRegex: '/^(?:A|AA)+$/',
+  })], 2, { isMarkdown: true }, plain), /tavern_unsafe_regex: r/);
+  assert.throws(() => getRegexedString(`${'a'.repeat(40)}!`, [rule({
+    findRegex: '/^(a+)+$/',
+  })], 2, { isMarkdown: true }, plain), /tavern_unsafe_regex: r/);
+  assert.equal(getRegexedString('catdogcat', [rule({
+    findRegex: '/^(?:cat|dog)+$/', replaceString: 'safe',
+  })], 2, { isMarkdown: true }, plain), 'safe');
 });
 
 test('public regex APIs share versioned rules, ordered scopes and actual variable macro formatting', async () => {
@@ -59,6 +68,12 @@ test('public regex APIs share versioned rules, ordered scopes and actual variabl
   await saving;
   assert.equal(writes[0].changes[0].rules[0].replaceString, 'e');
   assert.equal(writes[0].changes[0].revision, 'r0');
+  await assert.rejects(regexes.api.replaceTavernRegexes([{
+    ...regexes.api.getTavernRegexes({ type: 'global' })[0],
+    find_regex: '/^(?:A|AA)+$/',
+  }], { type: 'global' }), /tavern_unsafe_regex: r/);
+  assert.equal(writes.length, 1);
+  assert.equal(regexes.api.formatAsTavernRegexedString('a', 'ai_output', 'display'), 'e');
   await regexes.setEnabled('global', false);
   assert.equal(writes[1].changes[0].revision, 'r1');
   assert.equal(refreshed, 2);

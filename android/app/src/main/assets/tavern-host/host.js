@@ -443,9 +443,9 @@ try {
       panels.set(messageId, panel);
       document.querySelector('#frontends').append(panel);
     }
-    panel.replaceChildren();
     if (message.status === 'generating') return;
     const displayed = regexRuntime.render(message.text, message.role === 'user' ? 'user_input' : 'ai_output', bootstrap.messages.length - messageId - 1);
+    panel.replaceChildren();
     const blocks = [...displayed.matchAll(/```(?:html)?\s*\n([\s\S]*?)```/g)].map(match => match[1]);
     for (const [blockId, content] of blocks.entries()) {
       // Same eligibility rule as upstream src/util/is_frontend.ts.
