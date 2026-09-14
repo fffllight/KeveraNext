@@ -8,6 +8,7 @@ import 'package:kevera_next/src/rust/api/model_tasks.dart';
 
 class _SuggestionCore implements KeveraCore {
   final reads = <Completer<ChatSuggestions>>[];
+  final readConversationIds = <String>[];
   @override
   Future<ModelTaskSettings> getModelTaskSettings({
     required ModelTask task,
@@ -17,6 +18,7 @@ class _SuggestionCore implements KeveraCore {
     required String conversationId,
   }) {
     final read = Completer<ChatSuggestions>();
+    readConversationIds.add(conversationId);
     reads.add(read);
     return read.future;
   }
@@ -58,6 +60,45 @@ void main() {
     core.reads[1].complete(stale);
     await old;
     expect(tasks.suggestions!.suggestions, isEmpty);
+    monitor.dispose();
+  });
+
+  test('suggestions and status remain owned by their conversation', () async {
+    final core = _SuggestionCore();
+    final monitor = ChatGenerationMonitor(
+      core: core,
+      credentials: ProviderCredentialStore(),
+    );
+    final firstTasks = monitor.tasksFor('first')!;
+    final secondTasks = monitor.tasksFor('second')!;
+    expect(identical(firstTasks, secondTasks), isFalse);
+
+    final firstLoad = firstTasks.load('first');
+    final secondLoad = secondTasks.load('second');
+    await Future<void>.delayed(Duration.zero);
+    expect(core.readConversationIds, ['first', 'second']);
+
+    core.reads[1].complete(
+      const ChatSuggestions(
+        anchorMessageId: 'second-anchor',
+        suggestions: ['second reply'],
+        status: 'second status',
+      ),
+    );
+    await secondLoad;
+    core.reads[0].complete(
+      const ChatSuggestions(
+        anchorMessageId: 'first-anchor',
+        suggestions: ['first reply'],
+        status: 'first status',
+      ),
+    );
+    await firstLoad;
+
+    expect(firstTasks.suggestions!.suggestions, ['first reply']);
+    expect(firstTasks.suggestions!.status, 'first status');
+    expect(secondTasks.suggestions!.suggestions, ['second reply']);
+    expect(secondTasks.suggestions!.status, 'second status');
     monitor.dispose();
   });
 }

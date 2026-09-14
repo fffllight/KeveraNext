@@ -1,4 +1,4 @@
-# 酒馆助手支线：模拟器验收报告（第 5–7 轮）
+# 酒馆助手支线：模拟器验收报告（第 5–8 轮）
 
 本文件是当前权威报告。第 4 轮原文已随既有提交归档；后续各节保留前一轮现场并明确覆盖关系，不重写已发生的 FAIL，也不重跑已经闭环的 `GEN-05` 与 `PRM-08`。
 
@@ -6,7 +6,7 @@
 
 证据目录：`/home/ss/kevera-tavern-acceptance-evidence/20260912T092244Z-6ed7a96/`
 
-证据索引：`docs/tavern_emulator_evidence_index.json`，SHA-256 `32813195df81e4c0e7e45ebd16178b0a13cbe0648601e0bc636a6140ceb97266`，290 个文件
+证据索引：`docs/tavern_emulator_evidence_index.json`，SHA-256 `2ab18aa836bdad798a8b670f553aaf331b7ffffd87e9adad3a6c2c4e4ecc5711`，325 个文件
 
 设备：AVD `codex_tavern_api37`，API 37，x86_64；运行期间串口先后为 `emulator-5556`、`emulator-5554`
 
@@ -274,3 +274,57 @@ SEC-06 的根因是公共 `replace_tavern_variables` 与 `apply_tavern_messages`
 - 清理：host 临时大文件和 SEC-06 目录已移入回收站；设备 canary、GEO-06/大文件夹具、1001/1002 通知、前台 service、本轮 6000/33067 forward、19081 reverse 与 fixture server 均已清理；原有 6089 Gecko 调试 forward 保留。
 
 剩余真实阻塞/边界没有变化：GEO-05 需要 GeckoView 提供 actor 销毁时的 prompt dismiss 信号、升级后复核，或在 HyperOS 真机上出现可复现产品路径后再处理；HyperOS 4 / Android 17 真机验收仍未执行。本报告中的 API 37 x86_64 结果不能替代该真机结论。
+
+## 9. 第八轮：数据安全、恢复与应用剩余项（2026-09-14）
+
+本轮按 SEC-04 → APP-06 → 相册、Moments、日志的顺序推进。输入流、通知、就绪门和草稿代码没有变化，因此没有从头回放这些已关闭用例。设备证据继续使用已安装的 `d68901f` / `c4318210` 最终 debug APK；新增的 Rust/Flutter 变更只增加回归断言，不改变产品代码，工作树基线为 `ec9b2cb7886377493a7ae494447e508607c63453`。既有无关 `tavern/build.mjs` 修改仍未触碰。
+
+### 9.1 SEC-04：Core 身份与终态
+
+先沿实际调用链核对了 Core 已有机制：变量版本绑定 scope、owner、revision 与 Core epoch；restore 即使恢复出相同数字 revision 也会旋转 epoch；身份校验与写入处于同一事务；prompt/output 回执在结算前校验 session/request identity。没有发现需要修改产品代码的缺陷。
+
+以下四个定向 Rust 回归各精确选中 1 个测试并通过：
+
+- restore 后旧 epoch 被拒绝，即使数据库 revision 数值相同；
+- stale/foreign revision 写入被拒绝且不改当前 owner；
+- prompt 取消后复用 request id 的迟到回执被拒绝，并重新执行预算校验；
+- output 终态等待回执并在取消/重开后保持清理结果。
+
+最后一项新增了重复终态断言：完成后再次发送 `finish` 与 `fail` 均得到 `tavern_conflict`，`stop` 返回无活动任务，重开数据库后同一会话仍只有一条 generation。SEC-04 两个子断言因此均为 PASS，证据类型明确为 unit test，不冒充设备故障注入。详情见 `cases/resume-20260914/security/sec04-result.md`。
+
+### 9.2 APP-04/05/06/08
+
+| 用例 | 当前状态 | 本轮证据 |
+| --- | --- | --- |
+| APP-04 | PASS | 聊天生成图进入角色 Gallery；保存后 MediaStore 实际创建 68-byte PNG，Core 资产与系统文件 SHA-256 同为 `431ced69…5460`；取消/拒绝不伪报成功由 Flutter 回归覆盖 |
+| APP-05 | PASS | 角色生成正文和图片提示词后只调用所选 MCP 图片工具；UI、SQLite answered step、附件与文件哈希一致；失败重启不重放及 20 评论递归上限由 Core 回归覆盖 |
+| APP-06 | PASS | 助手/工具流程后真实聊天仍触发 suggestions 后台任务，UI 与 SQLite 为 ready；摘要重组不重复宏副作用、两个会话逆序完成不串状态由 Rust/Flutter 回归覆盖 |
+| APP-08 | PASS | 163 条旧 Request 日志确认清空后界面为空；新聊天与 suggestions 随后重建 4 条有效 JSONL，刷新页可见，进程保持存活 |
+
+APP-05 角色生成的前两次尝试因外部 fixture 尚未识别 JSON 中转义的中文 Moment 合同而返回 `KEVERA_TEST_OK`，只产生无图的 `picture_no_prompt` 结果；它们保留为无效夹具尝试，不计入验收。修正 fixture 后的有效尝试返回 `Generated Moment fixture` / `blue fixture pixel`，只调用 `ImageFixture.generate_image`，附件 SHA-256 为 `431ced69…5460`。
+
+设备和单测证据分别位于：
+
+- `cases/resume-20260914/app04/`
+- `cases/resume-20260914/app05/`
+- `cases/resume-20260914/app06/`
+- `cases/resume-20260914/app08/`
+
+### 9.3 台账与验证
+
+更新后的 90 / 286 台账仍只在一个父用例的全部 canonical 子断言均 PASS 时给父级 PASS：
+
+| 粒度 | PASS | PARTIAL | FAIL | NOT_RUN | BLOCKED |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 父用例（90） | 35 | 7 | 1 | 47 | 0 |
+| 子断言（286） | 123 | 9 | 3 | 151 | 0 |
+
+证据来源为：最终 APK 设备 22，中间候选设备 14，复用设备 84，单测 8，静态检查 1，报告边界 4，未充分取证 153。唯一父级 FAIL 仍为 GEO-05；当前 PARTIAL 为 `GEN-07`、`APP-07`、`SEC-03/07/08`、`PER-02/07`。
+
+本轮验证结果：
+
+- Rust：`cargo fmt --all -- --check` 通过；严格 Clippy `--lib --all-targets -- -D warnings` 通过；10 个 SEC-04、APP-06、Moments 定向回归各为 1 passed / 0 failed。
+- Flutter：`chat_model_tasks_test.dart` 与 `album_photo_viewer_test.dart` 合计 11 passed / 0 failed；`flutter analyze --no-pub` 无问题。
+- 设备：APP-04/05/06/08 均保留 UI hierarchy、截图、Provider/MCP ledger 或 SQLite/JSONL 证据；API 37 x86_64 仍不等于 HyperOS 4 / Android 17 真机验收。
+
+本轮没有产品缺陷修复需要生成新 APK。未修改的已关闭输入流、通知、就绪门和草稿路径没有重复执行；它们仍沿用第七轮同候选链证据。

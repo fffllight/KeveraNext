@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { copyFile } from 'node:fs/promises';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
 const target = '../android/app/src/main/assets/tavern-host/';
 await build({
   entryPoints: ['runtime.ts'], bundle: true, format: 'iife', globalName: 'KeveraRuntime',
@@ -11,4 +11,7 @@ await copyFile('upstream/st/LICENSE', `${target}sillytavern.LICENSE`);
 await copyFile('node_modules/zod/LICENSE', `${target}zod.LICENSE`);
 await copyFile('node_modules/async-wait-until/LICENSE', `${target}async-wait-until.LICENSE`);
 await copyFile('node_modules/yaml/LICENSE', `${target}yaml.LICENSE`);
-await copyFile('node_modules/lodash-omitdeep/LICENSE', `${target}lodash-omitdeep.LICENSE`);
+await writeFile(
+  `${target}lodash-omitdeep.LICENSE`,
+  (await readFile('node_modules/lodash-omitdeep/LICENSE', 'utf8')).replaceAll('\r\n', '\n'),
+);

@@ -1,6 +1,6 @@
 {
  "run_id": "20260912T092244Z-6ed7a96",
- "rounds": 7,
+ "rounds": 8,
  "candidate": {
   "sha": "d68901f1411202f1c53819754d2d06e42582f821",
   "previous_sha": "b608e625463233d256ed9e86580ea88aeb0b9c37",
@@ -15,9 +15,9 @@
  },
  "target_branch": {
   "branch": "codex/builtin-tavern-helper",
-  "head": "d68901f1411202f1c53819754d2d06e42582f821",
+  "head": "ec9b2cb7886377493a7ae494447e508607c63453",
   "contains_candidate_fix": true,
-  "note": "all product/test fixes are committed on the report branch; docs closure follows"
+  "note": "round-8 Core and Flutter regression assertions are scoped working-tree changes; the installed APK remains d68901f/c4318210"
  },
  "previous_run": "../20260911T231517Z-283e36d",
  "device": "emulator-5554 / codex_tavern_api37 / API 37 / x86_64 / 16 KiB pages",
@@ -1126,14 +1126,164 @@
    "sha256": "ca62ff976dc5843e6994f58d8d4730c889de5f538553f5a6ddb2326e2819b287"
   },
   {
+   "path": "cases/resume-20260914/app04/character-gallery.png",
+   "bytes": 35356,
+   "sha256": "dc7e463922b9e3a666dc64edc382b83f8739e8368d3932edab6f900f099a87d3"
+  },
+  {
+   "path": "cases/resume-20260914/app04/character-gallery.xml",
+   "bytes": 4682,
+   "sha256": "907324a8e2441634b8f1e3561264742da17d6d73f0873d73767160e02624be2d"
+  },
+  {
+   "path": "cases/resume-20260914/app04/chat-generated-image.png",
+   "bytes": 176060,
+   "sha256": "90f9fa05cd791c440b1cb84fea39b1e63d3e75b2b53502f3e1ccd8a69dda0f2a"
+  },
+  {
+   "path": "cases/resume-20260914/app04/chat-generated-image.xml",
+   "bytes": 9733,
+   "sha256": "28de55be2df77d5e2dc8a0a6db8dd5b59e7df3295298a1a2edcf80960da5b903"
+  },
+  {
+   "path": "cases/resume-20260914/app04/kevera.sqlite3",
+   "bytes": 10948608,
+   "sha256": "49da8e23057840ac843934a67b3082b0bcbb7baa67b8ca4a129d7c5926274e84"
+  },
+  {
+   "path": "cases/resume-20260914/app04/provider-ledger.jsonl",
+   "bytes": 12155,
+   "sha256": "f56855e1857f2b89fc7aff47592f226cd494ca43737724e77469ca1bf4f01353"
+  },
+  {
+   "path": "cases/resume-20260914/app04/result.md",
+   "bytes": 1764,
+   "sha256": "08567ea18f1ba355591924ab833508c02140830c03f9e1bf977c756c48a199d4"
+  },
+  {
+   "path": "cases/resume-20260914/app04/system-save-pass.png",
+   "bytes": 52135,
+   "sha256": "f787c1a9fcae0d903306d0ce57c153f5766262a55637907a7f7ef83d65e67db7"
+  },
+  {
+   "path": "cases/resume-20260914/app04/system-save-pass.xml",
+   "bytes": 7886,
+   "sha256": "03a84fad525b57cee54a8a0505ce3eddcea344ddf7a3898dc6028b4e3e515f78"
+  },
+  {
+   "path": "cases/resume-20260914/app05/5035271f-c9a5-47eb-b861-709acec91536.png",
+   "bytes": 68,
+   "sha256": "431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460"
+  },
+  {
+   "path": "cases/resume-20260914/app05/generated-moment-pass.png",
+   "bytes": 143111,
+   "sha256": "8431e573f021f12352e0e7a7f11067e4d4c9eb06760f89c1b433c059d71c3b6b"
+  },
+  {
+   "path": "cases/resume-20260914/app05/generated-moment-pass.xml",
+   "bytes": 10185,
+   "sha256": "70bd339a2c429f8afca5289fa794b34cada22665b34df717eb008c3a606adb95"
+  },
+  {
+   "path": "cases/resume-20260914/app05/kevera.sqlite3",
+   "bytes": 10948608,
+   "sha256": "29268bfaf9688241e4b7ef9b5c483600915dc99ad42bef99f0412209d9c60286"
+  },
+  {
+   "path": "cases/resume-20260914/app05/provider-ledger.jsonl",
+   "bytes": 2160,
+   "sha256": "93130fbf70493cee9f1f948164a1bb8613158b68e44ed1da8b28dc4f93de2d0c"
+  },
+  {
+   "path": "cases/resume-20260914/app05/result.md",
+   "bytes": 2487,
+   "sha256": "c8afe02762449249f853689b9c7169a22aa3f0512ed107c356fa70a28400d062"
+  },
+  {
+   "path": "cases/resume-20260914/app06/after-tavern-suggestions-pass.png",
+   "bytes": 220620,
+   "sha256": "c7a21f227d2ff973be8517ab4edf24bbd1376a5ac8c6474e41648fd80a8cfef5"
+  },
+  {
+   "path": "cases/resume-20260914/app06/after-tavern-suggestions-pass.xml",
+   "bytes": 12282,
+   "sha256": "e1ddb3baa669021abeffa81a2c3e9efd667313a4901cc72b6f3e450e3029ce17"
+  },
+  {
+   "path": "cases/resume-20260914/app06/after-tavern-suggestions.png",
+   "bytes": 242745,
+   "sha256": "8f2331fee594775d15117cd34cde41d5bf3266cd89372fee1f3b3fb28baaec96"
+  },
+  {
+   "path": "cases/resume-20260914/app06/after-tavern-suggestions.xml",
+   "bytes": 11031,
+   "sha256": "00e7b3116feded05543431b77352ce977b58a314946d837b76a45157487b2247"
+  },
+  {
+   "path": "cases/resume-20260914/app06/kevera.sqlite3",
+   "bytes": 10948608,
+   "sha256": "11320dcde7ffb43f30b310b1265d2a39e399e4a76d1ded3f7a4f17c4af3ff4c3"
+  },
+  {
+   "path": "cases/resume-20260914/app06/provider-ledger.jsonl",
+   "bytes": 6525,
+   "sha256": "11a6f298a52f28ea8f1eb255d80003baedb18dc2f9d04978c4cc2aef9ea6745a"
+  },
+  {
+   "path": "cases/resume-20260914/app06/result.md",
+   "bytes": 2203,
+   "sha256": "755024b4bad1be1948f6112b2584b9368fc0e314d4c3526ea16ccf4445cd8b39"
+  },
+  {
+   "path": "cases/resume-20260914/app08/after-clear-empty.png",
+   "bytes": 79718,
+   "sha256": "b9d3214180cc7933ca92dce6eec27b888e5907744c5f1599c6254e3e39dc7ad0"
+  },
+  {
+   "path": "cases/resume-20260914/app08/after-clear-empty.xml",
+   "bytes": 6490,
+   "sha256": "9bceec1c21427fa9cd47de8d7e3f4d2f7aefef154a143634105b829a308cb963"
+  },
+  {
+   "path": "cases/resume-20260914/app08/after-clear-new-entries.png",
+   "bytes": 194602,
+   "sha256": "7e34378aafde177e3f5a9438a74c138507fd2ddcbbeda7d072ec2c44388b4e6b"
+  },
+  {
+   "path": "cases/resume-20260914/app08/after-clear-new-entries.xml",
+   "bytes": 8585,
+   "sha256": "8c78b670601dc5804bedc81157d5e307791765e996a3251a6a961de205a3a13f"
+  },
+  {
+   "path": "cases/resume-20260914/app08/before-clear.png",
+   "bytes": 379315,
+   "sha256": "f387fb1f865a0e94d7088920d2d69dc4c4c5472f583f213b3c7b232d0826b6d8"
+  },
+  {
+   "path": "cases/resume-20260914/app08/before-clear.xml",
+   "bytes": 11293,
+   "sha256": "47f523f366abd621ff233d21e0a77faba88eea9f36244d2fc4b36b493666d1d0"
+  },
+  {
+   "path": "cases/resume-20260914/app08/request_logs_after_clear.jsonl",
+   "bytes": 2630,
+   "sha256": "34af5a7904fbdb79781abb0fa467c69b56124b8d264127b2ced4f493e8682e09"
+  },
+  {
+   "path": "cases/resume-20260914/app08/result.md",
+   "bytes": 1231,
+   "sha256": "6423b15fed52064be2a4ad92bc873f5724e77bdb026ded1fc53e7be2abca4182"
+  },
+  {
    "path": "cases/resume-20260914/cleanup.txt",
    "bytes": 521,
    "sha256": "434a9d4d08d3509b892bf11f7b24e1665c1ccc48f72e9b13725628f28eadc735"
   },
   {
    "path": "cases/resume-20260914/coverage.json",
-   "bytes": 2513,
-   "sha256": "e68258a6c6138a18f995ae8c45f96b0e6819fac87bd9e95d2df99d72842fcd63"
+   "bytes": 2441,
+   "sha256": "7b9d59b9ad086459afefee1f857a2cec130a1a8342d9e819bcc20def16831928"
   },
   {
    "path": "cases/resume-20260914/f08/result.md",
@@ -1186,9 +1336,29 @@
    "sha256": "59e9ac273b434b8219fe86dffcf88727ba43bdf8fdc7a5321e96daa2a907c6f2"
   },
   {
+   "path": "cases/resume-20260914/gate-round8-core-targeted.log",
+   "bytes": 2159,
+   "sha256": "0f4b8a291393376a22430a3e78cb695742fa103acba49746918114dac1a326e0"
+  },
+  {
+   "path": "cases/resume-20260914/gate-round8-flutter-analyze.log",
+   "bytes": 96,
+   "sha256": "b05ce795fc69074d44a925e4c739efb4a4cfd2ec9f392fcfd2b43838041aa819"
+  },
+  {
+   "path": "cases/resume-20260914/gate-round8-flutter-targeted.log",
+   "bytes": 1850,
+   "sha256": "4bd6bdb69f7f8f70151d81e5ad5cf4c0914472d9409069822e8f8fd8fab4c015"
+  },
+  {
    "path": "cases/resume-20260914/gate-tavern-input-node.log",
    "bytes": 2501,
    "sha256": "648b8333580d3bf4c698d3f2d6ddd721fb6428b1be235044c25b8f513f1cddea"
+  },
+  {
+   "path": "cases/resume-20260914/ledger-generation-round8.log",
+   "bytes": 2441,
+   "sha256": "7b9d59b9ad086459afefee1f857a2cec130a1a8342d9e819bcc20def16831928"
   },
   {
    "path": "cases/resume-20260914/ledger-generation.log",
@@ -1226,6 +1396,11 @@
    "sha256": "8e9bcc21aef1a964d29c9c717e0a494fc3f0ec746eab7d75f00780372f41d1a6"
   },
   {
+   "path": "cases/resume-20260914/security/sec04-result.md",
+   "bytes": 1571,
+   "sha256": "9aa7a1846cf8911cf3c34cfe8f26e79b98255f0f0dd8ee18b83544fc39fdfef2"
+  },
+  {
    "path": "cases/resume-20260914/security/sec06-after-fix.md",
    "bytes": 2104,
    "sha256": "9d02745bbd976dc33871ded2e96cacf07417ea02ffca534d54d36058ceef7c2d"
@@ -1242,8 +1417,8 @@
   },
   {
    "path": "cases/resume-20260914/subassertions.jsonl",
-   "bytes": 109327,
-   "sha256": "3a785978404a3ee624478256b18a1c93d5566d4752a680edd048516fdc052e2c"
+   "bytes": 110988,
+   "sha256": "88666abe62791ffa466f21dcd3f6b683befc6422c4a29012f9453eaf3ad7eb02"
   },
   {
    "path": "dbcheck/kevera.sqlite3",
@@ -1282,8 +1457,8 @@
   },
   {
    "path": "fixture-server/current_ledger.py",
-   "bytes": 18307,
-   "sha256": "bf8f031de07709024e263cab50d9e05b41ad288e9695e735e3275899434532b2"
+   "bytes": 19649,
+   "sha256": "d9e9ef534bf37f3a5b5c99078af57f17f11da5b3b721f42a15d6b2c4316a9268"
   },
   {
    "path": "fixture-server/dbcheck.py",
@@ -1297,8 +1472,8 @@
   },
   {
    "path": "fixture-server/evidence_index.py",
-   "bytes": 3672,
-   "sha256": "2b0d14612b06744c47a268a1e97031fddd7d184376d6d379a7f4a0323a5028ba"
+   "bytes": 3715,
+   "sha256": "86774ce478f9008f8d3b787481c604d0aa070540ddb34ac5ae4695da20fdde15"
   },
   {
    "path": "fixture-server/f08_cases.py",
@@ -1432,8 +1607,8 @@
   },
   {
    "path": "fixture-server/server.py",
-   "bytes": 22270,
-   "sha256": "f022c542f527b52ef9ce93a19be5bf62d54287dfc6f667584dd02effe4341066"
+   "bytes": 24930,
+   "sha256": "4a7fa74938f197cae038bb8e9284e7bfbf3aca95190a7043806fd8c8c94c79c3"
   },
   {
    "path": "fixture-server/set_provider_key.py",

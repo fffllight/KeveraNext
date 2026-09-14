@@ -2131,9 +2131,31 @@ async fn stream_output_waits_for_receipt_and_keeps_cleanup_effects_after_cancell
             _ => assert_eq!(result.unwrap_err().code, "tavern_unsupported"),
         }
         assert!(receiver.recv().await.is_none());
+        for repeated in [
+            json!({"operation":"finish","generation_id":"stream","request_id":final_event["request_id"]}),
+            json!({"operation":"fail","generation_id":"stream","unsupported":false}),
+        ] {
+            assert_eq!(
+                core.tavern_output_command(&conv, &epoch, &repeated.to_string())
+                    .unwrap_err()
+                    .code,
+                "tavern_conflict"
+            );
+        }
+        assert!(!core.stop_tavern_generation(&conv, "stream").unwrap());
         drop(core);
         let storage = Storage::open(dir.path()).unwrap();
         assert!(storage.load_messages(&conv).unwrap().is_empty());
+        let generations: i64 = storage
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM generations WHERE conversation_id=?1",
+                [&conv],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(generations, 1);
         let state: (String,Option<String>,Option<String>) = storage.lock().unwrap().query_row(
             "SELECT status,user_message_id,assistant_message_id FROM generations WHERE conversation_id=?1",[&conv],
             |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).unwrap();

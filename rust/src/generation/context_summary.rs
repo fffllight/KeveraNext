@@ -591,6 +591,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn summary_reassembly_does_not_repeat_macro_side_effects() {
+        use serde_json::{Value, json};
+
+        let (_dir, core, id, requests) = setup(false, None);
+        let preset_json = json!({
+            "name": "Summary macro preset",
+            "prompts": [
+                {"identifier": "main", "content": "RUNS {{incvar::runs}}"},
+                {"identifier": "chatHistory", "marker": true}
+            ],
+            "prompt_order": [{"character_id": 100001, "order": [
+                {"identifier": "main", "enabled": true},
+                {"identifier": "chatHistory", "enabled": true}
+            ]}]
+        });
+        let preset = core
+            .storage
+            .import_st_preset(
+                crate::preset::parse(&serde_json::to_vec(&preset_json).unwrap(), "summary-macro")
+                    .unwrap(),
+                true,
+            )
+            .unwrap();
+        core.storage
+            .update_conversation_profile(&id, None, None, &preset)
+            .unwrap();
+
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        core.start_generation(id.clone(), "CURRENT".into(), vec![], Arc::new(Sink(sender)))
+            .unwrap();
+        let events = terminal(&mut receiver).await;
+        assert!(matches!(
+            events.last(),
+            Some(GenerationEvent::Completed { .. })
+        ));
+        assert!(requests.lock().unwrap().len() >= 2);
+
+        let variables = core
+            .storage
+            .load_tavern_variables(
+                &id,
+                crate::tavern::TavernVariableScope::Chat,
+                &core.tavern_epoch().unwrap(),
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&variables.variables_json).unwrap(),
+            json!({"runs": 1}),
+            "summary planning and final prompt reassembly must not commit the macro again"
+        );
+    }
+
+    #[tokio::test]
     async fn summary_batches_use_model_budget_and_consume_every_unicode_character() {
         let requests = Arc::new(Mutex::new(vec![]));
         let provider = Arc::new(RecordingProvider {
