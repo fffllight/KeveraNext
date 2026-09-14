@@ -1,17 +1,17 @@
 {
  "latest_round": {
-  "run_id": "20260914T041927Z-ddeb973",
-  "round": 10,
-  "source_head": "ddeb973df3d109b3c4c7d0432b99fe16649951e2",
-  "working_tree_delta": "removed three debug-only synthetic SEC-03 probe artifacts; production source unchanged",
+  "run_id": "20260914T050139Z-0f79795",
+  "round": 11,
+  "source_head": "0f79795d42e279b71eb8596bcd9bba2ca1201238",
+  "working_tree_delta": "acceptance evidence and report only; product source unchanged",
   "debug_apk_sha256": "00053ffad430ade944930f6e0797fd00a07188084c10a381a58aa67f45cd16c4",
-  "index": "/home/ss/kevera-tavern-acceptance-evidence/20260914T041927Z-ddeb973/evidence-index.json",
-  "index_sha256": "bdc0d1de196d809ad20b074aa0d71def4e66f0d1bbac1d41c9ab21463b967261",
-  "remaining_47_ledger": "/home/ss/kevera-tavern-acceptance-evidence/20260914T041927Z-ddeb973/cases/round-10/remaining-47-results.jsonl",
-  "coverage": "/home/ss/kevera-tavern-acceptance-evidence/20260914T041927Z-ddeb973/cases/round-10/coverage-v2.json",
-  "sec03_correction": "/home/ss/kevera-tavern-acceptance-evidence/20260914T041927Z-ddeb973/cases/round-10/sec03-correction.json",
-  "previous_round_index": "/home/ss/kevera-tavern-acceptance-evidence/20260914T013406Z-12bac55/evidence-index.json",
-  "boundary": "comprehensive verification is separate from API 37 emulator and HyperOS physical-device coverage; no HyperOS physical device was attached"
+  "index": "/home/ss/kevera-tavern-acceptance-evidence/20260914T050139Z-0f79795/evidence-index.json",
+  "index_sha256": "c613d23aea15b55740eede8c32d2bf9c1a634750fc561850941610cedc12f0ac",
+  "index_files": 126,
+  "remaining_47_ledger": "/home/ss/kevera-tavern-acceptance-evidence/20260914T050139Z-0f79795/cases/round-11/remaining-47-results.jsonl",
+  "coverage": "/home/ss/kevera-tavern-acceptance-evidence/20260914T050139Z-0f79795/cases/round-11/coverage-v3.json",
+  "previous_round_index": "/home/ss/kevera-tavern-acceptance-evidence/20260914T041927Z-ddeb973/evidence-index.json",
+  "boundary": "comprehensive verification is separate from API 37 emulator and HyperOS physical-device coverage; LIF-05 bootstrap-before-disconnect and PER-06 user preset remain open"
  },
  "run_id": "20260912T092244Z-6ed7a96",
  "rounds": 8,

@@ -1,4 +1,4 @@
-# 酒馆助手支线：模拟器验收报告（第 5–8 轮）
+# 酒馆助手支线：模拟器验收报告（第 5–11 轮）
 
 本文件是当前权威报告。第 4 轮原文已随既有提交归档；后续各节保留前一轮现场并明确覆盖关系，不重写已发生的 FAIL，也不重跑已经闭环的 `GEN-05` 与 `PRM-08`。
 
@@ -423,3 +423,45 @@ SEC-03 的 Receiver 用反射构造并注入了 Gecko 类型对象，但调用�
 全 90 项唯一 FAIL 仍为 `GEO-05`；本轮没有用综合 PASS 覆盖其设备缺陷，也没有把 `NEEDS_CONTRACT` 或缺样本改写成成功。逐项双轴台账为 `20260914T041927Z-ddeb973/cases/round-10/remaining-47-results.jsonl`，口径与汇总为 `coverage-v2.json`，SEC-03 修正为 `sec03-correction.json`。
 
 验证结果：Rust `cargo test --lib` 为 588 passed / 0 failed / 8 ignored；Tavern Node 为 75 passed / 0 failed；Flutter 为 293 passed / all tests passed；`flutter analyze --no-pub` 无问题；移除 debug 探针后 x86_64 debug APK 构建、安装、设备 SHA 对照及包内探针标识检查通过。上述结果仍不替代 HyperOS 4 / Android 17 真机验收。
+
+## 12. 第十一轮：并发交互、资源长会话与生命周期补齐（2026-09-14）
+
+本轮只继续验收，不修改产品代码。受测分支/HEAD 为 `codex/builtin-tavern-helper` / `0f79795d42e279b71eb8596bcd9bba2ca1201238`，debug APK SHA-256 为 `00053ffad430ade944930f6e0797fd00a07188084c10a381a58aa67f45cd16c4`，设备仍为 `emulator-5554` / `codex_tavern_api37` / API 37 / x86_64。模拟器以 `-no-snapshot-load -no-snapshot-save` 启动；这些结果不等于 HyperOS 4 / Android 17 真机验收。
+
+### 12.1 优先组结果
+
+| 用例 | 综合状态 | API 37 直接结论或缺口 |
+| --- | --- | --- |
+| GEO-07 | PASS | 两个 iframe 交错提示：A 接受、B 重复点击/取消均只结算一次；并发文件点击只出现一个系统 picker，取消后 B 可独立选中真实文件，A 保持为空；Flutter Restore picker 与 Gecko 通道互不串线 |
+| GEO-08 | PARTIAL | 中文文本经真实复制粘贴保持，ASCII 经 IME 输入，Gecko→Flutter→Gecko 焦点、嵌套滚动、键盘遮挡和文本保持通过；AVD 的 Gboard 没有中文 subtype，未执行直接中文组合输入 |
+| GEO-10 | PARTIAL | 本地 WAV 的 `currentTime` 前进，缺失网络 URL 返回 `MediaError.code=4`，随后本地重播恢复且宿主存活；模拟器以 `-no-audio` 启动，未做可听输出验收 |
+| PER-03 | PASS | 20 次同会话隐藏/重开加 10 次双会话交替，共 30 轮；主进程和宿主实例有界，PSS/RSS 采样在预热后下降且没有单调爬升 |
+| PER-04 | PASS | 明确标注的 120 消息/128 世界书条目合成长会话完成搜索、滚动、1,000,000-byte/2,000-part 输出、critical memory factor 下取消、force-stop 恢复和一次正常生成；20 MB 探针只作为现有 10 MiB 边界观察，不计入通过路径 |
+| PER-05 | PASS | held stream 期间 Gecko 输入、嵌套滚动、切面板与真实 Stop 均可用；约 2 秒得到 `generation_cancelled`，Provider 恰好一次，数据库完整；录屏和 Surface 清单单独保存，未把 Flutter `gfxinfo` 冒充 Gecko 帧指标 |
+| LIF-02 | PASS | 单消息 6 MiB 与双消息各 4 MiB 的真实 `setMessages` 未确认窗口内杀进程；重启只恢复旧值，没有半写入、假成功或非终结 generation |
+| LIF-03 | PASS | 隐藏面板有 checkpoint 请求/回执，离开聊天有且仅有一次 page flush，重进恢复三 frame；30 轮资源数据同时闭合反复重进要求 |
+| LIF-04 | PASS | 五个关键配对区分了 output-hook、native generation、silence、面板隐藏、离开路由和 Home：页持有的输出在页面销毁时取消，原生 generation 可继续，隐藏/Home 可继续完成；每条 Provider 均为一次请求且最终 Core 无悬挂 |
+| LIF-05 | PARTIAL | 真实 Gecko tab 子进程退出已验证主进程存活、活动输出取消、显式丢弃、新 tab 重建和一次恢复生成；三次更早断桥尝试仍进入“已启动 runtime”的保存失败路径，设备上没有直接命中 `lostBeforeStart` |
+| LIF-06 | PASS | Home、锁屏/解锁保持同 PID/Activity 与临时 Gecko 输入；Developer Options 实际销毁 MainActivity 而进程存活，重建后持久数据恢复、临时 DOM 不恢复；另一次后台进程 kill 以新 PID 恢复聊天列表 |
+| LIF-07 | PASS | 同一 userdata 的 no-snapshot 冷启动恢复磁盘与 keystore 凭据；一次脱敏 Provider 请求成功，live SQLite main/WAL/SHM 完整，`integrity_check=ok` 且非终结 generation 为 0 |
+| PER-06 | BLOCKED | 仍缺用户提供的真实预设样本；本轮 PER-04 合成长会话和已有社区前端都不能替代该样本 |
+
+LIF-04 的 `leave-during-web-preparation.json` 不计入通过证据：页面 gate 虽报告 reached，但离开后仍产生 Provider 请求并完成了一条 native generation，说明夹具没有真正阻断 dispatch。LIF-05 同样不以单测拔高设备结论：`test/tavern_bridge_barrier_test.dart` 证明 `lostBeforeStart` 状态合同，但三次设备尝试都没有观测到 Back 直接关闭，故父用例维持 PARTIAL。
+
+LIF-06 期间删除一个原本不存在的 `development_settings_enabled` setting 后 adb 离线，但 QEMU 仍存活；现场随后通过优雅停止模拟器并以同一 userdata、no-snapshot 参数重启恢复，最终 `always_finish_activities=0`、`development_settings_enabled=0`。该环境事件保留在 verdict 中，不作为产品缺陷，也没有被隐藏。
+
+### 12.2 台账与边界
+
+逐项覆盖台账为 `/home/ss/kevera-tavern-acceptance-evidence/20260914T050139Z-0f79795/cases/round-11/remaining-47-results.jsonl`，汇总为同目录 `coverage-v3.json`。本轮证据索引共 126 个文件，位于 `/home/ss/kevera-tavern-acceptance-evidence/20260914T050139Z-0f79795/evidence-index.json`，SHA-256 为 `c613d23aea15b55740eede8c32d2bf9c1a634750fc561850941610cedc12f0ac`：
+
+| 范围 / 口径 | PASS | PARTIAL | FAIL | NEEDS_CONTRACT | NOT_RUN | BLOCKED |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 本轮优先 13 项：综合验证 | 9 | 3 | 0 | 0 | 0 | 1 |
+| 原 47 项：综合验证 | 38 | 6 | 0 | 2 | 0 | 1 |
+| 原 47 项：API 37 设备覆盖 | 10 | 5 | 0 | 0 | 32 | 0 |
+| 原 47 项：HyperOS 真机覆盖 | 0 | 0 | 0 | 0 | 47 | 0 |
+| 全部 90 项：综合验证 | 80 | 6 | 1 | 2 | 0 | 1 |
+
+全 90 项当前唯一 FAIL 仍是 `GEO-05`。六个 PARTIAL 为 `PRM-07`、`GEO-08/09/10/11`、`LIF-05`；两个 NEEDS_CONTRACT 为 `PRM-05`、`SEC-02`；唯一 BLOCKED 为 `PER-06`。综合口径已经没有 NOT_RUN，但大量 Core/合同通过项在 API 37 或 HyperOS 设备轴仍未执行，不能据此声称全设备矩阵通过。
+
+本轮验证：`flutter test --no-pub test/tavern_bridge_barrier_test.dart` 为 1 passed / 0 failed；`flutter analyze --no-pub` 无问题。产品源码未修改，最终 `git diff --check` 和证据索引校验见本轮索引。
