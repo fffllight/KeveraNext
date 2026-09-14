@@ -1,4 +1,6 @@
-# 酒馆助手支线：模拟器验收报告（第 5–11 轮）
+# 酒馆助手支线：验收汇总与历史现场
+
+当前汇总结论见第 14 节（2026-09-15）；此前各节保留其当时的候选身份和结果。
 
 本文件是当前权威报告。第 4 轮原文已随既有提交归档；后续各节保留前一轮现场并明确覆盖关系，不重写已发生的 FAIL，也不重跑已经闭环的 `GEN-05` 与 `PRM-08`。
 
@@ -497,3 +499,43 @@ LIF-06 期间删除一个原本不存在的 `development_settings_enabled` setti
 本轮证据位于 `/home/ss/kevera-tavern-acceptance-evidence/20260914T080938Z-5163416/`，索引共 98 个文件；`evidence-index.json` SHA-256 为 `78df8ece20b5f58dc1a893f5857b8516bee6e6047c13d190d3c148eff12d4f73`，上轮索引 SHA-256 为 `c613d23aea15b55740eede8c32d2bf9c1a634750fc561850941610cedc12f0ac`。所有 verdict JSON 均通过 `jq empty`，索引内容与哈希重新核对。
 
 2 GiB 观测期间临时禁用的八个非必要 Google package 均已重新启用，模拟器已移除 QEMU 内存覆盖并按原配置重启。专用验收 AVD 保留明确标注的 1000 条合成消息，未混入真实用户内容。本轮没有修改产品源码、没有新增依赖，也没有引入新的产品兼容路径。
+
+## 14. 连续验收收尾汇总（2026-09-15）
+
+本次以 `c09717e` 冻结原 90 个用例、286 个子断言，范围记录在新证据目录的 `scope-freeze.md`。产品修复提交为 `4484617e55cdb439f0f870a54512cc967b180052`；工作在独立的 `krrrrrr-tavern-acceptance` worktree，主工作树的 main 保持 `0f7246f`，未合并主线。最终证据目录：`/home/ss/kevera-tavern-acceptance-evidence/20260914T093423Z-c09717e-final/`。
+
+### 14.1 实际修复和复测
+
+- PRM-07：共享正则执行入口在求值前拒绝嵌套重复、重复的字面量前缀歧义分支；公开启用/保存入口在改变投影或持久化之前做同一校验。渲染先求值再清空当前 panel。已触发的 Gecko 2199 ms 阻塞仍保留为历史 FAIL。最终 APK 上危险规则在 1 ms 内明确拒绝，定时器延迟 1 ms，原 3 个 iframe 身份保持连接，规则未保存，随后正常格式化和生成成功。该检查针对已确认的危险形状，不保证任意 JS 正则都有执行时间上限；Core 仍保留独立的 QuickJS 中断预算。
+- SEC-03：通过生产 `invalidatePort` 清空真实已连接端口，再分别以其他字段合法的错误 session、错误扩展 ID 和合法身份调用生产 `onConnect`。两项负向均 disconnect 且 port 为空，合法对照安装 delegate。生产保护条件未改。原探针仅保留“第二连接拒绝”的结论。参数为调试夹具构造的 Gecko 对象，综合身份合同通过；错误身份经 Gecko 自身路由的设备覆盖仍为 PARTIAL。临时 Receiver/扩展在最终候选前已删除。首次夹具 NPE 和断连 runtime 误复用均保留。
+- LIF-04：复核 Round 12 数据库和闩锁现场，固化顺序为 Core generating → `world_info_activated` 未释放 → Provider 0 → 隐藏面板仍 0 → 离开聊天 → Core cancelled → Provider 仍 0。Round 11 的准备阶段尝试只说明未证明闩锁控制了 dispatch，不能仅凭迟到请求判断夹具错误；该尝试不作为通过依据。
+- GEO-10：原计划的本地播放状态、时间推进和媒体失败后恢复均已有直接证据，综合改为 PASS；可听输出保留单独 NOT_RUN。
+- PER-04：保留原 120 条负载，并核实精确 1000 条历史的真实 2 GiB/2 核尝试。guest 为 2014376 KiB、CPU 0–1，发生全系统 LMK，69.647 秒未进入可用 shell。锁定 API 37 Play 镜像最低要求为 4 GiB，故该组合未通过。最终 APK 在支持的 4 GiB/2 核对照重新打开 1000 条历史，宿主正常，TOTAL PSS/RSS 为 446229/652100 KiB。
+
+### 14.2 最终验证与候选身份
+
+产品修改完成后执行一次门禁：Rust fmt、严格 Clippy、588 passed / 0 failed / 8 ignored；Tavern Web 75/75；Flutter analyze 无问题、293 tests passed（含本地化硬编码合同）；gen-l10n 无生成差异；Android debug 编译及单测通过。release 的 17 个 ELF 库 LOAD 对齐均至少 16 KiB，ZIP 对齐和签名验证通过，包内 runtime/host 与源码一致，debug 类、authority 和替代扩展标识零命中。
+
+最终 API 37 端到端冒烟通过真实触控现有 Generate and save：一次真实 HTTP Provider 请求返回 `KEVERA_TEST_OK`，计数 0→1；强停重启后计数仍为 1、1000 条历史恢复、宿主无错误。Provider 为确定性本地夹具。
+
+| 产物 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| debug / 设备 base.apk | 788296939 | `7e9d120218378891e13bd6bf39efce919d25af468a3e71e386f18065902401d2` |
+| arm64 release | 243873285 | `a5a86f14e80f1252eff95718378a6a5fc155f6451e7f544f90f8da1da958fd31` |
+
+APK 路径为该 worktree 的 `build/app/outputs/flutter-apk/`。release 沿用 Android Debug 证书，尚未在 arm64/HyperOS 真机安装。旧候选证据保留原 source/APK 身份，未重标为最终 APK 重跑。
+
+### 14.3 全量结论与剩余边界
+
+统一 `subassertions.jsonl` 保留原 90/286 清单和历史记录，综合口径为 **83 PASS / 3 PARTIAL / 1 FAIL / 2 NEEDS_CONTRACT / 1 BLOCKED**。子断言为 277 PASS / 2 PARTIAL / 3 FAIL / 3 NEEDS_CONTRACT / 1 BLOCKED。继承的 Core/Node/Flutter 合同证据仍只算综合验证，API 37 未逐项执行的项目保持设备轴 NOT_RUN；全 90 项均没有 HyperOS 真机证据。
+
+| 未闭合项 | 结论及影响 |
+| --- | --- |
+| GEO-05 | FAIL：调试器销毁同步 confirm 的 iframe 时，GeckoView 155 未发 Prompt:Dismiss，旧原生提示残留；正常视图退出的 release 路径另有通过证据。 |
+| LIF-05 | PARTIAL：真实已启动 Gecko 子进程死亡、取消、显式放弃和恢复通过；14 次早期尝试仍未直接命中 lostBeforeStart 窗口，保持缺口。 |
+| PER-04 | PARTIAL：2 GiB/2 核/1000 条组合未通过；4 GiB 对照不能替代。 |
+| PRM-05、SEC-02 | NEEDS_CONTRACT：字段顺序和未支持世界书/预设语义缺权威兼容契约。 |
+| PER-06 | BLOCKED：缺用户真实预设；真实社区前端与合成夹具分别保留。 |
+| PER-07 | PARTIAL：候选归档 PASS，全量验收 NOT_MET；哈希齐全不能关闭以上缺口。 |
+
+结论：**可在已验证边界内自用试运行，原全量验收要求尚未满足。** 用户真实预设、HyperOS 真机、未定契约、低内存组合和 GEO-05 限制均已具体记录；不会以通过的单测、静态包检查或 API 37 冒烟替代这些结果。

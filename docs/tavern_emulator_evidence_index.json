@@ -1,5 +1,20 @@
 {
  "latest_round": {
+  "run_id": "20260914T093423Z-c09717e-final",
+  "round": 13,
+  "product_source": "4484617e55cdb439f0f870a54512cc967b180052",
+  "debug_apk_sha256": "7e9d120218378891e13bd6bf39efce919d25af468a3e71e386f18065902401d2",
+  "release_apk_sha256": "a5a86f14e80f1252eff95718378a6a5fc155f6451e7f544f90f8da1da958fd31",
+  "index": "/home/ss/kevera-tavern-acceptance-evidence/20260914T093423Z-c09717e-final/evidence-index.json",
+  "index_sha256": "43619f78f13a9afba4de1edcd0786c85a4bc4dbaa608a1233a65ddd1f236d016",
+  "index_files": 38,
+  "ledger": "/home/ss/kevera-tavern-acceptance-evidence/20260914T093423Z-c09717e-final/subassertions.jsonl",
+  "comprehensive": {"PASS": 83, "PARTIAL": 3, "FAIL": 1, "NEEDS_CONTRACT": 2, "BLOCKED": 1},
+  "archive_status": "PASS",
+  "full_acceptance": "NOT_MET",
+  "boundary": "Owner-suite, API 37 emulator, synthetic production callback and HyperOS physical coverage remain distinct. Historical evidence retains its original candidate identity."
+ },
+ "previous_round_12": {
   "run_id": "20260914T080938Z-5163416",
   "round": 12,
   "source_head": "516341633b570da9552f81c39ea8897878f71021",
