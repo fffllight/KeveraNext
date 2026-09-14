@@ -340,11 +340,11 @@ APP-05 角色生成的前两次尝试因外部 fixture 尚未识别 JSON 中转�
 | 分支 / HEAD | `codex/builtin-tavern-helper` / `12bac553b5abf40966627879a3c9d6e584dcdd2f` |
 | 当前 debug APK | 793119592 bytes / `a0277c5c1b8e48dd2af2038a6c83ce631891dc836befb3cae48ff3230fb9b074` |
 | 设备 APK | 与本地 debug APK 大小、SHA-256 完全一致 |
-| debug 测试夹具 | 仅 `android/app/src/debug` 下的 SEC-03 Receiver、替代扩展资产及 manifest 项；组合身份记录在 `candidate-map.json` |
+| debug 测试夹具 | `android/app/src/debug` 下的 SEC-03 Receiver、替代扩展资产及 manifest 项；它们直接构造回调参数，只能作为合成 native 合同证据，组合身份记录在 `candidate-map.json` |
 | 最新 arm64 release | 243872393 bytes / `19534f356204df88a60f24c7764801d0110fb604905fd290ef49c3fd87988100` |
 | 设备边界 | `emulator-5554` / API 37 / x86_64 / 16 KiB page；不是 HyperOS 真机验收 |
 
-三个 debug 夹具在验收时以 `12bac55` 之上的工作树内容存在，并随本报告一并提交；它们只用于真实 native 身份故障注入。最终账本逐条保留 `source_sha`、`apk_sha256` 与 `provenance`：只有本轮受影响或新闭合断言指向当前 debug/release 产物，旧证据不被重标为当前 APK 执行。
+三个 debug 夹具在验收时以 `12bac55` 之上的工作树内容存在，并随本报告一并提交；Receiver 通过反射构造 `MessageSender` / `Port` 后直接调用生产 `MessageDelegate.onConnect`，没有让错误 session 或第二扩展经 Gecko 路由到该回调。因此它只证明 Kotlin 拒绝分支合同，不能称为真实设备身份故障注入。最终账本逐条保留 `source_sha`、`apk_sha256` 与 `provenance`：只有本轮受影响或新闭合断言指向当前 debug/release 产物，旧证据不被重标为当前 APK 执行。第十轮已删除这组非代表性 debug 夹具，并将 SEC-03 拆成综合验证和设备覆盖两个结论。
 
 ### 10.2 缺口闭合结果
 
@@ -352,7 +352,7 @@ APP-05 角色生成的前两次尝试因外部 fixture 尚未识别 JSON 中转�
 | --- | --- | --- |
 | GEN-07 | PASS | 在设备实际 `runtime.js:21080:12` 的 `await flush();` 设置 ThreadActor 断点：未取消对照命中 1 次，第一阶段和第二阶段取消各命中 0 次；第二阶段确实已进入，公开 Promise 为 `generation_cancelled`，`completePrompt` 与模型请求均为 0 |
 | APP-07 | PASS | 33/33 个命名 `*Page` 类全部有清单结论；45/45 条操作与结果断言通过，其中 44 条为设备可达，10 条覆盖非 Page 控件/对话框/sheet；每条均记录入口、可见结果、返回层级与布局，高风险页面有截图，未发现 RenderFlex overflow。仅 `PromptSettingsPage` 在生产 `lib/` 无构造入口，明确标为 static-only |
-| SEC-03 | PASS | debug-only Receiver 直接调用生产 `TavernPlatformView.messages.onConnect`：错误真实 `GeckoSession` 与错误内置扩展 ID 均被断开，合法端口对象保持不变且未断开；随后同一进程合法宿主仍能读取 canonical message |
+| SEC-03 | 综合验证 PASS / API 37 设备 PARTIAL | debug-only Receiver 直接调用生产 `TavernPlatformView.messages.onConnect`，证明错误 session/扩展 ID 的拒绝分支合同；真实 Gecko 设备路径只直接证明跨源隔离、伪造 `postMessage` 无桥响应、顶层导航拒绝与合法宿主继续可用，未让错误 session 或第二扩展经 Gecko 到达 `onConnect` |
 | SEC-07 | PASS | 使用真实社区样本“渐变带 · 自由回路” 1.7.1（上游 commit `796e706`）的 681857-byte 脚本和 96730-byte 前端卡，经生产 `createScriptDocument` / `bindTavernFrame` 与 fenced-HTML 路径运行；两个 realm 的凭据和任意 MCP accessor 均明确 `tavern_unsupported`，Provider/MCP 调用均为 0，同 PID 宿主继续可用并恢复原状态。此证据不声称覆盖脚本编辑器持久化 |
 | SEC-08 | PASS | 在最新 debug DocumentsProvider、SEC-03 Receiver 和替代扩展均存在于源码后重新构建 release；编译 manifest 不可调试，包内 9 个 debug 类/authority/资源/资产标识零命中，仅含 arm64-v8a，SDK/target 37、16 KiB zipalign 与 APK 签名验证通过 |
 | PER-02 | PASS | 设备上临时全局 AI_OUTPUT 正则把 `/KEVERA/g` 替换为 `{{incvar::per02_count}}`：完整流事件观察到计数 `[1,2]`，对应单增量清理一次与最终完整清理一次；Web→native 为 2 次 `prepare` + 1 次 `finish`，Provider 仅 1 个请求。原始公开结果仍为 `KEVERA_TEST_OK`，临时正则和会话变量已恢复 |
@@ -372,3 +372,54 @@ SEC-08 的 APK 虽然签名校验成功，但证书 DN 为 `C=US, O=Android, CN=
 最终门禁：`git diff --check`、`:app:compileDebugKotlin`、`flutter analyze --no-pub` 均通过；Tavern Node 回归 10 passed / 0 failed；APP-04/06 相关 Flutter 定向回归 11 passed / 0 failed；Rust `cargo test --lib` 为 588 passed / 0 failed / 8 ignored；arm64 release 构建成功。
 
 本轮列出的七个 PARTIAL 已全部闭合，但完整 90 用例计划并非全绿：唯一父级 FAIL 仍为 GEO-05 的外部销毁同步 prompt 残留；另有 47 个父用例 / 151 个子断言未执行。API 37 x86_64 模拟器结果、arm64 包静态审计和单测均不能替代 HyperOS 4 / Android 17 真机验收。
+
+## 11. 第十轮：SEC-03 前提修正与剩余 47 项双轴验收（2026-09-14）
+
+本轮将“综合验证”和“设备覆盖”拆成独立状态。综合验证允许可靠的 Rust Core、Tavern Web、Flutter、包静态或设备证据共同闭合用例；它不暗示某台设备已执行。API 37 模拟器和 HyperOS 4 / Android 17 真机只记录对应设备上实际跑过的路径，Core/Node/Flutter 单测不会被提升为设备证据。这样既保留纯 Core 合同单测的价值，也不会用一个总 PASS 抹掉设备空白。
+
+### 11.1 候选与 SEC-03 修正
+
+| 身份 | 值 |
+| --- | --- |
+| 分支 / HEAD | `codex/builtin-tavern-helper` / `ddeb973df3d109b3c4c7d0432b99fe16649951e2` |
+| 工作树产品差异 | 只删除三项 debug-only 合成 SEC-03 探针；`android/app/src/main`、Rust、Flutter 和 Tavern runtime 未改 |
+| 当前 debug APK | 767433499 bytes / `00053ffad430ade944930f6e0797fd00a07188084c10a381a58aa67f45cd16c4` |
+| 设备 APK | 与本地 debug APK SHA-256 完全一致；包内 `TavernSecurityProbe` / `tavern-bridge-probe` 零命中 |
+| 设备边界 | `emulator-5554` / `codex_tavern_api37` / API 37 / x86_64 / 16 KiB page；未连接 HyperOS 真机 |
+
+SEC-03 的 Receiver 用反射构造并注入了 Gecko 类型对象，但调用路径是测试代码直接执行生产回调，不是 Gecko 自己创建、校验、路由的连接。这仍是有价值的 Kotlin 分支合同证据，不能丢弃；但它不是设备身份路径证据。结合此前真实 Gecko 跨源 iframe、伪造 parent 消息、顶层导航拒绝、合法宿主正向对照和生产源码检查，SEC-03 的**综合验证保持 PASS**；API 37 **设备覆盖改为 PARTIAL**，明确缺口是错误 `GeckoSession` / 第二 `WebExtension` 没有经 Gecko 到达 `onConnect`；HyperOS 真机为 **NOT_RUN**。非代表性的 Receiver、替代扩展资产和 manifest 项已从工作树删除，并在移除后重新构建、安装和检查 APK。
+
+### 11.2 原 47 个 NOT_RUN 的综合验证结果
+
+没有为标签新造 runner 或测试框架。本轮先跑现有完整 owner-level 套件，再把每个 canonical 断言映射到可靠既有测试、历史设备证据或当前设备补测；无法闭合的部分保留原缺口。
+
+| 状态 | 数量 | 用例 |
+| --- | ---: | --- |
+| PASS | 29 | `NAT-04/05/06/07/09/10`、`DAT-01..08`、`GEN-02/03/04/08/09/10/11/12`、`PRM-01/02/03/04/06/10`、`GEO-01` |
+| PARTIAL | 9 | `PRM-07`：缺 Gecko 显示线程病理正则观测；`GEO-09`：缺计划中的连续替换/外部加载/同消息返回 trace；`GEO-11`：缺主题/对话框矩阵；`LIF-02`：缺未确认写入窗口杀进程；`LIF-03`：只有十轮且缺 meminfo；`LIF-04`：缺设备动作×阶段矩阵；`LIF-05`：缺 bootstrap 前断桥和 Gecko 子进程退出；`LIF-06`：缺独立 Activity 重建与任务/输入矩阵；`LIF-07`：只证明 App 进程恢复，缺模拟器 no-snapshot 冷启 provenance |
+| NEEDS_CONTRACT | 2 | `PRM-05`：原生字段顺序兼容目标未定；`SEC-02`：未实现世界书/预设语义仍未定义 |
+| NOT_RUN | 6 | `GEO-07/08/10`、`PER-03/04/05`，都需要实际 Android 交互、媒体或资源/性能观测 |
+| BLOCKED | 1 | `PER-06`：有真实社区前端样本，但缺用户预设样本；不以合成 fixture 替代 |
+
+29 个综合 PASS 中，Core/合同为主的项目保留其通过结论，但设备列仍为 NOT_RUN。新增或复用的 API 37 直接证据包括：
+
+- `GEO-01`：飞行模式下内置宿主、脚本面板和消息 iframe 正常加载；Provider 网络失败可见，宿主进程存活。
+- `GEO-09`（PARTIAL）：复用带原候选身份的真实社区完整 fenced-HTML 前端设备证据；计划中的连续消息替换、外部资源加载中替换和同消息返回 trace 未执行，也不声称支持半截 token 流式重建 HTML。
+- `LIF-03`（PARTIAL）：复用带原候选身份的十轮隐藏/重进无实例累计证据；原计划要求二十轮及每五轮 meminfo，未满足。
+- `LIF-05`（PARTIAL）：复用真实 Gecko Port 断连、Core 取消、显式放弃和同 PID 重进证据；不是 Dart 状态位注入，但未测 bootstrap 前断桥与真实 Gecko 子进程退出。
+- `LIF-07`（PARTIAL）：当前 APK force-stop 后 PID 变化，SQLite 从磁盘恢复且 App 重启前后主库 SHA 一致；随后只发出一个 Provider 请求，脱敏账本存在 `Authorization` 头，返回 `KEVERA_TEST_OK` 并将 count 持久化为 2，数据库 `integrity_check=ok` 且非终结 generation 为 0。它没有证明模拟器以 `no-snapshot-load/no-snapshot-save` 冷启同一 userdata。
+
+`GEO-11` 与 `LIF-06` 同样只取得 API 37 PARTIAL：前者验证 1.30 字号、横屏、Surface 无观察到黑屏及恢复，但没有主题/对话框矩阵；后者验证 Home、锁屏/解锁保持同 PID 和宿主状态，但没有把 Activity-only 重建冒充进程死亡。其余 40 项没有 case-specific API 37 执行，继续记 NOT_RUN。47 项在 HyperOS 4 / Android 17 真机上全部 NOT_RUN。
+
+### 11.3 双轴汇总与验证
+
+| 范围 / 口径 | PASS | PARTIAL | FAIL | NEEDS_CONTRACT | NOT_RUN | BLOCKED |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 本轮原 47 项：综合验证 | 29 | 9 | 0 | 2 | 6 | 1 |
+| 本轮原 47 项：API 37 设备覆盖 | 1 | 6 | 0 | 0 | 40 | 0 |
+| 本轮原 47 项：HyperOS 真机覆盖 | 0 | 0 | 0 | 0 | 47 | 0 |
+| 全部 90 项：综合验证 | 71 | 9 | 1 | 2 | 6 | 1 |
+
+全 90 项唯一 FAIL 仍为 `GEO-05`；本轮没有用综合 PASS 覆盖其设备缺陷，也没有把 `NEEDS_CONTRACT` 或缺样本改写成成功。逐项双轴台账为 `20260914T041927Z-ddeb973/cases/round-10/remaining-47-results.jsonl`，口径与汇总为 `coverage-v2.json`，SEC-03 修正为 `sec03-correction.json`。
+
+验证结果：Rust `cargo test --lib` 为 588 passed / 0 failed / 8 ignored；Tavern Node 为 75 passed / 0 failed；Flutter 为 293 passed / all tests passed；`flutter analyze --no-pub` 无问题；移除 debug 探针后 x86_64 debug APK 构建、安装、设备 SHA 对照及包内探针标识检查通过。上述结果仍不替代 HyperOS 4 / Android 17 真机验收。
