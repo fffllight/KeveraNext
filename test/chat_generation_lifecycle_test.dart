@@ -336,6 +336,28 @@ class _HistoryCore extends LifecycleCore {
   ];
 }
 
+class _LongHistoryCore extends LifecycleCore {
+  @override
+  Future<List<MessageView>> loadMessages({
+    required String conversationId,
+  }) async => List.generate(
+    40,
+    (index) => MessageView(
+      id: 'history-$index',
+      conversationId: 'c',
+      role: MessageRoleView.assistant,
+      status: MessageStatusView.complete,
+      parts: [
+        MessagePartView(
+          kind: MessagePartKindView.text,
+          text: 'Historical message $index with enough content to scroll.',
+        ),
+      ],
+      createdAtMs: index,
+    ),
+  );
+}
+
 class _DelayedReloadCore extends LifecycleCore {
   final terminalReload = Completer<List<MessageView>>();
   List<MessageView>? heldMessages;
@@ -412,6 +434,48 @@ void main() {
           ),
         ),
       );
+
+  for (final anchored in [false, true]) {
+    testWidgets(
+      'empty snapshot preserves ${anchored ? "search anchor" : "reading position"}',
+      (tester) async {
+        final core = _LongHistoryCore();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ChatPage(
+              core: core,
+              credentialStore: ProviderCredentialStore(),
+              initialConversationId: 'c',
+              initialMessageId: anchored ? 'history-20' : null,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        ChatTimeline timeline() =>
+            tester.widget<ChatTimeline>(find.byType(ChatTimeline));
+        if (!anchored) {
+          timeline().scrollController.jumpTo(600);
+          await tester.pumpAndSettle();
+        }
+        final position = timeline().scrollController.offset;
+        expect(
+          anchored ? timeline().anchorMessageId : null,
+          anchored ? 'history-20' : null,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(timeline().scrollController.offset, closeTo(position, 0.5));
+        expect(timeline().anchorMessageId, anchored ? 'history-20' : null);
+        expect(core.cancelled, isEmpty);
+        await tester.pump(const Duration(seconds: 2));
+      },
+    );
+  }
 
   testWidgets(
     'late subscription registration is closed without replacing the resumed watch',

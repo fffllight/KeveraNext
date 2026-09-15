@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/chat/chat_page.dart';
+import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/logging/log_viewer_page.dart';
 import 'package:kevera_next/moments/moment_repository.dart';
 import 'package:kevera_next/moments/moment_settings_page.dart';
@@ -200,7 +201,14 @@ void chatRegressions() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('m-20')).hitTestable(), findsOneWidget);
+    expect(
+      find
+          .byWidgetPredicate(
+            (widget) => widget is MessageBubble && widget.message.id == 'm-20',
+          )
+          .hitTestable(),
+      findsOneWidget,
+    );
     await tester.pump(const Duration(seconds: 3));
   });
 }

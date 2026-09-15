@@ -810,6 +810,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {
       _generating = true;
       _clearLiveProjection();
+      _isNearBottom = true;
     });
     final events = _startWithSummaryCredentials(
       () => widget.core.sendMessage(
@@ -882,6 +883,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       setState(() {
         _generating = true;
         _clearLiveProjection();
+        _isNearBottom = true;
       });
       _subscribeToGeneration(events, projectionEpoch);
     } else {
@@ -932,6 +934,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {
       _generating = true;
       _clearLiveProjection();
+      _isNearBottom = true;
     });
     final events = _startWithSummaryCredentials(
       () => widget.core.regenerateAssistant(
@@ -969,6 +972,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {
       _generating = true;
       _clearLiveProjection();
+      _isNearBottom = true;
     });
     final events = _startWithSummaryCredentials(
       () => widget.core.retryGeneration(
@@ -1002,6 +1006,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {
       _generating = true;
       _clearLiveProjection();
+      _isNearBottom = true;
     });
     final events = _startWithSummaryCredentials(
       () => widget.core.continueGeneration(
@@ -1023,6 +1028,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
     setState(() {
       _clearLiveProjection();
+      _isNearBottom = true;
       _generating = true;
       _impersonating = true;
     });
@@ -1538,7 +1544,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _live.inputTokens = null;
     _live.outputTokens = null;
     _live.totalTokens = null;
-    _isNearBottom = true;
   }
 
   void _showError(String message) {
