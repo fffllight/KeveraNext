@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -303,6 +304,28 @@ class _PersistenceFailureCore extends LifecycleCore {
   }
 }
 
+class _HistoryCore extends LifecycleCore {
+  @override
+  Future<List<MessageView>> loadMessages({
+    required String conversationId,
+  }) async => [
+    const MessageView(
+      id: 'history',
+      conversationId: 'c',
+      role: MessageRoleView.assistant,
+      status: MessageStatusView.complete,
+      parts: [
+        MessagePartView(
+          kind: MessagePartKindView.text,
+          text: 'History **unchanged**.',
+        ),
+      ],
+      createdAtMs: 0,
+    ),
+    ...await super.loadMessages(conversationId: conversationId),
+  ];
+}
+
 class _DelayedReloadCore extends LifecycleCore {
   final terminalReload = Completer<List<MessageView>>();
   List<MessageView>? heldMessages;
@@ -380,6 +403,104 @@ void main() {
         ),
       );
 
+  testWidgets(
+    'delta batches rebuild the live bubble without rebuilding the page or history',
+    (tester) async {
+      final core = _HistoryCore();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      core.begin();
+      core.delta('Live');
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final timeline = tester.widget<ChatTimeline>(find.byType(ChatTimeline));
+      final rebuilt = <String>[];
+      final previousHook = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        previousHook?.call(element, builtOnce);
+        if (element.widget is ChatPage) rebuilt.add('page');
+        if (element.widget case MessageBubble(:final message)) {
+          rebuilt.add(message.id);
+        }
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = previousHook);
+      for (var i = 0; i < 3; i++) {
+        core.delta(' tail');
+        if (i == 2) {
+          core.updates.add(
+            GenerationWatchUpdate.event(
+              revision: BigInt.from(++core.revision),
+              conversationId: 'c',
+              event: const GenerationEvent.reasoningDelta(
+                generationId: 'g',
+                assistantMessageId: 'm',
+                delta: 'Reasoning tail',
+              ),
+            ),
+          );
+        }
+        core.updates.add(
+          GenerationWatchUpdate.event(
+            revision: BigInt.from(++core.revision),
+            conversationId: 'c',
+            event: GenerationEvent.usageUpdated(
+              generationId: 'g',
+              totalTokens: BigInt.from(i + 1),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline)),
+        same(timeline),
+      );
+      expect(rebuilt, contains('m'));
+      expect(rebuilt, isNot(contains('page')));
+      expect(rebuilt, isNot(contains('history')));
+      expect(find.text('Live tail tail tail'), findsOneWidget);
+      final liveBubble = tester
+          .widgetList<MessageBubble>(find.byType(MessageBubble))
+          .singleWhere((bubble) => bubble.message.id == 'm');
+      expect(liveBubble.liveReasoning, 'Reasoning tail');
+      expect(
+        liveBubble.tokenUsageText,
+        appLocalizationsFor(const Locale('en')).tokenCount('3'),
+      );
+      core.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Live tail tail tail'), findsOneWidget);
+      expect(
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).live.text,
+        isEmpty,
+      );
+    },
+  );
+
+  testWidgets(
+    'code copy confirmation survives the terminal projection handoff',
+    (tester) async {
+      final core = LifecycleCore();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      core.begin();
+      core.delta('```dart\nfinal x = 1;\n```');
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text('Copy'));
+      await tester.pump();
+      expect(find.text('Copied'), findsOneWidget);
+      core.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Copied'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Copy'), findsOneWidget);
+    },
+  );
+
   for (final operation in ['send', 'continue']) {
     testWidgets(
       '$operation persistence failure retains text across navigation',
@@ -403,8 +524,8 @@ void main() {
             find.byType(ChatTimeline),
           );
           expect(timeline.generating, isFalse);
-          expect(timeline.liveText, 'unsaved text');
-          expect(timeline.liveReasoning, 'unsaved reasoning');
+          expect(timeline.live.text, 'unsaved text');
+          expect(timeline.live.reasoning, 'unsaved reasoning');
           expect(timeline.liveAssistantId, 'm');
           if (operation == 'continue') {
             expect(timeline.messages.single.status, MessageStatusView.complete);
@@ -455,18 +576,18 @@ void main() {
       await tester.pump();
       expect(core.heldMessages, isNotNull);
       expect(
-        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).liveText,
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).live.text,
         'persisted once',
       );
       core.followUpGate.complete();
       await tester.pumpAndSettle();
       final timeline = tester.widget<ChatTimeline>(find.byType(ChatTimeline));
-      expect(timeline.liveText, isEmpty);
+      expect(timeline.live.text, isEmpty);
       expect(timeline.liveAssistantId, isNull);
       core.terminalReload.complete(core.heldMessages!);
       await tester.pumpAndSettle();
       expect(
-        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).liveText,
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).live.text,
         isEmpty,
       );
       expect(tester.takeException(), isNull);
@@ -591,7 +712,7 @@ void main() {
       await showChat(tester, core);
       await tester.pumpAndSettle();
       expect(
-        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).liveText,
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).live.text,
         'first second',
       );
       expect(find.byTooltip('Stop'), findsOneWidget);
@@ -599,7 +720,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 34));
       expect(
-        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).liveText,
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).live.text,
         'first second third',
       );
       await tester.tap(find.byTooltip('Stop'));

@@ -885,7 +885,7 @@ void main() {
     // Should show error in UI
     expectToast('Could not access local app data.');
     expect(
-      tester.widget<ChatTimeline>(find.byType(ChatTimeline)).liveText,
+      tester.widget<ChatTimeline>(find.byType(ChatTimeline)).live.text,
       'recoverable text',
     );
 

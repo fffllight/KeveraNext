@@ -13,7 +13,7 @@ import '../../theme/kevera_theme.dart';
 
 /// Markdown renderer styled with KeTokens.
 /// Supports inline styles, lists, quotes, tables, and fenced code blocks with a copy button.
-class KeMarkdown extends StatelessWidget {
+class KeMarkdown extends StatefulWidget {
   const KeMarkdown({
     super.key,
     required this.data,
@@ -40,96 +40,117 @@ class KeMarkdown extends StatelessWidget {
   final EdgeInsets? pPadding;
 
   @override
+  State<KeMarkdown> createState() => _KeMarkdownState();
+}
+
+class _KeMarkdownState extends State<KeMarkdown> {
+  Object? _styleKey;
+  late MarkdownStyleSheet _styleSheet;
+  static final _builders = <String, MarkdownElementBuilder>{
+    'pre': _KeCodeBlockBuilder(),
+  };
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.keTokens;
     final colors = tokens.colors;
     final typography = tokens.typography;
 
-    final baseStyle = typography.body.copyWith(
-      color: colors.textPrimary,
-      fontSize: fontSize,
-      height: lineHeight,
-      fontFamily: fontFamily,
-      fontFamilyFallback: fontFamily == null ? null : kKeFontFallback,
+    final key = (
+      tokens,
+      widget.fontFamily,
+      widget.fontSize,
+      widget.lineHeight,
+      widget.pPadding,
     );
+    if (_styleKey != key) {
+      _styleKey = key;
+      final baseStyle = typography.body.copyWith(
+        color: colors.textPrimary,
+        fontSize: widget.fontSize,
+        height: widget.lineHeight,
+        fontFamily: widget.fontFamily,
+        fontFamilyFallback: widget.fontFamily == null ? null : kKeFontFallback,
+      );
 
-    final styleSheet = MarkdownStyleSheet(
-      a: TextStyle(color: colors.accent),
-      p: baseStyle,
-      pPadding: pPadding ?? EdgeInsets.only(bottom: tokens.spacing.sm),
-      h1: typography.title.copyWith(
-        color: colors.textPrimary,
-        fontWeight: FontWeight.bold,
-      ),
-      h2: typography.headline.copyWith(
-        color: colors.textPrimary,
-        fontWeight: FontWeight.bold,
-      ),
-      h3: typography.subheadline.copyWith(
-        color: colors.textPrimary,
-        fontWeight: FontWeight.w600,
-      ),
-      h4: typography.bodyMedium.copyWith(
-        color: colors.textPrimary,
-        fontWeight: FontWeight.w600,
-      ),
-      h5: typography.body.copyWith(
-        color: colors.textSecondary,
-        fontWeight: FontWeight.w600,
-      ),
-      h6: typography.caption.copyWith(
-        color: colors.textSecondary,
-        fontWeight: FontWeight.w600,
-      ),
-      em: baseStyle.copyWith(fontStyle: FontStyle.italic),
-      strong: baseStyle.copyWith(fontWeight: FontWeight.bold),
-      del: baseStyle.copyWith(decoration: TextDecoration.lineThrough),
-      blockquote: baseStyle.copyWith(
-        color: colors.textSecondary,
-        fontStyle: FontStyle.italic,
-      ),
-      blockquotePadding: EdgeInsets.symmetric(
-        horizontal: tokens.spacing.md,
-        vertical: tokens.spacing.xs,
-      ),
-      blockquoteDecoration: BoxDecoration(
-        border: Border(
-          left: BorderSide(
-            color: colors.accent.withValues(alpha: 0.6),
-            width: 3.0,
+      _styleSheet = MarkdownStyleSheet(
+        a: TextStyle(color: colors.accent),
+        p: baseStyle,
+        pPadding: widget.pPadding ?? EdgeInsets.only(bottom: tokens.spacing.sm),
+        h1: typography.title.copyWith(
+          color: colors.textPrimary,
+          fontWeight: FontWeight.bold,
+        ),
+        h2: typography.headline.copyWith(
+          color: colors.textPrimary,
+          fontWeight: FontWeight.bold,
+        ),
+        h3: typography.subheadline.copyWith(
+          color: colors.textPrimary,
+          fontWeight: FontWeight.w600,
+        ),
+        h4: typography.bodyMedium.copyWith(
+          color: colors.textPrimary,
+          fontWeight: FontWeight.w600,
+        ),
+        h5: typography.body.copyWith(
+          color: colors.textSecondary,
+          fontWeight: FontWeight.w600,
+        ),
+        h6: typography.caption.copyWith(
+          color: colors.textSecondary,
+          fontWeight: FontWeight.w600,
+        ),
+        em: baseStyle.copyWith(fontStyle: FontStyle.italic),
+        strong: baseStyle.copyWith(fontWeight: FontWeight.bold),
+        del: baseStyle.copyWith(decoration: TextDecoration.lineThrough),
+        blockquote: baseStyle.copyWith(
+          color: colors.textSecondary,
+          fontStyle: FontStyle.italic,
+        ),
+        blockquotePadding: EdgeInsets.symmetric(
+          horizontal: tokens.spacing.md,
+          vertical: tokens.spacing.xs,
+        ),
+        blockquoteDecoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: colors.accent.withValues(alpha: 0.6),
+              width: 3.0,
+            ),
           ),
         ),
-      ),
-      code: typography.code.copyWith(
-        color: colors.accent,
-        backgroundColor: colors.surfaceElevated.withValues(alpha: 0.6),
-      ),
-      codeblockPadding: EdgeInsets.zero,
-      codeblockDecoration: const BoxDecoration(),
-      horizontalRuleDecoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: colors.separator.withValues(alpha: 0.4),
-            width: 0.8,
+        code: typography.code.copyWith(
+          color: colors.accent,
+          backgroundColor: colors.surfaceElevated.withValues(alpha: 0.6),
+        ),
+        codeblockPadding: EdgeInsets.zero,
+        codeblockDecoration: const BoxDecoration(),
+        horizontalRuleDecoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: colors.separator.withValues(alpha: 0.4),
+              width: 0.8,
+            ),
           ),
         ),
-      ),
-      tableBody: baseStyle,
-      tableHead: typography.bodyMedium.copyWith(
-        fontWeight: FontWeight.bold,
-        color: colors.textPrimary,
-      ),
-      tableBorder: TableBorder.all(
-        color: colors.separator.withValues(alpha: 0.3),
-        width: 0.5,
-      ),
-      tableCellsPadding: EdgeInsets.all(tokens.spacing.xs),
-      listBullet: baseStyle.copyWith(color: colors.accent),
-      listIndent: 20.0,
-    );
+        tableBody: baseStyle,
+        tableHead: typography.bodyMedium.copyWith(
+          fontWeight: FontWeight.bold,
+          color: colors.textPrimary,
+        ),
+        tableBorder: TableBorder.all(
+          color: colors.separator.withValues(alpha: 0.3),
+          width: 0.5,
+        ),
+        tableCellsPadding: EdgeInsets.all(tokens.spacing.xs),
+        listBullet: baseStyle.copyWith(color: colors.accent),
+        listIndent: 20.0,
+      );
+    }
 
     final body = MarkdownBody(
-      data: data,
+      data: widget.data,
       selectable: false,
       checkboxBuilder: (checked) => Semantics(
         checked: checked,
@@ -148,12 +169,12 @@ class KeMarkdown extends StatelessWidget {
               : null,
         ),
       ),
-      styleSheet: styleSheet,
-      builders: {'pre': _KeCodeBlockBuilder(tokens: tokens)},
-      onTapLink: onTapLink ?? (text, href, title) {},
+      styleSheet: _styleSheet,
+      builders: _builders,
+      onTapLink: widget.onTapLink,
     );
-    final content = GestureDetector(onTap: onTapText, child: body);
-    if (!selectable) return content;
+    final content = GestureDetector(onTap: widget.onTapText, child: body);
+    if (!widget.selectable) return content;
     // Select across Markdown blocks without the dependency's Android handles.
     return SelectionArea(
       selectionControls: cupertinoTextSelectionHandleControls,
@@ -165,10 +186,6 @@ class KeMarkdown extends StatelessWidget {
 }
 
 class _KeCodeBlockBuilder extends MarkdownElementBuilder {
-  _KeCodeBlockBuilder({required this.tokens});
-
-  final KeTokens tokens;
-
   @override
   bool isBlockElement() => true;
 

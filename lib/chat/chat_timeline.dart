@@ -1,11 +1,15 @@
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
+
 import 'package:kevera_next/chat/message_bubble.dart';
+import 'package:kevera_next/chat/live_message_projection.dart';
 import 'package:kevera_next/chat/swipe_variant_info.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 
 class ChatTimeline extends StatelessWidget {
+  static final _noLiveUpdates = Listenable.merge(const []);
+
   const ChatTimeline({
     required this.scrollController,
     this.contentPadding = const EdgeInsets.all(16),
@@ -15,11 +19,7 @@ class ChatTimeline extends StatelessWidget {
     required this.loading,
     required this.generating,
     required this.liveAssistantId,
-    required this.liveReasoning,
-    required this.liveText,
-    required this.liveToolName,
-    required this.liveToolState,
-    required this.liveError,
+    required this.live,
     required this.onEdit,
     required this.onRegenerate,
     required this.onRetry,
@@ -28,7 +28,6 @@ class ChatTimeline extends StatelessWidget {
     this.core,
     this.characterName,
     this.characterAssetId,
-    this.tokenUsageText,
     this.onContinue,
     this.variantInfoByMessage = const {},
     this.onSelectVariant,
@@ -47,11 +46,7 @@ class ChatTimeline extends StatelessWidget {
   final bool loading;
   final bool generating;
   final String? liveAssistantId;
-  final String liveReasoning;
-  final String liveText;
-  final String? liveToolName;
-  final ToolStateView? liveToolState;
-  final String? liveError;
+  final LiveMessageProjection live;
   final String? highlightedMessageId;
   final String? selectedMessageId;
   final ValueChanged<String>? onSelectMessage;
@@ -63,11 +58,24 @@ class ChatTimeline extends StatelessWidget {
   final KeveraCore? core;
   final String? characterName;
   final String? characterAssetId;
-  final String? tokenUsageText;
   final ValueChanged<MessageView>? onContinue;
   final Map<String, SwipeVariantInfo> variantInfoByMessage;
   final ValueChanged<String>? onSelectVariant;
   final int sceneStateRefreshEpoch;
+
+  String? _tokenUsageText(BuildContext context) {
+    if (live.totalTokens != null) {
+      if (live.inputTokens != null && live.outputTokens != null) {
+        return context.l10n.tokenUsageBreakdown(
+          live.totalTokens.toString(),
+          live.inputTokens.toString(),
+          live.outputTokens.toString(),
+        );
+      }
+      return context.l10n.tokenCount(live.totalTokens.toString());
+    }
+    return null;
+  }
 
   int? _findLastAssistantIndex() {
     for (int i = messages.length - 1; i >= 0; i--) {
@@ -83,7 +91,7 @@ class ChatTimeline extends StatelessWidget {
     if (loading) {
       return const Center(child: KeActivityIndicator());
     }
-    if (messages.isEmpty && !generating && liveError == null) {
+    if (messages.isEmpty && !generating && live.error == null) {
       return Center(
         child: Padding(
           padding: contentPadding,
@@ -99,17 +107,17 @@ class ChatTimeline extends StatelessWidget {
       final message = messages[index];
       final isLastAssistant = index == lastAssistantIndex;
       final isSelected = message.id == selectedMessageId;
-      return MessageBubble(
+      Widget bubble(BuildContext context) => MessageBubble(
         key: ValueKey(message.id),
         message: message,
         isSelected: isSelected,
         onTap: () => onSelectMessage?.call(message.id),
         liveAssistantId: liveAssistantId,
-        liveReasoning: liveReasoning,
-        liveText: liveText,
-        liveToolName: liveToolName,
-        liveToolState: liveToolState,
-        liveError: liveError,
+        liveReasoning: message.id == liveAssistantId ? live.reasoning : '',
+        liveText: message.id == liveAssistantId ? live.text : '',
+        liveToolName: message.id == liveAssistantId ? live.toolName : null,
+        liveToolState: message.id == liveAssistantId ? live.toolState : null,
+        liveError: message.id == liveAssistantId ? live.error : null,
         actionsEnabled: actionsEnabled,
         isLastAssistantMessage: isLastAssistant,
         isHighlighted: message.id == highlightedMessageId,
@@ -117,7 +125,7 @@ class ChatTimeline extends StatelessWidget {
         characterName: characterName,
         characterAssetId: characterAssetId,
         tokenUsageText: (isLastAssistant || message.id == liveAssistantId)
-            ? tokenUsageText
+            ? _tokenUsageText(context)
             : null,
         sceneStateRefreshEpoch: sceneStateRefreshEpoch,
         onEdit: message.role == MessageRoleView.user
@@ -137,6 +145,12 @@ class ChatTimeline extends StatelessWidget {
             : null,
         variantInfo: variantInfoByMessage[message.id],
         onSelectVariant: onSelectVariant,
+      );
+      // Keep code-block/selection state when the live row becomes persisted.
+      return ListenableBuilder(
+        key: ValueKey(message.id),
+        listenable: message.id == liveAssistantId ? live : _noLiveUpdates,
+        builder: (context, _) => bubble(context),
       );
     }
 

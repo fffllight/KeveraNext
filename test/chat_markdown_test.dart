@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter/cupertino.dart'
     show CupertinoTextMagnifier, cupertinoTextSelectionHandleControls;
 import 'package:flutter/services.dart';
@@ -10,6 +11,83 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('KeMarkdown Widget', () {
+    testWidgets(
+      'streaming reuses styles and builders but invalidates changed typography',
+      (tester) async {
+        final theme = KeveraTheme.light();
+        Future<void> show(
+          String text, {
+          double size = 16,
+          double height = 1.6,
+          String? family,
+          EdgeInsets padding = EdgeInsets.zero,
+        }) => tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: KeMarkdown(
+                data: text,
+                fontSize: size,
+                lineHeight: height,
+                fontFamily: family,
+                pPadding: padding,
+              ),
+            ),
+          ),
+        );
+        await show('First');
+        final before = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+        await show('First tail');
+        final streamed = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+        expect(streamed.styleSheet, same(before.styleSheet));
+        expect(streamed.builders, same(before.builders));
+        expect(find.text('First tail'), findsOneWidget);
+        await show(
+          'First tail',
+          size: 20,
+          height: 2,
+          family: 'serif',
+          padding: const EdgeInsets.only(bottom: 12),
+        );
+        final changed = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+        expect(changed.styleSheet, isNot(same(before.styleSheet)));
+        expect(changed.styleSheet!.p!.fontSize, 20);
+        expect(changed.styleSheet!.p!.height, 2);
+        expect(changed.styleSheet!.p!.fontFamily, 'serif');
+        expect(changed.styleSheet!.pPadding, const EdgeInsets.only(bottom: 12));
+      },
+    );
+
+    testWidgets('partial fences and tables converge to complete Markdown', (
+      tester,
+    ) async {
+      final theme = KeveraTheme.light();
+      Future<void> show(String text) => tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: SingleChildScrollView(child: KeMarkdown(data: text)),
+          ),
+        ),
+      );
+      await show('```dart\nfinal x');
+      expect(
+        tester.widget<KeCodeBlock>(find.byType(KeCodeBlock)).code,
+        'final x',
+      );
+      await show('```dart\nfinal x = 1;\n```\n\n| Name | Value |\n|');
+      expect(
+        tester.widget<KeCodeBlock>(find.byType(KeCodeBlock)).code,
+        'final x = 1;',
+      );
+      await show(
+        '```dart\nfinal x = 1;\n```\n\n| Name | Value |\n| --- | --- |\n| A | 1 |',
+      );
+      expect(find.byType(Table), findsOneWidget);
+      expect(find.text('A'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('links follow the accent when the app theme changes', (
       tester,
     ) async {

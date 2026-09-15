@@ -1084,6 +1084,8 @@ Key invariants:
 - **Stable schema boundary**: Phase 23 defines color mode and all Phase 24 rendering fields together; Phase 24 adds consumers, not another persistence model.
 - **Ordered writes**: controller updates are serialized so a failed older write cannot roll back a newer successful setting.
 - **Independent rendering controls**: user, assistant/live, and reasoning Markdown switches do not alter canonical message content.
+- **Streaming presentation**: `ChatPage` owns one `LiveMessageProjection`. Coalesced text, reasoning, and usage deltas notify the active timeline row without rebuilding the page or historical bubbles. Structural events still update the page; terminal content is retained until persisted messages are loaded. The existing 30 Hz coalescer schedules rendering on Flutter frames.
+- **Markdown reuse**: each `KeMarkdown` caches its stylesheet by theme tokens and prose parameters and shares a stateless code-block builder. Changed live text still goes through complete Markdown parsing; there is no paragraph splitting or incremental parser.
 - **Code preservation**: collapsing changes presentation only. Expansion and copy always retain the complete code block, while wrapping selects soft wrap or horizontal scrolling.
 
 ## SillyTavern Character Card v3 Interoperability (CCv3)

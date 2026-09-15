@@ -12,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:kevera_next/chat/chat_composer.dart';
 import 'package:kevera_next/chat/chat_model_tasks.dart';
 import 'package:kevera_next/chat/chat_timeline.dart';
+import 'package:kevera_next/chat/live_message_projection.dart';
 import 'package:kevera_next/chat/conversation_export_dialog.dart';
 import 'package:kevera_next/chat/frame_event_coalescer.dart';
 import 'package:kevera_next/chat/chat_generation_monitor.dart';
@@ -92,14 +93,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String? _generationId;
   bool _terminalPersisted = false;
   String? _assistantMessageId;
-  String _liveReasoning = '';
-  String _liveText = '';
-  String? _liveToolName;
-  ToolStateView? _liveToolState;
-  String? _liveError;
-  BigInt? _liveInputTokens;
-  BigInt? _liveOutputTokens;
-  BigInt? _liveTotalTokens;
+  final _live = LiveMessageProjection();
   bool _isNearBottom = true;
   bool _impersonating = false;
   Map<String, SwipeVariantInfo> _swipeInfo = const {};
@@ -246,6 +240,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     unawaited(_generationSubscription?.cancel());
     _eventCoalescer.dispose();
+    _live.dispose();
     _composer.dispose();
     _composerFocus.dispose();
     _scrollController.dispose();
@@ -324,9 +319,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _characterAssetId = characterAssetId;
         _messages = messages;
         _swipeInfo = swipeInfo;
-        _liveInputTokens = null;
-        _liveOutputTokens = null;
-        _liveTotalTokens = null;
+        _live.inputTokens = null;
+        _live.outputTokens = null;
+        _live.totalTokens = null;
         _loading = false;
       });
       await _watchConversation();
@@ -356,7 +351,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       setState(() {
         _loading = false;
-        _liveError = context.l10n.loadConversationsFailed;
+        _live.error = context.l10n.loadConversationsFailed;
       });
     }
   }
@@ -500,8 +495,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           if (event is GenerationEvent_TextDelta) text.write(event.delta);
         }
         if (text.isNotEmpty) {
-          _liveText += text.toString();
-          _projectDraft(_liveText);
+          _live.text += text.toString();
+          _projectDraft(_live.text);
         }
       } else {
         _applyGenerationEvents(pendingEvents);
@@ -546,14 +541,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _generating = snapshot.isActive;
             _impersonating =
                 snapshot.operation == 'impersonate' && snapshot.isActive;
-            _liveText = snapshot.text;
-            _liveReasoning = snapshot.reasoning;
-            _liveInputTokens = snapshot.inputTokens;
-            _liveOutputTokens = snapshot.outputTokens;
-            _liveTotalTokens = snapshot.totalTokens;
-            _liveToolName = snapshot.toolName;
-            _liveToolState = snapshot.toolState;
-            _liveError = snapshot.error == null
+            _live.text = snapshot.text;
+            _live.reasoning = snapshot.reasoning;
+            _live.inputTokens = snapshot.inputTokens;
+            _live.outputTokens = snapshot.outputTokens;
+            _live.totalTokens = snapshot.totalTokens;
+            _live.toolName = snapshot.toolName;
+            _live.toolState = snapshot.toolState;
+            _live.error = snapshot.error == null
                 ? null
                 : coreErrorMessage(context.l10n, snapshot.error!);
           });
@@ -1279,7 +1274,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final projectionEpoch = _projectionEpoch;
     final text = StringBuffer();
     final reasoning = StringBuffer();
-    setState(() {
+    final previousAssistantId = _assistantMessageId;
+    final onlyDeltas = events.every(
+      (event) =>
+          event is GenerationEvent_TextDelta ||
+          event is GenerationEvent_ReasoningDelta ||
+          event is GenerationEvent_UsageUpdated,
+    );
+    void apply() {
       for (final event in events) {
         event.when(
           contextSummaryFailed: (_, _) {},
@@ -1303,14 +1305,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           },
           usageUpdated: (generationId, inputTokens, outputTokens, totalTokens) {
             _generationId = generationId;
-            _liveInputTokens = inputTokens;
-            _liveOutputTokens = outputTokens;
-            _liveTotalTokens = totalTokens;
+            _live.inputTokens = inputTokens;
+            _live.outputTokens = outputTokens;
+            _live.totalTokens = totalTokens;
           },
           toolStateUpdated: (generationId, toolRunId, toolName, status) {
             _generationId = generationId;
-            _liveToolName = toolName;
-            _liveToolState = status;
+            _live.toolName = toolName;
+            _live.toolState = status;
           },
           completed: (generationId, assistantMessageId) {
             _terminalPersisted = true;
@@ -1331,15 +1333,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
             _generating = false;
-            _liveError = coreErrorMessage(context.l10n, error);
+            _live.error = coreErrorMessage(context.l10n, error);
             _showError(coreErrorMessage(context.l10n, error));
             shouldReloadMessages = true;
           },
         );
       }
-      if (text.isNotEmpty) _liveText += text.toString();
-      if (reasoning.isNotEmpty) _liveReasoning += reasoning.toString();
-    });
+      if (text.isNotEmpty) _live.text += text.toString();
+      if (reasoning.isNotEmpty) _live.reasoning += reasoning.toString();
+    }
+
+    if (onlyDeltas) {
+      apply();
+      if (previousAssistantId != _assistantMessageId) setState(() {});
+      _live.publish();
+    } else {
+      setState(apply);
+      _live.publish();
+    }
     if (shouldReloadMessages) {
       unawaited(
         _reloadMessages(projectionEpoch: projectionEpoch)
@@ -1408,10 +1419,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _generationId = null;
           _terminalPersisted = false;
           _assistantMessageId = null;
-          _liveReasoning = '';
-          _liveText = '';
-          _liveToolName = null;
-          _liveToolState = null;
+          _live.reasoning = '';
+          _live.text = '';
+          _live.toolName = null;
+          _live.toolState = null;
         }
       });
       await _tavernKey.currentState?.refreshNative();
@@ -1426,14 +1437,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _terminalPersisted = false;
     _generationId = null;
     _assistantMessageId = null;
-    _liveReasoning = '';
-    _liveText = '';
-    _liveToolName = null;
-    _liveToolState = null;
-    _liveError = null;
-    _liveInputTokens = null;
-    _liveOutputTokens = null;
-    _liveTotalTokens = null;
+    _live.reasoning = '';
+    _live.text = '';
+    _live.toolName = null;
+    _live.toolState = null;
+    _live.error = null;
+    _live.inputTokens = null;
+    _live.outputTokens = null;
+    _live.totalTokens = null;
     _isNearBottom = true;
   }
 
@@ -1442,20 +1453,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     showKeNotice(context, message);
-  }
-
-  String? _tokenUsageText() {
-    if (_liveTotalTokens != null) {
-      if (_liveInputTokens != null && _liveOutputTokens != null) {
-        return context.l10n.tokenUsageBreakdown(
-          _liveTotalTokens.toString(),
-          _liveInputTokens.toString(),
-          _liveOutputTokens.toString(),
-        );
-      }
-      return context.l10n.tokenCount(_liveTotalTokens.toString());
-    }
-    return null;
   }
 
   void _quoteMessage(String text) {
@@ -1684,16 +1681,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 loading: _loading,
                 generating: _generating,
                 liveAssistantId: _assistantMessageId,
-                liveReasoning: _liveReasoning,
-                liveText: _liveText,
-                liveToolName: _liveToolName,
-                liveToolState: _liveToolState,
-                liveError: _liveError,
+                live: _live,
                 highlightedMessageId: _highlightedMessageId,
                 core: widget.core,
                 characterName: _characterName,
                 characterAssetId: _characterAssetId,
-                tokenUsageText: _tokenUsageText(),
                 sceneStateRefreshEpoch: _sceneStateRefreshEpoch,
                 onQuote: _quoteMessage,
                 onEdit: _startEditing,
