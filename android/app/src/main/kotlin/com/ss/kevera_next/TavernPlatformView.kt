@@ -5,6 +5,7 @@ import android.app.Activity
 import android.net.Uri
 import android.util.Log
 import android.view.View
+import android.widget.FrameLayout
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -43,8 +44,10 @@ private class TavernPlatformView(
     }
 
     private val appContext = context.applicationContext
-    private val view = GeckoView(context)
-    private val session = GeckoSession()
+    private val view = FrameLayout(context)
+    private var geckoView: GeckoView? = null
+    private var session: GeckoSession? = null
+    private var startupFailure: Throwable? = null
     // Content prompts (<select>, confirm, prompt, file input) need a dialog host;
     // GeckoView provides the engine only.
     private val prompts = TavernPromptDelegate(activity)
@@ -65,18 +68,32 @@ private class TavernPlatformView(
     private fun encodePayload(payload: JSONObject) = JSONObject().put("json", payload.toString())
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method != "start" && call.method != "dismissPrompts" && startupFailure != null) {
+            result.error("tavern_engine_failed", null, null)
+            return
+        }
         when (call.method) {
             "start" -> start(result)
             "notify" -> {
                 try {
-                    port?.postMessage(encodePayload(JSONObject(call.arguments as String)))
+                    val current = port
+                    if (current == null) {
+                        result.error("tavern_disconnected", null, null)
+                        return
+                    }
+                    current.postMessage(encodePayload(JSONObject(call.arguments as String)))
                     result.success(null)
                 } catch (_: Exception) {
                     result.error("tavern_protocol_error", null, null)
                 }
             }
             "stopBound" -> {
-                port?.postMessage(encodePayload(JSONObject().put("stopBound", true)))
+                val current = port
+                if (current == null) {
+                    result.error("tavern_disconnected", null, null)
+                    return
+                }
+                current.postMessage(encodePayload(JSONObject().put("stopBound", true)))
                 result.success(null)
             }
             "dismissPrompts" -> {
@@ -110,10 +127,16 @@ private class TavernPlatformView(
             result.error("tavern_busy", null, null)
             return
         }
+        startupFailure = null
         pendingStart = result
         started = true
         active = this
         try {
+            val browser = GeckoView(view.context).also { geckoView = it }
+            val session = GeckoSession().also { this.session = it }
+            view.addView(browser, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+            ))
             // resource:// supports APK assets but not WebExtension content-script matching.
             // Extract only the bundled host, then grant the bridge to that exact file/session.
             val directory = File(appContext.filesDir, "tavern-host")
@@ -153,7 +176,7 @@ private class TavernPlatformView(
                 }
             }
             session.open(engine)
-            view.setSession(session)
+            browser.setSession(session)
             engine.webExtensionController.ensureBuiltIn(
                 "resource://android/assets/tavern-bridge/", EXTENSION_ID,
             ).accept({ extension ->
@@ -188,6 +211,7 @@ private class TavernPlatformView(
     }
 
     private fun failStart(error: Throwable) {
+        startupFailure = error
         Log.e("TavernPlatformView", "Engine startup failed", error)
         if (error is LinkageError) engineLinkageFailure = error
         val result = pendingStart
@@ -218,8 +242,13 @@ private class TavernPlatformView(
         val previousPort = port
         port = null
         cleanup { previousPort?.disconnect() }
-        cleanup { view.releaseSession() }
-        cleanup { if (session.isOpen) session.close() }
+        val previousView = geckoView
+        geckoView = null
+        val previousSession = session
+        session = null
+        cleanup { previousView?.releaseSession() }
+        cleanup { if (previousSession?.isOpen == true) previousSession.close() }
+        cleanup { view.removeAllViews() }
     }
 
     private val messages = object : WebExtension.MessageDelegate {
