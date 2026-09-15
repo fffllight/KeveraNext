@@ -34,6 +34,11 @@ import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/tavern/tavern_page.dart';
 
+class _LocalSubmission {
+  bool stopRequested = false;
+  bool needsSnapshot = false;
+}
+
 class _PendingSubmission {
   const _PendingSubmission({
     required this.draftText,
@@ -94,7 +99,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       (_appLifecycle == null || _appLifecycle == AppLifecycleState.resumed);
   BigInt _watchRevision = BigInt.from(-1);
   ChatGenerationMonitor? _generationMonitor;
-  bool _stopRequested = false;
+  _LocalSubmission? _localSubmission;
   String? _availableDraftId;
   String _draftProjection = '';
   List<MessageView> _messages = const [];
@@ -113,7 +118,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String? _editingMessageId;
   List<RetainedAsset> _retainedAssets = [];
   bool _loading = true;
-  bool _generating = false;
+  bool _coreGenerating = false;
+  bool get _generating => _localSubmission != null || _coreGenerating;
   _PendingSubmission? _pendingSubmission;
   int _projectionEpoch = 0;
   int _reloadRevision = 0;
@@ -588,6 +594,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   .where((g) => g.conversationId == _conversation?.id)
                   .toList()
                 ..sort((a, b) => b.revision.compareTo(a.revision));
+          final snapshot = matching.firstOrNull;
+          // An unacknowledged command may still be flushing or refreshing
+          // credentials. Empty/previous terminal state cannot retire it.
+          if (_localSubmission != null &&
+              (snapshot == null ||
+                  (!snapshot.isActive &&
+                      snapshot.generationId != _generationId))) {
+            _localSubmission!.needsSnapshot = true;
+            return;
+          }
           final pendingDraft = matching
               .where(
                 (g) =>
@@ -602,11 +618,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               _insertDraft();
             }
           }
-          final snapshot = matching.firstOrNull;
           if (snapshot == null) {
             setState(() {
               _clearLiveProjection();
-              _generating = false;
+              _coreGenerating = false;
               _impersonating = false;
             });
             unawaited(_reloadMessages(projectionEpoch: _projectionEpoch));
@@ -619,7 +634,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _assistantMessageId = snapshot.assistantMessageId.isEmpty
                 ? null
                 : snapshot.assistantMessageId;
-            _generating = snapshot.isActive;
+            _coreGenerating = snapshot.isActive;
             _impersonating =
                 snapshot.operation == 'impersonate' && snapshot.isActive;
             _live.text = snapshot.text;
@@ -671,6 +686,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           }
           if (_impersonating) {
             event.whenOrNull(
+              started: (id, _) {
+                setState(() {
+                  _generationId = id;
+                  _coreGenerating = true;
+                });
+              },
               completed: (id, _) => _finishDraft(id),
               cancelled: (id, _) => _finishDraft(id),
               failed: (id, _, error, _) {
@@ -696,7 +717,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _finishDraft(String id) {
     setState(() {
-      _generating = false;
+      _coreGenerating = false;
       _impersonating = false;
       _availableDraftId = id;
     });
@@ -725,23 +746,53 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _subscribeToGeneration(Future<String> command, int projectionEpoch) {
-    _stopRequested = false;
+    final submission = _LocalSubmission();
+    _localSubmission = submission;
     unawaited(
       command
           .then((id) async {
-            if (_stopRequested) {
-              await widget.core.cancelGeneration(generationId: id);
+            if (submission.stopRequested) {
+              try {
+                await widget.core.cancelGeneration(generationId: id);
+              } on Object {
+                if (mounted && identical(_localSubmission, submission)) {
+                  _showError(context.l10n.stopGenerationFailed);
+                }
+              }
             }
-            if (!mounted || projectionEpoch != _projectionEpoch) return;
-            _pendingSubmission = null;
+            if (!mounted ||
+                !identical(_localSubmission, submission) ||
+                projectionEpoch != _projectionEpoch) {
+              return;
+            }
+            final recoverSnapshot =
+                submission.needsSnapshot && _generationId != id;
+            setState(() {
+              _localSubmission = null;
+              _pendingSubmission = null;
+              if (_generationId != id) {
+                _generationId = id;
+                _coreGenerating = true;
+              }
+            });
+            if (recoverSnapshot) {
+              _stopWatch();
+              _syncWatch();
+            } else if (!_coreGenerating) {
+              unawaited(_reloadMessages(projectionEpoch: projectionEpoch));
+            }
           })
           .catchError((Object error) {
-            if (!mounted || projectionEpoch != _projectionEpoch) return;
+            if (!mounted ||
+                !identical(_localSubmission, submission) ||
+                projectionEpoch != _projectionEpoch) {
+              return;
+            }
             final pending = _pendingSubmission;
             _pendingSubmission = null;
             setState(() {
-              _generating = false;
-              _impersonating = false;
+              _localSubmission = null;
+              if (!_coreGenerating) _impersonating = false;
               if (pending != null && _composer.text.isEmpty) {
                 _composer.text = pending.draftText;
                 _pendingImagePaths
@@ -808,7 +859,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       GenerationPlatformBridge.instance.requestNotificationPermission(),
     );
     setState(() {
-      _generating = true;
+      _coreGenerating = false;
       _clearLiveProjection();
       _isNearBottom = true;
     });
@@ -840,7 +891,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
 
     final confirmed = await _confirmToolSideEffects(conversation.id, editingId);
-    if (!confirmed || !mounted) {
+    if (!confirmed || !mounted || _generating) {
       return;
     }
 
@@ -881,7 +932,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         GenerationPlatformBridge.instance.requestNotificationPermission(),
       );
       setState(() {
-        _generating = true;
+        _coreGenerating = false;
         _clearLiveProjection();
         _isNearBottom = true;
       });
@@ -919,7 +970,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       conversation.id,
       message.id,
     );
-    if (!confirmed || !mounted) {
+    if (!confirmed || !mounted || _generating) {
       return;
     }
     if (_editingMessageId != null) {
@@ -932,7 +983,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       GenerationPlatformBridge.instance.requestNotificationPermission(),
     );
     setState(() {
-      _generating = true;
+      _coreGenerating = false;
       _clearLiveProjection();
       _isNearBottom = true;
     });
@@ -957,7 +1008,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       conversation.id,
       message.id,
     );
-    if (!confirmed || !mounted) {
+    if (!confirmed || !mounted || _generating) {
       return;
     }
     if (_editingMessageId != null) {
@@ -970,7 +1021,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       GenerationPlatformBridge.instance.requestNotificationPermission(),
     );
     setState(() {
-      _generating = true;
+      _coreGenerating = false;
       _clearLiveProjection();
       _isNearBottom = true;
     });
@@ -1004,7 +1055,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       GenerationPlatformBridge.instance.requestNotificationPermission(),
     );
     setState(() {
-      _generating = true;
+      _coreGenerating = false;
       _clearLiveProjection();
       _isNearBottom = true;
     });
@@ -1029,7 +1080,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {
       _clearLiveProjection();
       _isNearBottom = true;
-      _generating = true;
+      _coreGenerating = false;
       _impersonating = true;
     });
     _subscribeToGeneration(
@@ -1154,11 +1205,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     HapticFeedback.lightImpact();
+    _localSubmission?.stopRequested = true;
     try {
       if (generationId != null) {
         await widget.core.cancelGeneration(generationId: generationId);
-      } else {
-        _stopRequested = true;
       }
     } on Object {
       _showError(l10n.stopGenerationFailed);
@@ -1385,11 +1435,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         event.when(
           contextSummaryFailed: (_, _) {},
           started: (generationId, assistantMessageId) {
-            _generating = true;
+            _coreGenerating = true;
             _terminalPersisted = false;
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
-            _pendingSubmission = null;
             shouldReloadMessages = true;
           },
           textDelta: (generationId, assistantMessageId, delta) {
@@ -1417,21 +1466,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _terminalPersisted = true;
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
-            _generating = false;
+            _coreGenerating = false;
             shouldReloadMessages = true;
           },
           cancelled: (generationId, assistantMessageId) {
             _terminalPersisted = true;
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
-            _generating = false;
+            _coreGenerating = false;
             shouldReloadMessages = true;
           },
           failed: (generationId, assistantMessageId, error, terminalPersisted) {
             _terminalPersisted = terminalPersisted;
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
-            _generating = false;
+            _coreGenerating = false;
             _live.error = coreErrorMessage(context.l10n, error);
             _showError(coreErrorMessage(context.l10n, error));
             shouldReloadMessages = true;

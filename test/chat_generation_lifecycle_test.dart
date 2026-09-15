@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/chat/chat_generation_monitor.dart';
 import 'package:kevera_next/chat/chat_page.dart';
+import 'package:kevera_next/chat/chat_composer.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/chat/chat_timeline.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
@@ -33,7 +34,7 @@ const conversation = ConversationView(
 
 class LifecycleCore extends FakeKeveraCore {
   LifecycleCore() : super(conversations: [conversation]);
-  final command = Completer<String>();
+  var command = Completer<String>();
   final cancelled = <String>[];
   final closed = <String>[];
   String? status;
@@ -41,6 +42,7 @@ class LifecycleCore extends FakeKeveraCore {
   String reasoning = '';
   CoreError? error;
   String operation = 'send';
+  String snapshotGenerationId = 'g';
   bool completionClaimed = false;
   final configuredTasks = <ModelTask>[];
   bool enableFollowUps = false;
@@ -51,7 +53,7 @@ class LifecycleCore extends FakeKeveraCore {
   GenerationSnapshot get snapshot => GenerationSnapshot(
     terminalPersisted: status == 'completed' || status == 'cancelled',
     revision: BigInt.from(revision),
-    generationId: 'g',
+    generationId: snapshotGenerationId,
     conversationId: 'c',
     assistantMessageId: operation == 'impersonate' ? '' : 'm',
     operation: operation,
@@ -245,6 +247,71 @@ class LifecycleCore extends FakeKeveraCore {
   }
 }
 
+class _DelayedCredentials extends ProviderCredentialStore {
+  final ready = Completer<void>();
+  int refreshes = 0;
+
+  @override
+  Future<void> refreshContextSummaryCredentials(KeveraCore core) {
+    refreshes++;
+    return ready.future;
+  }
+}
+
+class _SubmissionCore extends _HistoryCore {
+  final starts = <String>[];
+
+  Future<String> start(String operation) {
+    starts.add(operation);
+    return command.future;
+  }
+
+  @override
+  Future<String> sendMessage({
+    required String conversationId,
+    required String text,
+    required List<String> imagePaths,
+  }) => start('send');
+
+  @override
+  Future<String> editUserMessageAndRegenerate({
+    required String conversationId,
+    required String userMessageId,
+    required String text,
+    required List<String> retainedAssetIds,
+    required List<String> newImagePaths,
+  }) => start('edit');
+
+  @override
+  Future<String> regenerateAssistant({
+    required String conversationId,
+    required String assistantMessageId,
+  }) => start('regenerate');
+
+  @override
+  Future<String> retryGeneration({
+    required String conversationId,
+    required String assistantMessageId,
+  }) => start('retry');
+
+  @override
+  Future<String> continueGeneration({
+    required String conversationId,
+    required String assistantMessageId,
+  }) => start('continue');
+
+  @override
+  Future<String> impersonateNextUserMessage({required String conversationId}) =>
+      start('impersonate');
+}
+
+class _StopFailureCore extends LifecycleCore {
+  @override
+  Future<bool> cancelGeneration({required String generationId}) async {
+    throw StateError('injected stop failure');
+  }
+}
+
 class _DelayedWatchCore extends LifecycleCore {
   final registrations = <Completer<String>>[];
   @override
@@ -434,6 +501,222 @@ void main() {
           ),
         ),
       );
+
+  for (final operation in [
+    'send',
+    'edit',
+    'regenerate',
+    'retry',
+    'continue',
+    'impersonate',
+  ]) {
+    testWidgets(
+      '$operation stays busy across empty and old snapshots until command settles',
+      (tester) async {
+        final core = _SubmissionCore();
+        final credentials = _DelayedCredentials();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ChatPage(core: core, credentialStore: credentials),
+          ),
+        );
+        await tester.pumpAndSettle();
+        ChatComposer composer() =>
+            tester.widget<ChatComposer>(find.byType(ChatComposer));
+        ChatTimeline timeline() =>
+            tester.widget<ChatTimeline>(find.byType(ChatTimeline));
+        final message = timeline().messages.first;
+        switch (operation) {
+          case 'send':
+            composer().composer.text = 'pending draft';
+            composer().onSendMessage();
+          case 'edit':
+            timeline().onEdit(message);
+            await tester.pump();
+            composer().composer.text = 'edited draft';
+            composer().onSaveEditAndRegenerate();
+          case 'regenerate':
+            timeline().onRegenerate(message);
+          case 'retry':
+            timeline().onRetry(message);
+          case 'continue':
+            timeline().onContinue!(message);
+          case 'impersonate':
+            composer().onImpersonate!();
+        }
+        await tester.pumpAndSettle();
+        expect(credentials.refreshes, 1);
+        expect(core.starts, isEmpty);
+        // Re-subscribe while credential refresh still blocks the Core command.
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(composer().isGenerating, isTrue);
+        // A prior terminal snapshot must not replace the pending submission either.
+        core.status = 'completed';
+        core.snapshotGenerationId = 'old';
+        core.text = 'previous response';
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(composer().isGenerating, isTrue);
+        composer().onSendMessage();
+        timeline().onRegenerate(message);
+        timeline().onRetry(message);
+        timeline().onContinue!(message);
+        composer().onImpersonate!();
+        await tester.pumpAndSettle();
+        expect(credentials.refreshes, 1);
+        credentials.ready.complete();
+        await tester.pumpAndSettle();
+        expect(core.starts, [operation]);
+        expect(composer().isGenerating, isTrue);
+        composer().onCancelGeneration();
+        await tester.pumpAndSettle();
+        expect(
+          core.cancelled,
+          isEmpty,
+          reason: 'Stop must not target the old generation',
+        );
+        if (operation == 'send' || operation == 'edit') {
+          core.command.completeError(StateError('injected start failure'));
+          await tester.pumpAndSettle();
+          expect(composer().isGenerating, isFalse);
+          expect(
+            composer().composer.text,
+            operation == 'send' ? 'pending draft' : 'edited draft',
+          );
+          expect(composer().isEditing, operation == 'edit');
+        } else {
+          core.snapshotGenerationId = 'g';
+          core.begin(kind: operation);
+          core.command.complete('g');
+          await tester.pumpAndSettle();
+          expect(core.cancelled, ['g']);
+          expect(composer().isGenerating, isFalse);
+        }
+      },
+    );
+  }
+
+  testWidgets('terminal observation cannot release an unacknowledged command', (
+    tester,
+  ) async {
+    final core = LifecycleCore();
+    await showChat(tester, core);
+    await tester.pumpAndSettle();
+    ChatComposer composer() =>
+        tester.widget<ChatComposer>(find.byType(ChatComposer));
+    composer().composer.text = 'first';
+    composer().onSendMessage();
+    await tester.pumpAndSettle();
+    core.begin();
+    core.delta('finished response');
+    core.complete();
+    await tester.pumpAndSettle();
+    expect(composer().isGenerating, isTrue);
+    core.command.complete('g');
+    await tester.pumpAndSettle();
+    expect(composer().isGenerating, isFalse);
+    expect(
+      tester.widget<ChatTimeline>(find.byType(ChatTimeline)).live.text,
+      isEmpty,
+    );
+    core.command = Completer<String>();
+    composer().composer.text = 'second';
+    composer().onSendMessage();
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(composer().isGenerating, isTrue);
+    core.command.completeError(StateError('second failed'));
+    await tester.pumpAndSettle();
+    expect(composer().composer.text, 'second');
+    expect(composer().isGenerating, isFalse);
+  });
+
+  testWidgets(
+    'local rejection preserves an independently observed active generation',
+    (tester) async {
+      final core = LifecycleCore();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      ChatComposer composer() =>
+          tester.widget<ChatComposer>(find.byType(ChatComposer));
+      composer().composer.text = 'pending draft';
+      composer().onSendMessage();
+      await tester.pumpAndSettle();
+      core.begin();
+      core.delta('background response');
+      await tester.pumpAndSettle();
+      core.command.completeError(StateError('conversation already busy'));
+      await tester.pumpAndSettle();
+      expect(composer().isGenerating, isTrue);
+      expect(composer().composer.text, 'pending draft');
+      core.complete();
+      await tester.pumpAndSettle();
+      expect(composer().isGenerating, isFalse);
+    },
+  );
+
+  testWidgets(
+    'command acknowledgement recovers a terminal snapshot received before its identity',
+    (tester) async {
+      final core = LifecycleCore();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      ChatComposer composer() =>
+          tester.widget<ChatComposer>(find.byType(ChatComposer));
+      composer().composer.text = 'pending';
+      composer().onSendMessage();
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      core.begin();
+      core.delta('completed off page');
+      core.complete();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(composer().isGenerating, isTrue);
+      core.command.complete('g');
+      await tester.pumpAndSettle();
+      expect(composer().isGenerating, isFalse);
+      expect(find.text('completed off page'), findsOneWidget);
+      expect(core.cancelled, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'deferred stop failure does not restore an accepted send as a draft',
+    (tester) async {
+      final core = _StopFailureCore();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      ChatComposer composer() =>
+          tester.widget<ChatComposer>(find.byType(ChatComposer));
+      composer().composer.text = 'accepted message';
+      composer().onSendMessage();
+      await tester.pumpAndSettle();
+      composer().onCancelGeneration();
+      core.begin();
+      core.delta('accepted response');
+      core.command.complete('g');
+      await tester.pumpAndSettle();
+      expect(composer().isGenerating, isTrue);
+      expect(composer().composer.text, isEmpty);
+      core.complete();
+      await tester.pumpAndSettle();
+      expect(composer().isGenerating, isFalse);
+    },
+  );
 
   for (final anchored in [false, true]) {
     testWidgets(
