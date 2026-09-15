@@ -3,6 +3,7 @@ package com.ss.kevera_next
 import android.content.Context
 import android.app.Activity
 import android.net.Uri
+import android.util.Log
 import android.view.View
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -36,6 +37,7 @@ private class TavernPlatformView(
 ) : PlatformView, MethodChannel.MethodCallHandler {
     companion object {
         private var runtime: GeckoRuntime? = null
+        private var engineLinkageFailure: LinkageError? = null
         private var active: TavernPlatformView? = null
         private const val EXTENSION_ID = "tavern-bridge@kevera.local"
     }
@@ -50,6 +52,7 @@ private class TavernPlatformView(
     private var port: WebExtension.Port? = null
     private var hostUri: String? = null
     private var started = false
+    private var pendingStart: MethodChannel.Result? = null
     private var disposed = false
     private var hostNavigationConsumed = false
     private val flushes = mutableMapOf<String, MethodChannel.Result>()
@@ -98,10 +101,16 @@ private class TavernPlatformView(
     }
 
     private fun start(result: MethodChannel.Result) {
+        engineLinkageFailure?.let {
+            Log.e("TavernPlatformView", "Engine unavailable after linkage failure", it)
+            result.error("tavern_engine_failed", null, null)
+            return
+        }
         if (disposed || started || active != null) {
             result.error("tavern_busy", null, null)
             return
         }
+        pendingStart = result
         started = true
         active = this
         try {
@@ -148,27 +157,75 @@ private class TavernPlatformView(
             engine.webExtensionController.ensureBuiltIn(
                 "resource://android/assets/tavern-bridge/", EXTENSION_ID,
             ).accept({ extension ->
-                if (extension == null) {
-                    result.error("tavern_engine_failed", null, null)
-                } else if (!disposed) {
-                    session.webExtensionController.setMessageDelegate(extension, messages, "kevera")
-                    session.loadUri(hostUri!!)
-                    result.success(null)
-                } else {
-                    result.error("tavern_disconnected", null, null)
+                if (pendingStart !== result) return@accept
+                try {
+                    if (extension == null) {
+                        failStart(IllegalStateException("Built-in extension missing"))
+                    } else {
+                        session.webExtensionController.setMessageDelegate(extension, messages, "kevera")
+                        session.loadUri(hostUri!!)
+                        completeStart(null)
+                    }
+                } catch (error: LinkageError) {
+                    failStart(error)
+                } catch (error: Exception) {
+                    failStart(error)
                 }
-            }, {
-                result.error("tavern_engine_failed", null, null)
+            }, { error ->
+                if (pendingStart === result) failStart(error ?: IllegalStateException("Built-in extension installation failed"))
             })
-        } catch (_: Exception) {
-            result.error("tavern_engine_failed", null, null)
+        } catch (error: LinkageError) {
+            failStart(error)
+        } catch (error: Exception) {
+            failStart(error)
         }
+    }
+
+    private fun completeStart(code: String?) {
+        val result = pendingStart ?: return
+        pendingStart = null
+        if (code == null) result.success(null) else result.error(code, null, null)
+    }
+
+    private fun failStart(error: Throwable) {
+        Log.e("TavernPlatformView", "Engine startup failed", error)
+        if (error is LinkageError) engineLinkageFailure = error
+        val result = pendingStart
+        pendingStart = null
+        releaseResources()
+        result?.error("tavern_engine_failed", null, null)
+    }
+
+    // Cleanup must continue even when the engine is only partially initialized.
+    private fun cleanup(action: () -> Unit) {
+        try {
+            action()
+        } catch (error: LinkageError) {
+            engineLinkageFailure = error
+            Log.e("TavernPlatformView", "Engine cleanup failed", error)
+        } catch (error: Exception) {
+            Log.e("TavernPlatformView", "Engine cleanup failed", error)
+        }
+    }
+
+    private fun releaseResources() {
+        started = false
+        if (active === this) active = null
+        hostUri = null
+        hostNavigationConsumed = false
+        cleanup { prompts.dismissPending() }
+        cleanup { failFlushes() }
+        val previousPort = port
+        port = null
+        cleanup { previousPort?.disconnect() }
+        cleanup { view.releaseSession() }
+        cleanup { if (session.isOpen) session.close() }
     }
 
     private val messages = object : WebExtension.MessageDelegate {
         override fun onConnect(candidate: WebExtension.Port) {
             val sender = candidate.sender
-            if (disposed || port != null || sender.session !== session ||
+            if (disposed || !started || port != null || sender.session !== session ||
                 !sender.isTopLevel || sender.url != hostUri || sender.webExtension.id != EXTENSION_ID
             ) {
                 candidate.disconnect()
@@ -237,15 +294,8 @@ private class TavernPlatformView(
     override fun dispose() {
         disposed = true
         channel.setMethodCallHandler(null)
-        // A prompt left unresolved parks the page, so release it with the view.
-        prompts.release()
-        failFlushes()
-        port?.disconnect()
-        port = null
-        if (session.isOpen) {
-            view.releaseSession()
-            session.close()
-        }
-        if (active === this) active = null
+        releaseResources()
+        cleanup { prompts.release() }
+        completeStart("tavern_disconnected")
     }
 }
