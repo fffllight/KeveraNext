@@ -48,6 +48,13 @@ Flutter business model.
 ## Built-in Tavern Helper (in progress)
 
 A fixed APK-bundled GeckoView realm renders the assistant and actual frontend iframes.
+A build-generated SHA-256 manifest identifies the host assets and Gecko configuration,
+even when APK versionCode is unchanged. A single background worker prepares immutable
+versioned bundles and atomically publishes them; cache hits check the small manifest and
+file sizes without rereading large assets. Disposal cancels preparation, and startup
+callbacks check the pending request before touching Gecko on the main thread. GeckoView
+and GeckoSession are constructed inside the startup error boundary; failed script calls
+report an engine/disconnection error. The existing LinkageError fuse and R8 keepnames remain.
 Flutter uses Android hybrid composition for Gecko's SurfaceView; browser updates
 must remain visible without a Flutter repaint. Frontend sizing retains the helper's
 minimum-vh conversion to the host viewport and measures body height on animation

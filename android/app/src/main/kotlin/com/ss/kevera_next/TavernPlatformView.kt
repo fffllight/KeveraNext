@@ -3,6 +3,8 @@ package com.ss.kevera_next
 import android.content.Context
 import android.app.Activity
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.widget.FrameLayout
@@ -22,6 +24,8 @@ import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.WebExtension
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 /** One real browser realm owns the assistant UI and its child iframes. */
 class TavernPlatformViewFactory(private val activity: Activity, private val messenger: BinaryMessenger) :
@@ -40,6 +44,7 @@ private class TavernPlatformView(
         private var runtime: GeckoRuntime? = null
         private var engineLinkageFailure: LinkageError? = null
         private var active: TavernPlatformView? = null
+        private val assetWorker = Executors.newSingleThreadExecutor()
         private const val EXTENSION_ID = "tavern-bridge@kevera.local"
     }
 
@@ -48,6 +53,8 @@ private class TavernPlatformView(
     private var geckoView: GeckoView? = null
     private var session: GeckoSession? = null
     private var startupFailure: Throwable? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var preparation: Future<*>? = null
     // Content prompts (<select>, confirm, prompt, file input) need a dialog host;
     // GeckoView provides the engine only.
     private val prompts = TavernPromptDelegate(activity)
@@ -132,25 +139,43 @@ private class TavernPlatformView(
         started = true
         active = this
         try {
+            preparation = assetWorker.submit {
+                try {
+                    val manifest = appContext.assets.open("tavern-assets.manifest").bufferedReader().use { it.readText() }
+                    val directory = TavernAssets.prepare(File(appContext.filesDir, "tavern-bundles"), manifest) {
+                        appContext.assets.open(it)
+                    }
+                    mainHandler.post {
+                        if (!disposed && pendingStart === result) startPrepared(result, directory)
+                    }
+                } catch (error: LinkageError) {
+                    mainHandler.post {
+                        if (!disposed && pendingStart === result) failStart(error)
+                    }
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        if (!disposed && pendingStart === result) failStart(error)
+                    }
+                }
+            }
+        } catch (error: LinkageError) {
+            failStart(error)
+        } catch (error: Exception) {
+            failStart(error)
+        }
+    }
+
+    private fun startPrepared(result: MethodChannel.Result, directory: File) {
+        preparation = null
+        try {
             val browser = GeckoView(view.context).also { geckoView = it }
             val session = GeckoSession().also { this.session = it }
             view.addView(browser, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
             ))
-            // resource:// supports APK assets but not WebExtension content-script matching.
-            // Extract only the bundled host, then grant the bridge to that exact file/session.
-            val directory = File(appContext.filesDir, "tavern-host")
-            directory.mkdirs()
-            for (name in appContext.assets.list("tavern-host").orEmpty()) {
-                appContext.assets.open("tavern-host/$name").use { input ->
-                    File(directory, name).outputStream().use { output -> input.copyTo(output) }
-                }
-            }
-            hostUri = Uri.fromFile(File(directory, "index.html")).toString()
-            val configuration = File(appContext.filesDir, "tavern-gecko.yaml")
-            appContext.assets.open("tavern-gecko.yaml").use { input ->
-                configuration.outputStream().use { output -> input.copyTo(output) }
-            }
+            // The bridge is restricted to this immutable, fully prepared bundle.
+            hostUri = Uri.fromFile(File(directory, "tavern-host/index.html")).toString()
+            val configuration = File(directory, "tavern-gecko.yaml")
             val debug = appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
             val engine = runtime ?: GeckoRuntime.create(appContext,
                 GeckoRuntimeSettings.Builder()
@@ -233,6 +258,8 @@ private class TavernPlatformView(
     }
 
     private fun releaseResources() {
+        preparation?.cancel(true)
+        preparation = null
         started = false
         if (active === this) active = null
         hostUri = null

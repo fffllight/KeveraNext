@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -85,3 +86,39 @@ dependencies {
     implementation("org.mozilla.geckoview:geckoview:155.0.20260903215306")
     testImplementation("junit:junit:4.13.2")
 }
+
+// Fingerprint bundled source assets once at build time, including debug builds
+// whose versionCode is unchanged. Runtime only reads this small manifest.
+val tavernAssetSource = layout.projectDirectory.dir("src/main/assets")
+val tavernAssetManifest = layout.buildDirectory.dir("generated/tavernAssets")
+val prepareTavernAssetManifest = tasks.register("prepareTavernAssetManifest") {
+    val bundled = fileTree(tavernAssetSource) {
+        include("tavern-host/**", "tavern-gecko.yaml")
+    }
+    inputs.files(bundled).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(tavernAssetManifest)
+    doLast {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val entries = bundled.files.sortedBy { it.relativeTo(tavernAssetSource.asFile).invariantSeparatorsPath }
+        val inventory = entries.joinToString("") { file ->
+            val path = file.relativeTo(tavernAssetSource.asFile).invariantSeparatorsPath
+            val record = "${file.length()} $path\n"
+            digest.update(record.toByteArray(Charsets.UTF_8))
+            file.inputStream().use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            record
+        }
+        val version = digest.digest().joinToString("") { "%02x".format(it) }
+        val directory = tavernAssetManifest.get().asFile
+        directory.mkdirs()
+        directory.resolve("tavern-assets.manifest").writeText("$version\n$inventory")
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(tavernAssetManifest.get().asFile)
+tasks.named("preBuild").configure { dependsOn(prepareTavernAssetManifest) }
