@@ -13,6 +13,7 @@ class DisplaySettingsScope
   }) : super(notifier: notifier);
 
   static const _defaultSettings = DisplaySettings(
+    refreshRateMode: 'adaptive',
     themeMode: 'system',
     locale: 'system',
     markdownUser: true,

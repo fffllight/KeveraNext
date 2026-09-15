@@ -1,5 +1,6 @@
 package com.ss.kevera_next
 
+import io.flutter.plugin.common.MethodChannel
 import android.Manifest
 import android.content.pm.PackageManager
 import io.flutter.embedding.android.FlutterActivity
@@ -12,6 +13,8 @@ class MainActivity : FlutterActivity() {
         DisplayFrameRateController(this)
     }
 
+    private var displayChannel: MethodChannel? = null
+
     private var localNetworkPermissionRequested = false
 
     private var generationPlatformChannel: GenerationPlatformChannel? = null
@@ -21,6 +24,23 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        displayChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kevera/platform/display").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setActivity" -> {
+                        val active = call.arguments as? Boolean
+                        if (active == null) result.error("invalid_input", null, null)
+                        else { displayFrameRateController.setActivity(active); result.success(null) }
+                    }
+                    "setMode" -> {
+                        val mode = call.arguments as? String
+                        if (mode != "adaptive" && mode != "balanced") result.error("invalid_input", null, null)
+                        else { displayFrameRateController.setMode(mode); result.success(null) }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         DiagnosticJournal.bind(flutterEngine.dartExecutor.binaryMessenger)
         toastPlatformChannel = ToastPlatformChannel(
             applicationContext,
@@ -45,6 +65,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        displayChannel?.setMethodCallHandler(null)
+        displayChannel = null
         GenerationForegroundService.teardown(this)
         generationPlatformChannel?.cleanUp()
         generationPlatformChannel = null

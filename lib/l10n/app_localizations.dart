@@ -5791,6 +5791,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Close and discard unsaved assistant changes'**
   String get tavernCloseUnsaved;
+
+  /// No description provided for @refreshRateMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh rate policy'**
+  String get refreshRateMode;
+
+  /// No description provided for @refreshRateAdaptive.
+  ///
+  /// In en, this message translates to:
+  /// **'Adaptive'**
+  String get refreshRateAdaptive;
+
+  /// No description provided for @refreshRateBalanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Balanced'**
+  String get refreshRateBalanced;
+
+  /// No description provided for @refreshRateSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Adaptive requests high refresh during interaction. Balanced leaves it to the system.'**
+  String get refreshRateSubtitle;
 }
 
 class _AppLocalizationsDelegate

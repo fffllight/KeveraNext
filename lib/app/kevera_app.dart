@@ -1,3 +1,4 @@
+import 'package:kevera_next/platform/display_activity.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 import 'dart:async';
@@ -36,12 +37,14 @@ class KeveraApp extends StatefulWidget {
 }
 
 class _KeveraAppState extends State<KeveraApp> {
+  final _displayRoutes = DisplayRouteObserver();
   late final MomentJobMonitor _momentJobMonitor;
   late final ChatGenerationMonitor _chatGenerationMonitor;
 
   @override
   void initState() {
     super.initState();
+    DisplayActivity.instance.start();
     widget.displaySettings.addListener(_syncPlatformLocale);
     _syncPlatformLocale();
     _chatGenerationMonitor = ChatGenerationMonitor(
@@ -68,10 +71,15 @@ class _KeveraAppState extends State<KeveraApp> {
     widget.displaySettings.removeListener(_syncPlatformLocale);
     _chatGenerationMonitor.dispose();
     _momentJobMonitor.dispose();
+    _displayRoutes.dispose();
+    DisplayActivity.instance.dispose();
     super.dispose();
   }
 
   void _syncPlatformLocale() {
+    DisplayActivity.instance.setMode(
+      widget.displaySettings.settings.refreshRateMode,
+    );
     unawaited(
       AppLocalePlatformBridge.instance.setLocale(
         widget.displaySettings.settings.locale,
@@ -85,6 +93,7 @@ class _KeveraAppState extends State<KeveraApp> {
       listenable: widget.displaySettings,
       builder: (context, _) {
         return MaterialApp(
+          navigatorObservers: [_displayRoutes],
           scrollBehavior: const MaterialScrollBehavior().copyWith(
             overscroll: false,
           ),
@@ -105,7 +114,9 @@ class _KeveraAppState extends State<KeveraApp> {
             notifier: widget.displaySettings,
             child: ChatGenerationScope(
               monitor: _chatGenerationMonitor,
-              child: child ?? const SizedBox.shrink(),
+              child: DisplayActivityScope(
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           ),
           home: KeveraShellPage(

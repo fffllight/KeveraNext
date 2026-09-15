@@ -1,3 +1,4 @@
+import 'package:kevera_next/platform/display_activity.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 import 'dart:io';
@@ -314,6 +315,9 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
             return Scaffold(
               backgroundColor: Colors.white,
               body: Center(child: Text(context.l10n.noPhotos)),
+            ).withDisplayTransition(
+              value: (_controlsVisible, _currentIndex),
+              duration: const Duration(milliseconds: 180),
             );
           }
           final photo = _photos[_currentIndex];

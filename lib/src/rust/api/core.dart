@@ -1211,6 +1211,9 @@ class CustomVariableView {
 }
 
 class DisplaySettings {
+  /// "adaptive" | "balanced"
+  final String refreshRateMode;
+
   /// "system" | "light" | "dark"
   final String themeMode;
 
@@ -1224,6 +1227,7 @@ class DisplaySettings {
   final bool codeBlockWrap;
 
   const DisplaySettings({
+    required this.refreshRateMode,
     required this.themeMode,
     required this.locale,
     required this.markdownUser,
@@ -1239,6 +1243,7 @@ class DisplaySettings {
 
   @override
   int get hashCode =>
+      refreshRateMode.hashCode ^
       themeMode.hashCode ^
       locale.hashCode ^
       markdownUser.hashCode ^
@@ -1253,6 +1258,7 @@ class DisplaySettings {
       identical(this, other) ||
       other is DisplaySettings &&
           runtimeType == other.runtimeType &&
+          refreshRateMode == other.refreshRateMode &&
           themeMode == other.themeMode &&
           locale == other.locale &&
           markdownUser == other.markdownUser &&

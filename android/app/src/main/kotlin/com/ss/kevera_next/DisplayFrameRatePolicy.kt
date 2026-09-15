@@ -26,7 +26,16 @@ data class FrameRateDecision(
 object DisplayFrameRatePolicy {
     private const val BASELINE_FRAME_RATE = 60f
 
-    fun decideTargetFrameRate(snapshot: DisplayCapabilitySnapshot): FrameRateDecision {
+    fun decideTargetFrameRate(
+        snapshot: DisplayCapabilitySnapshot,
+        active: Boolean = true,
+        balanced: Boolean = false,
+        powerSave: Boolean = false,
+        thermalRestricted: Boolean = false
+    ): FrameRateDecision {
+        if (!active || balanced || powerSave || thermalRestricted) {
+            return FrameRateDecision(0f, "System choice", false)
+        }
         // 1. ARR (Adaptive Refresh Rate) path - prefer system suggestion for HIGH category
         if (snapshot.hasArrSupport) {
             val suggested = snapshot.suggestedHighRate
@@ -68,5 +77,34 @@ object DisplayFrameRatePolicy {
             reason = "Fallback to current display refresh rate: $fallbackRate Hz",
             isHighRateApplied = fallbackRate > BASELINE_FRAME_RATE
         )
+    }
+}
+
+/** Activity grace period, independent of Android so lifecycle timing is testable. */
+class DisplayActivityState {
+    companion object {
+        const val IDLE_DELAY_MS = 300L
+    }
+
+    private var moving = false
+    private var idleDeadline: Long? = null
+
+    fun update(active: Boolean, now: Long) {
+        if (active) {
+            moving = true
+            idleDeadline = null
+        } else if (moving) {
+            moving = false
+            idleDeadline = now + IDLE_DELAY_MS
+        }
+    }
+
+    fun requested(now: Long): Boolean = moving || (idleDeadline?.let { now < it } == true)
+
+    fun clearGrace() { idleDeadline = null }
+
+    fun clear() {
+        moving = false
+        idleDeadline = null
     }
 }

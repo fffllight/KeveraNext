@@ -605,6 +605,8 @@ pub enum GenerationWatchUpdate {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct DisplaySettings {
+    /// "adaptive" | "balanced"
+    pub refresh_rate_mode: String,
     /// "system" | "light" | "dark"
     pub theme_mode: String,
     /// "system" | "zh_Hans" | "en"
@@ -620,6 +622,7 @@ pub struct DisplaySettings {
 impl Default for DisplaySettings {
     fn default() -> Self {
         Self {
+            refresh_rate_mode: "adaptive".to_string(),
             theme_mode: "system".to_string(),
             locale: "system".to_string(),
             markdown_user: true,
@@ -2815,6 +2818,9 @@ impl KeveraCore {
     }
 
     pub fn set_display_settings(&self, settings: DisplaySettings) -> Result<(), CoreError> {
+        if !matches!(settings.refresh_rate_mode.as_str(), "adaptive" | "balanced") {
+            return Err(CoreError::invalid_input("Invalid refresh rate mode."));
+        }
         let conn = self.inner.storage.lock()?;
         let json = serde_json::to_string(&settings).map_err(|e| {
             CoreError::internal(format!("failed to serialize display settings: {e}"))
@@ -4059,6 +4065,7 @@ mod tests {
         assert_eq!(s, DisplaySettings::default());
         assert_eq!(s.theme_mode, "system");
         assert_eq!(s.locale, "system");
+        assert_eq!(s.refresh_rate_mode, "adaptive");
     }
 
     #[test]
@@ -4069,6 +4076,7 @@ mod tests {
         let mut s = core.get_display_settings().unwrap();
         s.theme_mode = "dark".into();
         s.locale = "zh_Hans".into();
+        s.refresh_rate_mode = "balanced".into();
         s.auto_collapse_code_block = true;
         core.set_display_settings(s.clone()).unwrap();
         assert_eq!(core.get_display_settings().unwrap(), s);
@@ -4076,10 +4084,27 @@ mod tests {
         let core = KeveraCore::open(path, false).unwrap();
         assert_eq!(core.get_display_settings().unwrap().theme_mode, "dark");
         assert_eq!(core.get_display_settings().unwrap().locale, "zh_Hans");
+        assert_eq!(
+            core.get_display_settings().unwrap().refresh_rate_mode,
+            "balanced"
+        );
         assert!(
             core.get_display_settings()
                 .unwrap()
                 .auto_collapse_code_block
+        );
+    }
+
+    #[test]
+    fn display_settings_reject_invalid_refresh_mode() {
+        let temp = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(temp.path().to_str().unwrap().to_owned(), false).unwrap();
+        let mut settings = core.get_display_settings().unwrap();
+        settings.refresh_rate_mode = "maximum".into();
+        assert!(core.set_display_settings(settings).is_err());
+        assert_eq!(
+            core.get_display_settings().unwrap().refresh_rate_mode,
+            "adaptive"
         );
     }
 
@@ -4094,6 +4119,7 @@ mod tests {
         let s = core.get_display_settings().unwrap();
         assert_eq!(s.theme_mode, "dark");
         assert_eq!(s.locale, "system");
+        assert_eq!(s.refresh_rate_mode, "adaptive");
         assert!(s.markdown_user);
         assert_eq!(s.auto_collapse_code_block_lines, 2);
     }

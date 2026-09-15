@@ -115,6 +115,7 @@ Widget wrapDisplay(
 
 void main() {
   const baseSettings = DisplaySettings(
+    refreshRateMode: 'adaptive',
     locale: 'system',
     themeMode: 'system',
     markdownUser: true,

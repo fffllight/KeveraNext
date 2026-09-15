@@ -1,3 +1,5 @@
+import 'package:kevera_next/platform/display_activity.dart';
+
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -138,6 +140,13 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    for (final controller in [
+      _lensController,
+      _pressController,
+      _wobbleController,
+    ]) {
+      DisplayActivity.instance.setActive(controller, false);
+    }
     _lensController.dispose();
     _pressController.dispose();
     _wobbleController.dispose();
@@ -145,6 +154,13 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
   }
 
   void _onAnimationTick() {
+    for (final controller in [
+      _lensController,
+      _pressController,
+      _wobbleController,
+    ]) {
+      DisplayActivity.instance.setActive(controller, controller.isAnimating);
+    }
     if (mounted) {
       setState(() {});
     }
@@ -292,6 +308,7 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
   ) {
     _interactionEpoch++;
     _lensController.stop();
+    DisplayActivity.instance.setActive(_lensController, false);
     setState(() {
       _isDragging = true;
       _dragVelocityTracker = VelocityTracker.withKind(
@@ -577,6 +594,9 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
           ),
         );
       },
+    ).withDisplayTransition(
+      value: widget.isMinimized,
+      duration: const Duration(milliseconds: 280),
     );
   }
 }

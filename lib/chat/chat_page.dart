@@ -149,6 +149,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _scrollController.addListener(_onScroll);
     _eventCoalescer = FrameEventCoalescer<GenerationWatchUpdate>(
       onFlush: _applyWatchUpdates,
+      isUrgent: (update) =>
+          update is! GenerationWatchUpdate_Event ||
+          (update.event is! GenerationEvent_TextDelta &&
+              update.event is! GenerationEvent_ReasoningDelta &&
+              update.event is! GenerationEvent_UsageUpdated),
     );
   }
 
@@ -486,10 +491,29 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _applyWatchUpdates(List<GenerationWatchUpdate> updates) {
     if (!mounted) return;
+    final pendingEvents = <GenerationEvent>[];
+    void flushEvents() {
+      if (pendingEvents.isEmpty) return;
+      if (_impersonating) {
+        final text = StringBuffer();
+        for (final event in pendingEvents) {
+          if (event is GenerationEvent_TextDelta) text.write(event.delta);
+        }
+        if (text.isNotEmpty) {
+          _liveText += text.toString();
+          _projectDraft(_liveText);
+        }
+      } else {
+        _applyGenerationEvents(pendingEvents);
+      }
+      pendingEvents.clear();
+    }
+
     for (final update in updates) {
       update.when(
         snapshot: (revision, generations) {
           if (revision <= _watchRevision) return;
+          flushEvents();
           _watchRevision = revision;
           final matching =
               generations
@@ -548,16 +572,25 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           if (revision <= _watchRevision) return;
           _watchRevision = revision;
           if (conversationId != _conversation?.id) return;
+          final isDelta =
+              event is GenerationEvent_TextDelta ||
+              event is GenerationEvent_ReasoningDelta ||
+              event is GenerationEvent_UsageUpdated;
+          if (isDelta) {
+            if (pendingEvents.isNotEmpty &&
+                pendingEvents.last.generationId != event.generationId) {
+              flushEvents();
+            }
+            pendingEvents.add(event);
+            return;
+          }
+          flushEvents();
           if (event case GenerationEvent_ContextSummaryFailed(:final error)) {
             _showError(coreErrorMessage(context.l10n, error));
             return;
           }
           if (_impersonating) {
             event.whenOrNull(
-              textDelta: (_, _, delta) {
-                _liveText += delta;
-                _projectDraft(_liveText);
-              },
               completed: (id, _) => _finishDraft(id),
               cancelled: (id, _) => _finishDraft(id),
               failed: (id, _, error, _) {
@@ -571,6 +604,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         },
       );
     }
+    flushEvents();
   }
 
   void _projectDraft(String text) {
@@ -1243,6 +1277,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     var shouldReloadMessages = false;
     final projectionEpoch = _projectionEpoch;
+    final text = StringBuffer();
+    final reasoning = StringBuffer();
     setState(() {
       for (final event in events) {
         event.when(
@@ -1258,12 +1294,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           textDelta: (generationId, assistantMessageId, delta) {
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
-            _liveText += delta;
+            text.write(delta);
           },
           reasoningDelta: (generationId, assistantMessageId, delta) {
             _generationId = generationId;
             _assistantMessageId = assistantMessageId;
-            _liveReasoning += delta;
+            reasoning.write(delta);
           },
           usageUpdated: (generationId, inputTokens, outputTokens, totalTokens) {
             _generationId = generationId;
@@ -1301,6 +1337,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           },
         );
       }
+      if (text.isNotEmpty) _liveText += text.toString();
+      if (reasoning.isNotEmpty) _liveReasoning += reasoning.toString();
     });
     if (shouldReloadMessages) {
       unawaited(
@@ -1429,12 +1467,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  bool _scrollScheduled = false;
+
   void _scrollAfterLayout() {
+    if (_scrollScheduled) return;
+    _scrollScheduled = true;
     if (_isNearBottom && _hasMessageAnchor) {
       setState(() => _showInitialMessage = false);
     }
     SchedulerBinding.instance.addPostFrameCallback((_) {
+      _scrollScheduled = false;
       if (!mounted || !_scrollController.hasClients || !_isNearBottom) {
+        return;
+      }
+      if ((_scrollController.position.pixels -
+                  _scrollController.position.minScrollExtent)
+              .abs() <
+          0.5) {
         return;
       }
       _scrollController.animateTo(

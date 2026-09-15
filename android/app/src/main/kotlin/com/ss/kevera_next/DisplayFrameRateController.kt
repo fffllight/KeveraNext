@@ -1,5 +1,13 @@
 package com.ss.kevera_next
 
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.util.Log
@@ -12,6 +20,54 @@ class DisplayFrameRateController(private val context: Context) {
 
     companion object {
         private const val TAG = "DisplayFrameRateCtrl"
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val power = context.getSystemService(PowerManager::class.java)
+    private val displays = context.getSystemService(DisplayManager::class.java)
+    private val activity = DisplayActivityState()
+    private var balanced = false
+    private var listening = false
+    private val release = Runnable {
+        applyFrameRateHint("idle")
+    }
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) = systemChanged()
+    }
+    private val thermalListener = PowerManager.OnThermalStatusChangedListener { systemChanged() }
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) = Unit
+        override fun onDisplayRemoved(id: Int) = Unit
+        override fun onDisplayChanged(id: Int) {
+            if (surfaceView?.display?.displayId == id) systemChanged()
+        }
+    }
+
+    fun setActivity(value: Boolean) {
+        handler.removeCallbacks(release)
+        if (!isActivityResumed) return
+        activity.update(value, SystemClock.uptimeMillis())
+        if (value) {
+            applyFrameRateHint("activity")
+        } else {
+            handler.postDelayed(release, DisplayActivityState.IDLE_DELAY_MS)
+        }
+    }
+
+    fun setMode(mode: String) {
+        balanced = mode == "balanced"
+        applyFrameRateHint("mode")
+    }
+
+    private fun systemChanged() {
+        // Restrictions end any pending idle grace period.
+        if (power.isPowerSaveMode || power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) {
+            if (handler.hasCallbacks(release)) {
+                handler.removeCallbacks(release)
+                activity.clearGrace()
+            }
+        }
+        applyFrameRateHint("system")
     }
 
     private var surfaceView: FlutterSurfaceView? = null
@@ -56,32 +112,31 @@ class DisplayFrameRateController(private val context: Context) {
 
     fun onResume() {
         isActivityResumed = true
-        logDebug("onResume: reapplying frame rate hint")
-        applyFrameRateHint(source = "onResume")
+        activity.clear()
+        if (!listening) {
+            context.registerReceiver(powerReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), Context.RECEIVER_NOT_EXPORTED)
+            power.addThermalStatusListener(context.mainExecutor, thermalListener)
+            displays.registerDisplayListener(displayListener, handler)
+            listening = true
+        }
+        applyFrameRateHint("resume")
     }
 
     fun onPause() {
+        activity.clear()
+        handler.removeCallbacks(release)
+        applyFrameRateHint("pause")
         isActivityResumed = false
-        logDebug("onPause: relinquishing frame rate hint")
-        val surface = surfaceView?.holder?.surface
-        if (surface != null && surface.isValid) {
-            try {
-                surface.setFrameRate(
-                    0f,
-                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
-                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
-                )
-                appliedFrameRate = 0f
-                logDebug("onPause: frame rate hint reset to 0 (system choice)")
-            } catch (e: Exception) {
-                logWarning("Failed to reset frame rate on pause: ${e.message}", e)
-            }
+        if (listening) {
+            context.unregisterReceiver(powerReceiver)
+            power.removeThermalStatusListener(thermalListener)
+            displays.unregisterDisplayListener(displayListener)
+            listening = false
         }
     }
 
     fun onDestroy() {
-        logDebug("onDestroy: cleaning up")
-        isActivityResumed = false
+        onPause()
         detachCurrentSurfaceView()
     }
 
@@ -168,7 +223,10 @@ class DisplayFrameRateController(private val context: Context) {
             supportedModes = supportedModes
         )
 
-        val decision = DisplayFrameRatePolicy.decideTargetFrameRate(snapshot)
+        val decision = DisplayFrameRatePolicy.decideTargetFrameRate(
+            snapshot, activity.requested(SystemClock.uptimeMillis()), balanced, power.isPowerSaveMode,
+            power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
+        )
 
         // Idempotency check: don't re-apply identical rate if already successful
         if (appliedFrameRate == decision.targetFrameRate && lastApplySuccessful) {

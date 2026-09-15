@@ -3049,4 +3049,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tavernCloseUnsaved => '关闭并丢弃未保存的助手修改';
+
+  @override
+  String get refreshRateMode => '刷新率策略';
+
+  @override
+  String get refreshRateAdaptive => '自适应';
+
+  @override
+  String get refreshRateBalanced => '平衡';
+
+  @override
+  String get refreshRateSubtitle => '自适应在交互时请求高刷；平衡交由系统决定。';
 }

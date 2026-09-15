@@ -1,36 +1,70 @@
+import 'dart:async';
+
 import 'package:flutter/scheduler.dart';
 
 class FrameEventCoalescer<T> {
-  FrameEventCoalescer({required this.onFlush});
+  FrameEventCoalescer({
+    required this.onFlush,
+    this.isUrgent,
+    Duration Function()? now,
+  }) : _now = now ?? _monotonicClock();
 
+  static Duration Function() _monotonicClock() {
+    final clock = Stopwatch()..start();
+    return () => clock.elapsed;
+  }
+
+  final Duration Function() _now;
+  Duration? _lastFlush;
   final void Function(List<T> events) onFlush;
+  final bool Function(T event)? isUrgent;
+  static const interval = Duration(microseconds: 33334);
   final List<T> _pending = <T>[];
-  bool _frameScheduled = false;
+  Timer? _cooldown;
+  int? _frame;
   bool _disposed = false;
 
   void add(T event) {
-    if (_disposed) {
-      return;
-    }
+    if (_disposed) return;
     _pending.add(event);
-    if (_frameScheduled) {
-      return;
+    if (isUrgent?.call(event) ?? false) {
+      _cooldown?.cancel();
+      _cooldown = null;
     }
-    _frameScheduled = true;
-    SchedulerBinding.instance.scheduleFrameCallback((_) {
-      _frameScheduled = false;
-      if (_disposed || _pending.isEmpty) {
-        _pending.clear();
-        return;
-      }
+    if (_frame != null || _cooldown != null) return;
+    final remaining = _lastFlush == null
+        ? Duration.zero
+        : interval - (_now() - _lastFlush!);
+    if ((isUrgent?.call(event) ?? false) || remaining <= Duration.zero) {
+      _schedule();
+    } else {
+      _cooldown = Timer(remaining, () {
+        _cooldown = null;
+        _schedule();
+      });
+    }
+  }
+
+  void _schedule() {
+    if (_frame != null || _disposed || _pending.isEmpty) return;
+    _frame = SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _frame = null;
+      if (_disposed || _pending.isEmpty) return;
       final events = List<T>.unmodifiable(_pending);
       _pending.clear();
+      _lastFlush = events.any((event) => !(isUrgent?.call(event) ?? false))
+          ? _now()
+          : null;
       onFlush(events);
     });
   }
 
   void dispose() {
     _disposed = true;
+    _cooldown?.cancel();
+    if (_frame case final frame?) {
+      SchedulerBinding.instance.cancelFrameCallbackWithId(frame);
+    }
     _pending.clear();
   }
 }

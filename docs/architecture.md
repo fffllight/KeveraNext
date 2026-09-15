@@ -517,9 +517,12 @@ fails the existing generation lifecycle. The generation session adds identity,
 owns cancellation, and persists terminal state before publishing a terminal
 event. Dropping the selected HTTP future or response stream on cancellation
 closes the in-flight request; there is no provider-specific cancel flag.
-Flutter buffers arriving deltas and schedules one flush with
-`SchedulerBinding` for the next display frame. It does not use a periodic timer
-and does not ask Rust to emit at a display refresh interval.
+Flutter buffers text/reasoning deltas for at least 33.3 ms between batches and
+flushes on the next `SchedulerBinding` frame. The first batch and control events
+(snapshot, start, tool state, completion, cancellation, failure) bypass the delay.
+A single-shot timer exists only while data awaits its deadline; no periodic timer
+or empty frame loop runs. Batch-local string buffers reduce copying, while Rust
+continues emitting and persisting independently of display refresh.
 
 HTTPS uses rustls with the bundled Mozilla root set and still validates both
 the certificate chain and hostname. This avoids relying on the Android
@@ -691,8 +694,9 @@ Android / HyperOS display policy
 The Android platform layer owns native window, Surface, and display integration:
 
 - **Strict isolation**: Display, refresh rate, and Surface lifecycle are pure presentation
-  concerns owned entirely by the Kotlin layer (`MainActivity`, `DisplayFrameRateController`,
-  `DisplayFrameRatePolicy`). Neither Rust Core nor Flutter owns or tracks display policy.
+  concerns owned by Kotlin (`MainActivity`, `DisplayFrameRateController`,
+  `DisplayFrameRatePolicy`). Flutter aggregates ephemeral motion signals; Rust
+  persists the user's adaptive/balanced setting without implementing display policy.
 - **FlutterSurfaceView hook**: The controller hooks into the true rendering surface via
   `FlutterActivity.onFlutterSurfaceViewCreated(FlutterSurfaceView)`, observing
   `SurfaceHolder.Callback` without view-tree traversal or reflection.
@@ -702,11 +706,17 @@ The Android platform layer owns native window, Surface, and display integration:
   matching the current physical resolution.
 - **Surface frame-rate hint**: Applies
   `Surface.setFrameRate(targetRate, FRAME_RATE_COMPATIBILITY_DEFAULT, CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)`
-  only while the Surface is valid and the Activity is resumed. On `onPause`, it resets
-  the hint to `0f` to return full control to system power and display policies.
-  The system retains full authority to scale down panel refresh rate for thermals, battery, or idle state.
-- **Idempotent and event-driven**: The controller re-applies hints only on lifecycle events
-  (`surfaceCreated`, `surfaceChanged`, `onResume`). It never polls or executes periodic timers.
+  only while the Surface is valid and the Activity is resumed. Adaptive mode requests
+  high refresh during scrolling (including auto-follow), dragging and transitions;
+  the final motion ending starts a 300 ms grace period before resetting to `0f`.
+  Balanced mode, power saver and MODERATE-or-higher thermal status relinquish the
+  hint immediately. Pause clears motion; resume starts idle. The system retains
+  authority over actual panel refresh. GeckoView's independent surfaces are not controlled.
+- **Idempotent and event-driven**: Kotlin listens for activity, mode, lifecycle,
+  display and power/thermal changes, and applies only changed targets or new surfaces.
+  Flutter deduplicates aggregate activity before crossing the platform channel.
+  There are no per-frame native frame-rate calls. Motion sources clean up on
+  completion/disposal; removed scrollables are checked while a scroll is active.
 
 ## Android generation presentation and foreground service
 

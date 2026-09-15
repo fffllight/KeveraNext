@@ -395,7 +395,8 @@ The milestone is accepted when:
 - `DisplayFrameRateController` attaches to `FlutterSurfaceView` via `onFlutterSurfaceViewCreated` without view-tree traversal or reflection;
 - ARR capability and suggested high frame rate are queried dynamically without hardcoding 120 Hz;
 - fallback mode selection strictly preserves physical resolution;
-- `Surface.setFrameRate` applies `CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS` and resets to `0f` on pause;
+- `Surface.setFrameRate` applies `CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS`: adaptive mode requests high refresh only during scrolling, dragging and transitions, releasing to `0f` after 300 ms idle or immediately on pause, power saver or MODERATE thermal throttling; balanced mode leaves refresh choice to Android;
+- Flutter sends aggregate motion changes to Kotlin; streaming text alone does not request high refresh. Chat text/reasoning batches are limited to about 30 updates/s, aligned to vsync, with control/terminal events flushed on the next frame;
 - `GenerationPresentationProjector` derives presentation snapshots from `GenerationEvent` and deduplicates consecutive reasoning/text deltas;
 - `GenerationForegroundService` declares `dataSync` type with standard permissions (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`);
 - user-initiated send starts FGS immediately while foreground; background execution continues when switching to Home;

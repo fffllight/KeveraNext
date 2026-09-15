@@ -1,3 +1,4 @@
+import 'package:kevera_next/platform/display_activity.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 import 'dart:io';
@@ -522,6 +523,9 @@ class MessageBubble extends StatelessWidget {
           ),
         ),
       ),
+    ).withDisplayTransition(
+      value: (isHighlighted, isUser),
+      duration: tokens.motion.durationFast,
     );
   }
 

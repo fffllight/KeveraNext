@@ -3247,4 +3247,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get tavernCloseUnsaved =>
       'Close and discard unsaved assistant changes';
+
+  @override
+  String get refreshRateMode => 'Refresh rate policy';
+
+  @override
+  String get refreshRateAdaptive => 'Adaptive';
+
+  @override
+  String get refreshRateBalanced => 'Balanced';
+
+  @override
+  String get refreshRateSubtitle =>
+      'Adaptive requests high refresh during interaction. Balanced leaves it to the system.';
 }

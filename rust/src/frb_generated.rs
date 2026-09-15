@@ -10232,6 +10232,7 @@ impl SseDecode for crate::api::providers::DiscoveredModel {
 impl SseDecode for crate::api::core::DisplaySettings {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_refreshRateMode = <String>::sse_decode(deserializer);
         let mut var_themeMode = <String>::sse_decode(deserializer);
         let mut var_locale = <String>::sse_decode(deserializer);
         let mut var_markdownUser = <bool>::sse_decode(deserializer);
@@ -10241,6 +10242,7 @@ impl SseDecode for crate::api::core::DisplaySettings {
         let mut var_autoCollapseCodeBlockLines = <i64>::sse_decode(deserializer);
         let mut var_codeBlockWrap = <bool>::sse_decode(deserializer);
         return crate::api::core::DisplaySettings {
+            refresh_rate_mode: var_refreshRateMode,
             theme_mode: var_themeMode,
             locale: var_locale,
             markdown_user: var_markdownUser,
@@ -13974,6 +13976,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::providers::DiscoveredModel>
 impl flutter_rust_bridge::IntoDart for crate::api::core::DisplaySettings {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.refresh_rate_mode.into_into_dart().into_dart(),
             self.theme_mode.into_into_dart().into_dart(),
             self.locale.into_into_dart().into_dart(),
             self.markdown_user.into_into_dart().into_dart(),
@@ -16253,6 +16256,7 @@ impl SseEncode for crate::api::providers::DiscoveredModel {
 impl SseEncode for crate::api::core::DisplaySettings {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.refresh_rate_mode, serializer);
         <String>::sse_encode(self.theme_mode, serializer);
         <String>::sse_encode(self.locale, serializer);
         <bool>::sse_encode(self.markdown_user, serializer);

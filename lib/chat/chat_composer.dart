@@ -1,3 +1,4 @@
+import 'package:kevera_next/platform/display_activity.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 import 'dart:io';
@@ -200,6 +201,11 @@ class ChatComposer extends StatelessWidget {
                           ),
                         )
                       : const SizedBox.shrink(),
+                ).withDisplayTransition(
+                  value:
+                      (retainedAssets.isNotEmpty ||
+                      pendingImagePaths.isNotEmpty),
+                  duration: tokens.motion.durationFast,
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(

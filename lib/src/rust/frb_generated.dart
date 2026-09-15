@@ -8971,17 +8971,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DisplaySettings dco_decode_display_settings(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return DisplaySettings(
-      themeMode: dco_decode_String(arr[0]),
-      locale: dco_decode_String(arr[1]),
-      markdownUser: dco_decode_bool(arr[2]),
-      markdownReasoning: dco_decode_bool(arr[3]),
-      markdownAssistant: dco_decode_bool(arr[4]),
-      autoCollapseCodeBlock: dco_decode_bool(arr[5]),
-      autoCollapseCodeBlockLines: dco_decode_i_64(arr[6]),
-      codeBlockWrap: dco_decode_bool(arr[7]),
+      refreshRateMode: dco_decode_String(arr[0]),
+      themeMode: dco_decode_String(arr[1]),
+      locale: dco_decode_String(arr[2]),
+      markdownUser: dco_decode_bool(arr[3]),
+      markdownReasoning: dco_decode_bool(arr[4]),
+      markdownAssistant: dco_decode_bool(arr[5]),
+      autoCollapseCodeBlock: dco_decode_bool(arr[6]),
+      autoCollapseCodeBlockLines: dco_decode_i_64(arr[7]),
+      codeBlockWrap: dco_decode_bool(arr[8]),
     );
   }
 
@@ -11197,6 +11198,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   DisplaySettings sse_decode_display_settings(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_refreshRateMode = sse_decode_String(deserializer);
     var var_themeMode = sse_decode_String(deserializer);
     var var_locale = sse_decode_String(deserializer);
     var var_markdownUser = sse_decode_bool(deserializer);
@@ -11206,6 +11208,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_autoCollapseCodeBlockLines = sse_decode_i_64(deserializer);
     var var_codeBlockWrap = sse_decode_bool(deserializer);
     return DisplaySettings(
+      refreshRateMode: var_refreshRateMode,
       themeMode: var_themeMode,
       locale: var_locale,
       markdownUser: var_markdownUser,
@@ -14042,6 +14045,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.refreshRateMode, serializer);
     sse_encode_String(self.themeMode, serializer);
     sse_encode_String(self.locale, serializer);
     sse_encode_bool(self.markdownUser, serializer);

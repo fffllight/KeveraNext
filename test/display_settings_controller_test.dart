@@ -48,7 +48,32 @@ class FakeDisplayCore implements KeveraCore {
 }
 
 void main() {
+  test('refresh mode saves and failed writes roll back', () async {
+    final core = FakeDisplayCore(
+      const DisplaySettings(
+        refreshRateMode: 'adaptive',
+        locale: 'system',
+        themeMode: 'system',
+        markdownUser: true,
+        markdownReasoning: false,
+        markdownAssistant: true,
+        autoCollapseCodeBlock: false,
+        autoCollapseCodeBlockLines: 2,
+        codeBlockWrap: false,
+      ),
+    );
+    final controller = DisplaySettingsController(core);
+    await controller.load();
+    await controller.setRefreshRateMode('balanced');
+    expect((await core.getDisplaySettings()).refreshRateMode, 'balanced');
+    core.failNextWrites = 1;
+    await controller.setRefreshRateMode('adaptive');
+    expect(controller.settings.refreshRateMode, 'balanced');
+    controller.dispose();
+  });
+
   const defaultSettings = DisplaySettings(
+    refreshRateMode: 'adaptive',
     locale: 'system',
     themeMode: 'system',
     markdownUser: true,

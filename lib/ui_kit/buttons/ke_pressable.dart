@@ -1,3 +1,4 @@
+import 'package:kevera_next/platform/display_activity.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -31,6 +32,14 @@ class _KePressableState extends State<KePressable>
     duration: const Duration(milliseconds: 100),
     reverseDuration: const Duration(milliseconds: 180),
   );
+  @override
+  void initState() {
+    super.initState();
+    _controller.addStatusListener((_) {
+      DisplayActivity.instance.setActive(this, _controller.isAnimating);
+    });
+  }
+
   late final _curve = CurvedAnimation(
     parent: _controller,
     curve: Curves.easeOutCubic,
@@ -48,6 +57,7 @@ class _KePressableState extends State<KePressable>
 
   @override
   void dispose() {
+    DisplayActivity.instance.setActive(this, false);
     _curve.dispose();
     _controller.dispose();
     super.dispose();

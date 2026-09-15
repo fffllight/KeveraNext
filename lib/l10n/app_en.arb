@@ -1039,5 +1039,9 @@
   "interopSamplingUnsupported": "This preset enables sampling parameters for OpenAI Chat Completions. Disable preset sampling in the editor before using this protocol.",
   "interopImplicitSlot": "Only explicitly ordered source slots are injected. SillyTavern may recreate this absent slot implicitly.",
   "noMatchingOptions": "No matching options",
-  "tavernCloseUnsaved": "Close and discard unsaved assistant changes"
+  "tavernCloseUnsaved": "Close and discard unsaved assistant changes",
+  "refreshRateMode": "Refresh rate policy",
+  "refreshRateAdaptive": "Adaptive",
+  "refreshRateBalanced": "Balanced",
+  "refreshRateSubtitle": "Adaptive requests high refresh during interaction. Balanced leaves it to the system."
 }

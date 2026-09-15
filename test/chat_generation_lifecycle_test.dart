@@ -597,7 +597,7 @@ void main() {
       expect(find.byTooltip('Stop'), findsOneWidget);
       core.delta(' third');
       await tester.pump();
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 34));
       expect(
         tester.widget<ChatTimeline>(find.byType(ChatTimeline)).liveText,
         'first second third',

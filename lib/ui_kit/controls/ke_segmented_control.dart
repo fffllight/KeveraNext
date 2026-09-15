@@ -1,3 +1,4 @@
+import 'package:kevera_next/platform/display_activity.dart';
 import 'package:flutter/material.dart';
 
 import '../buttons/ke_pressable.dart';
@@ -69,6 +70,9 @@ class KeSegmentedControl<T> extends StatelessWidget {
                     ],
                   ),
                 ),
+              ).withDisplayTransition(
+                value: (selectedIndex, itemWidth),
+                duration: tokens.motion.durationFast,
               ),
               Row(
                 children: [

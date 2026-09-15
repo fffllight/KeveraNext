@@ -180,6 +180,32 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                 ],
               ),
               KeListGroup(
+                header: l10n.refreshRateMode,
+                children: [
+                  KeListRow(
+                    title: l10n.refreshRateMode,
+                    subtitle: l10n.refreshRateSubtitle,
+                  ),
+                  Padding(
+                    padding: EdgeInsets.all(tokens.spacing.lg),
+                    child: KeSegmentedControl<String>(
+                      segments: [
+                        KeSegment(
+                          value: 'adaptive',
+                          label: l10n.refreshRateAdaptive,
+                        ),
+                        KeSegment(
+                          value: 'balanced',
+                          label: l10n.refreshRateBalanced,
+                        ),
+                      ],
+                      selected: controller.settings.refreshRateMode,
+                      onChanged: controller.setRefreshRateMode,
+                    ),
+                  ),
+                ],
+              ),
+              KeListGroup(
                 header: l10n.rendering,
                 children: [
                   _switchRow(

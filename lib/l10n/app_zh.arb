@@ -963,5 +963,9 @@
   "interopSamplingUnsupported": "该预设启用了仅适用于 OpenAI Chat Completions 的采样参数。请在预设编辑器关闭采样参数后重试。",
   "interopImplicitSlot": "只注入明确加入编排的来源槽；酒馆可能隐式补建这个缺失槽。",
   "noMatchingOptions": "没有匹配的选项",
-  "tavernCloseUnsaved": "关闭并丢弃未保存的助手修改"
+  "tavernCloseUnsaved": "关闭并丢弃未保存的助手修改",
+  "refreshRateMode": "刷新率策略",
+  "refreshRateAdaptive": "自适应",
+  "refreshRateBalanced": "平衡",
+  "refreshRateSubtitle": "自适应在交互时请求高刷；平衡交由系统决定。"
 }
