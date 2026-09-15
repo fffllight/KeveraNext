@@ -36,6 +36,8 @@ class LifecycleCore extends FakeKeveraCore {
   LifecycleCore() : super(conversations: [conversation]);
   var command = Completer<String>();
   final cancelled = <String>[];
+  int sends = 0;
+  String prefix = '';
   final closed = <String>[];
   String? status;
   String text = '';
@@ -91,6 +93,15 @@ class LifecycleCore extends FakeKeveraCore {
     required String conversationId,
     required String text,
     required List<String> imagePaths,
+  }) {
+    sends++;
+    return command.future;
+  }
+
+  @override
+  Future<String> continueGeneration({
+    required String conversationId,
+    required String assistantMessageId,
   }) => command.future;
 
   @override
@@ -105,10 +116,25 @@ class LifecycleCore extends FakeKeveraCore {
             role: MessageRoleView.assistant,
             status: status == 'completed'
                 ? MessageStatusView.complete
+                : status == 'cancelled'
+                ? MessageStatusView.cancelled
                 : MessageStatusView.generating,
-            parts: status == 'completed'
-                ? [MessagePartView(kind: MessagePartKindView.text, text: text)]
-                : [],
+            parts: [
+              if (prefix.isNotEmpty ||
+                  status == 'completed' ||
+                  status == 'cancelled')
+                MessagePartView(
+                  kind: MessagePartKindView.text,
+                  text:
+                      '$prefix${status == 'completed' || status == 'cancelled' ? text : ''}',
+                ),
+              if (reasoning.isNotEmpty &&
+                  (status == 'completed' || status == 'cancelled'))
+                MessagePartView(
+                  kind: MessagePartKindView.nativeReasoning,
+                  text: reasoning,
+                ),
+            ],
             createdAtMs: 0,
           ),
         ];
@@ -134,6 +160,21 @@ class LifecycleCore extends FakeKeveraCore {
         event: GenerationEvent.textDelta(
           generationId: 'g',
           assistantMessageId: operation == 'impersonate' ? '' : 'm',
+          delta: delta,
+        ),
+      ),
+    );
+  }
+
+  void reasoningDelta(String delta) {
+    reasoning += delta;
+    updates.add(
+      GenerationWatchUpdate.event(
+        revision: BigInt.from(++revision),
+        conversationId: 'c',
+        event: GenerationEvent.reasoningDelta(
+          generationId: 'g',
+          assistantMessageId: 'm',
           delta: delta,
         ),
       ),
@@ -360,21 +401,6 @@ class _PersistenceFailureCore extends LifecycleCore {
           assistantMessageId: 'm',
           error: error!,
           terminalPersisted: false,
-        ),
-      ),
-    );
-  }
-
-  void reasoningDelta(String delta) {
-    reasoning += delta;
-    updates.add(
-      GenerationWatchUpdate.event(
-        revision: BigInt.from(++revision),
-        conversationId: 'c',
-        event: GenerationEvent.reasoningDelta(
-          generationId: 'g',
-          assistantMessageId: 'm',
-          delta: delta,
         ),
       ),
     );
@@ -620,12 +646,33 @@ void main() {
     await tester.pumpAndSettle();
     core.begin();
     core.delta('finished response');
+    core.reasoningDelta('finished reasoning');
     core.complete();
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
     expect(composer().isGenerating, isTrue);
+    void expectDurableOnly() {
+      final timeline = tester.widget<ChatTimeline>(find.byType(ChatTimeline));
+      expect(find.text('finished response'), findsOneWidget);
+      expect(timeline.live.text, isEmpty);
+      expect(timeline.live.reasoning, isEmpty);
+      expect(timeline.liveAssistantId, isNull);
+      expect(timeline.messages.single.parts.last.text, 'finished reasoning');
+    }
+
+    expectDurableOnly();
+    composer().composer.text = 'blocked';
+    composer().onSendMessage();
+    composer().onCancelGeneration();
+    await tester.pumpAndSettle();
+    expect(core.sends, 1);
+    expect(core.cancelled, isEmpty);
     core.command.complete('g');
     await tester.pumpAndSettle();
     expect(composer().isGenerating, isFalse);
+    expectDurableOnly();
+    expect(core.cancelled, isEmpty);
     expect(
       tester.widget<ChatTimeline>(find.byType(ChatTimeline)).live.text,
       isEmpty,
@@ -638,10 +685,75 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     expect(composer().isGenerating, isTrue);
+    expect(core.sends, 2);
     core.command.completeError(StateError('second failed'));
     await tester.pumpAndSettle();
     expect(composer().composer.text, 'second');
     expect(composer().isGenerating, isFalse);
+  });
+
+  testWidgets(
+    'continuation hands off persisted content before acknowledgement',
+    (tester) async {
+      final core = LifecycleCore()
+        ..prefix = 'saved prefix '
+        ..status = 'completed';
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      ChatComposer composer() =>
+          tester.widget<ChatComposer>(find.byType(ChatComposer));
+      ChatTimeline timeline() =>
+          tester.widget<ChatTimeline>(find.byType(ChatTimeline));
+      timeline().onContinue!(timeline().messages.single);
+      await tester.pumpAndSettle();
+      core.begin(kind: 'continue');
+      core.delta('new suffix');
+      await tester.pumpAndSettle();
+      expect(timeline().messages.single.parts.single.text, 'saved prefix ');
+      expect(timeline().live.text, 'new suffix');
+      expect(find.text('saved prefix'), findsOneWidget);
+      expect(find.text('new suffix'), findsOneWidget);
+      core.complete();
+      await tester.pumpAndSettle();
+      expect(composer().isGenerating, isTrue);
+      expect(find.text('saved prefix new suffix'), findsOneWidget);
+      expect(find.text('new suffix'), findsNothing);
+      expect(timeline().liveAssistantId, isNull);
+      core.command.complete('g');
+      await tester.pumpAndSettle();
+      expect(composer().isGenerating, isFalse);
+      expect(find.text('saved prefix new suffix'), findsOneWidget);
+    },
+  );
+
+  testWidgets('stop terminal hands off content without reviving on receipt', (
+    tester,
+  ) async {
+    final core = LifecycleCore();
+    await showChat(tester, core);
+    await tester.pumpAndSettle();
+    ChatComposer composer() =>
+        tester.widget<ChatComposer>(find.byType(ChatComposer));
+    composer().composer.text = 'pending';
+    composer().onSendMessage();
+    await tester.pumpAndSettle();
+    core.begin();
+    core.delta('partial response');
+    await tester.pumpAndSettle();
+    composer().onCancelGeneration();
+    await tester.pumpAndSettle();
+    expect(core.cancelled, ['g']);
+    expect(composer().isGenerating, isTrue);
+    expect(find.text('partial response'), findsOneWidget);
+    expect(
+      tester.widget<ChatTimeline>(find.byType(ChatTimeline)).live.text,
+      isEmpty,
+    );
+    core.command.complete('g');
+    await tester.pumpAndSettle();
+    expect(core.cancelled, ['g']);
+    expect(composer().isGenerating, isFalse);
+    expect(find.text('partial response'), findsOneWidget);
   });
 
   testWidgets(
@@ -976,6 +1088,17 @@ void main() {
         final core = _PersistenceFailureCore()..operation = operation;
         await showChat(tester, core);
         await tester.pumpAndSettle();
+        final composer = tester.widget<ChatComposer>(find.byType(ChatComposer));
+        if (operation == 'continue') {
+          final timeline = tester.widget<ChatTimeline>(
+            find.byType(ChatTimeline),
+          );
+          timeline.onContinue!(timeline.messages.single);
+        } else {
+          composer.composer.text = 'pending';
+          composer.onSendMessage();
+        }
+        await tester.pumpAndSettle();
         core.begin(kind: operation);
         core.delta('unsaved text');
         core.reasoningDelta('unsaved reasoning');
@@ -987,11 +1110,11 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
         await tester.pump();
 
-        void expectRetained() {
+        void expectRetained({bool locked = false}) {
           final timeline = tester.widget<ChatTimeline>(
             find.byType(ChatTimeline),
           );
-          expect(timeline.generating, isFalse);
+          expect(timeline.generating, locked);
           expect(timeline.live.text, 'unsaved text');
           expect(timeline.live.reasoning, 'unsaved reasoning');
           expect(timeline.liveAssistantId, 'm');
@@ -1001,6 +1124,10 @@ void main() {
           }
         }
 
+        expectRetained(locked: true);
+        core.command.complete('g');
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
         expectRetained();
         await tester.pumpWidget(const MaterialApp(home: Text('Main menu')));
         await tester.pumpAndSettle();

@@ -751,7 +751,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     unawaited(
       command
           .then((id) async {
-            if (submission.stopRequested) {
+            if (submission.stopRequested &&
+                (_generationId != id || _coreGenerating)) {
               try {
                 await widget.core.cancelGeneration(generationId: id);
               } on Object {
@@ -1207,7 +1208,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     HapticFeedback.lightImpact();
     _localSubmission?.stopRequested = true;
     try {
-      if (generationId != null) {
+      if (generationId != null && _coreGenerating) {
         await widget.core.cancelGeneration(generationId: generationId);
       }
     } on Object {
@@ -1556,7 +1557,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       setState(() {
         _messages = messages;
         _swipeInfo = swipeInfo;
-        if (!_generating &&
+        if (!_coreGenerating &&
             _terminalPersisted &&
             generationId == _generationId &&
             messages.any(
@@ -1564,8 +1565,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   message.id == _assistantMessageId &&
                   message.status != MessageStatusView.generating,
             )) {
-          _generationId = null;
-          _terminalPersisted = false;
+          // Keep terminal identity so a late command receipt cannot revive it.
           _assistantMessageId = null;
           _live.reasoning = '';
           _live.text = '';
