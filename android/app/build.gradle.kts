@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -29,13 +31,42 @@ android {
         versionName = flutter.versionName
     }
 
+    // Release signing identity lives outside version control: android/key.properties
+    // plus android/app/kevera-next-release.jks, both gitignored. See README.
+    val keystorePropertiesFile = rootProject.file("key.properties")
+    val keystoreProperties = Properties()
+    if (keystorePropertiesFile.exists()) {
+        // UTF-8, not Properties.load(InputStream) — that one decodes ISO-8859-1 and
+        // turns any non-ASCII password into mojibake.
+        keystorePropertiesFile.reader(Charsets.UTF_8).use { keystoreProperties.load(it) }
+    }
+
+    signingConfigs {
+        create("release") {
+            if (keystorePropertiesFile.exists()) {
+                // Resolved against android/ (where key.properties lives), not
+                // android/app/ — file() inside the :app module would do the latter.
+                storeFile = rootProject.file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles("proguard-rules.pro")
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                // Without the keystore an unsigned APK cannot be sideloaded at all, so
+                // fall back to the debug key like Flutter's template does. Warn loudly:
+                // such an APK must never be distributed.
+                logger.warn("android/key.properties missing — release APK will be signed with the DEBUG key.")
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

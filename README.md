@@ -109,7 +109,9 @@ flutter build apk --debug
 flutter build apk --release --target-platform android-arm64 --split-per-abi
 ```
 
-输出：`build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`。当前 release 配置使用本机 debug 签名，适合本地安装，尚未配置正式发布签名。编译、测试或模拟器运行成功不等于通过 HyperOS 4 真机验收。
+输出：`build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`。release 使用仓库外的正式签名身份（`android/key.properties` + `android/app/kevera-next-release.jks`，均被 `.gitignore` 忽略）；两者缺失时回退本机 debug 签名并打印 Gradle 警告，该产物仅可本地安装，不得分发。编译、测试或模拟器运行成功不等于通过 HyperOS 4 真机验收。
+
+签名身份丢失即无法覆盖升级已装应用，因此 `android/key.properties` 与 `android/app/kevera-next-release.jks` 必须在仓库外另行备份（两者都不进 Git）。
 
 ### 项目文档
 
@@ -218,7 +220,9 @@ Build a local arm64 release:
 flutter build apk --release --target-platform android-arm64 --split-per-abi
 ```
 
-Output: `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`. Release builds currently use the local debug signing key; a production signing identity is not configured. Successful builds, tests, and emulator runs do not establish HyperOS 4 real-device acceptance.
+Output: `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`. Release builds use the release signing identity kept outside version control (`android/key.properties` plus `android/app/kevera-next-release.jks`, both gitignored); when they are absent Gradle falls back to the local debug key and prints a warning, and that APK is for local install only. Successful builds, tests, and emulator runs do not establish HyperOS 4 real-device acceptance.
+
+Losing the signing identity means no future build can upgrade an already installed app, so `android/key.properties` and `android/app/kevera-next-release.jks` must be backed up separately — neither is stored in Git.
 
 ### Documentation
 
