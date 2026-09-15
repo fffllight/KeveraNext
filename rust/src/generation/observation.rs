@@ -158,8 +158,8 @@ impl GenerationObservations {
         if is_terminal(&event) && snapshot.terminal_persisted && snapshot.operation != "impersonate"
         {
             // Durable messages own terminal content. Retain only the small recovery descriptor.
-            snapshot.text.clear();
-            snapshot.reasoning.clear();
+            snapshot.text = String::new();
+            snapshot.reasoning = String::new();
             if matches!(event, GenerationEvent::Completed { .. }) {
                 let completed = snapshot.clone();
                 state.completed.push(completed);
@@ -288,7 +288,8 @@ impl GenerationObservations {
         if let Some(current) = state.generations.get_mut(conversation_id)
             && current.generation_id == generation_id
         {
-            current.text.clear();
+            current.text = String::new();
+            current.reasoning = String::new();
         }
         Some(draft.text)
     }
@@ -545,7 +546,55 @@ mod tests {
                 }
             );
             assert!(observations.take_completed().is_empty());
+            let state = observations.state.lock().unwrap();
+            let retained = &state.generations["c"];
+            if terminal_persisted {
+                assert_eq!(retained.text.capacity(), 0);
+                assert_eq!(retained.reasoning.capacity(), 0);
+            } else {
+                assert!(retained.text.capacity() > 0);
+                assert!(retained.reasoning.capacity() > 0);
+            }
         }
+    }
+
+    #[test]
+    fn consumed_draft_releases_both_observation_buffers() {
+        let observations = GenerationObservations::default();
+        observations.begin("draft", "c", "", "impersonate");
+        observations.publish(
+            "c",
+            GenerationEvent::TextDelta {
+                generation_id: "draft".into(),
+                assistant_message_id: "".into(),
+                delta: "draft".repeat(1024),
+            },
+        );
+        observations.publish(
+            "c",
+            GenerationEvent::ReasoningDelta {
+                generation_id: "draft".into(),
+                assistant_message_id: "".into(),
+                delta: "reasoning".repeat(1024),
+            },
+        );
+        assert_eq!(observations.take_draft("c", "draft"), None);
+        observations.publish(
+            "c",
+            GenerationEvent::Completed {
+                generation_id: "draft".into(),
+                assistant_message_id: "".into(),
+            },
+        );
+        assert_eq!(observations.take_draft("c", "wrong"), None);
+        assert_eq!(
+            observations.take_draft("c", "draft"),
+            Some("draft".repeat(1024))
+        );
+        let state = observations.state.lock().unwrap();
+        assert!(state.drafts.is_empty());
+        assert_eq!(state.generations["c"].text.capacity(), 0);
+        assert_eq!(state.generations["c"].reasoning.capacity(), 0);
     }
 
     #[test]
