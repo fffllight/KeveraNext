@@ -88,6 +88,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String _draftProjection = '';
   List<MessageView> _messages = const [];
   ConversationView? _conversation;
+  int _characterRequestVersion = 0;
   String? _characterName;
   String? _characterAssetId;
   String? _generationId;
@@ -1159,16 +1160,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _onConversationProfileUpdated(ConversationView updated) {
+    if (!mounted || _conversation?.id != updated.id) return;
+    final version = ++_characterRequestVersion;
     unawaited(_tavernKey.currentState?.refreshNative());
     setState(() {
       _conversation = updated;
+      _characterName = null;
+      _characterAssetId = null;
     });
     if (updated.characterId != null) {
       unawaited(
         widget.core
             .getCharacter(id: updated.characterId!)
             .then((c) {
-              if (mounted) {
+              if (mounted &&
+                  version == _characterRequestVersion &&
+                  _conversation?.id == updated.id &&
+                  _conversation?.characterId == updated.characterId &&
+                  (c == null || c.id == updated.characterId)) {
                 setState(() {
                   _characterName = c?.name;
                   _characterAssetId = c?.cardImageAssetId;

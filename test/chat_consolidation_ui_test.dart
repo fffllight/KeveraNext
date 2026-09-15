@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:kevera_next/rp/conversation_profile_dialog.dart';
 import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -99,10 +102,88 @@ class FakeConsolidationCore implements KeveraCore {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class DelayedCharacterCore extends FakeConsolidationCore {
+  DelayedCharacterCore() : super(conversations: [profile(null)]);
+  final requests = <Completer<CharacterView?>>[];
+  static ConversationView profile(String? characterId) => ConversationView(
+    id: 'c',
+    promptPresetId: 'preset-1',
+    title: 'Chat',
+    characterId: characterId,
+    isPinned: false,
+    isArchived: false,
+    createdAtMs: 0,
+    updatedAtMs: 0,
+    lastActivityAtMs: 0,
+  );
+  @override
+  Future<CharacterView?> getCharacter({required String id}) {
+    final request = Completer<CharacterView?>();
+    requests.add(request);
+    return request.future;
+  }
+}
+
 void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
   });
+
+  testWidgets(
+    'character replies cannot overwrite a newer profile or disposed page',
+    (tester) async {
+      final core = DelayedCharacterCore();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatPage(
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Conversation options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Conversation Settings'));
+      await tester.pumpAndSettle();
+      final update = tester
+          .widget<ConversationProfileDialog>(
+            find.byType(ConversationProfileDialog),
+          )
+          .onProfileUpdated;
+      Navigator.of(tester.element(find.byType(ConversationProfileDialog)))
+          .pop();
+      await tester.pumpAndSettle();
+      CharacterView character(String id) => CharacterView(
+        id: id,
+        name: 'Name $id',
+        definition: '',
+        alternateGreetings: const [],
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      );
+      update(DelayedCharacterCore.profile('A'));
+      update(DelayedCharacterCore.profile('B'));
+      core.requests[1].complete(character('B'));
+      await tester.pumpAndSettle();
+      core.requests[0].complete(character('A'));
+      await tester.pumpAndSettle();
+      expect(find.text('Name B'), findsOneWidget);
+      expect(find.text('Name A'), findsNothing);
+      update(DelayedCharacterCore.profile('A'));
+      update(DelayedCharacterCore.profile(null));
+      core.requests[2].complete(character('A'));
+      await tester.pumpAndSettle();
+      expect(find.text('Name A'), findsNothing);
+      expect(find.text('Name B'), findsNothing);
+      update(DelayedCharacterCore.profile('A'));
+      await tester.pumpWidget(const SizedBox());
+      core.requests[3].complete(character('A'));
+      await tester.pumpAndSettle();
+      update(DelayedCharacterCore.profile('B'));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   group('Phase 13 Chat UI Consolidation', () {
     testWidgets(
