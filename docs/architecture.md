@@ -338,9 +338,12 @@ failure retains it in the recovery snapshot for resubscription within this Core 
 `unwatchGenerations` releases the observer without cancelling the session, including when
 a page closes before watch attaches.
 
-`ChatPage` subscribes for rendering and coalesces updates by Flutter frame. Page disposal
-only unsubscribes and releases widgets. Reentry restores the snapshot and follows later
-revisions; asynchronous message reloads use projection/reload identities to reject stale
+`ChatPage` subscribes for rendering and coalesces updates by Flutter frame. A covered,
+ticker-disabled or non-resumed page unregisters its Core observer and discards pending
+page events. A 256-event queue limit also detaches a stalled renderer until its next frame.
+Resume creates a fresh snapshot subscription; watch epochs reject callbacks and late
+registrations from old subscriptions. Page disposal only unsubscribes and releases widgets.
+Reentry restores the snapshot and follows later revisions; asynchronous message reloads use projection/reload identities to reject stale
 results. Terminal projection cleanup requires this generation's confirmed persistence,
 the same generation identity across the reload, and the loaded message's terminal status. If
 terminal persistence fails, unpersisted live text remains available. Continue snapshots contain only the newly generated suffix, which is displayed

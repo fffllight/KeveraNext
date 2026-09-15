@@ -6,6 +6,7 @@ class FrameEventCoalescer<T> {
   FrameEventCoalescer({
     required this.onFlush,
     this.isUrgent,
+    this.onOverflow,
     Duration Function()? now,
   }) : _now = now ?? _monotonicClock();
 
@@ -18,6 +19,9 @@ class FrameEventCoalescer<T> {
   Duration? _lastFlush;
   final void Function(List<T> events) onFlush;
   final bool Function(T event)? isUrgent;
+  // Consumers with snapshot recovery can detach if frames stop arriving.
+  final void Function()? onOverflow;
+  static const maxPendingEvents = 256;
   static const interval = Duration(microseconds: 33334);
   final List<T> _pending = <T>[];
   Timer? _cooldown;
@@ -26,6 +30,11 @@ class FrameEventCoalescer<T> {
 
   void add(T event) {
     if (_disposed) return;
+    if (onOverflow != null && _pending.length >= maxPendingEvents) {
+      clear();
+      onOverflow!();
+      return;
+    }
     _pending.add(event);
     if (isUrgent?.call(event) ?? false) {
       _cooldown?.cancel();
@@ -59,12 +68,19 @@ class FrameEventCoalescer<T> {
     });
   }
 
-  void dispose() {
-    _disposed = true;
+  void clear() {
     _cooldown?.cancel();
     if (_frame case final frame?) {
       SchedulerBinding.instance.cancelFrameCallbackWithId(frame);
     }
+    _cooldown = null;
+    _frame = null;
+    _lastFlush = null;
     _pending.clear();
+  }
+
+  void dispose() {
+    _disposed = true;
+    clear();
   }
 }

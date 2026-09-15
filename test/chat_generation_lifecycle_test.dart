@@ -245,6 +245,16 @@ class LifecycleCore extends FakeKeveraCore {
   }
 }
 
+class _DelayedWatchCore extends LifecycleCore {
+  final registrations = <Completer<String>>[];
+  @override
+  Future<String> createGenerationSubscription() {
+    final registration = Completer<String>();
+    registrations.add(registration);
+    return registration.future;
+  }
+}
+
 class _PersistenceFailureCore extends LifecycleCore {
   @override
   Future<List<MessageView>> loadMessages({
@@ -402,6 +412,117 @@ void main() {
           ),
         ),
       );
+
+  testWidgets(
+    'late subscription registration is closed without replacing the resumed watch',
+    (tester) async {
+      final core = _DelayedWatchCore();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.idle();
+      expect(core.registrations.length, 2);
+      core.registrations[1].complete('fresh');
+      await tester.pumpAndSettle();
+      core.registrations[0].complete('stale');
+      await tester.pumpAndSettle();
+      expect(core.closed, ['stale']);
+      core.begin();
+      core.delta('fresh content');
+      await tester.pumpAndSettle();
+      expect(find.text('fresh content'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.idle();
+      expect(core.closed, ['stale', 'fresh']);
+      expect(core.cancelled, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'background detaches raw events and resumes durable terminal content',
+    (tester) async {
+      final core = LifecycleCore();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      core.begin();
+      core.delta('before');
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.idle();
+      expect(core.updates.hasListener, isFalse);
+      for (var i = 0; i < 1000; i++) {
+        core.delta('x');
+      }
+      core.complete();
+      await tester.idle();
+      expect(core.cancelled, isEmpty);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text(core.text), findsOneWidget);
+      expect(core.subscriptions, 2);
+      expect(core.closed, ['watch-0']);
+    },
+  );
+
+  testWidgets(
+    'stopped frames detach at the queue bound and recover a full live snapshot',
+    (tester) async {
+      final core = LifecycleCore();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      core.begin();
+      core.delta('begin');
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 2000; i++) {
+        core.delta('x');
+      }
+      await tester.idle();
+      expect(core.updates.hasListener, isFalse);
+      expect(core.closed, ['watch-0']);
+      expect(core.cancelled, isEmpty);
+      await tester.pumpAndSettle();
+      expect(find.text(core.text), findsOneWidget);
+      core.delta('tail');
+      await tester.pumpAndSettle();
+      expect(find.text(core.text), findsOneWidget);
+      expect(core.subscriptions, 2);
+    },
+  );
+
+  testWidgets(
+    'covered route detaches and restores an unconsumed impersonation',
+    (tester) async {
+      final core = LifecycleCore();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      core.begin(kind: 'impersonate');
+      await tester.pumpAndSettle();
+      final navigator = Navigator.of(tester.element(find.byType(ChatPage)));
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Covered')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(core.updates.hasListener, isFalse);
+      core.delta('draft while hidden');
+      core.complete();
+      await tester.idle();
+      expect(core.text, 'draft while hidden');
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('draft while hidden'), findsOneWidget);
+      expect(core.text, isEmpty);
+      expect(core.cancelled, isEmpty);
+    },
+  );
 
   testWidgets(
     'delta batches rebuild the live bubble without rebuilding the page or history',

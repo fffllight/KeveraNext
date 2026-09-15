@@ -3,6 +3,30 @@ import 'package:kevera_next/chat/frame_event_coalescer.dart';
 
 void main() {
   testWidgets(
+    'overflow clears unrendered events and clear permits snapshot recovery',
+    (tester) async {
+      final batches = <List<int>>[];
+      var overflows = 0;
+      final coalescer = FrameEventCoalescer<int>(
+        onFlush: batches.add,
+        onOverflow: () => overflows++,
+      );
+      for (var i = 0; i <= FrameEventCoalescer.maxPendingEvents; i++) {
+        coalescer.add(i);
+      }
+      await tester.pump();
+      expect(overflows, 1);
+      expect(batches, isEmpty);
+      coalescer.add(42);
+      await tester.pump();
+      expect(batches, [
+        [42],
+      ]);
+      coalescer.dispose();
+    },
+  );
+
+  testWidgets(
     'batches at 30 Hz, urgent events flush in order, idle stays idle',
     (tester) async {
       final batches = <List<int>>[];

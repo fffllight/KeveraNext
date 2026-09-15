@@ -81,6 +81,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   late final FrameEventCoalescer<GenerationWatchUpdate> _eventCoalescer;
   StreamSubscription<GenerationWatchUpdate>? _generationSubscription;
   String? _watchId;
+  int _watchEpoch = 0;
+  bool _watchStarting = false;
+  bool _routeVisible = true;
+  bool _waitingForFrame = false;
+  AppLifecycleState? _appLifecycle = WidgetsBinding.instance.lifecycleState;
+
+  bool get _canWatch =>
+      mounted &&
+      !_loading &&
+      _routeVisible &&
+      (_appLifecycle == null || _appLifecycle == AppLifecycleState.resumed);
   BigInt _watchRevision = BigInt.from(-1);
   ChatGenerationMonitor? _generationMonitor;
   bool _stopRequested = false;
@@ -144,6 +155,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _scrollController.addListener(_onScroll);
     _eventCoalescer = FrameEventCoalescer<GenerationWatchUpdate>(
       onFlush: _applyWatchUpdates,
+      onOverflow: _recoverWatchOnFrame,
       isUrgent: (update) =>
           update is! GenerationWatchUpdate_Event ||
           (update.event is! GenerationEvent_TextDelta &&
@@ -159,6 +171,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _initialLoadStarted = true;
       unawaited(_loadInitialConversation());
     }
+    _routeVisible =
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        TickerMode.valuesOf(context).enabled;
+    _syncWatch();
     final monitor = ChatGenerationScope.of(context);
     if (monitor != _generationMonitor) {
       _generationMonitor?.removeListener(_backgroundTasksChanged);
@@ -235,11 +251,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _generationMonitor?.removeListener(_backgroundTasksChanged);
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
-    final watchId = _watchId;
-    if (watchId != null) {
-      unawaited(widget.core.unwatchGenerations(subscriptionId: watchId));
-    }
-    unawaited(_generationSubscription?.cancel());
+    _stopWatch();
     _eventCoalescer.dispose();
     _live.dispose();
     _composer.dispose();
@@ -468,25 +480,85 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     return confirmed == true;
   }
 
-  Future<void> _watchConversation() async {
-    final id = await widget.core.createGenerationSubscription();
-    if (!mounted) {
-      await widget.core.unwatchGenerations(subscriptionId: id);
-      return;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appLifecycle = state;
+    _syncWatch();
+  }
+
+  void _syncWatch() {
+    if (_canWatch) {
+      if (!_waitingForFrame) unawaited(_watchConversation());
+    } else {
+      _stopWatch();
     }
-    _watchId = id;
-    _generationSubscription = widget.core
-        .watchGenerations(subscriptionId: id)
-        .listen(
-          _eventCoalescer.add,
-          onError: (Object error) {
-            if (mounted) _showError(context.l10n.observeGenerationFailed);
-          },
-        );
+  }
+
+  void _stopWatch() {
+    ++_watchEpoch;
+    ++_reloadRevision;
+    _watchStarting = false;
+    final id = _watchId;
+    _watchId = null;
+    final subscription = _generationSubscription;
+    _generationSubscription = null;
+    _eventCoalescer.clear();
+    unawaited(subscription?.cancel());
+    if (id != null) {
+      unawaited(widget.core.unwatchGenerations(subscriptionId: id));
+    }
+  }
+
+  void _recoverWatchOnFrame() {
+    _stopWatch();
+    _waitingForFrame = true;
+    // No raw events cross the bridge until rendering resumes. The new watch
+    // starts with Core's atomic snapshot, followed by newer revisions only.
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      if (!mounted) return;
+      _waitingForFrame = false;
+      _syncWatch();
+    });
+  }
+
+  Future<void> _watchConversation() async {
+    if (!_canWatch || _watchStarting || _watchId != null) return;
+    final epoch = ++_watchEpoch;
+    _watchStarting = true;
+    try {
+      final id = await widget.core.createGenerationSubscription();
+      if (!_canWatch || epoch != _watchEpoch) {
+        await widget.core.unwatchGenerations(subscriptionId: id);
+        return;
+      }
+      _watchId = id;
+      _watchRevision = BigInt.from(-1);
+      _generationSubscription = widget.core
+          .watchGenerations(subscriptionId: id)
+          .listen(
+            (update) {
+              if (_canWatch && epoch == _watchEpoch) {
+                _eventCoalescer.add(update);
+              }
+            },
+            onError: (Object error) {
+              if (mounted && _canWatch && epoch == _watchEpoch) {
+                _showError(context.l10n.observeGenerationFailed);
+              }
+            },
+          );
+    } on Object {
+      if (mounted && _canWatch && epoch == _watchEpoch) {
+        _stopWatch();
+        _showError(context.l10n.observeGenerationFailed);
+      }
+    } finally {
+      if (epoch == _watchEpoch) _watchStarting = false;
+    }
   }
 
   void _applyWatchUpdates(List<GenerationWatchUpdate> updates) {
-    if (!mounted) return;
+    if (!_canWatch) return;
     final pendingEvents = <GenerationEvent>[];
     void flushEvents() {
       if (pendingEvents.isEmpty) return;
@@ -531,7 +603,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             }
           }
           final snapshot = matching.firstOrNull;
-          if (snapshot == null) return;
+          if (snapshot == null) {
+            setState(() {
+              _clearLiveProjection();
+              _generating = false;
+              _impersonating = false;
+            });
+            unawaited(_reloadMessages(projectionEpoch: _projectionEpoch));
+            return;
+          }
           ++_reloadRevision;
           setState(() {
             _generationId = snapshot.generationId;
@@ -567,7 +647,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         event: (revision, conversationId, event) {
           if (revision <= _watchRevision) return;
           _watchRevision = revision;
-          if (conversationId != _conversation?.id) return;
+          if (conversationId != _conversation?.id ||
+              (event is! GenerationEvent_Started &&
+                  event.generationId != _generationId)) {
+            return;
+          }
           final isDelta =
               event is GenerationEvent_TextDelta ||
               event is GenerationEvent_ReasoningDelta ||
