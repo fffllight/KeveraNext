@@ -96,12 +96,19 @@ val prepareTavernAssetManifest = tasks.register("prepareTavernAssetManifest") {
         include("tavern-host/**", "tavern-gecko.yaml")
     }
     inputs.files(bundled).withPathSensitivity(PathSensitivity.RELATIVE)
+    // Reuse Flutter's packaged fonts; only the immutable runtime bundle copies
+    // them. Do not package a second set under tavern-host.
+    val fonts = fileTree(rootProject.projectDir.parentFile.resolve("assets/fonts")) {
+        include("Anthropic*-Roman.ttf", "Anthropic*-Italic.ttf", "NotoSansCJKsc-VF.ttf")
+    }
+    inputs.files(fonts).withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(tavernAssetManifest)
     doLast {
         val digest = MessageDigest.getInstance("SHA-256")
-        val entries = bundled.files.sortedBy { it.relativeTo(tavernAssetSource.asFile).invariantSeparatorsPath }
-        val inventory = entries.joinToString("") { file ->
-            val path = file.relativeTo(tavernAssetSource.asFile).invariantSeparatorsPath
+        val entries = (bundled.files.map {
+            it.relativeTo(tavernAssetSource.asFile).invariantSeparatorsPath to it
+        } + fonts.files.map { "flutter_assets/assets/fonts/${it.name}" to it }).sortedBy { it.first }
+        val inventory = entries.joinToString("") { (path, file) ->
             val record = "${file.length()} $path\n"
             digest.update(record.toByteArray(Charsets.UTF_8))
             file.inputStream().use { input ->

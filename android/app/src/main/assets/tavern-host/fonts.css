@@ -1,0 +1,7 @@
+@font-face { font-family: AnthropicSans; src: url('../flutter_assets/assets/fonts/AnthropicSans-Roman.ttf'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: AnthropicSans; src: url('../flutter_assets/assets/fonts/AnthropicSans-Italic.ttf'); font-style: italic; font-weight: 100 900; font-display: swap; }
+@font-face { font-family: AnthropicSerif; src: url('../flutter_assets/assets/fonts/AnthropicSerif-Roman.ttf'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: AnthropicSerif; src: url('../flutter_assets/assets/fonts/AnthropicSerif-Italic.ttf'); font-style: italic; font-weight: 100 900; font-display: swap; }
+@font-face { font-family: AnthropicMono; src: url('../flutter_assets/assets/fonts/AnthropicMono-Roman.ttf'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: AnthropicMono; src: url('../flutter_assets/assets/fonts/AnthropicMono-Italic.ttf'); font-style: italic; font-weight: 100 900; font-display: swap; }
+@font-face { font-family: NotoSansCJKsc; src: url('../flutter_assets/assets/fonts/NotoSansCJKsc-VF.ttf'); font-weight: 100 900; font-display: swap; }

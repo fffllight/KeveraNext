@@ -1,0 +1,64 @@
+.chat-display {
+  background: var(--ke-page);
+  color: var(--ke-text);
+  color-scheme: var(--ke-scheme);
+  font: var(--ke-body-size)/1.6 AnthropicSans, NotoSansCJKsc, sans-serif;
+}
+.chat-display > #tavern_helper, .chat-display > #script-settings,
+.chat-display > #regexes, .chat-display > #worldbooks { display: none; }
+.chat-display > #status:empty, .chat-display > #script-buttons:empty { display: none; }
+.chat-display #frontends { padding: var(--ke-gap) var(--ke-inset); }
+.chat-display #frontends > section {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 560px;
+  padding: 0;
+  margin: 0 0 var(--ke-gap);
+}
+.chat-display #frontends > section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  margin: 0 0 var(--ke-small-gap);
+  color: var(--ke-secondary);
+  font-size: var(--ke-caption-size);
+  line-height: 1.35;
+}
+.chat-display #frontends > section > header > strong { font-weight: 600; }
+.chat-display #frontends > section > header > button {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  margin-block: -4px;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  color: var(--ke-secondary);
+  font: 24px/1 AnthropicSans, sans-serif;
+  cursor: pointer;
+}
+.chat-display #frontends > section > header > button:focus-visible {
+  outline: 2px solid var(--ke-accent);
+  outline-offset: -4px;
+}
+.chat-display #frontends > section > header > button:active { background: var(--ke-bubble); }
+.chat-display #frontends > section[data-role="user"] {
+  width: 85%;
+  max-width: min(560px, calc(100% - 44px));
+  margin-left: auto;
+}
+.chat-display #frontends > section[data-role="user"] > header {
+  position: absolute;
+  left: -44px;
+  top: 4px;
+}
+.chat-display #frontends > section[data-role="user"] > header > strong { display: none; }
+.chat-display #frontends > section[data-role="user"] > .message-content {
+  padding: var(--ke-gap) var(--ke-inset);
+  border-radius: var(--ke-radius) var(--ke-radius) var(--ke-tail-radius) var(--ke-radius);
+  background: var(--ke-bubble);
+}
+.chat-display #frontends > section > .message-content > iframe { background: transparent; }
+.chat-display #frontends > section > .message-content > p { margin: 0; color: var(--ke-secondary); }

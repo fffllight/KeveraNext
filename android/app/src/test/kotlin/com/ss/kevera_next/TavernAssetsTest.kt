@@ -6,6 +6,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TavernAssetsTest {
+    @Test fun packagedFontsShareTheVerifiedBundleWithoutBroadeningAssetAccess() {
+        val root = Files.createTempDirectory("tavern-font-test").toFile()
+        val font = "flutter_assets/assets/fonts/AnthropicSans-Roman.ttf"
+        val manifest = "${"f".repeat(64)}\n4 tavern-host/index.html\n4 tavern-gecko.yaml\n4 $font\n"
+        try {
+            val bundle = TavernAssets.prepare(root, manifest) { "font".byteInputStream() }
+            assertEquals("font", java.io.File(bundle, font).readText())
+            assertThrows(IllegalArgumentException::class.java) {
+                TavernAssets.prepare(root, manifest.replace(font, "flutter_assets/secrets.json")) { "font".byteInputStream() }
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun cacheUsesBuildFingerprintAndRepairsMissingFiles() {
         val root = Files.createTempDirectory("tavern-assets-test").toFile()
         try {

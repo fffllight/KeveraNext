@@ -15,7 +15,8 @@ internal object TavernAssets {
         require(version.matches(Regex("[a-f0-9]{64}")))
         val entries = lines.drop(1).map { line ->
             val (size, path) = line.split(' ', limit = 2)
-            require(path == "tavern-gecko.yaml" || path.startsWith("tavern-host/"))
+            require(path == "tavern-gecko.yaml" || path.startsWith("tavern-host/") ||
+                path.matches(Regex("flutter_assets/assets/fonts/(Anthropic(Sans|Serif|Mono)-(Roman|Italic)|NotoSansCJKsc-VF)\\.ttf")))
             require(path.split('/').none { it == ".." || it.isEmpty() })
             path to size.toLong()
         }

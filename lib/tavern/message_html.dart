@@ -3,8 +3,8 @@ import 'package:markdown/markdown.dart' as md;
 /// Display-only conversion after the shared Tavern regex engine has run.
 /// Full documents keep their own iframe; surrounding Markdown and HTML
 /// fragments stay in order and never replace the stored message.
-List<String> tavernMessageHtml(String text) {
-  final result = <String>[];
+List<Map<String, Object>> tavernMessageHtml(String text) {
+  final result = <Map<String, Object>>[];
   final fences = RegExp(
     r'^(`{3,}|~{3,})[^\n]*\n([\s\S]*?)^\1[ \t]*$',
     multiLine: true,
@@ -15,14 +15,15 @@ List<String> tavernMessageHtml(String text) {
   );
   void fragment(String value) {
     if (value.trim().isEmpty) return;
-    result.add(
-      md.markdownToHtml(
+    result.add({
+      'isDocument': false,
+      'html': md.markdownToHtml(
         value,
         blockSyntaxes: [_HtmlContainerSyntax()],
         extensionSet: md.ExtensionSet.gitHubWeb,
         encodeHtml: false,
       ),
-    );
+    });
   }
 
   var start = 0;
@@ -30,7 +31,7 @@ List<String> tavernMessageHtml(String text) {
     final body = match[2]!;
     if (!document.hasMatch(body)) continue;
     fragment(text.substring(start, match.start));
-    result.add(body);
+    result.add({'html': body, 'isDocument': true});
     start = match.end;
   }
   fragment(text.substring(start));

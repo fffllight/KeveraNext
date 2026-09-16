@@ -98,13 +98,45 @@ window.addEventListener('error', event => fail(event.error ?? new Error(event.me
 try {
   const bootstrap = await send('bootstrap');
   let chatScroll = 0;
+  let chatFollowing = true;
+  let following = !bootstrap.helper_visible;
+  let userScrolling = false;
   let followNewMessages = false;
+  const nearBottom = () => innerHeight + scrollY >= document.documentElement.scrollHeight - 80;
+  const followLatest = () => {
+    if (!bootstrap.helper_visible && following) {
+      userScrolling = false;
+      scrollTo(0, document.documentElement.scrollHeight);
+    }
+  };
+  const userInteracted = () => { following = false; userScrolling = true; };
+  function applyPresentation(doc) {
+    for (const [name, value] of Object.entries(bootstrap.presentation ?? {})) {
+      doc.documentElement.style.setProperty(name, value);
+    }
+  }
   updateDisplay = display => {
+    if (display.presentation) {
+      bootstrap.presentation = display.presentation;
+      applyPresentation(document);
+      for (const frame of document.querySelectorAll('#frontends iframe')) {
+        if (frame.contentDocument) applyPresentation(frame.contentDocument);
+      }
+    }
     if (display.helper_visible !== undefined) {
+      if (display.helper_visible && !bootstrap.helper_visible) {
+        chatScroll = scrollY;
+        chatFollowing = following;
+      }
       bootstrap.helper_visible = display.helper_visible;
-      if (display.helper_visible) chatScroll = scrollY;
+      following = !display.helper_visible && chatFollowing;
+      userScrolling = false;
       document.body.classList.toggle('chat-display', !display.helper_visible);
-      requestAnimationFrame(() => scrollTo(0, display.helper_visible ? 0 : chatScroll));
+      requestAnimationFrame(() => {
+        if (display.helper_visible) scrollTo(0, 0);
+        else if (following) followLatest();
+        else scrollTo(0, chatScroll);
+      });
     }
   };
   updateDisplay(bootstrap);
@@ -177,6 +209,7 @@ try {
   });
   window.TavernHelper = wrapApi({ ...api, ...KeveraRuntime.bind(window), ...KeveraRuntime.bindScripts(window), ...KeveraRuntime.bindMacroLike(window) });
   window.bindTavernFrame = frame => {
+    applyPresentation(frame.document);
     const scriptId = frame.frameElement?.dataset.scriptId;
     const frameApi = { ...api, ...variables.bindFrame(scriptId, Number(frame.name.split('--')[1])),
       ...KeveraRuntime.bind(frame), ...KeveraRuntime.bindScripts(frame, scriptId), ...KeveraRuntime.bindMacroLike(frame) };
@@ -430,6 +463,7 @@ try {
       variables.replaceSnapshots(incoming.variables);
       messagesApi.replaceSnapshot(incoming);
       applyProjection(incoming);
+      updateDisplay({ presentation: incoming.presentation });
       regexRuntime.replaceSnapshots(incoming.regexes);
       worldbooks.replaceSnapshot(incoming.worldbooks);
       // A rebuild replaces the editor controls, so it only happens when the
@@ -448,8 +482,8 @@ try {
       if (beforeRender) await beforeRender();
       await refreshMessages(changed, 'affected', !!beforeRender, beforeRender ? 'normal' : undefined);
       if (followNewMessages) {
-        delete document.body.dataset.userScrolled;
-        scrollTo(0, document.documentElement.scrollHeight);
+        following = true;
+        followLatest();
         followNewMessages = false;
       }
       return;
@@ -470,66 +504,108 @@ try {
       panels.set(messageId, panel);
       document.querySelector('#frontends').append(panel);
     }
-    const follow = followNewMessages || innerHeight + scrollY >= document.documentElement.scrollHeight - 80;
+    if (followNewMessages) following = true;
     const displayed = regexRuntime.render(message.text, message.role === 'user' ? 'user_input' : 'ai_output', bootstrap.messages.length - messageId - 1);
     panel.replaceChildren();
+    panel.dataset.role = message.role;
+    const contentPanel = document.createElement('div');
+    contentPanel.className = 'message-content';
     const heading = document.createElement('header');
     const name = document.createElement('strong'); name.textContent = message.name;
     const details = document.createElement('button');
-    details.textContent = bootstrap.labels.messageDetails;
+    details.textContent = '⋯';
+    details.title = bootstrap.labels.messageDetails;
+    details.setAttribute('aria-label', bootstrap.labels.messageDetails);
     details.onclick = () => send('messageDetails', { id: message.id }).catch(fail);
-    heading.append(name, details); panel.append(heading);
+    heading.append(name, details); panel.append(heading, contentPanel);
     if (message.status === 'generating') {
       const pending = document.createElement('p'); pending.textContent = bootstrap.labels.generating;
-      panel.append(pending);
-      if (follow) panel.scrollIntoView({ block: 'end' });
+      contentPanel.append(pending);
+      followLatest();
       return;
     }
     const revision = Symbol(); panel.renderRevision = revision;
     const { blocks } = await send('renderMarkdown', { text: displayed });
     if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message || !panel.isConnected) return;
-    for (const [blockId, content] of blocks.entries()) {
+    for (const [blockId, block] of blocks.entries()) {
       const frame = document.createElement('iframe');
       frame.id = frame.name = `TH-message--${messageId}--${blockId}`;
-      // ST refreshOneMessage waits for MESSAGE_RENDERED listeners, not iframe
-      // resources. A later regex refresh may legitimately replace a loading frame.
+      frame.style.height = block.isDocument ? '150px' : '1px';
+      frame.setAttribute('scrolling', 'no');
       frame.addEventListener('load', () => {
         if (!frame.isConnected) return;
-        const body = frame.contentDocument?.body;
+        const doc = frame.contentDocument;
+        const body = doc?.body;
         if (!body) { fail(new Error('tavern_iframe_origin_changed')); return; }
-        const updateViewport = () => frame.contentDocument.documentElement.style.setProperty('--TH-viewport-height', `${innerHeight}px`);
-        updateViewport();
-        window.addEventListener('resize', updateViewport);
+        applyPresentation(doc);
+        const content = block.isDocument ? body : doc.getElementById('ke-message-content');
+        if (!content) return;
         let resizeFrame = 0;
-        const observer = new ResizeObserver(() => {
+        const measure = () => {
           if (resizeFrame) return;
           resizeFrame = requestAnimationFrame(() => {
             resizeFrame = 0;
             if (!frame.isConnected) return;
-            const height = `${Math.ceil(body.getBoundingClientRect().height)}px`;
-            if (frame.style.height !== height) frame.style.height = height;
-            if (follow && !document.body.dataset.userScrolled) scrollTo(0, document.documentElement.scrollHeight);
+            // A fragment's flow-root contains margins without including the
+            // iframe viewport floor. Full documents keep their own body sizing.
+            let height = content.getBoundingClientRect().height;
+            if (block.isDocument) {
+              const rect = body.getBoundingClientRect();
+              const style = frame.contentWindow.getComputedStyle(body);
+              height = Math.max(rect.bottom, ...[...body.children].map(child => child.getBoundingClientRect().bottom))
+                + (parseFloat(style.marginBottom) || 0);
+            }
+            const pixels = `${Math.max(1, Math.ceil(height))}px`;
+            if (frame.style.height !== pixels) frame.style.height = pixels;
+            followLatest();
+            // Helper changes the viewport and padding. Keep the saved chat
+            // offset through those asynchronous measurements until a gesture.
+            if (!bootstrap.helper_visible && !following && !userScrolling) scrollTo(0, chatScroll);
           });
-        });
-        observer.observe(body);
+        };
+        const updateViewport = () => {
+          doc.documentElement.style.setProperty('--TH-viewport-height', `${innerHeight}px`);
+          measure();
+        };
+        updateViewport();
+        window.addEventListener('resize', updateViewport);
+        const observer = new ResizeObserver(measure);
+        observer.observe(content);
+        const mutations = new MutationObserver(measure);
+        mutations.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'style', 'class', 'hidden'] });
+        doc.fonts.addEventListener('loadingdone', measure);
+        for (const event of ['touchstart', 'wheel', 'keydown']) doc.addEventListener(event, userInteracted, { passive: true });
         frame.contentWindow.addEventListener('pagehide', () => {
           window.removeEventListener('resize', updateViewport);
           observer.disconnect();
+          mutations.disconnect();
+          doc.fonts.removeEventListener('loadingdone', measure);
+          for (const event of ['touchstart', 'wheel', 'keydown']) doc.removeEventListener(event, userInteracted);
           if (resizeFrame) cancelAnimationFrame(resizeFrame);
         }, { once: true });
         void KeveraRuntime.eventSource.emit('message_iframe_render_ended', frame.name).catch(fail);
       }, { once: true });
-      frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width,initial-scale=1">
-        <style>html{color-scheme:light dark}body{margin:0;padding:8px;box-sizing:border-box;overflow-wrap:anywhere;font:16px/1.6 sans-serif}pre{overflow:auto}img{max-width:100%}table{max-width:100%;overflow:auto}details{overflow-wrap:anywhere}</style>
+      const content = block.isDocument ? block.html
+        : `<div id="ke-message-content" data-role="${message.role}">${block.html}</div>`;
+      const head = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <link rel="stylesheet" href="${new URL('fonts.css', location.href)}">
+        ${block.isDocument ? '' : `<link rel="stylesheet" href="${new URL('message.css', location.href)}">`}
         <script src="${new URL('jquery.min.js', location.href)}"></script>
         <script src="${new URL('vue.runtime.global.prod.js', location.href)}"></script>
         <script src="${new URL('vue-router.global.prod.js', location.href)}"></script>
-        <script>parent.bindTavernFrame(window);document.documentElement.style.setProperty('--TH-viewport-height', parent.innerHeight + 'px');</script></head><body>${KeveraRuntime.replaceVhInContent(content)}</body></html>`;
-      panel.append(frame);
+        <script>parent.bindTavernFrame(window);document.documentElement.style.setProperty('--TH-viewport-height', parent.innerHeight + 'px');</script>`;
+      // Let Gecko parse full documents as documents; nested html/head/body tags
+      // inside a host body change their layout and style cascade.
+      frame.srcdoc = block.isDocument
+        ? KeveraRuntime.replaceVhInContent(/<head\b[^>]*>/i.test(content)
+            ? content.replace(/<head\b[^>]*>/i, match => match + head)
+            : head + content)
+        : `<!doctype html><html><head>${head}</head><body>${KeveraRuntime.replaceVhInContent(content)}</body></html>`;
+      contentPanel.append(frame);
       void KeveraRuntime.eventSource.emit('message_iframe_render_started', frame.name).catch(fail);
     }
   }
+
   async function refreshMessages(indices, mode, awaitListeners = true, source) {
     if (closing) return;
     if (mode === 'none') return;
@@ -541,8 +617,13 @@ try {
     }
     if (!lastError) status.textContent = document.querySelector('#frontends iframe') ? '' : bootstrap.labels.noFrontend;
   }
-  addEventListener('touchstart', () => { document.body.dataset.userScrolled = 'true'; }, { passive: true });
-  addEventListener('scroll', () => { if (innerHeight + scrollY >= document.documentElement.scrollHeight - 80) delete document.body.dataset.userScrolled; }, { passive: true });
+  for (const event of ['touchstart', 'wheel', 'keydown']) addEventListener(event, userInteracted, { passive: true });
+  addEventListener('scroll', () => {
+    if (!bootstrap.helper_visible && userScrolling) {
+      following = nearBottom();
+      chatScroll = scrollY;
+    }
+  }, { passive: true });
   renderScripts();
   renderRegexPanel();
   await publishDisplayEnabled();

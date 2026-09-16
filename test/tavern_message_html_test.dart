@@ -15,7 +15,9 @@ void main() {
 
 <div class="scene"><style>.scene { display: grid; }</style>Reading room</div>
 ''';
-    final html = tavernMessageHtml(source).single;
+    final block = tavernMessageHtml(source).single;
+    expect(block['isDocument'], isFalse);
+    final html = block['html'] as String;
     expect(html, contains('<style>.draft { color: pink; }</style>'));
     expect(html, contains('<details><summary>Draft</summary>'));
     expect(html, isNot(contains('<pre>')));
@@ -40,9 +42,10 @@ print('plain code');
 ```
 ''');
     expect(html, hasLength(3));
-    expect(html.first, contains('<p>Before</p>'));
-    expect(html[1], startsWith('<!doctype html>'));
-    expect(html.last, contains('<p>After</p>'));
-    expect(html.last, contains('<pre><code class="language-dart">'));
+    expect(html.first['html'], contains('<p>Before</p>'));
+    expect(html[1]['isDocument'], isTrue);
+    expect(html[1]['html'], startsWith('<!doctype html>'));
+    expect(html.last['html'], contains('<p>After</p>'));
+    expect(html.last['html'], contains('<pre><code class="language-dart">'));
   });
 }

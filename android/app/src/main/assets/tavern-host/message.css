@@ -1,0 +1,29 @@
+/* These defaults are confined to the host-owned fragment wrapper. Imported
+   full documents do not receive this sheet; template selectors keep priority. */
+:where(html, body) { margin: 0; padding: 0; background: transparent; }
+:where(html) { color-scheme: var(--ke-scheme); }
+:where(#ke-message-content) {
+  display: flow-root;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ke-text);
+  font: var(--ke-body-size)/1.6 AnthropicSerif, NotoSansCJKsc, serif;
+}
+:where(#ke-message-content[data-role="user"]) { font-family: AnthropicSans, NotoSansCJKsc, sans-serif; }
+:where(#ke-message-content > p) { margin: 0 0 10px; }
+:where(#ke-message-content[data-role="user"] > p) { margin: 0; }
+:where(#ke-message-content > :last-child) { margin-bottom: 0; }
+:where(#ke-message-content > pre) {
+  max-width: 100%;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--ke-surface);
+}
+:where(#ke-message-content > pre > code, #ke-message-content > p > code) {
+  font-family: AnthropicMono, NotoSansCJKsc, monospace;
+  font-size: var(--ke-code-size);
+}
+:where(#ke-message-content > p > img) { max-width: 100%; }
+:where(#ke-message-content > table) { display: block; max-width: 100%; overflow: auto; }
+:where(#ke-message-content > blockquote) { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--ke-secondary); }

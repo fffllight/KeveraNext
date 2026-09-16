@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:kevera_next/tavern/message_html.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -96,6 +97,39 @@ class TavernPageState extends State<TavernPage> {
   // cancelled through the native generation API, not the helper stop API.
   final Set<String> _preparingTriggers = {};
   final Set<String> _outputGenerations = {};
+  Map<String, String> _presentation = {};
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tokens = context.keTokens;
+    final colors = tokens.colors;
+    final scale = MediaQuery.textScalerOf(context);
+    String cssColor(Color color) =>
+        '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}';
+    final presentation = <String, String>{
+      '--ke-page': cssColor(colors.page),
+      '--ke-text': cssColor(colors.textPrimary),
+      '--ke-secondary': cssColor(colors.textSecondary),
+      '--ke-bubble': cssColor(colors.userBubble),
+      '--ke-accent': cssColor(colors.accent),
+      '--ke-surface': cssColor(colors.surface),
+      '--ke-scheme': colors.isDark ? 'dark' : 'light',
+      '--ke-body-size': '${scale.scale(16)}px',
+      '--ke-caption-size':
+          '${scale.scale(tokens.typography.caption.fontSize!)}px',
+      '--ke-code-size': '${scale.scale(tokens.typography.code.fontSize!)}px',
+      '--ke-gap': '${tokens.spacing.md}px',
+      '--ke-inset': '${tokens.spacing.lg}px',
+      '--ke-small-gap': '${tokens.spacing.xs}px',
+      '--ke-radius': '${tokens.radii.card}px',
+      '--ke-tail-radius': '${tokens.radii.xs}px',
+    };
+    if (!mapEquals(_presentation, presentation)) {
+      _presentation = presentation;
+      _notifyDisplay({'presentation': presentation});
+    }
+  }
 
   @override
   void didUpdateWidget(covariant TavernPage oldWidget) {
@@ -226,6 +260,7 @@ class TavernPageState extends State<TavernPage> {
             ),
           ) as Map<String, dynamic>;
           snapshot['helper_visible'] = widget.helperVisible;
+          snapshot['presentation'] = _presentation;
           snapshot['locale'] = l10n.localeName.replaceAll('_', '-');
           snapshot['labels'] = {
             'messageDetails': l10n.messageDetails,
