@@ -38,7 +38,7 @@
 | `src/function/chat_message.ts` | 同步查询、异步修改、数字楼层/负索引/范围、swipe/data/extra/is_hidden；修改不等于 Kevera 现有“编辑用户消息并截断后续”。 |
 | `src/function/event.ts` | 父 realm 事件源、监听器顺序、once/first/last、iframe pagehide 清理；部分事件携带可变参数。不能用无序 broadcast 冒充。 |
 | `src/{type/scripts,store/settings/*,panel/script/*}` | Script/Folder 数据结构、全局/预设/角色脚本、按钮、启停、导入导出、编辑器可复用；保存、目标查找、UI 挂载改接适配层。 |
-| `src/{panel/render/*,iframe/*}` | 真实 iframe，父级共享 lodash/TavernHelper/z/YAML 等；高度/viewport、srcdoc/blob、pagehide 生命周期。默认资源引用 ST 路径/CDN，内置基础资源必须重打包。 |
+| `src/{panel/render/*,iframe/*}` | 真实 iframe，父级共享 lodash/TavernHelper/z/YAML 等；高度/viewport、srcdoc/blob、pagehide 生命周期；只给窗口内消息挂 iframe，其余保留高度占位，测量与跟随滚动按帧合并。默认资源引用 ST 路径/CDN，内置基础资源必须重打包。 |
 | `src/function/{worldbook,lorebook,lorebook_entry,tavern_regex,macro_like,inject}.ts` | 数据 CRUD 不是全部语义；激活、深度、预算、递归、prompt/display 分流须进入实际生成和渲染流程。 |
 | `src/function/extension.ts`, `panel/info/update.ts`, `panel/info/Update.vue` | 通用插件安装/更新/重装/卸载和助手在线更新：从产品构建及导出 API 中移除。 |
 | `src/tauritavern_chat_surface.ts` | 上游已有托管渲染接入，但依赖 TauriTavern chatSurface 且拒绝 streaming render；不能直接作为 Kevera 适配，也不能复制 TauriTavern 宿主。 |
@@ -111,7 +111,7 @@ Gecko 155 的实际额外限制：`extensions.webextensions.fileSchemeAccess.req
 - 普通聊天继续由 Flutter 绘制。脚本和前端卡在 Gecko 的真实 HTML/iframe 内渲染；不能把 HTML 交给原生 Markdown 后声称支持 JS。
 - 卡内部 DOM/CSS/Canvas、同源 parent 共享 API 可以保持；`parent.document` 只代表真实 Web 面板，不能访问 Flutter 的聊天列表、输入框或设置页面。
 - 面板全屏/悬浮区域限于实际平台视图，不等价于 ST 全页 overlay。操作 Flutter 设置必须通过明确 API。用户样本中的悬浮窗需要改用这些接口；默认不偷偷改用户脚本。
-- 初始只运行完整内容 iframe；流式半截 HTML 的逐 token 执行单列未支持，不反复销毁重建冒充增量渲染。
+- 只给可视窗口（含半屏缓冲）内的消息挂真实内容 iframe，窗口外消息保留已测量或估算的高度占位；流式半截 HTML 的逐 token 执行单列未支持，不反复销毁重建冒充增量渲染。
 - `retrieveDisplayedMessage`、`#send_textarea`/`#send_but` 点击、ST 菜单 DOM、任意插件 UI、TauriTavern 私有 chatSurface 不属于可原样兼容范围。明确报错/报告，不创建隐藏假节点。
 - iframe 使用受限宿主 origin，消息桥核对 session/source/epoch；任意 URL 导航不能继承 Core 能力。外部 CDN/网络资源保留真实失败，不用本地空库代替。
 
@@ -1119,3 +1119,52 @@ API 细节按**锁定的 AAR**（`org.mozilla.geckoview:geckoview:155.0.20260903
 GEO-05 没有伪造关闭：DevTools 在嵌套 iframe 的同步 `confirm()` 未返回时从页面外部销毁该 frame，Gecko actor 会 abort，却不发送 `Prompt:Dismiss`；同步模态框又阻塞页面事件循环，所以 Web 观察器和 bridge 请求都来不及执行。无效的尝试已从产品差异中移除。正常整页退出仍由现有 `release()` 关闭提示；不为外部调试销毁引入固定超时、轮询或 Gecko 私有 API。详细设备结果与完整门禁见 `docs/tavern_emulator_test_report.md` 第六轮。
 
 最终 debug APK SHA-256 为 `ef3dc6b4ca798c080bddaf1afb35f7100f47d91fa9a6d9f36db31ceb8489adb7`。单 arm64 release 分包为 243741265 bytes，SHA-256 `e4e696ae174bdd201c521c61c460c05b185345faa3dea8de8621999171a95640`；17 个原生库全部满足 16 KB ELF LOAD 与 ZIP 对齐，许可证仍随包携带。Rust 583 passed / 8 ignored、Tavern Web 75 passed、Flutter 284 passed 且 analyze 无问题、Android Kotlin 编译与单测通过。release 仍沿用项目 debug 签名，未把 API 37 模拟器证据当成 HyperOS 真机验收。
+
+### 2026-09-17：酒馆显示的渲染热点（容器扫描、消息窗口化、隐藏时间线）
+
+启用显示正则后聊天页的卡顿来自三处可测量的重复工作，本轮逐一处理，没有禁用正则/HTML/JS，也没有降低刷新率。
+
+**1. 容器扫描的平方级开销**。`_HtmlContainerSyntax` 原先每读一行就把已累积的全部行 `join` 后从头正则重扫，容器覆盖整条消息时是 O(行数²)。现改为增量扫描：只保留仍可能续接成 token 的尾部文本，未闭合注释只留可组成 `-->` 的尾部 `--`，未闭合 `script`/`style` 用同一终止符正则继续搜索，深度判定仍是整段总和（不是首个归零，即原语义）。与旧实现做 32 个形状的差分（嵌套、跨行/未闭合注释、注释内 `</div>`、script 内伪标签、跨行属性、大小写、缩进、code fence、表格、同层容器等）结果一致。
+
+`benchmark/tavern_message_parse.dart` 记录同一组 fixture（Linux x64 `dart run`，warm-up 后取三次平均），`before` 用 `HEAD` 的旧实现同 fixture 对照：
+
+| fixture | 字符/行 | 旧实现 | 本轮 |
+| --- | ---: | ---: | ---: |
+| preset draft | 1219 / 28 | 0.48 ms | 0.15 ms |
+| 单容器包裹（300 行） | 15818 / 302 | 55.99 ms | 0.76 ms |
+| 单容器包裹（1500 行） | 79918 / 1502 | 1264.40 ms | 3.06 ms |
+| 单容器包裹（4000 行） | 214918 / 4002 | 8634.41 ms | 6.54 ms |
+| 纯散文（无容器） | 21089 / 400 | 0.25 ms | 0.25 ms |
+| 未闭合注释 | 31726 / 603 | 111.47 ms | 0.44 ms |
+
+行数 302 → 1502 → 4002 对应 0.76 → 3.06 → 6.54 ms，即线性；旧实现在同一组上是平方级（4000 行需要数秒）。
+
+这是宿主 Dart VM 的解析耗时，不是设备帧时间，也不是 HyperOS 证据。
+
+**2. 解析移出 UI isolate**。显示转换原先在 MethodChannel 回调（UI isolate）里同步执行整段 Markdown/HTML 解析。现在由 `MessageHtmlWorker` 承担：首次使用创建一个 worker isolate 并复用整个页面生命周期，请求按到达顺序处理，`dispose` 时销毁；worker 异常退出会让挂起请求立即失败并可重新创建，不会悬挂。
+
+**3. 消息 iframe 窗口化**。原先启动即给全部历史消息创建真实 iframe（每个 iframe 是完整 Gecko realm）。现在只给可视区 ± 半屏缓冲内的消息挂 iframe，窗口外的消息面板保留高度占位：先用消息文本估算，进入窗口渲染后写回实测高度。滚动位置、消息索引、`formatAsTavernRegexedString` 的 depth、`TavernHelper` 全量 API 与聊天数据都不截断；扩展脚本 iframe（`#script-runtimes`）常驻，不参与窗口化。回收 iframe 前先测量高度并 `unloadFrames`（等待真实 `pagehide` 与写入队列），再恢复占位高度。窗口几何由 `window_planner.js` 的纯函数计算（按帧合并、可单测），宿主只负责 DOM。
+
+**4. 合并的测量与跟随滚动调度**。每个 iframe 原先各自 `requestAnimationFrame`、各自 `followLatest()`、各自注册 `resize` 监听并各自写 `--TH-viewport-height`。现在一个宿主级帧回调统一 flush 全部待测帧、一次跟随滚动/位置恢复、一次窗口更新；`resize` 只有一个宿主监听。
+
+**5. 隐藏的原生时间线**。酒馆接管聊天显示时，ChatPage 原先只把时间线放进 `Offstage`，它仍然每次 setState 重建消息体、仍然跑完整布局，`_scrollAfterLayout` 也仍会安排跟随滚动。现在该分支直接不构建时间线、不安排跟随滚动；会话状态、生成监听与后台生成生命周期不变，返回原生时间线时按进入前的偏移恢复（贴底时仍跟随最新）。
+
+**宿主浏览器实跑（非设备）**。`benchmark/tavern_window/` 的诊断页把真实 `host.js` 接入伪造的 native bridge，在 Chromium DOM 里跑同一份 60 条消息的 fixture，两个变体（`before` = `ee592dd`，`after` = 本轮）用相同 viewport（1280×720）：
+
+| | before | after |
+| --- | ---: | ---: |
+| 滚动过程中的消息 iframe | 60（每条消息） | 6–8 |
+| 底部活跃消息 | 0..59 | 54..59 |
+| 聊天中部活跃消息 | 0..59 | 32..39 |
+| 面板高度 最小/中位/最大 | 82 / 198 / 354 px | 82 / 198 / 396 px |
+| 文档总高（测量收敛后） | 12912 px | 13032 px（+0.9%） |
+| 最后一条消息下方空隙 | 0 px | 0 px |
+| 高度细化时可见消息的位移 | 0 px | 0 px |
+| 宿主错误 / status | 无 | 无 |
+| 首个 iframe 出现 | 100 ms | 439 ms |
+
+窗口化后总高先按文本估算（18242 px），消息首次渲染后收敛到 13032 px；遍历过的消息保留实测高度。after 的首个 iframe 更晚，是因为它先为全部消息建占位面板再渲染窗口——60 个轻量 section 换 60 个 Gecko realm，而且该数字包含伪造 `renderMarkdown` 的一次消息往返，不能当作设备启动耗时。这是宿主浏览器 DOM 的机制证据，**不是** Gecko/HyperOS 帧时间，也不是真机验收。
+
+**未做：正则渲染结果缓存**。`render()` 依赖宏变量与规则作用域，而变量投影只有写入序号（`sequence` 仅 `enqueue` 递增，`replaceSnapshots` 不递增），没有可判定的失效 stamp；缓存会把 `{{getvar}}` 一类的旧值显示出来。窗口化已经把每条消息的重渲染收敛到“进入窗口时一次”，收益不足，故不引入。
+
+**验证**：Node 28 项通过（含新增 `window_planner` 5 项）；`flutter analyze` 无问题；受影响 Flutter 测试通过（tavern 8 项、聊天页 71 项）；宿主浏览器实跑见上表（含两个由该实跑发现的缺陷：窗口化后 `planner` 从未被填充、以及渲染中被回收的面板高度被清零）。**未验证**：本轮没有重跑 APK、没有真机或模拟器采样，因此 Gecko 侧活跃 iframe 的实际创建/销毁耗时、滚动与缩放的真实帧时间、Gecko 高度估算的收敛速度、以及 HyperOS 上的表现都未取证。已知残留风险：(a) 未测量消息的高度是估算值，首次进入窗口时高度会修正（依赖 Gecko 滚动锚定稳定画面）；(b) `{{random}}`/`{{roll}}` 等非确定性宏会在消息重新进入窗口时再次求值，与旧实现“每次刷新渲染”不同；(c) 脚本若在 `*_message_rendered` 之外访问窗口外消息的 DOM，只会看到占位面板，该事件现在在消息真正物化时触发（同一事件在消息重新进入窗口时会再次触发）；(d) 消息 iframe 的 DOM 状态（展开的 `details` 等）随回收丢失，变量写入已在 `pagehide` 前提交。

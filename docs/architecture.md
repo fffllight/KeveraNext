@@ -59,6 +59,13 @@ Flutter uses Android hybrid composition for Gecko's SurfaceView; browser updates
 must remain visible without a Flutter repaint. Frontend sizing retains the helper's
 minimum-vh conversion to the host viewport and measures body height on animation
 frames, with observers and viewport listeners removed when the iframe unloads.
+One host-level animation frame flushes every pending measurement together with the
+follow scroll and the message window update, instead of one frame and one scroll per
+iframe. Only messages inside the visible band plus one buffer keep a live frontend
+iframe; the rest keep a placeholder height, so scroll position, message indices,
+regex depth and every helper API still see the complete transcript. Converting a
+message body to frontend Markdown/HTML runs in one reused worker isolate rather than
+on the isolate that drives frames and awaits Core.
 It stays mounted within the current Android chat page; hiding the panel checkpoints
 writes, while leaving the chat unloads iframes and flushes their final writes.
 The ST host boundary is centralized in the Tavern adapter; Flutter remains presentation,
