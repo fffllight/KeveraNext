@@ -1069,6 +1069,7 @@ class FakeKeveraCore implements KeveraCore {
   final updates = StreamController<GenerationWatchUpdate>.broadcast();
   int revision = 0;
   int subscriptions = 0;
+  final recoverySnapshots = <String, GenerationSnapshot>{};
   @override
   Future<String> createGenerationSubscription() async =>
       'watch-${subscriptions++}';
@@ -1077,49 +1078,99 @@ class FakeKeveraCore implements KeveraCore {
   @override
   Stream<GenerationWatchUpdate> watchGenerations({
     required String subscriptionId,
-  }) => updates.stream;
+  }) => Stream.multi((controller) {
+    final subscription = updates.stream.listen(
+      controller.add,
+      onError: controller.addError,
+    );
+    controller.add(
+      GenerationWatchUpdate.snapshot(
+        revision: BigInt.from(revision),
+        generations: recoverySnapshots.values.toList(),
+      ),
+    );
+    controller.onCancel = subscription.cancel;
+  });
   @override
   Future<List<GenerationSnapshot>> takeCompletedGenerations() async => [];
 
   Future<String> forwardGeneration(
     String conversationId,
-    Stream<GenerationEvent> events,
-  ) {
+    Stream<GenerationEvent> events, {
+    String operation = 'send',
+  }) {
     final started = Completer<String>();
     String? generationId;
     String messageId = '';
+    var status = 'preparing';
+    var text = '';
+    var reasoning = '';
+    CoreError? terminalError;
+    var terminalPersisted = false;
+    void publish(GenerationEvent event) {
+      event.whenOrNull(
+        started: (id, message) {
+          generationId = id;
+          messageId = message;
+          status = 'running';
+        },
+        textDelta: (_, _, delta) => text += delta,
+        reasoningDelta: (_, _, delta) => reasoning += delta,
+        completed: (_, _) {
+          status = 'completed';
+          terminalPersisted = true;
+        },
+        cancelled: (_, _) {
+          status = 'cancelled';
+          terminalPersisted = true;
+        },
+        failed: (_, _, error, persisted) {
+          status = 'failed';
+          terminalError = error;
+          terminalPersisted = persisted;
+        },
+      );
+      final currentRevision = BigInt.from(++revision);
+      recoverySnapshots[conversationId] = GenerationSnapshot(
+        revision: currentRevision,
+        generationId: generationId!,
+        conversationId: conversationId,
+        assistantMessageId: messageId,
+        operation: operation,
+        status: status,
+        phase: 'generating',
+        terminalPersisted: terminalPersisted,
+        text: terminalPersisted ? '' : text,
+        reasoning: terminalPersisted ? '' : reasoning,
+        error: terminalError,
+      );
+      updates.add(
+        GenerationWatchUpdate.event(
+          revision: currentRevision,
+          conversationId: conversationId,
+          event: event,
+        ),
+      );
+    }
+
     events.listen(
       (event) {
-        event.whenOrNull(
-          started: (id, message) {
-            generationId = id;
-            messageId = message;
-            if (!started.isCompleted) started.complete(id);
-          },
-        );
-        updates.add(
-          GenerationWatchUpdate.event(
-            revision: BigInt.from(++revision),
-            conversationId: conversationId,
-            event: event,
-          ),
-        );
+        publish(event);
+        if (event is GenerationEvent_Started && !started.isCompleted) {
+          started.complete(event.generationId);
+        }
       },
       onError: (Object error, StackTrace stack) {
         if (!started.isCompleted) {
           started.completeError(error, stack);
           return;
         }
-        updates.add(
-          GenerationWatchUpdate.event(
-            revision: BigInt.from(++revision),
-            conversationId: conversationId,
-            event: GenerationEvent.failed(
-              terminalPersisted: false,
-              generationId: generationId!,
-              assistantMessageId: messageId,
-              error: error as CoreError,
-            ),
+        publish(
+          GenerationEvent.failed(
+            terminalPersisted: false,
+            generationId: generationId!,
+            assistantMessageId: messageId,
+            error: error as CoreError,
           ),
         );
       },
@@ -1175,6 +1226,7 @@ class FakeKeveraCore implements KeveraCore {
             newImagePaths,
           ) ??
           const Stream.empty(),
+      operation: 'edit',
     );
   }
 

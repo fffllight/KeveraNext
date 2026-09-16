@@ -37,7 +37,11 @@ class LifecycleCore extends FakeKeveraCore {
   var command = Completer<String>();
   final cancelled = <String>[];
   int sends = 0;
+  final sentTexts = <String>[];
   String prefix = '';
+  String assistantId = 'm';
+  final previousMessages = <MessageView>[];
+  List<MessagePartView> prefixParts = [];
   final closed = <String>[];
   String? status;
   String text = '';
@@ -45,7 +49,11 @@ class LifecycleCore extends FakeKeveraCore {
   CoreError? error;
   String operation = 'send';
   String snapshotGenerationId = 'g';
+  int generations = 0;
+  String? committedStatus;
+  bool terminalPersisted = false;
   bool completionClaimed = false;
+  int draftClaims = 0;
   final configuredTasks = <ModelTask>[];
   bool enableFollowUps = false;
   final followUpGate = Completer<void>();
@@ -53,16 +61,16 @@ class LifecycleCore extends FakeKeveraCore {
   final cancelledTasks = <String>[];
 
   GenerationSnapshot get snapshot => GenerationSnapshot(
-    terminalPersisted: status == 'completed' || status == 'cancelled',
+    terminalPersisted: terminalPersisted,
     revision: BigInt.from(revision),
     generationId: snapshotGenerationId,
     conversationId: 'c',
-    assistantMessageId: operation == 'impersonate' ? '' : 'm',
+    assistantMessageId: operation == 'impersonate' ? '' : assistantId,
     operation: operation,
     phase: 'generating',
     status: status!,
-    text: text,
-    reasoning: reasoning,
+    text: terminalPersisted && operation != 'impersonate' ? '' : text,
+    reasoning: terminalPersisted && operation != 'impersonate' ? '' : reasoning,
     error: error,
   );
 
@@ -95,6 +103,7 @@ class LifecycleCore extends FakeKeveraCore {
     required List<String> imagePaths,
   }) {
     sends++;
+    sentTexts.add(text);
     return command.future;
   }
 
@@ -107,46 +116,93 @@ class LifecycleCore extends FakeKeveraCore {
   @override
   Future<List<MessageView>> loadMessages({
     required String conversationId,
-  }) async => status == null || operation == 'impersonate'
-      ? []
-      : [
-          MessageView(
-            id: 'm',
-            conversationId: 'c',
-            role: MessageRoleView.assistant,
-            status: status == 'completed'
-                ? MessageStatusView.complete
-                : status == 'cancelled'
-                ? MessageStatusView.cancelled
-                : MessageStatusView.generating,
-            parts: [
-              if (prefix.isNotEmpty ||
-                  status == 'completed' ||
-                  status == 'cancelled')
-                MessagePartView(
-                  kind: MessagePartKindView.text,
-                  text:
-                      '$prefix${status == 'completed' || status == 'cancelled' ? text : ''}',
-                ),
-              if (reasoning.isNotEmpty &&
-                  (status == 'completed' || status == 'cancelled'))
-                MessagePartView(
-                  kind: MessagePartKindView.nativeReasoning,
-                  text: reasoning,
-                ),
-            ],
-            createdAtMs: 0,
-          ),
-        ];
+  }) async => durableMessages;
+
+  List<MessageView> get durableMessages => [
+    ...previousMessages,
+    if (status != null && operation != 'impersonate')
+      MessageView(
+        id: assistantId,
+        generationId: operation == 'continue'
+            ? 'original'
+            : snapshotGenerationId,
+        terminalGenerationId: committedStatus == null
+            ? null
+            : snapshotGenerationId,
+        conversationId: 'c',
+        role: MessageRoleView.assistant,
+        status: operation == 'continue'
+            ? MessageStatusView.complete
+            : switch (committedStatus) {
+                'completed' => MessageStatusView.complete,
+                'cancelled' => MessageStatusView.cancelled,
+                'failed' => MessageStatusView.failed,
+                _ => MessageStatusView.generating,
+              },
+        parts: [
+          ...prefixParts,
+          if (prefix.isNotEmpty)
+            MessagePartView(kind: MessagePartKindView.text, text: prefix),
+          if (committedStatus != null &&
+              (operation != 'continue' || committedStatus == 'completed')) ...[
+            if (text.isNotEmpty)
+              MessagePartView(kind: MessagePartKindView.text, text: text),
+            if (committedStatus == 'failed')
+              const MessagePartView(
+                kind: MessagePartKindView.error,
+                text: 'provider_error',
+              ),
+            if (reasoning.isNotEmpty)
+              MessagePartView(
+                kind: MessagePartKindView.nativeReasoning,
+                text: reasoning,
+              ),
+          ],
+        ],
+        createdAtMs: 0,
+      ),
+  ];
 
   void begin({String kind = 'send'}) {
+    final previous = durableMessages.lastOrNull;
+    if (previous != null && committedStatus != null) {
+      if (kind == 'continue') {
+        prefixParts = previous.parts;
+        prefix = '';
+      } else if (kind == 'send') {
+        previousMessages.add(previous);
+        prefixParts = [];
+        prefix = '';
+      }
+    }
     operation = kind;
-    status = 'running';
+    snapshotGenerationId = ++generations == 1 ? 'g' : 'g$generations';
+    if (kind != 'continue') {
+      assistantId = generations == 1 ? 'm' : 'm$generations';
+    }
+    status = 'preparing';
+    committedStatus = null;
+    terminalPersisted = false;
+    completionClaimed = false;
+    text = '';
+    reasoning = '';
+    error = null;
     revision++;
     updates.add(
       GenerationWatchUpdate.snapshot(
         revision: BigInt.from(revision),
         generations: [snapshot],
+      ),
+    );
+    status = 'running';
+    updates.add(
+      GenerationWatchUpdate.event(
+        revision: BigInt.from(++revision),
+        conversationId: 'c',
+        event: GenerationEvent.started(
+          generationId: snapshotGenerationId,
+          assistantMessageId: operation == 'impersonate' ? '' : assistantId,
+        ),
       ),
     );
   }
@@ -158,8 +214,8 @@ class LifecycleCore extends FakeKeveraCore {
         revision: BigInt.from(++revision),
         conversationId: 'c',
         event: GenerationEvent.textDelta(
-          generationId: 'g',
-          assistantMessageId: operation == 'impersonate' ? '' : 'm',
+          generationId: snapshotGenerationId,
+          assistantMessageId: operation == 'impersonate' ? '' : assistantId,
           delta: delta,
         ),
       ),
@@ -173,24 +229,53 @@ class LifecycleCore extends FakeKeveraCore {
         revision: BigInt.from(++revision),
         conversationId: 'c',
         event: GenerationEvent.reasoningDelta(
-          generationId: 'g',
-          assistantMessageId: 'm',
+          generationId: snapshotGenerationId,
+          assistantMessageId: assistantId,
           delta: delta,
         ),
       ),
     );
   }
 
+  void commit({String outcome = 'completed'}) {
+    committedStatus = outcome;
+  }
+
   void complete() {
-    status = 'completed';
+    commit();
+    deliverTerminal();
+  }
+
+  void deliverTerminal() {
+    status = committedStatus!;
+    terminalPersisted = true;
+    if (status == 'failed') {
+      error = const CoreError(
+        kind: CoreErrorKind.provider,
+        code: 'provider_error',
+        debugContext: 'injected provider failure',
+      );
+    }
     updates.add(
       GenerationWatchUpdate.event(
         revision: BigInt.from(++revision),
         conversationId: 'c',
-        event: GenerationEvent.completed(
-          generationId: 'g',
-          assistantMessageId: operation == 'impersonate' ? '' : 'm',
-        ),
+        event: switch (status) {
+          'completed' => GenerationEvent.completed(
+            generationId: snapshotGenerationId,
+            assistantMessageId: operation == 'impersonate' ? '' : assistantId,
+          ),
+          'cancelled' => GenerationEvent.cancelled(
+            generationId: snapshotGenerationId,
+            assistantMessageId: operation == 'impersonate' ? '' : assistantId,
+          ),
+          _ => GenerationEvent.failed(
+            generationId: snapshotGenerationId,
+            assistantMessageId: operation == 'impersonate' ? '' : assistantId,
+            error: error!,
+            terminalPersisted: true,
+          ),
+        },
       ),
     );
   }
@@ -199,13 +284,15 @@ class LifecycleCore extends FakeKeveraCore {
   Future<bool> cancelGeneration({required String generationId}) async {
     cancelled.add(generationId);
     status = 'cancelled';
+    commit(outcome: 'cancelled');
+    terminalPersisted = true;
     updates.add(
       GenerationWatchUpdate.event(
         revision: BigInt.from(++revision),
         conversationId: 'c',
         event: GenerationEvent.cancelled(
           generationId: generationId,
-          assistantMessageId: 'm',
+          assistantMessageId: assistantId,
         ),
       ),
     );
@@ -281,9 +368,15 @@ class LifecycleCore extends FakeKeveraCore {
     required String conversationId,
     required String generationId,
   }) {
-    if (generationId != 'g' || status != 'completed') return null;
+    if (generationId != snapshotGenerationId ||
+        !['completed', 'cancelled', 'failed'].contains(status) ||
+        text.isEmpty) {
+      return null;
+    }
+    draftClaims++;
     final result = text;
     text = '';
+    reasoning = '';
     return result;
   }
 }
@@ -397,7 +490,7 @@ class _PersistenceFailureCore extends LifecycleCore {
         revision: BigInt.from(++revision),
         conversationId: 'c',
         event: GenerationEvent.failed(
-          generationId: 'g',
+          generationId: snapshotGenerationId,
           assistantMessageId: 'm',
           error: error!,
           terminalPersisted: false,
@@ -449,6 +542,12 @@ class _LongHistoryCore extends LifecycleCore {
       createdAtMs: index,
     ),
   );
+}
+
+class _DelayedSearchCore extends _LongHistoryCore {
+  final registration = Completer<String>();
+  @override
+  Future<String> createGenerationSubscription() => registration.future;
 }
 
 class _DelayedReloadCore extends LifecycleCore {
@@ -528,6 +627,167 @@ void main() {
         ),
       );
 
+  testWidgets('search anchor survives layout before watch registration', (
+    tester,
+  ) async {
+    final core = _DelayedSearchCore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatPage(
+          core: core,
+          credentialStore: ProviderCredentialStore(),
+          initialMessageId: 'history-20',
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    tester.view.physicalSize = const Size(750, 700);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      tester.widget<ChatTimeline>(find.byType(ChatTimeline)).anchorMessageId,
+      'history-20',
+    );
+    core.registration.complete('search');
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ChatTimeline>(find.byType(ChatTimeline)).anchorMessageId,
+      'history-20',
+    );
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  for (final operation in ['send', 'continue']) {
+    testWidgets('$operation database ahead of terminal never doubles content', (
+      tester,
+    ) async {
+      final core = LifecycleCore()
+        ..prefix = operation == 'continue' ? 'same' : '';
+      core.begin(kind: operation);
+      core.delta('same');
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      ChatTimeline timeline() =>
+          tester.widget<ChatTimeline>(find.byType(ChatTimeline));
+      expect(timeline().live.text, 'same');
+      core.commit();
+      // An active resynchronization can race with the DB commit before finish publishes.
+      core.updates.add(
+        GenerationWatchUpdate.snapshot(
+          revision: BigInt.from(++core.revision),
+          generations: [core.snapshot],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(timeline().live.text, isEmpty);
+      expect(timeline().generating, isTrue);
+      expect(
+        timeline().messages.single.parts.length,
+        operation == 'continue' ? 2 : 1,
+      );
+      core.deliverTerminal();
+      await tester.pumpAndSettle();
+      expect(timeline().live.text, isEmpty);
+      expect(timeline().generating, isFalse);
+    });
+
+    testWidgets(
+      '$operation empty terminal snapshot retains visible content during failed read',
+      (tester) async {
+        final core = _DelayedReloadCore()
+          ..prefix = operation == 'continue' ? 'prefix' : '';
+        core.begin(kind: operation);
+        core.delta('visible');
+        await showChat(tester, core);
+        await tester.pumpAndSettle();
+        core.holdNextReload = true;
+        // Detach only the UI, finish in Core, then observe its stripped snapshot.
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        core.complete();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        await tester.pump();
+        ChatTimeline timeline() =>
+            tester.widget<ChatTimeline>(find.byType(ChatTimeline));
+        expect(timeline().live.text, 'visible');
+        expect(timeline().generating, isFalse);
+        core.terminalReload.completeError(StateError('read failed'));
+        await tester.pump();
+        expect(timeline().live.text, 'visible');
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(timeline().live.text, isEmpty);
+        expect(find.text('visible'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets(
+    'preparation survives page replacement and stop prevents Core start',
+    (tester) async {
+      final core = LifecycleCore();
+      final credentials = _DelayedCredentials();
+      final monitor = ChatGenerationMonitor(
+        core: core,
+        credentials: credentials,
+      );
+      addTearDown(monitor.dispose);
+      Future<void> page() => tester.pumpWidget(
+        MaterialApp(
+          home: ChatGenerationScope(
+            monitor: monitor,
+            child: ChatPage(core: core, credentialStore: credentials),
+          ),
+        ),
+      );
+      await page();
+      await tester.pumpAndSettle();
+      ChatComposer composer() =>
+          tester.widget<ChatComposer>(find.byType(ChatComposer));
+      composer().composer.text = 'recover me';
+      composer().onSendMessage();
+      await tester.pump();
+      expect(credentials.refreshes, 1);
+      await tester.pumpWidget(const SizedBox());
+      await page();
+      await tester.pumpAndSettle();
+      expect(composer().isGenerating, isTrue);
+      composer().onCancelGeneration();
+      await tester.pump();
+      expect(core.sends, 0);
+      expect(composer().isGenerating, isFalse);
+      expect(composer().composer.text, 'recover me');
+      composer().composer.text = 'replacement';
+      composer().onSendMessage();
+      await tester.pump();
+      expect(credentials.refreshes, 2);
+      credentials.ready.complete();
+      await tester.pump();
+      expect(core.sentTexts, ['replacement']);
+      expect(composer().isGenerating, isTrue);
+      core.begin();
+      core.command.complete('g');
+      core.delta('replacement answer');
+      core.complete();
+      await tester.pumpAndSettle();
+      expect(composer().isGenerating, isFalse);
+      expect(composer().composer.text, isEmpty);
+      expect(find.text('replacement answer'), findsOneWidget);
+    },
+  );
+
   for (final operation in [
     'send',
     'edit',
@@ -541,11 +801,20 @@ void main() {
       (tester) async {
         final core = _SubmissionCore();
         final credentials = _DelayedCredentials();
-        await tester.pumpWidget(
+        final monitor = ChatGenerationMonitor(
+          core: core,
+          credentials: credentials,
+        );
+        addTearDown(monitor.dispose);
+        Future<void> page() => tester.pumpWidget(
           MaterialApp(
-            home: ChatPage(core: core, credentialStore: credentials),
+            home: ChatGenerationScope(
+              monitor: monitor,
+              child: ChatPage(core: core, credentialStore: credentials),
+            ),
           ),
         );
+        await page();
         await tester.pumpAndSettle();
         ChatComposer composer() =>
             tester.widget<ChatComposer>(find.byType(ChatComposer));
@@ -582,8 +851,14 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(composer().isGenerating, isTrue);
+        await tester.pumpWidget(const SizedBox());
+        await page();
+        await tester.pumpAndSettle();
+        expect(composer().isGenerating, isTrue);
         // A prior terminal snapshot must not replace the pending submission either.
         core.status = 'completed';
+        core.committedStatus = 'completed';
+        core.terminalPersisted = true;
         core.snapshotGenerationId = 'old';
         core.text = 'previous response';
         tester.binding.handleAppLifecycleStateChanged(
@@ -632,6 +907,185 @@ void main() {
       },
     );
   }
+
+  for (final outcome in ['cancelled', 'failed']) {
+    for (final operation in ['send', 'continue']) {
+      testWidgets(
+        '$operation $outcome hands off rollback or partial content by identity',
+        (tester) async {
+          final core = _DelayedReloadCore()
+            ..prefix = operation == 'continue' ? 'prefix' : '';
+          core.begin(kind: operation);
+          core.delta('partial');
+          await showChat(tester, core);
+          await tester.pumpAndSettle();
+          ChatTimeline timeline() =>
+              tester.widget<ChatTimeline>(find.byType(ChatTimeline));
+          expect(timeline().live.text, 'partial');
+          core.holdNextReload = true;
+          core.commit(outcome: outcome);
+          core.deliverTerminal();
+          await tester.pump();
+          await tester.pump();
+          expect(timeline().generating, isFalse);
+          expect(timeline().live.text, 'partial');
+          expect(core.heldMessages, isNotNull);
+          core.terminalReload.complete(core.heldMessages!);
+          await tester.pumpAndSettle();
+          expect(timeline().liveAssistantId, isNull);
+          expect(timeline().live.text, isEmpty);
+          expect(
+            find.text(operation == 'continue' ? 'prefix' : 'partial'),
+            findsOneWidget,
+          );
+          expect(
+            timeline().messages.single.status,
+            operation == 'continue'
+                ? MessageStatusView.complete
+                : outcome == 'failed'
+                ? MessageStatusView.failed
+                : MessageStatusView.cancelled,
+          );
+          if (operation == 'continue') {
+            expect(find.text('partial'), findsNothing);
+          }
+        },
+      );
+    }
+  }
+
+  testWidgets('old read cannot replace a new generation after a late receipt', (
+    tester,
+  ) async {
+    final core = _DelayedReloadCore();
+    await showChat(tester, core);
+    await tester.pumpAndSettle();
+    ChatComposer composer() =>
+        tester.widget<ChatComposer>(find.byType(ChatComposer));
+    ChatTimeline timeline() =>
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline));
+    composer().composer.text = 'first';
+    composer().onSendMessage();
+    await tester.pump();
+    core.begin();
+    core.delta('first answer');
+    await tester.pumpAndSettle();
+    core.holdNextReload = true;
+    core.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(timeline().live.text, 'first answer');
+    core.command.complete('g');
+    await tester.pumpAndSettle();
+    expect(timeline().live.text, isEmpty);
+    core.command = Completer<String>();
+    composer().composer.text = 'second';
+    composer().onSendMessage();
+    await tester.pump();
+    core.begin();
+    expect(core.snapshotGenerationId, 'g2');
+    core.command.complete('g2');
+    core.delta('second answer');
+    await tester.pumpAndSettle();
+    expect(timeline().live.text, 'second answer');
+    core.terminalReload.complete(core.heldMessages!);
+    await tester.pump();
+    expect(timeline().live.text, 'second answer');
+    expect(timeline().generating, isTrue);
+    expect(find.text('first answer'), findsOneWidget);
+    expect(find.text('second answer'), findsOneWidget);
+    core.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('second answer'), findsOneWidget);
+    expect(timeline().live.text, isEmpty);
+  });
+
+  for (final stop in [false, true]) {
+    testWidgets(
+      'checkpoint ${stop ? "stop" : "failure"} restores draft after page disposal',
+      (tester) async {
+        final core = LifecycleCore();
+        final monitor = ChatGenerationMonitor(
+          core: core,
+          credentials: ProviderCredentialStore(),
+        );
+        addTearDown(monitor.dispose);
+        final checkpoint = Completer<bool?>();
+        final submission = monitor.submit(
+          conversationId: 'c',
+          checkpoint: checkpoint.future,
+          start: () => core.sendMessage(
+            conversationId: 'c',
+            text: 'checkpoint draft',
+            imagePaths: [],
+          ),
+          draft: const SubmissionDraft(
+            draftText: 'checkpoint draft',
+            draftImagePaths: [],
+          ),
+        );
+        Future<void> page() => tester.pumpWidget(
+          MaterialApp(
+            home: ChatGenerationScope(
+              monitor: monitor,
+              child: ChatPage(
+                core: core,
+                credentialStore: ProviderCredentialStore(),
+              ),
+            ),
+          ),
+        );
+        await page();
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<ChatComposer>(find.byType(ChatComposer)).isGenerating,
+          isTrue,
+        );
+        await tester.pumpWidget(const SizedBox());
+        if (stop) await monitor.stopSubmission(submission);
+        checkpoint.complete(stop);
+        await tester.pump();
+        await page();
+        await tester.pumpAndSettle();
+        final composer = tester.widget<ChatComposer>(find.byType(ChatComposer));
+        expect(composer.isGenerating, isFalse);
+        expect(composer.composer.text, 'checkpoint draft');
+        expect(core.sends, 0);
+        expect(core.cancelled, isEmpty);
+      },
+    );
+  }
+
+  testWidgets(
+    'receipt before observation holds submission until atomic snapshot arrives',
+    (tester) async {
+      final core = _DelayedWatchCore();
+      await showChat(tester, core);
+      await tester.pump();
+      core.registrations.single.complete('initial');
+      await tester.pumpAndSettle();
+      ChatComposer composer() =>
+          tester.widget<ChatComposer>(find.byType(ChatComposer));
+      composer().composer.text = 'first';
+      composer().onSendMessage();
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      core.begin();
+      core.command.complete('g');
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(composer().isGenerating, isTrue);
+      composer().onSendMessage();
+      expect(core.sends, 1);
+      composer().onCancelGeneration();
+      await tester.pump();
+      expect(core.cancelled, ['g']);
+      core.registrations.last.complete('resumed');
+      await tester.pumpAndSettle();
+      expect(composer().isGenerating, isFalse);
+    },
+  );
 
   testWidgets('terminal observation cannot release an unacknowledged command', (
     tester,
@@ -697,6 +1151,10 @@ void main() {
     (tester) async {
       final core = LifecycleCore()
         ..prefix = 'saved prefix '
+        ..snapshotGenerationId = 'original'
+        ..operation = 'continue'
+        ..committedStatus = 'completed'
+        ..terminalPersisted = true
         ..status = 'completed';
       await showChat(tester, core);
       await tester.pumpAndSettle();
@@ -716,13 +1174,15 @@ void main() {
       core.complete();
       await tester.pumpAndSettle();
       expect(composer().isGenerating, isTrue);
-      expect(find.text('saved prefix new suffix'), findsOneWidget);
-      expect(find.text('new suffix'), findsNothing);
+      expect(find.text('saved prefix'), findsOneWidget);
+      expect(find.text('new suffix'), findsOneWidget);
+      expect(timeline().messages.single.parts, hasLength(2));
       expect(timeline().liveAssistantId, isNull);
       core.command.complete('g');
       await tester.pumpAndSettle();
       expect(composer().isGenerating, isFalse);
-      expect(find.text('saved prefix new suffix'), findsOneWidget);
+      expect(find.text('saved prefix'), findsOneWidget);
+      expect(find.text('new suffix'), findsOneWidget);
     },
   );
 
@@ -1086,7 +1546,23 @@ void main() {
       '$operation persistence failure retains text across navigation',
       (tester) async {
         final core = _PersistenceFailureCore()..operation = operation;
-        await showChat(tester, core);
+        final monitor = ChatGenerationMonitor(
+          core: core,
+          credentials: ProviderCredentialStore(),
+        );
+        addTearDown(monitor.dispose);
+        Future<void> page() => tester.pumpWidget(
+          MaterialApp(
+            home: ChatGenerationScope(
+              monitor: monitor,
+              child: ChatPage(
+                core: core,
+                credentialStore: ProviderCredentialStore(),
+              ),
+            ),
+          ),
+        );
+        await page();
         await tester.pumpAndSettle();
         final composer = tester.widget<ChatComposer>(find.byType(ChatComposer));
         if (operation == 'continue') {
@@ -1125,17 +1601,35 @@ void main() {
         }
 
         expectRetained(locked: true);
-        core.command.complete('g');
-        await tester.pump();
-        await tester.pump(const Duration(seconds: 1));
-        expectRetained();
         await tester.pumpWidget(const MaterialApp(home: Text('Main menu')));
         await tester.pumpAndSettle();
-        await showChat(tester, core);
+        await page();
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
         await tester.pump();
+        expectRetained(locked: true);
+        core.command.complete('g');
+        await tester.pump();
         expectRetained();
+        core.command = Completer<String>();
+        final retryComposer = tester.widget<ChatComposer>(
+          find.byType(ChatComposer),
+        );
+        retryComposer.composer.text = 'rejected by degraded storage';
+        retryComposer.onSendMessage();
+        await tester.pump();
+        expectRetained(locked: true);
+        core.command.completeError(
+          const CoreError(
+            kind: CoreErrorKind.storage,
+            code: 'storage_operation_failed',
+            debugContext: 'degraded storage',
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expectRetained();
+        expect(retryComposer.composer.text, 'rejected by degraded storage');
       },
     );
   }
@@ -1387,6 +1881,15 @@ void main() {
       expect(find.text('finished draft'), findsOneWidget);
       expect(find.text('插入代写草稿'), findsNothing);
       expect(core.text, isEmpty);
+      expect(core.draftClaims, 1);
+      await tester.pumpWidget(const SizedBox());
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ChatComposer>(find.byType(ChatComposer)).composer.text,
+        isEmpty,
+      );
+      expect(core.draftClaims, 1);
     },
   );
 

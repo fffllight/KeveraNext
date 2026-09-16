@@ -11316,6 +11316,7 @@ impl SseDecode for crate::api::core::MessageView {
         let mut var_id = <String>::sse_decode(deserializer);
         let mut var_conversationId = <String>::sse_decode(deserializer);
         let mut var_generationId = <Option<String>>::sse_decode(deserializer);
+        let mut var_terminalGenerationId = <Option<String>>::sse_decode(deserializer);
         let mut var_role = <crate::api::core::MessageRoleView>::sse_decode(deserializer);
         let mut var_status = <crate::api::core::MessageStatusView>::sse_decode(deserializer);
         let mut var_parts = <Vec<crate::api::core::MessagePartView>>::sse_decode(deserializer);
@@ -11324,6 +11325,7 @@ impl SseDecode for crate::api::core::MessageView {
             id: var_id,
             conversation_id: var_conversationId,
             generation_id: var_generationId,
+            terminal_generation_id: var_terminalGenerationId,
             role: var_role,
             status: var_status,
             parts: var_parts,
@@ -14691,6 +14693,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::MessageView {
             self.id.into_into_dart().into_dart(),
             self.conversation_id.into_into_dart().into_dart(),
             self.generation_id.into_into_dart().into_dart(),
+            self.terminal_generation_id.into_into_dart().into_dart(),
             self.role.into_into_dart().into_dart(),
             self.status.into_into_dart().into_dart(),
             self.parts.into_into_dart().into_dart(),
@@ -17117,6 +17120,7 @@ impl SseEncode for crate::api::core::MessageView {
         <String>::sse_encode(self.id, serializer);
         <String>::sse_encode(self.conversation_id, serializer);
         <Option<String>>::sse_encode(self.generation_id, serializer);
+        <Option<String>>::sse_encode(self.terminal_generation_id, serializer);
         <crate::api::core::MessageRoleView>::sse_encode(self.role, serializer);
         <crate::api::core::MessageStatusView>::sse_encode(self.status, serializer);
         <Vec<crate::api::core::MessagePartView>>::sse_encode(self.parts, serializer);

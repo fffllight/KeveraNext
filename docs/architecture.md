@@ -350,13 +350,27 @@ ticker-disabled or non-resumed page unregisters its Core observer and discards p
 page events. A 256-event queue limit also detaches a stalled renderer until its next frame.
 Resume creates a fresh snapshot subscription; watch epochs reject callbacks and late
 registrations from old subscriptions. Page disposal only unsubscribes and releases widgets.
-Reentry restores the snapshot and follows later revisions; asynchronous message reloads use projection/reload identities to reject stale
-results. Terminal projection cleanup requires this generation's confirmed persistence,
-the same generation identity across the reload, and the loaded message's terminal status. If
-terminal persistence fails, unpersisted live text remains available. Continue snapshots contain only the newly generated suffix, which is displayed
-after the existing persisted message. Page and notification Stop actions target the exact
-generation ID. A Stop pressed before the start command returns is applied to its returned
-ID, even if the page has since closed.
+Reentry restores the snapshot and follows later revisions; asynchronous message reloads
+use projection/reload identities to reject stale results. `loadMessages` reads each
+message's parts and latest terminal generation ID under the same storage lock. Flutter
+hands display ownership to that exact ID even if the DB commit precedes the terminal
+event. It retains visible live content when a stripped terminal snapshot arrives before
+the read, or the read fails. A continuation's original message remains complete: its
+prefix and this generation's suffix are distinguished by commit identity, never text
+comparison or message status. Failed/cancelled continuation uses the existing rollback;
+unpersisted failures retain the live suffix. Search anchors and reading intent are set
+before initial messages/loading are published, independently of watch registration.
+
+Submission preparation, Core activity, and persisted display ownership are separate.
+The application monitor retains one submission object per conversation through checkpoint,
+credential refresh, and command receipt. Routes attach to the same pending lock and claim
+failed drafts once. Preparation leaves existing content visible until a new Core
+observation identifies its replacement, including when degraded storage rejects a send.
+Stop before dispatch prevents the Core call and releases the local
+lock; late preparation callbacks cannot start that stopped submission. Stop after dispatch
+uses the observed/returned generation ID and survives route disposal. A receipt only
+confirms acceptance; a fresh observation resolves liveness when its ID is not yet visible.
+Page exit does not cancel accepted Core work.
 
 `ChatGenerationMonitor`, mounted by `KeveraApp`, observes independently of pages and owns
 notification projection and credential orchestration for automatic Scene State, suggestions
@@ -1037,7 +1051,7 @@ lib/
 Key invariants:
 - **Zero Global State Frameworks**: No Riverpod, Bloc, Cubit, Redux, MobX, or GetX. Page state is driven by ephemeral Flutter state coordinators reading from and writing to `KeveraCore`.
 - **Chat Timeline Unidirectional Flow**:
-  - `ChatPage` coordinates generation events, session lifecycle, and composer drafts.
+  - `ChatPage` projects generation observations and composer drafts; `ChatGenerationMonitor` owns route-independent submission preparation, and Rust owns accepted sessions.
   - `ChatTimeline` manages scroll anchoring and passes immutable message models and callbacks down to `MessageBubble`.
   - `ChatComposer` encapsulates text input, pending multimodal images, and editing mode banners.
 - **Message Bubble Interaction Model**:

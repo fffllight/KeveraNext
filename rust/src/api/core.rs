@@ -383,6 +383,8 @@ pub struct MessageView {
     pub id: String,
     pub conversation_id: String,
     pub generation_id: Option<String>,
+    /// Latest terminal generation read atomically with parts, including continuation rollback.
+    pub terminal_generation_id: Option<String>,
     pub role: MessageRoleView,
     pub status: MessageStatusView,
     pub parts: Vec<MessagePartView>,
@@ -1598,11 +1600,15 @@ impl KeveraCore {
         let root_dir = self.inner.storage.root_dir();
         self.inner
             .storage
-            .load_messages(&conversation_id)
+            .load_messages_with_terminal_generations(&conversation_id)
             .map(|items| {
                 items
                     .into_iter()
-                    .map(|msg| message_to_view(msg, root_dir))
+                    .map(|(msg, terminal_generation_id)| {
+                        let mut view = message_to_view(msg, root_dir);
+                        view.terminal_generation_id = terminal_generation_id;
+                        view
+                    })
                     .collect()
             })
     }
@@ -3413,6 +3419,7 @@ impl From<Message> for MessageView {
             id: value.id,
             conversation_id: value.conversation_id,
             generation_id: value.generation_id,
+            terminal_generation_id: None,
             role: value.role.into(),
             status: value.status.into(),
             parts: value.parts.into_iter().map(Into::into).collect(),
@@ -3426,6 +3433,7 @@ fn message_to_view(message: Message, root_dir: &std::path::Path) -> MessageView 
         id: message.id,
         conversation_id: message.conversation_id,
         generation_id: message.generation_id,
+        terminal_generation_id: None,
         role: message.role.into(),
         status: message.status.into(),
         parts: message

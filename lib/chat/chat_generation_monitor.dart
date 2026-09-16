@@ -4,11 +4,40 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:kevera_next/chat/chat_model_tasks.dart';
+import 'package:kevera_next/chat/chat_composer.dart' show RetainedAsset;
 import 'package:kevera_next/chat/generation_presentation.dart';
 import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+
+/// A UI submission outlives its route; Core still owns the accepted generation.
+class ChatSubmission {
+  ChatSubmission({required this.conversationId, this.draft});
+  final String conversationId;
+  SubmissionDraft? draft;
+  bool pending = true;
+  bool handedToCore = false;
+  bool stopRequested = false;
+  String? generationId;
+  String? terminalGenerationId;
+  BigInt terminalRevision = BigInt.from(-1);
+  String? cancelledGenerationId;
+  Object? error;
+}
+
+class SubmissionDraft {
+  const SubmissionDraft({
+    required this.draftText,
+    required this.draftImagePaths,
+    this.editingMessageId,
+    this.retainedAssets = const [],
+  });
+  final String draftText;
+  final List<String> draftImagePaths;
+  final String? editingMessageId;
+  final List<RetainedAsset> retainedAssets;
+}
 
 /// Application lifetime presentation and credential orchestration. Core owns jobs.
 class ChatGenerationMonitor extends ChangeNotifier {
@@ -44,6 +73,90 @@ class ChatGenerationMonitor extends ChangeNotifier {
       tasks.addListener(_changed);
       return tasks;
     });
+  }
+
+  final Map<String, ChatSubmission> _submissions = {};
+
+  ChatSubmission? submissionFor(String? conversationId) =>
+      _submissions[conversationId];
+
+  ChatSubmission submit({
+    required String conversationId,
+    required Future<bool?> checkpoint,
+    required Future<String> Function() start,
+    SubmissionDraft? draft,
+  }) {
+    final current = _submissions[conversationId];
+    if (current?.pending == true) return current!;
+    final submission = ChatSubmission(
+      conversationId: conversationId,
+      draft: draft,
+    );
+    _submissions[conversationId] = submission;
+    unawaited(_prepareSubmission(submission, checkpoint, start));
+    notifyListeners();
+    return submission;
+  }
+
+  Future<void> _prepareSubmission(
+    ChatSubmission submission,
+    Future<bool?> checkpoint,
+    Future<String> Function() start,
+  ) async {
+    try {
+      if (await checkpoint == false) throw StateError('tavern_flush_failed');
+      if (submission.stopRequested || _disposed) return;
+      try {
+        await credentials.refreshContextSummaryCredentials(core);
+      } on Object {
+        // Core owns the summary fallback when credentials are unavailable.
+      }
+      if (submission.stopRequested || _disposed) return;
+      submission.handedToCore = true;
+      final id = await start();
+      submission.generationId = id;
+      submission.draft = null;
+      if (submission.stopRequested) {
+        try {
+          await stopSubmission(submission, generationId: id);
+        } on Object catch (error) {
+          // A failed stop must never turn an accepted command into a failed draft.
+          submission.error = error;
+        }
+      }
+    } on Object catch (error) {
+      if (!submission.stopRequested || submission.handedToCore) {
+        submission.error = error;
+      }
+    } finally {
+      submission.pending = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> stopSubmission(
+    ChatSubmission submission, {
+    String? generationId,
+  }) async {
+    submission.stopRequested = true;
+    if (!submission.handedToCore) {
+      submission.pending = false;
+      if (!_disposed) notifyListeners();
+      return;
+    }
+    final id = generationId ?? submission.generationId;
+    if (id == null ||
+        id == submission.terminalGenerationId ||
+        id == submission.cancelledGenerationId) {
+      return;
+    }
+    submission.cancelledGenerationId = id;
+    try {
+      await core.cancelGeneration(generationId: id);
+    } on Object {
+      submission.cancelledGenerationId = null;
+      rethrow;
+    }
   }
 
   Future<void> start() async {
@@ -97,8 +210,39 @@ class ChatGenerationMonitor extends ChangeNotifier {
     }
   }
 
+  void observeSubmission(GenerationWatchUpdate update) {
+    void terminal(String conversationId, String id, BigInt revision) {
+      final submission = _submissions[conversationId];
+      if (submission == null || revision <= submission.terminalRevision) return;
+      submission.terminalRevision = revision;
+      submission.terminalGenerationId = id;
+    }
+
+    update.when(
+      snapshot: (_, generations) {
+        for (final generation in generations) {
+          if (!generation.isActive) {
+            terminal(
+              generation.conversationId,
+              generation.generationId,
+              generation.revision,
+            );
+          }
+        }
+      },
+      event: (revision, conversationId, event) {
+        if (event is GenerationEvent_Completed ||
+            event is GenerationEvent_Cancelled ||
+            event is GenerationEvent_Failed) {
+          terminal(conversationId, event.generationId, revision);
+        }
+      },
+    );
+  }
+
   void _update(GenerationWatchUpdate update) {
     if (_disposed) return;
+    observeSubmission(update);
     var checkCompleted = false;
     update.when(
       snapshot: (_, generations) {

@@ -1705,6 +1705,9 @@ class MessageView {
   final String id;
   final String conversationId;
   final String? generationId;
+
+  /// Latest terminal generation read atomically with parts, including continuation rollback.
+  final String? terminalGenerationId;
   final MessageRoleView role;
   final MessageStatusView status;
   final List<MessagePartView> parts;
@@ -1714,6 +1717,7 @@ class MessageView {
     required this.id,
     required this.conversationId,
     this.generationId,
+    this.terminalGenerationId,
     required this.role,
     required this.status,
     required this.parts,
@@ -1725,6 +1729,7 @@ class MessageView {
       id.hashCode ^
       conversationId.hashCode ^
       generationId.hashCode ^
+      terminalGenerationId.hashCode ^
       role.hashCode ^
       status.hashCode ^
       parts.hashCode ^
@@ -1738,6 +1743,7 @@ class MessageView {
           id == other.id &&
           conversationId == other.conversationId &&
           generationId == other.generationId &&
+          terminalGenerationId == other.terminalGenerationId &&
           role == other.role &&
           status == other.status &&
           parts == other.parts &&

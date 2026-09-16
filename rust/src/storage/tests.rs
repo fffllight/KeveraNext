@@ -3373,6 +3373,13 @@ fn phase17_continue_appends_text_and_rolls_back_on_failure() {
         .unwrap();
     assert_eq!(cont.assistant_message_id, started.assistant_message_id);
     assert_eq!(cont.user_message_id, None);
+    let initial = storage
+        .load_messages_with_terminal_generations(&conv.id)
+        .unwrap();
+    assert_eq!(
+        initial.last().unwrap().1.as_deref(),
+        Some(started.generation_id.as_str())
+    );
 
     let message_count_before: i64 = {
         let connection = storage.lock().unwrap();
@@ -3410,6 +3417,14 @@ fn phase17_continue_appends_text_and_rolls_back_on_failure() {
     assert_eq!(texts, vec!["PART_ONE", "PART_TWO"], "text is appended");
     assert_eq!(storage.search("PART_ONE", None).unwrap().len(), 1);
     assert_eq!(storage.search("PART_TWO", None).unwrap().len(), 1);
+    let committed = storage
+        .load_messages_with_terminal_generations(&conv.id)
+        .unwrap();
+    assert_eq!(
+        committed.last().unwrap().1.as_deref(),
+        Some(cont.generation_id.as_str())
+    );
+    assert_eq!(committed.last().unwrap().0.parts, parts);
 
     // A failed continuation rolls back: original text untouched.
     let cont2 = storage
@@ -3452,6 +3467,15 @@ fn phase17_continue_appends_text_and_rolls_back_on_failure() {
         (status, gen_status)
     };
     assert_eq!(message_status, "complete", "target stays complete");
+    let rolled_back = storage
+        .load_messages_with_terminal_generations(&conv.id)
+        .unwrap();
+    assert_eq!(
+        rolled_back.last().unwrap().1.as_deref(),
+        Some(cont2.generation_id.as_str())
+    );
+    assert_eq!(rolled_back.last().unwrap().0.parts, parts);
+
     assert_eq!(
         generation_status, "failed",
         "generation row carries the failure"

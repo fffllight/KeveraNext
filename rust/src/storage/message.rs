@@ -13,6 +13,34 @@ impl Storage {
         let connection = self.lock()?;
         load_messages(&connection, conversation_id)
     }
+
+    /// UI handoff identity and message parts must describe the same DB read.
+    /// Continuation leaves messages.generation_id and status unchanged.
+    pub(crate) fn load_messages_with_terminal_generations(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Vec<(Message, Option<String>)>, CoreError> {
+        let connection = self.lock()?;
+        let messages = load_messages(&connection, conversation_id)?;
+        let mut statement = connection.prepare(
+            "SELECT assistant_message_id, id FROM generations
+             WHERE conversation_id = ?1 AND assistant_message_id IS NOT NULL
+               AND status IN ('completed', 'cancelled', 'failed', 'interrupted')
+             ORDER BY rowid ASC",
+        )?;
+        let terminal_ids = statement
+            .query_map([conversation_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<Result<std::collections::HashMap<_, _>, _>>()?;
+        Ok(messages
+            .into_iter()
+            .map(|message| {
+                let terminal_id = terminal_ids.get(&message.id).cloned();
+                (message, terminal_id)
+            })
+            .collect())
+    }
 }
 
 pub(crate) fn load_messages(

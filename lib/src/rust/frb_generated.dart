@@ -9632,16 +9632,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   MessageView dco_decode_message_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return MessageView(
       id: dco_decode_String(arr[0]),
       conversationId: dco_decode_String(arr[1]),
       generationId: dco_decode_opt_String(arr[2]),
-      role: dco_decode_message_role_view(arr[3]),
-      status: dco_decode_message_status_view(arr[4]),
-      parts: dco_decode_list_message_part_view(arr[5]),
-      createdAtMs: dco_decode_i_64(arr[6]),
+      terminalGenerationId: dco_decode_opt_String(arr[3]),
+      role: dco_decode_message_role_view(arr[4]),
+      status: dco_decode_message_status_view(arr[5]),
+      parts: dco_decode_list_message_part_view(arr[6]),
+      createdAtMs: dco_decode_i_64(arr[7]),
     );
   }
 
@@ -12224,6 +12225,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_id = sse_decode_String(deserializer);
     var var_conversationId = sse_decode_String(deserializer);
     var var_generationId = sse_decode_opt_String(deserializer);
+    var var_terminalGenerationId = sse_decode_opt_String(deserializer);
     var var_role = sse_decode_message_role_view(deserializer);
     var var_status = sse_decode_message_status_view(deserializer);
     var var_parts = sse_decode_list_message_part_view(deserializer);
@@ -12232,6 +12234,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       id: var_id,
       conversationId: var_conversationId,
       generationId: var_generationId,
+      terminalGenerationId: var_terminalGenerationId,
       role: var_role,
       status: var_status,
       parts: var_parts,
@@ -14921,6 +14924,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.id, serializer);
     sse_encode_String(self.conversationId, serializer);
     sse_encode_opt_String(self.generationId, serializer);
+    sse_encode_opt_String(self.terminalGenerationId, serializer);
     sse_encode_message_role_view(self.role, serializer);
     sse_encode_message_status_view(self.status, serializer);
     sse_encode_list_message_part_view(self.parts, serializer);
