@@ -6,7 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:kevera_next/tavern/message_html.dart';
+import 'package:kevera_next/tavern/message_html_worker.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
@@ -97,6 +97,7 @@ class TavernPageState extends State<TavernPage> {
   // cancelled through the native generation API, not the helper stop API.
   final Set<String> _preparingTriggers = {};
   final Set<String> _outputGenerations = {};
+  final _messageHtml = MessageHtmlWorker();
   Map<String, String> _presentation = {};
 
   @override
@@ -184,8 +185,10 @@ class TavernPageState extends State<TavernPage> {
       final args = request['args'] as Map<String, dynamic>;
       switch (request['method']) {
         case 'renderMarkdown':
+          // Preset templates parse every message body; keep that off the
+          // isolate that drives frames and awaits Core.
           return jsonEncode({
-            'blocks': tavernMessageHtml(args['text'] as String),
+            'blocks': await _messageHtml.render(args['text'] as String),
           });
         case 'displayEnabled':
           widget.onDisplayEnabled?.call(args['enabled'] == true);
@@ -685,6 +688,7 @@ class TavernPageState extends State<TavernPage> {
   @override
   void dispose() {
     _cancelWebDependent();
+    unawaited(_messageHtml.dispose());
     _channel?.setMethodCallHandler(null);
     _channel = null;
     super.dispose();
