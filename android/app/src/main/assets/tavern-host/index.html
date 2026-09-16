@@ -6,7 +6,13 @@
   <link rel="stylesheet" href="toastr.min.css">
   <style>
     body { margin: 0; color-scheme: light dark; font-family: sans-serif; }
-    iframe { display: block; width: 100%; border: 0; min-height: 200px; }
+    iframe { display: block; width: 100%; border: 0; min-height: 1px; }
+    .chat-display > #tavern_helper, .chat-display > #script-settings,
+    .chat-display > #regexes, .chat-display > #worldbooks { display: none; }
+    #status:empty, #script-buttons:empty { display: none; }
+    #frontends > section { padding: 12px; }
+    #frontends header { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; }
+    #frontends header button { font: inherit; }
     #status { padding: 16px; white-space: pre-wrap; }
     #scripts, #script-settings { padding: 12px; }
     #script-list > section > div { display: flex; align-items: center; gap: 8px; }

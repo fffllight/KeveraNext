@@ -12,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:kevera_next/chat/chat_composer.dart';
 import 'package:kevera_next/chat/chat_model_tasks.dart';
 import 'package:kevera_next/chat/chat_timeline.dart';
+import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/chat/live_message_projection.dart';
 import 'package:kevera_next/chat/conversation_export_dialog.dart';
 import 'package:kevera_next/chat/frame_event_coalescer.dart';
@@ -55,6 +56,7 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _tavernKey = GlobalKey<TavernPageState>();
   bool _tavernVisible = false;
+  bool _tavernDisplayEnabled = false;
   bool _leaving = false;
   bool _allowPop = false;
   // The composer's own PopScope consumes back while its actions menu is open, so
@@ -1736,6 +1738,82 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  void _showTavernMessageDetails(String id) {
+    final message = _messages.where((message) => message.id == id).firstOrNull;
+    if (message == null) return;
+    showKeSheet<void>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: ListenableBuilder(
+            listenable: _live,
+            builder: (context, _) => MessageBubble(
+              message: message,
+              isSelected: true,
+              liveAssistantId: _assistantMessageId,
+              liveReasoning: message.id == _assistantMessageId
+                  ? _live.reasoning
+                  : '',
+              liveText: message.id == _assistantMessageId ? _live.text : '',
+              liveToolName: message.id == _assistantMessageId
+                  ? _live.toolName
+                  : null,
+              liveToolState: message.id == _assistantMessageId
+                  ? _live.toolState
+                  : null,
+              liveError: message.id == _assistantMessageId ? _live.error : null,
+              actionsEnabled: !_generating && !_loading,
+              isLastAssistantMessage:
+                  _messages
+                      .lastWhere(
+                        (item) => item.role == MessageRoleView.assistant,
+                        orElse: () => message,
+                      )
+                      .id ==
+                  id,
+              core: widget.core,
+              characterName: _characterName,
+              characterAssetId: _characterAssetId,
+              sceneStateRefreshEpoch: _sceneStateRefreshEpoch,
+              onQuote: (text) {
+                Navigator.of(context).pop();
+                _quoteMessage(text);
+              },
+              onEdit: message.role == MessageRoleView.user
+                  ? () {
+                      Navigator.of(context).pop();
+                      _startEditing(message);
+                    }
+                  : null,
+              onRegenerate: () {
+                Navigator.of(context).pop();
+                unawaited(_regenerateAssistant(message));
+              },
+              onRetry: () {
+                Navigator.of(context).pop();
+                unawaited(_retryGeneration(message));
+              },
+              onContinue: () {
+                Navigator.of(context).pop();
+                unawaited(_continueGeneration(message));
+              },
+              onDelete: () {
+                Navigator.of(context).pop();
+                unawaited(_deleteMessageAndSubsequent(message));
+              },
+              variantInfo: _swipeInfo[id],
+              onSelectVariant: (variant) {
+                Navigator.of(context).pop();
+                _selectVariant(variant);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final displayedTasks = _modelTasks;
@@ -1747,54 +1825,57 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       body: Stack(
         children: [
           Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () {
-                if (_composerFocus.hasFocus) {
-                  _composerFocus.unfocus();
-                }
-                if (_selectedMessageId != null) {
-                  setState(() {
-                    _selectedMessageId = null;
-                  });
-                }
-              },
-              child: ChatTimeline(
-                scrollController: _scrollController,
-                contentPadding: EdgeInsets.fromLTRB(
-                  16,
-                  topInset + _topOverlayHeight + 8,
-                  16,
-                  _bottomOverlayHeight + 16,
-                ),
-                anchorMessageId: _hasMessageAnchor
-                    ? widget.initialMessageId
-                    : null,
-                anchorKey: _messageAnchorKey,
-                messages: _messages,
-                selectedMessageId: _selectedMessageId,
-                onSelectMessage: (id) {
-                  setState(() {
-                    _selectedMessageId = _selectedMessageId == id ? null : id;
-                  });
+            child: Offstage(
+              offstage: _tavernDisplayEnabled,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () {
+                  if (_composerFocus.hasFocus) {
+                    _composerFocus.unfocus();
+                  }
+                  if (_selectedMessageId != null) {
+                    setState(() {
+                      _selectedMessageId = null;
+                    });
+                  }
                 },
-                loading: _loading,
-                generating: _generating,
-                liveAssistantId: _assistantMessageId,
-                live: _live,
-                highlightedMessageId: _highlightedMessageId,
-                core: widget.core,
-                characterName: _characterName,
-                characterAssetId: _characterAssetId,
-                sceneStateRefreshEpoch: _sceneStateRefreshEpoch,
-                onQuote: _quoteMessage,
-                onEdit: _startEditing,
-                onRegenerate: _regenerateAssistant,
-                onRetry: _retryGeneration,
-                onDelete: _deleteMessageAndSubsequent,
-                onContinue: _continueGeneration,
-                variantInfoByMessage: _swipeInfo,
-                onSelectVariant: _selectVariant,
+                child: ChatTimeline(
+                  scrollController: _scrollController,
+                  contentPadding: EdgeInsets.fromLTRB(
+                    16,
+                    topInset + _topOverlayHeight + 8,
+                    16,
+                    _bottomOverlayHeight + 16,
+                  ),
+                  anchorMessageId: _hasMessageAnchor
+                      ? widget.initialMessageId
+                      : null,
+                  anchorKey: _messageAnchorKey,
+                  messages: _messages,
+                  selectedMessageId: _selectedMessageId,
+                  onSelectMessage: (id) {
+                    setState(() {
+                      _selectedMessageId = _selectedMessageId == id ? null : id;
+                    });
+                  },
+                  loading: _loading,
+                  generating: _generating,
+                  liveAssistantId: _assistantMessageId,
+                  live: _live,
+                  highlightedMessageId: _highlightedMessageId,
+                  core: widget.core,
+                  characterName: _characterName,
+                  characterAssetId: _characterAssetId,
+                  sceneStateRefreshEpoch: _sceneStateRefreshEpoch,
+                  onQuote: _quoteMessage,
+                  onEdit: _startEditing,
+                  onRegenerate: _regenerateAssistant,
+                  onRetry: _retryGeneration,
+                  onDelete: _deleteMessageAndSubsequent,
+                  onContinue: _continueGeneration,
+                  variantInfoByMessage: _swipeInfo,
+                  onSelectVariant: _selectVariant,
+                ),
               ),
             ),
           ),
@@ -2050,15 +2131,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ),
           ),
           if (Platform.isAndroid && _conversation != null)
-            Positioned.fill(
+            Positioned(
+              top: _tavernVisible ? 0 : topInset + _topOverlayHeight,
+              bottom: _tavernVisible ? 0 : _bottomOverlayHeight,
+              left: 0,
+              right: 0,
               child: BlockSemantics(
                 blocking: _tavernVisible,
                 child: Offstage(
-                  offstage: !_tavernVisible,
+                  offstage: !_tavernVisible && !_tavernDisplayEnabled,
                   child: TavernPage(
                     key: _tavernKey,
                     core: widget.core,
                     conversation: _conversation!,
+                    helperVisible: _tavernVisible,
+                    onDisplayEnabled: (enabled) {
+                      if (mounted && _tavernDisplayEnabled != enabled) {
+                        setState(() => _tavernDisplayEnabled = enabled);
+                      }
+                    },
+                    onMessageDetails: _showTavernMessageDetails,
                     onDismiss: () => setState(() => _tavernVisible = false),
                     onTriggerStarted: () => _composer.clear(),
                     onMessagesChanged: () => unawaited(

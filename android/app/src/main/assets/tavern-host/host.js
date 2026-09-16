@@ -6,6 +6,7 @@ let generations;
 let slash;
 let closing = false;
 let refreshFromCore;
+let updateDisplay;
 let control = Promise.resolve();
 const status = document.querySelector('#status');
 let lastError;
@@ -59,6 +60,7 @@ window.addEventListener('message', async event => {
   }
   if (event.data?.channel !== 'kevera-response') return;
   const payload = event.data.payload;
+  if (payload.display) { updateDisplay?.(payload.display); return; }
   if (payload.event) { generations?.onEvent(payload.event); slash?.onEvent(payload.event); return; }
   if (payload.stopBound) { generations?.stopBound(); return; }
   if (payload.flush) {
@@ -95,6 +97,17 @@ window.addEventListener('error', event => fail(event.error ?? new Error(event.me
 
 try {
   const bootstrap = await send('bootstrap');
+  let chatScroll = 0;
+  let followNewMessages = false;
+  updateDisplay = display => {
+    if (display.helper_visible !== undefined) {
+      bootstrap.helper_visible = display.helper_visible;
+      if (display.helper_visible) chatScroll = scrollY;
+      document.body.classList.toggle('chat-display', !display.helper_visible);
+      requestAnimationFrame(() => scrollTo(0, display.helper_visible ? 0 : chatScroll));
+    }
+  };
+  updateDisplay(bootstrap);
   window.toastr.options = {
     positionClass: 'toast-top-center', closeButton: false, progressBar: false,
     showDuration: 250, hideDuration: 250, timeOut: 4000, extendedTimeOut: 10000,
@@ -368,6 +381,7 @@ try {
     await variables.flush();
     bootstrap.regexes = regexRuntime.stores();
     renderRegexPanel();
+    await publishDisplayEnabled();
     await refreshMessages([], 'all');
     await KeveraRuntime.eventSource.emit('chat_id_changed', bootstrap.conversation_id);
   }
@@ -388,6 +402,7 @@ try {
       if (triggersPending() && !beforeRender) return;
       if (incoming.epoch !== bootstrap.epoch) throw new Error('tavern_conflict: runtime epoch changed');
       if (sequence !== variables.sequence() || settingsSequence !== stHost.sequence() || stChat.hasPendingWrites()) continue;
+      followNewMessages = !bootstrap.helper_visible && incoming.messages.slice(bootstrap.messages.length).some(message => message.role === 'user');
       const regexChanged = JSON.stringify(incoming.regexes) !== JSON.stringify(bootstrap.regexes);
       const changed = incoming.messages.flatMap((message, index) =>
         !regexChanged && ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) ? [] : [index]);
@@ -426,15 +441,27 @@ try {
         worldbookProjection = worldbookProjectionNow;
       }
       renderRegexPanel();
+      await publishDisplayEnabled();
       scripts = KeveraRuntime.initializeScripts(incoming.scripts, variables, send, refreshScripts, window._);
       variables.attachScripts(scripts);
       renderScripts();
       if (beforeRender) await beforeRender();
       await refreshMessages(changed, 'affected', !!beforeRender, beforeRender ? 'normal' : undefined);
+      if (followNewMessages) {
+        delete document.body.dataset.userScrolled;
+        scrollTo(0, document.documentElement.scrollHeight);
+        followNewMessages = false;
+      }
       return;
     }
     throw new Error('tavern_snapshot_busy');
   };
+  async function publishDisplayEnabled() {
+    const enabled = Object.values(regexRuntime.stores()).some(store => store.enabled &&
+      store.rules.some(rule => !rule.disabled && rule.markdownOnly &&
+        rule.placement?.some(placement => placement === 1 || placement === 2)));
+    await send('displayEnabled', { enabled });
+  }
   async function renderMessage(messageId) {
     const message = bootstrap.messages[messageId];
     let panel = panels.get(messageId);
@@ -443,13 +470,25 @@ try {
       panels.set(messageId, panel);
       document.querySelector('#frontends').append(panel);
     }
-    if (message.status === 'generating') return;
+    const follow = followNewMessages || innerHeight + scrollY >= document.documentElement.scrollHeight - 80;
     const displayed = regexRuntime.render(message.text, message.role === 'user' ? 'user_input' : 'ai_output', bootstrap.messages.length - messageId - 1);
     panel.replaceChildren();
-    const blocks = [...displayed.matchAll(/```(?:html)?\s*\n([\s\S]*?)```/g)].map(match => match[1]);
+    const heading = document.createElement('header');
+    const name = document.createElement('strong'); name.textContent = message.name;
+    const details = document.createElement('button');
+    details.textContent = bootstrap.labels.messageDetails;
+    details.onclick = () => send('messageDetails', { id: message.id }).catch(fail);
+    heading.append(name, details); panel.append(heading);
+    if (message.status === 'generating') {
+      const pending = document.createElement('p'); pending.textContent = bootstrap.labels.generating;
+      panel.append(pending);
+      if (follow) panel.scrollIntoView({ block: 'end' });
+      return;
+    }
+    const revision = Symbol(); panel.renderRevision = revision;
+    const { blocks } = await send('renderMarkdown', { text: displayed });
+    if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message || !panel.isConnected) return;
     for (const [blockId, content] of blocks.entries()) {
-      // Same eligibility rule as upstream src/util/is_frontend.ts.
-      if (!['html>', '<head>', '<body'].some(tag => content.includes(tag))) continue;
       const frame = document.createElement('iframe');
       frame.id = frame.name = `TH-message--${messageId}--${blockId}`;
       // ST refreshOneMessage waits for MESSAGE_RENDERED listeners, not iframe
@@ -467,8 +506,9 @@ try {
           resizeFrame = requestAnimationFrame(() => {
             resizeFrame = 0;
             if (!frame.isConnected) return;
-            const height = `${body.scrollHeight}px`;
+            const height = `${Math.ceil(body.getBoundingClientRect().height)}px`;
             if (frame.style.height !== height) frame.style.height = height;
+            if (follow && !document.body.dataset.userScrolled) scrollTo(0, document.documentElement.scrollHeight);
           });
         });
         observer.observe(body);
@@ -481,6 +521,7 @@ try {
       }, { once: true });
       frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>html{color-scheme:light dark}body{margin:0;padding:8px;box-sizing:border-box;overflow-wrap:anywhere;font:16px/1.6 sans-serif}pre{overflow:auto}img{max-width:100%}table{max-width:100%;overflow:auto}details{overflow-wrap:anywhere}</style>
         <script src="${new URL('jquery.min.js', location.href)}"></script>
         <script src="${new URL('vue.runtime.global.prod.js', location.href)}"></script>
         <script src="${new URL('vue-router.global.prod.js', location.href)}"></script>
@@ -500,10 +541,15 @@ try {
     }
     if (!lastError) status.textContent = document.querySelector('#frontends iframe') ? '' : bootstrap.labels.noFrontend;
   }
+  addEventListener('touchstart', () => { document.body.dataset.userScrolled = 'true'; }, { passive: true });
+  addEventListener('scroll', () => { if (innerHeight + scrollY >= document.documentElement.scrollHeight - 80) delete document.body.dataset.userScrolled; }, { passive: true });
   renderScripts();
   renderRegexPanel();
+  await publishDisplayEnabled();
   await renderWorldbooks();
+  followNewMessages = !bootstrap.helper_visible;
   await refreshMessages([], 'all');
+  followNewMessages = false;
   await KeveraRuntime.eventSource.emit('chat_id_changed', bootstrap.conversation_id);
 
 } catch (error) { fail(error); }

@@ -10,6 +10,8 @@
 
 ## 用户样本的真实身份
 
+普通聊天在当前绑定存在已启用的消息显示正则时，使用会话已有的 Gecko 页面显示消息；顶栏和输入区仍由 Flutter 提供，Helper 菜单切换同一实例的管理面板。显示结果复用原有 global → preset → character 正则执行，随后将 Markdown、裸 HTML/CSS 片段和围栏中的完整 HTML 文档按原顺序渲染；完整文档不依赖围栏的语言标记。显示投影不写回 Rust 消息，不改变后续上下文或将正文草稿重分类为 TaggedDraft。原始消息、附件、原生 reasoning、swipe 和消息操作通过消息详情中的原生组件访问。生成中的 HTML 等终态再渲染，避免执行不完整模板；期间仍可在消息详情查看原生流式输出。角色/预设正则作用域仍需在 Helper 面板显式启用。依赖 ST 输入框 DOM 的前端按钮不因 HTML 显示接通而自动获得输入能力。
+
 追加阶段已补齐 `createChatMessages` 默认末尾追加路径，消息及显式楼层变量在同一 Rust 事务中写入现有 transcript，Web 只合并新增 UUID 的投影。支持 user/assistant/system 纯文本和 data；自定义 name/extra、隐藏及中间插入尚未实现时明确拒绝。创建不启动生成、不创建另一套聊天记录。并发写入、事务回滚、关闭重开和 APK 合成按钮闭环已验证，详见文末；仍未替代真实卡的消息闭环验收。
 
 用户提供 `/home/ss/下载/双人成行v10.0—青云上 (1).json`，1,266,453 bytes，SHA-256 `fe944fb4bd860e01f333a94c1d38d91e92a5891b6ce0fa434cfddfad726fb856`。

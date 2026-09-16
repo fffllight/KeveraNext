@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:kevera_next/tavern/message_html.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
@@ -57,6 +58,9 @@ class TavernPage extends StatefulWidget {
     required this.onTriggerStarted,
     required this.onError,
     required this.onDiscard,
+    this.helperVisible = true,
+    this.onDisplayEnabled,
+    this.onMessageDetails,
     super.key,
   });
 
@@ -67,6 +71,9 @@ class TavernPage extends StatefulWidget {
   final VoidCallback onTriggerStarted;
   final ValueChanged<String> onError;
   final VoidCallback onDiscard;
+  final bool helperVisible;
+  final ValueChanged<bool>? onDisplayEnabled;
+  final ValueChanged<String>? onMessageDetails;
 
   @override
   TavernPageState createState() => TavernPageState();
@@ -89,6 +96,28 @@ class TavernPageState extends State<TavernPage> {
   // cancelled through the native generation API, not the helper stop API.
   final Set<String> _preparingTriggers = {};
   final Set<String> _outputGenerations = {};
+
+  @override
+  void didUpdateWidget(covariant TavernPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.helperVisible != widget.helperVisible) {
+      _notifyDisplay({'helper_visible': widget.helperVisible});
+    }
+  }
+
+  void _notifyDisplay(Map<String, dynamic> display) {
+    final channel = _channel;
+    if (channel == null || !_bootstrapped) return;
+    unawaited(
+      channel
+          .invokeMethod<void>('notify', jsonEncode({'display': display}))
+          .catchError((Object error) {
+            if (mounted) {
+              setState(() => _error = context.l10n.tavernEngineFailed);
+            }
+          }),
+    );
+  }
 
   Future<void> _created(int id) async {
     final channel = MethodChannel('kevera/tavern/$id');
@@ -120,6 +149,16 @@ class TavernPageState extends State<TavernPage> {
           jsonDecode(call.arguments as String) as Map<String, dynamic>;
       final args = request['args'] as Map<String, dynamic>;
       switch (request['method']) {
+        case 'renderMarkdown':
+          return jsonEncode({
+            'blocks': tavernMessageHtml(args['text'] as String),
+          });
+        case 'displayEnabled':
+          widget.onDisplayEnabled?.call(args['enabled'] == true);
+          return '{}';
+        case 'messageDetails':
+          widget.onMessageDetails?.call(args['id'] as String);
+          return '{}';
         case 'output':
           return await widget.core.tavernOutputCommand(
             conversationId: widget.conversation.id,
@@ -186,8 +225,11 @@ class TavernPageState extends State<TavernPage> {
               conversationId: widget.conversation.id,
             ),
           ) as Map<String, dynamic>;
+          snapshot['helper_visible'] = widget.helperVisible;
           snapshot['locale'] = l10n.localeName.replaceAll('_', '-');
           snapshot['labels'] = {
+            'messageDetails': l10n.messageDetails,
+            'generating': l10n.generationGenerating,
             'scriptSettings': l10n.tavernScriptSettings,
             'worldbooks': l10n.tavernWorldbooks,
             'worldbookEntryName': l10n.tavernWorldbookEntryName,
@@ -630,25 +672,27 @@ class TavernPageState extends State<TavernPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: KeAppBar(
-      // The panel is embedded in the chat page rather than pushed as its own
-      // route, so the leading action closes the panel instead of popping.
-      leading: KeIconButton(
-        icon: Icons.chevron_left,
-        size: 24,
-        tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-        onPressed: _close,
-      ),
-      title: context.l10n.tavernHelper,
-      actions: [
-        if (_boundGenerations.isNotEmpty)
-          KeButton(
-            role: KeButtonRole.plain,
-            label: context.l10n.stop,
-            onPressed: () => _channel?.invokeMethod<void>('stopBound'),
-          ),
-      ],
-    ),
+    appBar: widget.helperVisible
+        ? KeAppBar(
+            // The panel is embedded in the chat page rather than pushed as its own
+            // route, so the leading action closes the panel instead of popping.
+            leading: KeIconButton(
+              icon: Icons.chevron_left,
+              size: 24,
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onPressed: _close,
+            ),
+            title: context.l10n.tavernHelper,
+            actions: [
+              if (_boundGenerations.isNotEmpty)
+                KeButton(
+                  role: KeButtonRole.plain,
+                  label: context.l10n.stop,
+                  onPressed: () => _channel?.invokeMethod<void>('stopBound'),
+                ),
+            ],
+          )
+        : null,
     body: Column(
       children: [
         if (_error != null)
