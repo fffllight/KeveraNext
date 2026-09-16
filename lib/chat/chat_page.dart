@@ -129,6 +129,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   double _lastBottomInset = 0.0;
   double _topOverlayHeight = 64;
   double _bottomOverlayHeight = 80;
+
+  /// Offset the timeline had when the tavern frontends took over the display.
+  double? _timelineOffset;
   bool _initialLoadStarted = false;
 
   void _overlayResized({double? top, double? bottom}) {
@@ -1566,9 +1569,41 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  void _setTavernDisplay(bool enabled) {
+    if (!mounted || _tavernDisplayEnabled == enabled) return;
+    // The timeline is dropped from the tree while the frontends are displayed,
+    // so its offset is carried over by hand instead of by the scroll position.
+    final offset = enabled && _scrollController.hasClients
+        ? _scrollController.offset
+        : null;
+    setState(() {
+      _tavernDisplayEnabled = enabled;
+      if (offset != null) _timelineOffset = offset;
+    });
+    if (!enabled) _restoreTimelineOffset();
+  }
+
+  void _restoreTimelineOffset() {
+    final offset = _timelineOffset;
+    if (offset == null || _isNearBottom) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      final target = offset
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble();
+      if ((position.pixels - target).abs() > 0.5) {
+        _scrollController.jumpTo(target);
+      }
+    });
+  }
+
   bool _scrollScheduled = false;
 
   void _scrollAfterLayout() {
+    // Nothing to follow while the frontends own the chat surface; they run
+    // their own follow scroll.
+    if (_tavernDisplayEnabled) return;
     if (_scrollScheduled) return;
     _scrollScheduled = true;
     if (_isNearBottom && _hasMessageAnchor) {
@@ -1824,9 +1859,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final scaffold = Scaffold(
       body: Stack(
         children: [
-          Positioned.fill(
-            child: Offstage(
-              offstage: _tavernDisplayEnabled,
+          // While the tavern frontends own the chat surface this timeline is
+          // hidden, so it is not built at all: an offstage timeline still
+          // rebuilds every message body on each state change and still runs a
+          // full layout pass per frame.
+          if (!_tavernDisplayEnabled)
+            Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: () {
@@ -1878,7 +1916,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 ),
               ),
             ),
-          ),
           Positioned(
             top: 0,
             left: 0,
@@ -2145,11 +2182,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     core: widget.core,
                     conversation: _conversation!,
                     helperVisible: _tavernVisible,
-                    onDisplayEnabled: (enabled) {
-                      if (mounted && _tavernDisplayEnabled != enabled) {
-                        setState(() => _tavernDisplayEnabled = enabled);
-                      }
-                    },
+                    onDisplayEnabled: _setTavernDisplay,
                     onMessageDetails: _showTavernMessageDetails,
                     onDismiss: () => setState(() => _tavernVisible = false),
                     onTriggerStarted: () => _composer.clear(),
