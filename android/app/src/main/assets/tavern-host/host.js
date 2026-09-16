@@ -136,6 +136,9 @@ try {
         if (display.helper_visible) scrollTo(0, 0);
         else if (following) followLatest();
         else scrollTo(0, chatScroll);
+        // Switching between the helper panels and the chat moves the whole
+        // frontend list in and out of the viewport.
+        scheduleLayoutSync();
       });
     }
   };
@@ -410,12 +413,16 @@ try {
   }
   async function refreshRegexes() {
     if (closing) return;
-    await unloadFrames([...document.querySelectorAll('#frontends iframe')]);
+    // The regex result decides the rendered height of every message, so the
+    // measured placeholders go back to estimates and the window re-renders.
+    for (const index of [...materialized]) deactivate(index);
+    planner.invalidate();
     await variables.flush();
     bootstrap.regexes = regexRuntime.stores();
     renderRegexPanel();
     await publishDisplayEnabled();
     await refreshMessages([], 'all');
+    syncWindow();
     await KeveraRuntime.eventSource.emit('chat_id_changed', bootstrap.conversation_id);
   }
   // The snapshot fields the Web macro projection reads. Boot takes the whole
@@ -442,8 +449,11 @@ try {
       const frames = [];
       for (const [index, panel] of panels) {
         if (index >= incoming.messages.length || changed.includes(index)) {
+          // Keep the height this message already had while its frames go away;
+          // the re-render below restores it.
+          if (materialized.has(index)) preserveHeight(index);
           frames.push(...panel.querySelectorAll('iframe'));
-          if (index >= incoming.messages.length) { panels.delete(index); panel.hidden = true; }
+          if (index >= incoming.messages.length) { panels.delete(index); materialized.delete(index); panel.hidden = true; }
         }
       }
       const desired = Object.values(incoming.scripts).flatMap(scope => scope.enabled ? scope.trees
@@ -479,6 +489,11 @@ try {
       scripts = KeveraRuntime.initializeScripts(incoming.scripts, variables, send, refreshScripts, window._);
       variables.attachScripts(scripts);
       renderScripts();
+      // Measured heights belong to the previous snapshot: a regex change moves
+      // every height, and a changed message moves its own.
+      if (regexChanged) planner.invalidate();
+      planner.reset(incoming.messages.map(message => message.id), index => estimatePanelHeight(index));
+      for (const index of changed) planner.invalidate(index);
       if (beforeRender) await beforeRender();
       await refreshMessages(changed, 'affected', !!beforeRender, beforeRender ? 'normal' : undefined);
       if (followNewMessages) {
@@ -486,6 +501,8 @@ try {
         followLatest();
         followNewMessages = false;
       }
+      syncWindow();
+      scheduleLayoutSync();
       return;
     }
     throw new Error('tavern_snapshot_busy');
@@ -496,37 +513,270 @@ try {
         rule.placement?.some(placement => placement === 1 || placement === 2)));
     await send('displayEnabled', { enabled });
   }
-  async function renderMessage(messageId) {
-    const message = bootstrap.messages[messageId];
-    let panel = panels.get(messageId);
-    if (!panel) {
-      panel = document.createElement('section');
-      panels.set(messageId, panel);
-      document.querySelector('#frontends').append(panel);
-    }
-    if (followNewMessages) following = true;
-    const displayed = regexRuntime.render(message.text, message.role === 'user' ? 'user_input' : 'ai_output', bootstrap.messages.length - messageId - 1);
-    panel.replaceChildren();
+  // Message frontends are windowed: an iframe is a whole Gecko realm, so only
+  // the visible band plus one buffer stays materialized. Everything else keeps
+  // a placeholder height, which is why the scan of the chat, the message
+  // indices and every TavernHelper API still see the complete transcript.
+  const frontends = document.querySelector('#frontends');
+  const planner = createMessageWindowPlanner();
+  const materialized = new Set();
+  const pendingMeasures = new Set();
+  // Everything a panel draws around its render: header, padding and margin.
+  // It depends on the role (a user header is positioned out of flow), so it is
+  // measured once per role instead of guessed per message.
+  const chromeByRole = new Map();
+  let layoutFrame = 0;
+  const ESTIMATE_LINE = 24;
+  const ESTIMATE_CHARS = 34;
+  const ESTIMATE_MIN = 48;
+
+  function estimateContent(message) {
+    const text = message?.text ?? '';
+    if (!text) return ESTIMATE_MIN;
+    return Math.max(ESTIMATE_MIN, Math.ceil(text.length / ESTIMATE_CHARS) * ESTIMATE_LINE + ESTIMATE_MIN);
+  }
+
+  function panelContent(panel) {
+    return panel.querySelector('.message-content');
+  }
+
+  function chromeFor(role) {
+    return chromeByRole.get(role) ?? 88;
+  }
+
+  function estimatePanelHeight(index) {
+    const message = bootstrap.messages[index];
+    return estimateContent(message) + chromeFor(message?.role);
+  }
+
+  function measureChrome(panel, role) {
+    if (chromeByRole.has(role)) return;
+    const content = panelContent(panel);
+    const margin = parseFloat(getComputedStyle(panel).marginBottom) || 0;
+    chromeByRole.set(role, Math.max(0, panel.offsetHeight + margin - content.offsetHeight));
+  }
+
+  /// The height a panel occupies, which is what the window geometry adds up.
+  function panelHeight(index) {
+    const panel = panels.get(index);
+    if (!panel) return estimatePanelHeight(index);
+    return panelContent(panel).offsetHeight + chromeFor(panel.dataset.role);
+  }
+
+  function applyPlaceholder(panel, height) {
+    const content = panelContent(panel);
+    const role = panel.dataset.role;
+    const pixels = `${Math.max(0, Math.round(height - chromeFor(role)))}px`;
+    if (content.style.height !== pixels) content.style.height = pixels;
+  }
+
+  function ensurePanel(index) {
+    let panel = panels.get(index);
+    if (panel) return panel;
+    const message = bootstrap.messages[index];
+    panel = document.createElement('section');
     panel.dataset.role = message.role;
-    const contentPanel = document.createElement('div');
-    contentPanel.className = 'message-content';
     const heading = document.createElement('header');
-    const name = document.createElement('strong'); name.textContent = message.name;
+    const name = document.createElement('strong');
+    name.textContent = message.name;
     const details = document.createElement('button');
     details.textContent = '⋯';
     details.title = bootstrap.labels.messageDetails;
     details.setAttribute('aria-label', bootstrap.labels.messageDetails);
-    details.onclick = () => send('messageDetails', { id: message.id }).catch(fail);
-    heading.append(name, details); panel.append(heading, contentPanel);
+    // The index, not the id, is captured: deleting a message shifts what this
+    // panel shows while the panel itself is reused.
+    details.onclick = () => send('messageDetails', { id: bootstrap.messages[index]?.id }).catch(fail);
+    heading.append(name, details);
+    const content = document.createElement('div');
+    content.className = 'message-content';
+    // Border box so the placeholder height and the measured render height of
+    // this element are the same number.
+    content.style.boxSizing = 'border-box';
+    content.style.height = `${estimateContent(message)}px`;
+    panel.append(heading, content);
+    panels.set(index, panel);
+    let successor = null;
+    for (let probe = index + 1; probe < bootstrap.messages.length && !successor; probe++) {
+      successor = panels.get(probe) ?? null;
+    }
+    if (successor) successor.before(panel); else frontends.append(panel);
+    measureChrome(panel, message.role);
+    return panel;
+  }
+
+  function refreshPlaceholder(index) {
+    const message = bootstrap.messages[index];
+    const panel = ensurePanel(index);
+    if (panel.dataset.role !== message.role) panel.dataset.role = message.role;
+    const name = panel.querySelector('strong');
+    if (name.textContent !== message.name) name.textContent = message.name;
+    if (materialized.has(index)) return;
+    const estimate = estimatePanelHeight(index);
+    planner.setEstimate(index, estimate);
+    applyPlaceholder(panel, estimate);
+  }
+
+  /// Keeps the panel's height while its frames are gone, so unloading a
+  /// changed message cannot move the rest of the chat.
+  function preserveHeight(index) {
+    const panel = panels.get(index);
+    if (!panel || !panelSettled(panel)) return;
+    const content = panelContent(panel);
+    if (content.offsetHeight <= 0) return;
+    const height = content.offsetHeight + chromeFor(panel.dataset.role);
+    planner.setHeight(index, height);
+    applyPlaceholder(panel, height);
+  }
+
+  function activate(index) {
+    if (closing || materialized.has(index) || !bootstrap.messages[index]) return;
+    materialized.add(index);
+    // The placeholder height stays until this render's blocks have loaded and
+    // been measured: releasing it earlier would collapse the panel, and the
+    // window geometry with it, while the frames are still 1px tall.
+    ensurePanel(index);
+    void emitRendered(index)?.catch(fail);
+  }
+
+  /// Whether this panel shows a finished render: the render must have been
+  /// built, and every block it produced must have reported a height. Until then
+  /// the panel still carries its placeholder rather than its rendered height.
+  function panelSettled(panel) {
+    if (panel.__keRendered !== true) return false;
+    return [...panel.querySelectorAll('iframe')].every(frame => frame.__keMeasured === true);
+  }
+
+  function deactivate(index) {
+    const panel = panels.get(index);
+    if (!panel || !materialized.has(index)) return;
+    const content = panelContent(panel);
+    const role = panel.dataset.role;
+    const settled = panelSettled(panel);
+    const height = settled ? content.offsetHeight + chromeFor(role) : 0;
+    const frames = [...content.querySelectorAll('iframe')];
+    materialized.delete(index);
+    // An in-flight render belongs to the message that just left the window.
+    panel.renderRevision = Symbol();
+    content.replaceChildren();
+    // Reclaimed before it rendered: put the placeholder back, because a render
+    // that was still waiting for its blocks had already released it.
+    if (settled && height > chromeFor(role)) {
+      planner.setHeight(index, height);
+    }
+    applyPlaceholder(panel, planner.height(index));
+    if (frames.length) void unloadFrames(frames).catch(fail);
+    updateStatus();
+  }
+
+  function emitRendered(index, source) {
+    const message = bootstrap.messages[index];
+    if (!message) return null;
+    return KeveraRuntime.eventSource.emit(
+      message.role === 'user' ? 'user_message_rendered' : 'character_message_rendered',
+      index, ...(source ? [source] : []));
+  }
+
+  function syncWindow() {
+    if (closing) return;
+    const anchor = frontends.querySelector('section:not([hidden])');
+    if (!anchor) return;
+    // Panel coordinates: 0 is the top of the first panel, so the container's
+    // own padding and anything above it cancel out.
+    const scrollTop = anchor.getBoundingClientRect().top;
+    const buffer = Math.max(240, Math.round(innerHeight / 2));
+    const range = planner.window(-scrollTop, innerHeight, buffer);
+    for (const index of [...materialized]) {
+      if (!range || index < range.first || index > range.last) deactivate(index);
+    }
+    if (!range) return;
+    for (let index = range.first; index <= range.last && index < bootstrap.messages.length; index++) activate(index);
+  }
+
+  function measureFrame(frame) {
+    const record = frame.__keMeasure;
+    if (!record || !frame.isConnected) return;
+    let height = record.target.getBoundingClientRect().height;
+    if (record.block.isDocument) {
+      const body = frame.contentDocument?.body;
+      if (!body) return;
+      const rect = body.getBoundingClientRect();
+      const style = frame.contentWindow.getComputedStyle(body);
+      height = Math.max(rect.bottom, ...[...body.children].map(child => child.getBoundingClientRect().bottom))
+        + (parseFloat(style.marginBottom) || 0);
+    }
+    const pixels = `${Math.max(1, Math.ceil(height))}px`;
+    if (frame.style.height !== pixels) frame.style.height = pixels;
+    frame.__keMeasured = true;
+  }
+
+  function updateStatus() {
+    if (lastError) return;
+    // Only the chat surface reports on message frontends; while the helper is
+    // open the messages are legitimately not materialized.
+    const text = materialized.size > 0 || bootstrap.helper_visible ? '' : bootstrap.labels.noFrontend;
+    if (status.textContent !== text) status.textContent = text;
+  }
+
+  /// One frame for every pending measurement, then one follow-scroll and one
+  /// window update. Each active iframe used to schedule its own frame and
+  /// scroll, which multiplied both by the number of visible messages.
+  function scheduleLayoutSync() {
+    if (layoutFrame) return;
+    layoutFrame = requestAnimationFrame(() => {
+      layoutFrame = 0;
+      for (const frame of pendingMeasures) measureFrame(frame);
+      pendingMeasures.clear();
+      if (frontends.isConnected) {
+        for (const index of materialized) {
+          const panel = panels.get(index);
+          if (!panel) continue;
+          // Frames that have not reported a height yet still stand at 1px, so
+          // the panel keeps the placeholder its estimate came from until then.
+          if (!panelSettled(panel)) {
+            applyPlaceholder(panel, planner.height(index));
+            continue;
+          }
+          const content = panelContent(panel);
+          if (content.style.height !== '') content.style.height = '';
+          planner.setHeight(index, panelHeight(index));
+        }
+      }
+      followLatest();
+      // Helper changes the viewport and padding. Keep the saved chat offset
+      // through those asynchronous measurements until a gesture.
+      if (!bootstrap.helper_visible && !following && !userScrolling) scrollTo(0, chatScroll);
+      syncWindow();
+    });
+  }
+
+  function scheduleMeasure(frame) {
+    pendingMeasures.add(frame);
+    scheduleLayoutSync();
+  }
+
+  async function renderMessage(messageId) {
+    const message = bootstrap.messages[messageId];
+    if (!message || !materialized.has(messageId)) return;
+    const panel = ensurePanel(messageId);
+    const contentPanel = panelContent(panel);
+    if (panel.dataset.role !== message.role) panel.dataset.role = message.role;
+    if (followNewMessages) following = true;
+    const displayed = regexRuntime.render(message.text, message.role === 'user' ? 'user_input' : 'ai_output', bootstrap.messages.length - messageId - 1);
+    contentPanel.style.height = '';
+    contentPanel.replaceChildren();
+    panel.__keRendered = false;
     if (message.status === 'generating') {
       const pending = document.createElement('p'); pending.textContent = bootstrap.labels.generating;
       contentPanel.append(pending);
-      followLatest();
+      // Waiting text is this message's whole render until it completes.
+      panel.__keRendered = true;
+      scheduleLayoutSync();
       return;
     }
     const revision = Symbol(); panel.renderRevision = revision;
     const { blocks } = await send('renderMarkdown', { text: displayed });
     if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message || !panel.isConnected) return;
+    if (!materialized.has(messageId)) return;
     for (const [blockId, block] of blocks.entries()) {
       const frame = document.createElement('iframe');
       frame.id = frame.name = `TH-message--${messageId}--${blockId}`;
@@ -540,48 +790,29 @@ try {
         applyPresentation(doc);
         const content = block.isDocument ? body : doc.getElementById('ke-message-content');
         if (!content) return;
-        let resizeFrame = 0;
-        const measure = () => {
-          if (resizeFrame) return;
-          resizeFrame = requestAnimationFrame(() => {
-            resizeFrame = 0;
-            if (!frame.isConnected) return;
-            // A fragment's flow-root contains margins without including the
-            // iframe viewport floor. Full documents keep their own body sizing.
-            let height = content.getBoundingClientRect().height;
-            if (block.isDocument) {
-              const rect = body.getBoundingClientRect();
-              const style = frame.contentWindow.getComputedStyle(body);
-              height = Math.max(rect.bottom, ...[...body.children].map(child => child.getBoundingClientRect().bottom))
-                + (parseFloat(style.marginBottom) || 0);
-            }
-            const pixels = `${Math.max(1, Math.ceil(height))}px`;
-            if (frame.style.height !== pixels) frame.style.height = pixels;
-            followLatest();
-            // Helper changes the viewport and padding. Keep the saved chat
-            // offset through those asynchronous measurements until a gesture.
-            if (!bootstrap.helper_visible && !following && !userScrolling) scrollTo(0, chatScroll);
-          });
-        };
+        frame.__keMeasure = { block, target: content };
+        // A fragment's flow-root contains margins without including the
+        // iframe viewport floor. Full documents keep their own body sizing.
         const updateViewport = () => {
           doc.documentElement.style.setProperty('--TH-viewport-height', `${innerHeight}px`);
-          measure();
+          scheduleMeasure(frame);
         };
+        frame.__keViewport = updateViewport;
         updateViewport();
-        window.addEventListener('resize', updateViewport);
-        const observer = new ResizeObserver(measure);
+        const observer = new ResizeObserver(() => scheduleMeasure(frame));
         observer.observe(content);
-        const mutations = new MutationObserver(measure);
+        const mutations = new MutationObserver(() => scheduleMeasure(frame));
         mutations.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'style', 'class', 'hidden'] });
-        doc.fonts.addEventListener('loadingdone', measure);
+        const fonts = () => scheduleMeasure(frame);
+        doc.fonts.addEventListener('loadingdone', fonts);
         for (const event of ['touchstart', 'wheel', 'keydown']) doc.addEventListener(event, userInteracted, { passive: true });
         frame.contentWindow.addEventListener('pagehide', () => {
-          window.removeEventListener('resize', updateViewport);
           observer.disconnect();
           mutations.disconnect();
-          doc.fonts.removeEventListener('loadingdone', measure);
+          doc.fonts.removeEventListener('loadingdone', fonts);
           for (const event of ['touchstart', 'wheel', 'keydown']) doc.removeEventListener(event, userInteracted);
-          if (resizeFrame) cancelAnimationFrame(resizeFrame);
+          pendingMeasures.delete(frame);
+          frame.__keViewport = null;
         }, { once: true });
         void KeveraRuntime.eventSource.emit('message_iframe_render_ended', frame.name).catch(fail);
       }, { once: true });
@@ -604,25 +835,48 @@ try {
       contentPanel.append(frame);
       void KeveraRuntime.eventSource.emit('message_iframe_render_started', frame.name).catch(fail);
     }
+    // A message whose blocks are all empty still rendered; it just has no frame
+    // to measure, so the placeholder has to give way to its real height.
+    panel.__keRendered = true;
+    scheduleLayoutSync();
+    updateStatus();
   }
 
   async function refreshMessages(indices, mode, awaitListeners = true, source) {
     if (closing) return;
     if (mode === 'none') return;
+    // A full pass re-establishes the window: every message keeps the height it
+    // was measured with, while new and changed ones fall back to an estimate.
+    if (mode === 'all') {
+      planner.reset(bootstrap.messages.map(message => message.id), index => estimatePanelHeight(index));
+    }
     const targets = mode === 'all' ? bootstrap.messages.map((_, index) => index) : indices;
     for (const index of targets) {
+      // Windowed out: only its placeholder and estimate are refreshed, and the
+      // render happens when it comes back into view.
+      if (!materialized.has(index)) { refreshPlaceholder(index); continue; }
       if (bootstrap.messages[index].status === 'generating') { await renderMessage(index); continue; }
-      const emitted = KeveraRuntime.eventSource.emit(bootstrap.messages[index].role === 'user' ? 'user_message_rendered' : 'character_message_rendered', index, ...(source ? [source] : []));
+      const emitted = emitRendered(index, source);
       if (awaitListeners) await emitted; else void emitted.catch(fail);
     }
-    if (!lastError) status.textContent = document.querySelector('#frontends iframe') ? '' : bootstrap.labels.noFrontend;
+    updateStatus();
   }
+
   for (const event of ['touchstart', 'wheel', 'keydown']) addEventListener(event, userInteracted, { passive: true });
   addEventListener('scroll', () => {
     if (!bootstrap.helper_visible && userScrolling) {
       following = nearBottom();
       chatScroll = scrollY;
     }
+    // Windowing follows the scroll, one update per frame.
+    scheduleLayoutSync();
+  }, { passive: true });
+  // One listener for every materialized frame instead of one per iframe.
+  addEventListener('resize', () => {
+    for (const index of materialized) {
+      for (const frame of panels.get(index)?.querySelectorAll('iframe') ?? []) frame.__keViewport?.();
+    }
+    scheduleLayoutSync();
   }, { passive: true });
   renderScripts();
   renderRegexPanel();
@@ -631,6 +885,9 @@ try {
   followNewMessages = !bootstrap.helper_visible;
   await refreshMessages([], 'all');
   followNewMessages = false;
+  // Placeholders exist now, so the first window can be measured and rendered.
+  syncWindow();
+  scheduleLayoutSync();
   await KeveraRuntime.eventSource.emit('chat_id_changed', bootstrap.conversation_id);
 
 } catch (error) { fail(error); }
