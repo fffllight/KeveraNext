@@ -555,9 +555,9 @@ so these results do not claim HyperOS device/FGS acceptance.
 ### Validation record scope
 
 The records below are historical results from their stated phases or revisions,
-not a full regression result for the documentation baseline above. This
-2026-09-05 documentation refresh checks source consistency and the Markdown diff;
-it does not claim a new app build, test-suite run, or target-device acceptance.
+not a full regression result for the documentation baseline above. The
+2026-09-05 documentation refresh checked source consistency and the Markdown diff;
+it did not claim a new app build, test-suite run, or target-device acceptance.
 For code changes, run the relevant gates from the repository root (Cargo commands
 inside `rust/`):
 
@@ -571,8 +571,24 @@ flutter test
 ```
 
 Android/platform changes additionally need the applicable Kotlin tests and APK
-build. Ignored endpoint tests and manual performance measurements require explicit
-execution; their presence in a passing suite is not evidence that they ran.
+build. Tavern Web regression tests run with `node --test test/tavern_*test.mjs`.
+These automated gates run without private samples or live provider credentials.
+
+Ignored tests are separate manual entrypoints, not part of a passing default suite:
+
+- Sample round trips require explicitly supplied local files via
+  `KEVERA_TAVERN_PRESET`, `KEVERA_ST_SAMPLE`, or `KEVERA_ST_CARD_SAMPLE`.
+  Synthetic input checks the test path only; it does not establish real-sample acceptance.
+- The live Gemini Interactions test requires `KEVERA_GEMINI_TEST_BASE_URL`,
+  `KEVERA_GEMINI_TEST_API_KEY`, and `KEVERA_GEMINI_TEST_MODEL`.
+- `benchmark_load_messages` and `benchmark_fragmented_sse_line` are manual
+  release-mode measurements, run by name with `--release -- --ignored --nocapture`.
+- `write_tavern_android_fixture` creates synthetic emulator data in a new directory
+  supplied through `KEVERA_TAVERN_FIXTURE_DIR`; creating it does not verify device behavior.
+
+Run only the intended ignored test by name with `-- --ignored`, supplying its input
+explicitly. Report automated, manual sample, endpoint, performance, emulator, and
+HyperOS device results separately and retain their tested revision identities.
 
 2026-09-07 non-destructive context summaries (working tree based on `main@4f03b54`):
 Core now attempts budget-triggered relay summarization inside the existing generation

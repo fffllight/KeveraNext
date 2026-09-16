@@ -7837,37 +7837,3 @@ async fn trigger_rejects_tools_kevera_does_not_own_before_provider() {
         assert_eq!(messages[1].status, MessageStatus::Failed);
     }
 }
-
-/// Device diagnostic: opens a copy of the app database and reports why a real
-/// conversation's history preparation fails. It never writes: `Storage::open`
-/// on the copy is read for the context and the shared JS is evaluated with the
-/// same limits Core uses. Ignored unless the paths are supplied.
-#[test]
-#[ignore = "device diagnostic; set KEVERA_TAVERN_DB and KEVERA_TAVERN_CONVERSATION"]
-fn diagnose_android_history_preparation() {
-    let Ok(database) = std::env::var("KEVERA_TAVERN_DB") else {
-        return;
-    };
-    let conversation = std::env::var("KEVERA_TAVERN_CONVERSATION").expect("conversation id");
-    let storage = Storage::open(std::path::Path::new(&database)).unwrap();
-    let core = CoreInner::new(storage).unwrap();
-    let epoch = core.tavern_epoch().unwrap();
-    match core.tavern_history_context(&conversation, &epoch, "", None, &Default::default()) {
-        Ok(context) => {
-            println!(
-                "CONTEXT OK: worldbook_context={} history={}",
-                context["worldbook_context"],
-                context["history"].as_array().map_or(0, Vec::len)
-            );
-            match crate::prompt::tavern_input::evaluate_serialized(
-                &context.to_string(),
-                "prepareHistory",
-                &CancellationToken::new(),
-            ) {
-                Ok(result) => println!("JS ok: error={:?}", result["error"]),
-                Err(error) => println!("JS ERROR: {} / {}", error.code, error.debug_context),
-            }
-        }
-        Err(error) => println!("CONTEXT ERROR: {} / {}", error.code, error.debug_context),
-    }
-}

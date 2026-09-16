@@ -14,8 +14,17 @@ fn tavern_user_preset_roundtrip_preserves_scripts_and_regexes() {
     let original: Value = serde_json::from_slice(&bytes).unwrap();
     let parsed = parse(&bytes, "user-preset.json").unwrap();
     assert!(parsed.can_import);
-    assert_eq!(parsed.modules.len(), 250);
-    assert_eq!(parsed.order.len(), 250);
+    let original_prompts = original["prompts"].as_array().unwrap();
+    let original_order = original["prompt_order"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["character_id"] == GLOBAL_ORDER_ID)
+        .unwrap()["order"]
+        .as_array()
+        .unwrap();
+    assert_eq!(parsed.modules.len(), original_prompts.len());
+    assert_eq!(parsed.order.len(), original_order.len());
     let directory = tempfile::tempdir().unwrap();
     let storage = Storage::open(directory.path()).unwrap();
     let id = storage.import_st_preset(parsed, false).unwrap();
@@ -30,14 +39,10 @@ fn tavern_user_preset_roundtrip_preserves_scripts_and_regexes() {
         exported["prompt_order"] == original["prompt_order"],
         "prompt order changed"
     );
+    let exported_prompts = exported["prompts"].as_array().unwrap();
+    assert_eq!(original_prompts.len(), exported_prompts.len());
     let mut differences = Vec::new();
-    for (index, (old, new)) in original["prompts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .zip(exported["prompts"].as_array().unwrap())
-        .enumerate()
-    {
+    for (index, (old, new)) in original_prompts.iter().zip(exported_prompts).enumerate() {
         for (key, value) in old.as_object().unwrap() {
             if &new[key] != value {
                 differences.push(format!("{index}.{key}"));

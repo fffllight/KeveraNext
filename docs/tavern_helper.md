@@ -812,20 +812,18 @@ adb forward tcp:6000 localabstract:com.ss.kevera_next/firefox-debugger-socket
 
 **已确认可用的部分**。新构建的 x64 debug APK（SHA-256 `dca93d02afda5e8928cd21f1b59c953169ed38c282c657137bc7e8b5740c97cf`，673,639,929 bytes）装入运行中的 `codex_tavern_api37`（`emulator-5554`，16 KB 页）。用内置面板的全局脚本载入探针这个既有通道可用：脚本内容为一行 loader，探针在自己的 realm 里记录到 `{status: 200, length: 2660, evaluated: true}`，即 `fetch` 与 `eval` 都真实执行（早前两次失败只是本地 fixture 尚未重启，不是通道问题）。包内 `assets/tavern-host/runtime.js` 已含 `world_info_activated` 与 `notifyWorldInfoActivated`，确认装入的是本次源码。
 
-**受阻点**。`/trigger` 在本会话中一直以 `tavern_unsupported` 结束，且 Web 侧两个监听器都没有触发。把该会话的数据（`ba5b13b7-5122-4239-ad2d-fdf4644dd422`）复制出来，用被忽略的诊断用例复现 Core 的同一路径：
+**受阻点**。`/trigger` 在本会话中一直以 `tavern_unsupported` 结束，且 Web 侧两个监听器都没有触发。当时把该会话的数据（`ba5b13b7-5122-4239-ad2d-fdf4644dd422`）复制出来，用一次性诊断用例复现 Core 的同一路径，得到以下输出。该用例已在测试清理中移除，输出仅作为本轮历史观察保留：
 
-```bash
-KEVERA_TAVERN_DB=<数据库副本目录> KEVERA_TAVERN_CONVERSATION=ba5b13b7-5122-4239-ad2d-fdf4644dd422 \
-  cargo test --lib diagnose_android_history_preparation -- --ignored --nocapture
-# CONTEXT OK: worldbook_context=null history=9
-# JS ok: error=String("tavern_unsupported")
+```text
+CONTEXT OK: worldbook_context=null history=9
+JS ok: error=String("tavern_unsupported")
 ```
 
 即 `worldbook_context` 为 null，共享扫描按既有约定拒绝启用的世界书（“未知预算明确拒绝启用的书”），`prepareHistory` 返回 `{error:'tavern_unsupported'}`，Core 计划校验因此以 `tavern_unsupported` 终结——这与本次改动无关。原因在应用配置：本会话开始时该应用的当前模型已是外部网关（`gcli.ggchan.dev`），其模型行没有 context window / response reserve（该值在 UI 选择模型时写入运行时预算），而会话仍绑定启用的世界书。本任务开始前的设备日志显示 01:13 发生过一次与本任务无关的模型切换。
 
-**处置**。这是环境配置变化，不是本任务的验收目标，因此没有通过改写用户配置来绕过：临时加入的 fixture provider/model 行已删除，`active_provider_profile_id` 恢复为原模型，测试脚本恢复为“停用且内容为空”，本地 fixture 已停止。探针与 fixture 脚本保留在 `/home/ss/.cache/kevera-tavern-validation/`（`tools-projection-probe.js`、`tools-activation-provider.py`）供后续运行。诊断用例 `diagnose_android_history_preparation` 保留为 ignored 用例，它只读数据库副本、不写任何数据。
+**处置**。这是环境配置变化，不是本任务的验收目标，因此没有通过改写用户配置来绕过：临时加入的 fixture provider/model 行已删除，`active_provider_profile_id` 恢复为原模型，测试脚本恢复为“停用且内容为空”，本地 fixture 已停止。探针与 fixture 脚本当时保留在 `/home/ss/.cache/kevera-tavern-validation/`（`tools-projection-probe.js`、`tools-activation-provider.py`）；此处记录历史位置，不保证当前仍可复用。
 
-**因此**：`tools` 投影与 `world_info_activated` 的当前证据只有上述自动化回归；要在设备上补齐，需要一个带 context window 的确定性 Provider 配置（或用 UI 选择该模型以写入运行时预算）。
+**因此**：截至本轮，`tools` 投影与 `world_info_activated` 的证据只有上述自动化回归；当时要在设备上补齐，需要一个带 context window 的确定性 Provider 配置（或用 UI 选择该模型以写入运行时预算）。
 
 ### 2026-09-11：原生（非助手）生成的命名世界书激活
 
