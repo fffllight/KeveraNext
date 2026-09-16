@@ -1,3 +1,6 @@
+import 'package:kevera_next/settings/settings_icon.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -100,6 +103,7 @@ class _SettingsPageState extends State<SettingsPage> {
             header: l10n.aiAndTools,
             children: [
               KeListRow(
+                leading: const SettingsIcon(LucideIcons.slidersHorizontal),
                 title: l10n.modelSettings,
                 subtitle: l10n.modelSettingsSubtitle,
                 onTap: () async {
@@ -115,10 +119,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 },
               ),
               KeListRow(
-                leading: Icon(
-                  Icons.smart_toy_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
+                leading: const SettingsIcon(LucideIcons.network),
                 title: l10n.modelProvider,
                 subtitle: _providerSubtitle ?? l10n.noProviderSelected,
                 onTap: () async {
@@ -134,10 +135,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 },
               ),
               KeListRow(
-                leading: Icon(
-                  Icons.extension_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
+                leading: const SettingsIcon(LucideIcons.plug),
                 title: l10n.mcpTools,
                 subtitle: _connectedMcpServers > 0
                     ? l10n.connectedCount(_connectedMcpServers)
@@ -157,10 +155,7 @@ class _SettingsPageState extends State<SettingsPage> {
             header: l10n.displayAndAppearance,
             children: [
               KeListRow(
-                leading: Icon(
-                  Icons.palette_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
+                leading: const SettingsIcon(LucideIcons.palette),
                 title: l10n.display,
                 subtitle: l10n.displaySubtitle,
                 onTap: () => Navigator.push(
@@ -177,10 +172,7 @@ class _SettingsPageState extends State<SettingsPage> {
             header: l10n.roleplayAndPersonas,
             children: [
               KeListRow(
-                leading: Icon(
-                  Icons.person_outline,
-                  color: tokens.colors.textSecondary,
-                ),
+                leading: const SettingsIcon(LucideIcons.user),
                 title: l10n.userPersonas,
                 onTap: () {
                   Navigator.of(context).push(
@@ -197,10 +189,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 },
               ),
               KeListRow(
-                leading: Icon(
-                  Icons.tune_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
+                leading: const SettingsIcon(LucideIcons.fileSliders),
                 title: l10n.promptPresets,
                 onTap: () {
                   Navigator.of(context).push(
@@ -222,10 +211,7 @@ class _SettingsPageState extends State<SettingsPage> {
             header: l10n.dataAndConversations,
             children: [
               KeListRow(
-                leading: Icon(
-                  Icons.archive_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
+                leading: const SettingsIcon(LucideIcons.archive),
                 title: l10n.archivedChats,
                 onTap: () {
                   Navigator.of(context).push(
@@ -239,10 +225,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 },
               ),
               KeListRow(
-                leading: Icon(
-                  Icons.backup_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
+                leading: const SettingsIcon(LucideIcons.upload),
                 title: l10n.backupKevera,
                 onTap: () => unawaited(
                   handleBackupDialog(
@@ -253,10 +236,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               KeListRow(
-                leading: Icon(
-                  Icons.settings_backup_restore_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
+                leading: const SettingsIcon(LucideIcons.download),
                 title: l10n.restoreKevera,
                 onTap: () => unawaited(
                   handleRestoreDialog(
@@ -279,10 +259,7 @@ class _SettingsPageState extends State<SettingsPage> {
             header: l10n.diagnostics,
             children: [
               KeListRow(
-                leading: Icon(
-                  Icons.article_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
+                leading: const SettingsIcon(LucideIcons.fileText),
                 title: l10n.logs,
                 onTap: () {
                   Navigator.of(context).push(
@@ -301,10 +278,7 @@ class _SettingsPageState extends State<SettingsPage> {
             header: l10n.system,
             children: [
               KeListRow(
-                leading: Icon(
-                  Icons.info_outline,
-                  color: tokens.colors.textSecondary,
-                ),
+                leading: const SettingsIcon(LucideIcons.info),
                 title: l10n.about,
                 subtitle: l10n.appTitle,
                 onTap: () => Navigator.of(context).push(

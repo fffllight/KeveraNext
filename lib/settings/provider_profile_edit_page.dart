@@ -1,3 +1,6 @@
+import 'package:kevera_next/settings/settings_icon.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -317,7 +320,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
           ? const Center(child: KeActivityIndicator())
           : _error != null
           ? KeEmptyState(
-              icon: Icons.lock_outline,
+              icon: LucideIcons.lock,
               title: _error!,
               action: KeButton(label: context.l10n.retry, onPressed: _load),
             )
@@ -392,9 +395,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                               ? context.l10n.hideSecret
                               : context.l10n.showSecret,
                           onPressed: () => setState(() => _showKey = !_showKey),
-                          icon: _showKey
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
+                          icon: _showKey ? LucideIcons.eyeOff : LucideIcons.eye,
                         ),
                       ),
                     ],
@@ -409,6 +410,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                     description: context.l10n.advancedProviderDescription,
                     children: [
                       KeSwitchRow(
+                        leading: const SettingsIcon(LucideIcons.shieldAlert),
                         title: Text(context.l10n.allowHttpConnection),
                         subtitle: Text(
                           context.l10n.allowHttpConnectionSubtitle,
@@ -435,7 +437,7 @@ class _ProviderProfileEditPageState extends State<ProviderProfileEditPage> {
                       child: KeButton(
                         onPressed: _delete,
                         role: KeButtonRole.destructive,
-                        icon: Icons.delete_outline,
+                        icon: LucideIcons.trash2,
                         label: context.l10n.deleteProvider,
                       ),
                     ),
@@ -768,7 +770,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
           ? const Center(child: KeActivityIndicator())
           : _error != null
           ? KeEmptyState(
-              icon: Icons.error_outline,
+              icon: LucideIcons.circleAlert,
               title: _error!,
               action: KeButton(label: context.l10n.retry, onPressed: _load),
             )
@@ -805,6 +807,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
                         value: _protocol,
                       ),
                       KeSwitchRow(
+                        leading: const SettingsIcon(LucideIcons.star),
                         title: Text(context.l10n.favoriteModel),
                         value: _favorite,
                         onChanged: (value) => setState(() => _favorite = value),

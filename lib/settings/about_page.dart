@@ -1,3 +1,5 @@
+import 'package:kevera_next/settings/settings_icon.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/external_link_platform_bridge.dart';
@@ -88,6 +90,7 @@ class AboutPage extends StatelessWidget {
             footer: l10n.platformSummary,
             children: [
               KeListRow(
+                leading: const SettingsIcon(LucideIcons.info),
                 title: l10n.appTitle,
                 subtitle: l10n.aboutDescription,
                 trailing: Text(
@@ -98,10 +101,11 @@ class AboutPage extends StatelessWidget {
                 ),
               ),
               KeListRow(
+                leading: const SettingsIcon(LucideIcons.code),
                 title: l10n.aboutRepository,
                 subtitle: projectUrl,
                 trailing: Icon(
-                  Icons.open_in_new,
+                  LucideIcons.externalLink,
                   color: tokens.colors.textSecondary,
                 ),
                 onTap: () => _openLink(context, projectUrl),
@@ -113,10 +117,11 @@ class AboutPage extends StatelessWidget {
             children: [
               for (final reference in references)
                 KeListRow(
+                  leading: const SettingsIcon(LucideIcons.bookOpen),
                   title: reference.name,
                   subtitle: '${reference.description}\n${reference.url}',
                   trailing: Icon(
-                    Icons.open_in_new,
+                    LucideIcons.externalLink,
                     color: tokens.colors.textSecondary,
                   ),
                   onTap: () => _openLink(context, reference.url),

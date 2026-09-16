@@ -1,3 +1,6 @@
+import 'package:kevera_next/theme/tokens/ke_tokens.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -130,7 +133,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
           KeIconButton(
             tooltip: context.l10n.addProvider,
             onPressed: _reordering ? null : () => _edit(),
-            icon: Icons.add,
+            icon: LucideIcons.plus,
           ),
         ],
       ),
@@ -138,13 +141,13 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
           ? const Center(child: KeActivityIndicator())
           : _error != null
           ? KeEmptyState(
-              icon: Icons.error_outline,
+              icon: LucideIcons.circleAlert,
               title: _error!,
               action: KeButton(label: context.l10n.retry, onPressed: _refresh),
             )
           : _providers.isEmpty
           ? KeEmptyState(
-              icon: Icons.hub_outlined,
+              icon: LucideIcons.network,
               title: context.l10n.connectModelProvider,
               message: context.l10n.connectModelProviderHint,
               action: KeButton(
@@ -159,7 +162,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                   child: KeTextField(
                     onChanged: (value) => setState(() => _query = value),
                     hintText: context.l10n.searchProviderOrModel,
-                    prefixIcon: const Icon(Icons.search),
+                    prefixIcon: const Icon(LucideIcons.search),
                   ),
                 ),
                 Padding(
@@ -181,7 +184,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                 Expanded(
                   child: visible.isEmpty
                       ? KeEmptyState(
-                          icon: Icons.search_off,
+                          icon: LucideIcons.searchX,
                           title: context.l10n.noMatchingProviders,
                         )
                       : KeRefresh(
@@ -206,7 +209,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                                 margin: const EdgeInsets.only(bottom: 10),
                                 padding: EdgeInsets.zero,
                                 child: KeListRow(
-                                  leading: ProviderAvatar(
+                                  leading: ProviderIcon(
                                     kind: provider.config.kind,
                                   ),
                                   title: provider.config.displayName,
@@ -225,7 +228,7 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                                         onPressed: _reordering
                                             ? null
                                             : () => _edit(provider),
-                                        icon: Icons.tune,
+                                        icon: LucideIcons.slidersHorizontal,
                                       ),
                                       if (_query.isEmpty && !_reordering)
                                         ReorderableDragStartListener(
@@ -233,7 +236,9 @@ class _ProviderProfilesPageState extends State<ProviderProfilesPage> {
                                           child: const SizedBox(
                                             width: 44,
                                             height: 48,
-                                            child: Icon(Icons.drag_handle),
+                                            child: Icon(
+                                              LucideIcons.gripHorizontal,
+                                            ),
                                           ),
                                         ),
                                     ],
@@ -596,12 +601,12 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
             KeIconButton(
               tooltip: context.l10n.providerSettings,
               onPressed: _busy ? null : _editProvider,
-              icon: Icons.tune,
+              icon: LucideIcons.slidersHorizontal,
             ),
             KeIconButton(
               tooltip: context.l10n.addModel,
               onPressed: _busy ? null : () => _edit(),
-              icon: Icons.add,
+              icon: LucideIcons.plus,
             ),
           ],
         ],
@@ -614,7 +619,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
               child: KeCard(
                 child: Row(
                   children: [
-                    ProviderAvatar(kind: _provider.config.kind),
+                    ProviderIcon(kind: _provider.config.kind),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -639,7 +644,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                     KeIconButton(
                       tooltip: context.l10n.fetchModels,
                       onPressed: _busy ? null : _discover,
-                      icon: Icons.cloud_download_outlined,
+                      icon: LucideIcons.cloudDownload,
                     ),
                   ],
                 ),
@@ -650,7 +655,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
             child: KeTextField(
               onChanged: (value) => setState(() => _query = value),
               hintText: context.l10n.searchModelNameOrId,
-              prefixIcon: const Icon(Icons.search),
+              prefixIcon: const Icon(LucideIcons.search),
             ),
           ),
           Padding(
@@ -672,7 +677,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                         ? null
                         : () => setState(() => _selectionMode = true),
                     role: KeButtonRole.plain,
-                    icon: Icons.checklist,
+                    icon: LucideIcons.listChecks,
                     label: context.l10n.bulkManage,
                   ),
                 ] else ...[
@@ -694,13 +699,13 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                   KeButton(
                     onPressed: _busy || _selected.isEmpty ? null : _test,
                     role: KeButtonRole.plain,
-                    icon: Icons.network_check,
+                    icon: LucideIcons.activity,
                     label: context.l10n.test,
                   ),
                   KeButton(
                     onPressed: _busy || _selected.isEmpty ? null : _delete,
                     role: KeButtonRole.plain,
-                    icon: Icons.delete_outline,
+                    icon: LucideIcons.trash2,
                     label: context.l10n.delete,
                   ),
                 ],
@@ -719,7 +724,7 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                 ? const Center(child: KeActivityIndicator())
                 : _error != null
                 ? KeEmptyState(
-                    icon: Icons.error_outline,
+                    icon: LucideIcons.circleAlert,
                     title: _error!,
                     action: KeButton(
                       label: context.l10n.retry,
@@ -729,8 +734,8 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                 : visible.isEmpty
                 ? KeEmptyState(
                     icon: _models.isEmpty
-                        ? Icons.smart_toy_outlined
-                        : Icons.search_off,
+                        ? LucideIcons.bot
+                        : LucideIcons.searchX,
                     title: _models.isEmpty
                         ? context.l10n.noModels
                         : context.l10n.noMatchingModels,
@@ -788,21 +793,26 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                                           }
                                         }),
                                 )
-                              : KeIconButton(
-                                  tooltip: model.config.favorite
-                                      ? context.l10n.unfavoriteModel
-                                      : context.l10n.favoriteModel,
-                                  onPressed: _busy
-                                      ? null
-                                      : () => _mutate(
-                                          () => widget.core.setModelFavorite(
-                                            id: model.id,
-                                            favorite: !model.config.favorite,
+                              : Semantics(
+                                  selected: model.config.favorite,
+                                  child: KeIconButton(
+                                    tooltip: model.config.favorite
+                                        ? context.l10n.unfavoriteModel
+                                        : context.l10n.favoriteModel,
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _mutate(
+                                            () => widget.core.setModelFavorite(
+                                              id: model.id,
+                                              favorite: !model.config.favorite,
+                                            ),
                                           ),
-                                        ),
-                                  icon: model.config.favorite
-                                      ? Icons.star
-                                      : Icons.star_border,
+                                    icon: LucideIcons.star,
+                                    size: 22,
+                                    color: model.config.favorite
+                                        ? context.keTokens.colors.accent
+                                        : context.keTokens.colors.textSecondary,
+                                  ),
                                 ),
                           onLongPress: _busy
                               ? null
@@ -872,7 +882,9 @@ class _ProviderModelsPageState extends State<ProviderModelsPage> {
                                         child: const SizedBox(
                                           width: 44,
                                           height: 48,
-                                          child: Icon(Icons.drag_handle),
+                                          child: Icon(
+                                            LucideIcons.gripHorizontal,
+                                          ),
                                         ),
                                       ),
                                   ],
@@ -966,7 +978,7 @@ class _DiscoverDialogState extends State<_DiscoverDialog> {
             KeTextField(
               onChanged: (value) => setState(() => _query = value),
               hintText: context.l10n.searchProviderOrModel,
-              prefixIcon: const Icon(Icons.search),
+              prefixIcon: const Icon(LucideIcons.search),
             ),
             Row(
               children: [

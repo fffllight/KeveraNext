@@ -1,3 +1,5 @@
+import 'package:kevera_next/settings/settings_icon.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/l10n/app_localizations.dart';
@@ -81,6 +83,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    for (final row in tester.widgetList<KeListRow>(find.byType(KeListRow))) {
+      expect(row.leading, isA<SettingsIcon>());
+    }
+    expect(find.byIcon(LucideIcons.bot), findsWidgets);
+    expect(find.byIcon(LucideIcons.filePenLine), findsWidgets);
     expect(find.text('全局默认聊天模型'), findsOneWidget);
     expect(find.text('标题总结'), findsOneWidget);
     expect(find.text('聊天建议'), findsOneWidget);
@@ -107,6 +114,7 @@ void main() {
     final toggle = find.byType(KeSwitch);
     await tester.ensureVisible(toggle);
     expect(core.summaryEnabled, isFalse);
+    expect(find.byIcon(LucideIcons.fileText), findsOneWidget);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(core.summaryEnabled, isTrue);

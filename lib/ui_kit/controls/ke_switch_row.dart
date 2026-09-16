@@ -10,16 +10,19 @@ class KeSwitchRow extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.subtitle,
+    this.leading,
   });
 
   final Widget title;
   final Widget? subtitle;
+  final Widget? leading;
   final bool value;
   final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) => MergeSemantics(
     child: KeListRow(
+      leading: leading,
       titleWidget: title,
       subtitleWidget: subtitle,
       enabled: onChanged != null,

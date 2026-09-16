@@ -1,3 +1,5 @@
+import 'package:kevera_next/settings/settings_icon.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
@@ -144,6 +146,7 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
             margin: const EdgeInsets.symmetric(vertical: 8),
             children: [
               KeSwitchRow(
+                leading: const SettingsIcon(LucideIcons.power),
                 title: Text(context.l10n.enabled),
                 subtitle: Text(context.l10n.mcpEnabledSubtitle),
                 value: _enabled,
@@ -154,6 +157,7 @@ class _McpServerEditPageState extends State<McpServerEditPage> {
                 },
               ),
               KeSwitchRow(
+                leading: const SettingsIcon(LucideIcons.shieldAlert),
                 title: Text(context.l10n.allowInsecureHttp),
                 subtitle: Text(context.l10n.allowInsecureHttpSubtitle),
                 value: _allowInsecureHttp,

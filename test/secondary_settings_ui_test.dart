@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -64,6 +65,66 @@ class _SecondarySettingsCore implements KeveraCore {
 void main() {
   setUpToastMock();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  for (final dark in [false, true]) {
+    testWidgets('settings icons remain complete and aligned (dark: $dark)', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: dark ? KeveraTheme.dark() : KeveraTheme.light(),
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.5)),
+            child: child!,
+          ),
+          home: SettingsPage(
+            core: _SecondarySettingsCore(),
+            credentialStore: ProviderProfileCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(SettingsPage));
+      final l10n = context.l10n;
+      final icons = {
+        l10n.modelSettings: LucideIcons.slidersHorizontal,
+        l10n.modelProvider: LucideIcons.network,
+        l10n.mcpTools: LucideIcons.plug,
+        l10n.display: LucideIcons.palette,
+        l10n.userPersonas: LucideIcons.user,
+        l10n.promptPresets: LucideIcons.fileSliders,
+        l10n.archivedChats: LucideIcons.archive,
+        l10n.backupKevera: LucideIcons.upload,
+        l10n.restoreKevera: LucideIcons.download,
+        l10n.logs: LucideIcons.fileText,
+        l10n.about: LucideIcons.info,
+      };
+      double? titleLeft;
+      for (final entry in icons.entries) {
+        final row = find.widgetWithText(KeListRow, entry.key);
+        await tester.scrollUntilVisible(row, 180);
+        await tester.pumpAndSettle();
+        final iconFinder = find.descendant(
+          of: row,
+          matching: find.byIcon(entry.value),
+        );
+        expect(iconFinder, findsOneWidget);
+        final icon = tester.widget<Icon>(iconFinder);
+        expect(icon.size, 22);
+        expect(icon.color, context.keTokens.colors.textSecondary);
+        final left = tester.getTopLeft(find.text(entry.key)).dx;
+        titleLeft ??= left;
+        expect(left, titleLeft);
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
 
   testWidgets('settings opens About with reference links and returns', (
     tester,
@@ -234,6 +295,7 @@ void main() {
     expect(find.widgetWithText(KeCard, 'Daily model'), findsOneWidget);
     expect(find.widgetWithText(KeListRow, 'Daily model'), findsOneWidget);
     expect(find.text('OpenAI Chat Completions · 0 models'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.network), findsOneWidget);
     expect(find.byTooltip('Add Provider'), findsOneWidget);
     expect(find.byType(ListTile), findsNothing);
   });
@@ -268,6 +330,21 @@ void main() {
     expect(find.byType(KeListGroup), findsOneWidget);
     expect(find.byType(KeListRow), findsOneWidget);
     expect(find.byType(KeSwitch), findsOneWidget);
+    expect(find.byIcon(LucideIcons.plug), findsOneWidget);
+    expect(find.text('Disconnected'), findsOneWidget);
+    await tester.tap(
+      find.byTooltip(
+        tester.element(find.byType(McpServersPage)).l10n.addServer,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byIcon(LucideIcons.power), findsOneWidget);
+    expect(find.byIcon(LucideIcons.shieldAlert), findsOneWidget);
+    final enabledSwitch = find.byType(KeSwitch).first;
+    expect(tester.widget<KeSwitch>(enabledSwitch).value, isTrue);
+    await tester.tap(enabledSwitch);
+    await tester.pumpAndSettle();
+    expect(tester.widget<KeSwitch>(enabledSwitch).value, isFalse);
     expect(find.byType(ListTile), findsNothing);
   });
 

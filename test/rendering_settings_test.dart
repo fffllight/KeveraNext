@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -421,6 +422,7 @@ void main() {
         final textField = find.byType(TextField);
         expect(textField, findsOneWidget);
         expect(find.text('5'), findsOneWidget);
+        expect(find.byIcon(LucideIcons.monitor), findsOneWidget);
 
         // Enter invalid value 'abc'
         await tester.enterText(textField, 'abc');
@@ -439,6 +441,19 @@ void main() {
         expect(find.text('7'), findsOneWidget);
         expect(controller.settings.autoCollapseCodeBlockLines, 7);
         expect(core.stored.autoCollapseCodeBlockLines, 7);
+        await controller.setAutoCollapseCodeBlock(false);
+        await tester.pumpAndSettle();
+        final thresholdIcon = tester.widget<Icon>(
+          find.byIcon(LucideIcons.listOrdered),
+        );
+        expect(
+          thresholdIcon.color,
+          tester
+              .element(find.byType(DisplaySettingsPage))
+              .keTokens
+              .colors
+              .textTertiary,
+        );
       },
     );
   });

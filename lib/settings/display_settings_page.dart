@@ -1,3 +1,5 @@
+import 'package:kevera_next/settings/settings_icon.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
@@ -107,7 +109,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       KeListRow(
-                        leading: const Icon(Icons.language),
+                        leading: const SettingsIcon(LucideIcons.languages),
                         title: l10n.appLanguage,
                         subtitle: l10n.appLanguageSubtitle,
                       ),
@@ -145,7 +147,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       KeListRow(
-                        leading: const Icon(Icons.contrast),
+                        leading: const SettingsIcon(LucideIcons.sunMoon),
                         title: l10n.theme,
                         subtitle: l10n.themeSubtitle,
                       ),
@@ -183,6 +185,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                 header: l10n.refreshRateMode,
                 children: [
                   KeListRow(
+                    leading: const SettingsIcon(LucideIcons.monitor),
                     title: l10n.refreshRateMode,
                     subtitle: l10n.refreshRateSubtitle,
                   ),
@@ -214,7 +217,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                     l10n.userMarkdownSubtitle,
                     controller.settings.markdownUser,
                     (v) => controller.setMarkdownUser(v),
-                    leading: const Icon(Icons.person_outline),
+                    leading: const SettingsIcon(LucideIcons.user),
                   ),
                   _switchRow(
                     context,
@@ -222,7 +225,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                     l10n.assistantMarkdownSubtitle,
                     controller.settings.markdownAssistant,
                     (v) => controller.setMarkdownAssistant(v),
-                    leading: const Icon(Icons.smart_toy_outlined),
+                    leading: const SettingsIcon(LucideIcons.bot),
                   ),
                   _switchRow(
                     context,
@@ -230,7 +233,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                     l10n.reasoningMarkdownSubtitle,
                     controller.settings.markdownReasoning,
                     (v) => controller.setMarkdownReasoning(v),
-                    leading: const Icon(Icons.psychology_outlined),
+                    leading: const SettingsIcon(LucideIcons.brain),
                   ),
                   _switchRow(
                     context,
@@ -238,10 +241,13 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                     l10n.collapseCodeBlocksSubtitle,
                     controller.settings.autoCollapseCodeBlock,
                     (v) => controller.setAutoCollapseCodeBlock(v),
-                    leading: const Icon(Icons.unfold_less),
+                    leading: const SettingsIcon(LucideIcons.foldVertical),
                   ),
                   KeListRow(
-                    leading: const Icon(Icons.format_list_numbered),
+                    leading: SettingsIcon(
+                      LucideIcons.listOrdered,
+                      enabled: controller.settings.autoCollapseCodeBlock,
+                    ),
                     title: l10n.collapseThreshold,
                     subtitle: l10n.collapseThresholdSubtitle,
                     enabled: controller.settings.autoCollapseCodeBlock,
@@ -269,7 +275,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                     l10n.wrapCodeSubtitle,
                     controller.settings.codeBlockWrap,
                     (v) => controller.setCodeBlockWrap(v),
-                    leading: const Icon(Icons.wrap_text),
+                    leading: const SettingsIcon(LucideIcons.wrapText),
                   ),
                 ],
               ),

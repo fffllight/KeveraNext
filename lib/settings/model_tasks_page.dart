@@ -1,3 +1,5 @@
+import 'package:kevera_next/settings/settings_icon.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
@@ -165,6 +167,10 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
                     children: [
                       if (task == ModelTask.contextSummary)
                         KeListRow(
+                          leading: SettingsIcon(
+                            LucideIcons.fileText,
+                            enabled: !_busy,
+                          ),
                           title: context.l10n.contextSummary,
                           subtitle: context.l10n.contextSummaryExplanation,
                           trailing: KeSwitch(
@@ -187,6 +193,7 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
                           ),
                         ),
                       KeListRow(
+                        leading: SettingsIcon(LucideIcons.bot, enabled: !_busy),
                         title: context.l10n.selectModel,
                         subtitle:
                             _profiles
@@ -207,6 +214,10 @@ class _ModelTasksPageState extends State<ModelTasksPage> {
                         onTap: _busy ? null : () => _select(task),
                       ),
                       KeListRow(
+                        leading: SettingsIcon(
+                          LucideIcons.filePenLine,
+                          enabled: !_busy,
+                        ),
                         title: context.l10n.prompt,
                         subtitle: settings.prompt,
                         onTap: _busy ? null : () => _editPrompt(task),
@@ -248,7 +259,7 @@ class _TaskModelPickerState extends State<_TaskModelPicker> {
             child: KeTextField(
               onChanged: (v) => setState(() => query = v.toLowerCase()),
               label: context.l10n.searchProviderOrModel,
-              prefixIcon: const Icon(Icons.search),
+              prefixIcon: const Icon(LucideIcons.search),
             ),
           ),
           Expanded(
@@ -269,7 +280,7 @@ class _TaskModelPickerState extends State<_TaskModelPicker> {
                   KeListRow(
                     selected: p.id == widget.selected,
                     trailing: p.id == widget.selected
-                        ? const Icon(Icons.check)
+                        ? const Icon(LucideIcons.check)
                         : null,
                     onTap: () => Navigator.pop(context, p.id),
                     titleWidget: Text(

@@ -1,4 +1,5 @@
-import 'package:kevera_next/theme/tokens/ke_tokens.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:kevera_next/settings/settings_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
@@ -18,27 +19,15 @@ String providerProtocolLabel(AppLocalizations l10n, String protocol) =>
 String providerErrorMessage(AppLocalizations l10n, Object error) =>
     error is FormatException ? error.message : coreErrorMessage(l10n, error);
 
-class ProviderAvatar extends StatelessWidget {
-  const ProviderAvatar({super.key, required this.kind});
+class ProviderIcon extends StatelessWidget {
+  const ProviderIcon({super.key, required this.kind});
   final String kind;
   @override
-  Widget build(BuildContext context) => Container(
-    width: context.keTokens.sizes.tapTarget,
-    height: context.keTokens.sizes.tapTarget,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: context.keTokens.colors.secondaryAccent.withValues(alpha: 0.14),
-    ),
-    child: IconTheme(
-      data: IconThemeData(color: context.keTokens.colors.secondaryAccent),
-      child: Icon(switch (kind) {
-        'gemini' => Icons.auto_awesome_outlined,
-        'claude' => Icons.psychology_outlined,
-        _ => Icons.hub_outlined,
-      }),
-    ),
-  );
+  Widget build(BuildContext context) => SettingsIcon(switch (kind) {
+    'gemini' => LucideIcons.sparkles,
+    'claude' => LucideIcons.brain,
+    _ => LucideIcons.network,
+  });
 }
 
 class ProviderSection extends StatelessWidget {

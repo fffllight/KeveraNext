@@ -1,3 +1,5 @@
+import 'package:kevera_next/settings/settings_icon.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
@@ -214,7 +216,7 @@ class _McpServersPageState extends State<McpServersPage> {
         title: context.l10n.mcpServers,
         actions: [
           KeIconButton(
-            icon: Icons.add,
+            icon: LucideIcons.plus,
             tooltip: context.l10n.addServer,
             onPressed: () => _openEdit(),
           ),
@@ -239,33 +241,9 @@ class _McpServersPageState extends State<McpServersPage> {
                     children: [
                       for (final s in _servers)
                         KeListRow(
-                          leading: Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: tokens.colors.surfaceElevated,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radii.control,
-                              ),
-                            ),
-                            child: Center(
-                              child: Container(
-                                width: 9,
-                                height: 9,
-                                decoration: BoxDecoration(
-                                  color: switch (s.state) {
-                                    McpConnectionStateView.connected =>
-                                      tokens.colors.success,
-                                    McpConnectionStateView.connecting =>
-                                      tokens.colors.accent,
-                                    McpConnectionStateView.error =>
-                                      tokens.colors.danger,
-                                    _ => tokens.colors.textTertiary,
-                                  },
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            ),
+                          leading: SettingsIcon(
+                            LucideIcons.plug,
+                            enabled: s.enabled,
                           ),
                           titleWidget: Row(
                             children: [
@@ -313,7 +291,7 @@ class _McpServersPageState extends State<McpServersPage> {
                               if (s.enabled)
                                 if (s.state == McpConnectionStateView.connected)
                                   KeIconButton(
-                                    icon: Icons.link_off_outlined,
+                                    icon: LucideIcons.unlink,
                                     tooltip: context.l10n.disconnect,
                                     onPressed: () => _disconnect(s),
                                   )
@@ -331,7 +309,7 @@ class _McpServersPageState extends State<McpServersPage> {
                                   )
                                 else
                                   KeIconButton(
-                                    icon: Icons.link_outlined,
+                                    icon: LucideIcons.link,
                                     tooltip: context.l10n.connect,
                                     onPressed: _connectingServerId != null
                                         ? null
@@ -376,12 +354,12 @@ class _McpServersPageState extends State<McpServersPage> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 32),
                     child: KeEmptyState(
-                      icon: Icons.extension_outlined,
+                      icon: LucideIcons.plug,
                       title: context.l10n.noMcpServers,
                       message: context.l10n.noMcpServersHint,
                       action: KeButton(
                         label: context.l10n.addMcpServer,
-                        icon: Icons.add,
+                        icon: LucideIcons.plus,
                         role: KeButtonRole.secondary,
                         onPressed: () => _openEdit(),
                       ),
