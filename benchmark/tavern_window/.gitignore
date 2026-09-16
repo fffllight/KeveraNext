@@ -1,0 +1,6 @@
+# Assets are symlinked in by README.md's procedure; host-before.js is generated.
+*
+!.gitignore
+!README.md
+!harness.html
+!harness.js

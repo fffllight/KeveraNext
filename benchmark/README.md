@@ -1,3 +1,25 @@
+# Tavern message parse
+
+Standalone diagnostic entrypoint; the production app does not import it.
+
+```sh
+dart run benchmark/tavern_message_parse.dart
+```
+
+Measures the display-only Markdown/HTML conversion of a Tavern message body
+(`lib/tavern/message_html.dart`), which runs once per message render. Fixtures
+cover preset markup, a container wrapping 300/1500/4000 body lines, pure prose
+and an unterminated comment. Compare against the recorded before/after numbers
+in `docs/tavern_helper.md` when touching that file. Host Dart VM timing, not
+device frame timing.
+
+# Windowing harness
+
+`benchmark/tavern_window/` runs the real `tavern-host/host.js` against a
+fabricated native bridge in a browser DOM and reports how many message iframes
+stay alive, plus placeholder geometry and scroll stability. See its README for
+the procedure and the measured before/after.
+
 # Markdown stream replay
 
 Standalone diagnostic entrypoint; the production app does not import it.
