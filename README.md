@@ -1,4 +1,4 @@
-# Kevera Next
+# Kevera
 
 面向 **HyperOS 4 / Android 17** 的自用 LLM 聊天与角色扮演（RP）应用，采用 **Flutter UI + Rust Core + Kotlin 平台层**，从零构建。
 
@@ -6,7 +6,7 @@
 
 ## 中文
 
-Kevera Next 将聊天、角色库、提示词编排、工具调用、角色相册和朋友圈放在同一个 Android 应用中。会话与业务数据保存在本地，模型推理由用户配置的远端服务提供。
+Kevera 将聊天、角色库、提示词编排、工具调用、角色相册和朋友圈放在同一个 Android 应用中。会话与业务数据保存在本地，模型推理由用户配置的远端服务提供。
 
 本项目仍在开发中。下列功能已进入当前主线，但不代表所有界面已完成打磨或通过 HyperOS 4 真机验收。[旧 Kevera](https://github.com/fffllight/Kevera) 仅作为需求与行为参考；本项目不兼容或迁移旧版数据库。
 
@@ -127,7 +127,7 @@ flutter build apk --release --target-platform android-arm64 --split-per-abi
 
 ## English
 
-Kevera Next is a personal **LLM chat and roleplay app for HyperOS 4 / Android 17**, built from scratch with **Flutter UI, Rust Core, and a Kotlin platform layer**. It brings chat, character libraries, prompt composition, tools, character albums, and Moments into one Android app. Conversations and domain data are stored locally; inference uses remote providers configured by the user.
+Kevera is a personal **LLM chat and roleplay app for HyperOS 4 / Android 17**, built from scratch with **Flutter UI, Rust Core, and a Kotlin platform layer**. It brings chat, character libraries, prompt composition, tools, character albums, and Moments into one Android app. Conversations and domain data are stored locally; inference uses remote providers configured by the user.
 
 The project is under active development. The features below are integrated into the current main branch, but UI polish and HyperOS 4 device acceptance remain incomplete. [Legacy Kevera](https://github.com/fffllight/Kevera) serves as a behavioral reference; its database is neither supported nor migrated.
 

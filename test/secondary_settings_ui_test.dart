@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/settings/about_page.dart';
 import 'package:kevera_next/settings/mcp_servers_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
+import 'package:kevera_next/settings/settings_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/providers.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -60,6 +64,139 @@ class _SecondarySettingsCore implements KeveraCore {
 void main() {
   setUpToastMock();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets('settings opens About with reference links and returns', (
+    tester,
+  ) async {
+    const channel = MethodChannel('kevera/platform/external_link');
+    final opened = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      expect(call.method, 'openHttpsUrl');
+      opened.add((call.arguments as Map)['url'] as String);
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KeveraTheme.light(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        home: SettingsPage(
+          core: _SecondarySettingsCore(),
+          credentialStore: ProviderProfileCredentialStore(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('About'), 400);
+    await tester.tap(find.text('About'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AboutPage), findsOneWidget);
+    expect(find.text('Kevera'), findsOneWidget);
+    expect(find.text('v1.0.0'), findsOneWidget);
+    expect(find.text('Kevera Next'), findsNothing);
+
+    const repositories = {
+      'Project repository': 'fffllight/KeveraNext',
+      'Legacy Kevera': 'fffllight/Kevera',
+      'AndroidLiquidGlass': 'Kyant0/AndroidLiquidGlass',
+      'ZeroAI': 'Natfii/ZeroAI',
+      'ZeroClaw': 'zeroclaw-labs/zeroclaw',
+      'SillyTavern': 'SillyTavern/SillyTavern',
+      'Tavern Helper (JS-Slash-Runner)': 'N0VI028/JS-Slash-Runner',
+      'Character Card V2': 'malfoyslastname/character-card-spec-v2',
+      'Character Card V3': 'kwaroran/character-card-spec-v3',
+      'SillyTavern Docs': 'SillyTavern/SillyTavern-Docs',
+      'Extension-GroupGreetings': 'SillyTavern/Extension-GroupGreetings',
+    };
+    for (final entry in repositories.entries) {
+      final row = find.widgetWithText(KeListRow, entry.key);
+      await Scrollable.ensureVisible(tester.element(row), alignment: 0.5);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<KeListRow>(row).subtitle,
+        contains('https://github.com/${entry.value}'),
+      );
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
+    expect(
+      opened,
+      repositories.values.map((repository) => 'https://github.com/$repository'),
+    );
+    expect(toastCalls, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AboutPage), findsNothing);
+    expect(find.byType(SettingsPage), findsOneWidget);
+  });
+
+  testWidgets(
+    'About supports Chinese, dark theme, large text and link failure',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const channel = MethodChannel('kevera/platform/external_link');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        throw PlatformException(code: 'LINK_OPEN_FAILED');
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KeveraTheme.dark(),
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: const AboutPage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('关于'), findsOneWidget);
+      await Scrollable.ensureVisible(
+        tester.element(find.text('项目仓库')),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('项目仓库'));
+      await tester.pumpAndSettle();
+      expectToast('无法打开链接，请检查是否有可用的浏览器。');
+      await tester.scrollUntilVisible(find.text('AndroidLiquidGlass'), 400);
+      expect(
+        tester
+            .widget<KeListRow>(
+              find.widgetWithText(KeListRow, 'AndroidLiquidGlass'),
+            )
+            .subtitle,
+        contains('液态玻璃着色算法与底部导航交互参考，部分算法适配至 Flutter/Impeller。'),
+      );
+      await tester.ensureVisible(find.text('Extension-GroupGreetings'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('provider menu uses the shared secondary-page vocabulary', (
     tester,

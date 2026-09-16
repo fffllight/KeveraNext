@@ -62,7 +62,93 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tavernScriptSource => 'JavaScript source';
 
   @override
-  String get appTitle => 'Kevera Next';
+  String get appTitle => 'Kevera';
+
+  @override
+  String get about => 'About';
+
+  @override
+  String get aboutDescription => 'An Android app for LLM chat and roleplay.';
+
+  @override
+  String get aboutRepository => 'Project repository';
+
+  @override
+  String get aboutReferences => 'Reference projects and specifications';
+
+  @override
+  String get aboutLinkOpenFailed =>
+      'Could not open the link. Check that a browser is available.';
+
+  @override
+  String get referenceKevera => 'Legacy Kevera';
+
+  @override
+  String get referenceKeveraDescription =>
+      'Reference for feature requirements, interactions, and platform behavior.';
+
+  @override
+  String get referenceAndroidLiquidGlass => 'AndroidLiquidGlass';
+
+  @override
+  String get referenceAndroidLiquidGlassDescription =>
+      'Reference for liquid glass shading and bottom navigation interactions; some algorithms adapted to Flutter/Impeller.';
+
+  @override
+  String get referenceZeroAI => 'ZeroAI';
+
+  @override
+  String get referenceZeroAIDescription =>
+      'Reference for Android and Rust integration.';
+
+  @override
+  String get referenceZeroClaw => 'ZeroClaw';
+
+  @override
+  String get referenceZeroClawDescription =>
+      'Reference for provider protocols, streaming, and tool execution.';
+
+  @override
+  String get referenceSillyTavern => 'SillyTavern';
+
+  @override
+  String get referenceSillyTavernDescription =>
+      'Reference for roleplay, prompts, and interoperability behavior.';
+
+  @override
+  String get referenceTavernHelper => 'Tavern Helper (JS-Slash-Runner)';
+
+  @override
+  String get referenceTavernHelperDescription =>
+      'Source for the built-in Tavern Helper interfaces and runtime.';
+
+  @override
+  String get referenceCharacterCardV2 => 'Character Card V2';
+
+  @override
+  String get referenceCharacterCardV2Description =>
+      'Reference specification for the V2 character card format.';
+
+  @override
+  String get referenceCharacterCardV3 => 'Character Card V3';
+
+  @override
+  String get referenceCharacterCardV3Description =>
+      'Reference specification for the V3 character card format.';
+
+  @override
+  String get referenceSillyTavernDocs => 'SillyTavern Docs';
+
+  @override
+  String get referenceSillyTavernDocsDescription =>
+      'Documentation reference for character cards and interoperability.';
+
+  @override
+  String get referenceGroupGreetings => 'Extension-GroupGreetings';
+
+  @override
+  String get referenceGroupGreetingsDescription =>
+      'Reference for group greeting behavior.';
 
   @override
   String get settings => 'Settings';

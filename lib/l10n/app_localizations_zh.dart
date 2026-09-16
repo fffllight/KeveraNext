@@ -61,7 +61,83 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tavernScriptSource => 'JavaScript 源码';
 
   @override
-  String get appTitle => 'Kevera Next';
+  String get appTitle => 'Kevera';
+
+  @override
+  String get about => '关于';
+
+  @override
+  String get aboutDescription => '用于大模型聊天与角色扮演的 Android 应用。';
+
+  @override
+  String get aboutRepository => '项目仓库';
+
+  @override
+  String get aboutReferences => '参考项目与规范';
+
+  @override
+  String get aboutLinkOpenFailed => '无法打开链接，请检查是否有可用的浏览器。';
+
+  @override
+  String get referenceKevera => '旧 Kevera';
+
+  @override
+  String get referenceKeveraDescription => '功能需求、交互及平台行为参考。';
+
+  @override
+  String get referenceAndroidLiquidGlass => 'AndroidLiquidGlass';
+
+  @override
+  String get referenceAndroidLiquidGlassDescription =>
+      '液态玻璃着色算法与底部导航交互参考，部分算法适配至 Flutter/Impeller。';
+
+  @override
+  String get referenceZeroAI => 'ZeroAI';
+
+  @override
+  String get referenceZeroAIDescription => 'Android 与 Rust 集成参考。';
+
+  @override
+  String get referenceZeroClaw => 'ZeroClaw';
+
+  @override
+  String get referenceZeroClawDescription => 'Provider 协议、流式处理及工具运行参考。';
+
+  @override
+  String get referenceSillyTavern => 'SillyTavern';
+
+  @override
+  String get referenceSillyTavernDescription => '角色扮演、提示词与互操作行为参考。';
+
+  @override
+  String get referenceTavernHelper => '酒馆助手（JS-Slash-Runner）';
+
+  @override
+  String get referenceTavernHelperDescription => '内置酒馆助手接口及运行时来源。';
+
+  @override
+  String get referenceCharacterCardV2 => 'Character Card V2';
+
+  @override
+  String get referenceCharacterCardV2Description => 'V2 角色卡格式规范参考。';
+
+  @override
+  String get referenceCharacterCardV3 => 'Character Card V3';
+
+  @override
+  String get referenceCharacterCardV3Description => 'V3 角色卡格式规范参考。';
+
+  @override
+  String get referenceSillyTavernDocs => 'SillyTavern Docs';
+
+  @override
+  String get referenceSillyTavernDocsDescription => '角色卡及互操作文档参考。';
+
+  @override
+  String get referenceGroupGreetings => 'Extension-GroupGreetings';
+
+  @override
+  String get referenceGroupGreetingsDescription => '群组开场白行为参考。';
 
   @override
   String get settings => '设置';

@@ -7,6 +7,7 @@ import 'package:kevera_next/logging/log_viewer_page.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
+import 'package:kevera_next/settings/about_page.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/display_settings_page.dart';
 import 'package:kevera_next/settings/mcp_servers_page.dart';
@@ -304,13 +305,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   Icons.info_outline,
                   color: tokens.colors.textSecondary,
                 ),
-                title: l10n.appTitle,
-                subtitle: l10n.platformSummary,
-                trailing: Text(
-                  l10n.appVersion('1.0.0'),
-                  style: tokens.typography.subheadline.copyWith(
-                    color: tokens.colors.textTertiary,
-                  ),
+                title: l10n.about,
+                subtitle: l10n.appTitle,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const AboutPage()),
                 ),
               ),
             ],

@@ -269,7 +269,7 @@ class ChatGenerationMonitor extends ChangeNotifier {
     final next = _projector.project(
       current: _presentation,
       event: event,
-      conversationTitle: _titles[conversationId] ?? 'Kevera Next',
+      conversationTitle: _titles[conversationId] ?? '',
       activeGenerationId: null,
       l10n: localizations?.call(),
     );

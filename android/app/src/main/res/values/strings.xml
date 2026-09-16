@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Kevera Next</string>
+    <string name="app_name">Kevera</string>
     <string name="generation_channel_name">Generation</string>
     <string name="generation_channel_description">Active LLM generation background execution status</string>
     <string name="generation_cancel">Cancel</string>

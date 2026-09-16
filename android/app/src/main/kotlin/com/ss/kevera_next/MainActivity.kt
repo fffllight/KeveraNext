@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
     private var appLocalePlatformChannel: AppLocalePlatformChannel? = null
     private var documentPlatformChannel: DocumentPlatformChannel? = null
     private var toastPlatformChannel: ToastPlatformChannel? = null
+    private var externalLinkPlatformChannel: ExternalLinkPlatformChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -44,6 +45,10 @@ class MainActivity : FlutterActivity() {
         DiagnosticJournal.bind(flutterEngine.dartExecutor.binaryMessenger)
         toastPlatformChannel = ToastPlatformChannel(
             applicationContext,
+            flutterEngine.dartExecutor.binaryMessenger
+        )
+        externalLinkPlatformChannel = ExternalLinkPlatformChannel(
+            this,
             flutterEngine.dartExecutor.binaryMessenger
         )
         flutterEngine.platformViewsController.registry.registerViewFactory(
@@ -76,6 +81,8 @@ class MainActivity : FlutterActivity() {
         documentPlatformChannel = null
         toastPlatformChannel?.cleanUp()
         toastPlatformChannel = null
+        externalLinkPlatformChannel?.cleanUp()
+        externalLinkPlatformChannel = null
         DiagnosticJournal.unbind()
         super.cleanUpFlutterEngine(flutterEngine)
     }

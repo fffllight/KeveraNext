@@ -2,6 +2,10 @@
 
 Repository: <https://github.com/fffllight/KeveraNext>
 
+The application is named Kevera. Settings → About displays application information
+and reference projects/specifications, including AndroidLiquidGlass algorithm
+attribution. Repository, package, and Android application identifiers are unchanged.
+
 ## SillyTavern interoperability
 
 The current implementation and its compatibility boundaries are documented in
@@ -685,7 +689,7 @@ base revision `7daf9efa996312ddd1ad3714e98789f08a27653d`):
 
 ## 外部项目参考策略
 
-Kevera Next 的 Rust Core 由 Kevera 自己设计和实现。外部开源项目只作为：
+Kevera 的 Rust Core 由 Kevera 自己设计和实现。外部开源项目只作为：
 
 - 协议事实参考；
 - 已知 edge case 参考；

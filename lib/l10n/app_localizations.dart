@@ -203,8 +203,158 @@ abstract class AppLocalizations {
   /// No description provided for @appTitle.
   ///
   /// In en, this message translates to:
-  /// **'Kevera Next'**
+  /// **'Kevera'**
   String get appTitle;
+
+  /// No description provided for @about.
+  ///
+  /// In en, this message translates to:
+  /// **'About'**
+  String get about;
+
+  /// No description provided for @aboutDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'An Android app for LLM chat and roleplay.'**
+  String get aboutDescription;
+
+  /// No description provided for @aboutRepository.
+  ///
+  /// In en, this message translates to:
+  /// **'Project repository'**
+  String get aboutRepository;
+
+  /// No description provided for @aboutReferences.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference projects and specifications'**
+  String get aboutReferences;
+
+  /// No description provided for @aboutLinkOpenFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the link. Check that a browser is available.'**
+  String get aboutLinkOpenFailed;
+
+  /// No description provided for @referenceKevera.
+  ///
+  /// In en, this message translates to:
+  /// **'Legacy Kevera'**
+  String get referenceKevera;
+
+  /// No description provided for @referenceKeveraDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference for feature requirements, interactions, and platform behavior.'**
+  String get referenceKeveraDescription;
+
+  /// No description provided for @referenceAndroidLiquidGlass.
+  ///
+  /// In en, this message translates to:
+  /// **'AndroidLiquidGlass'**
+  String get referenceAndroidLiquidGlass;
+
+  /// No description provided for @referenceAndroidLiquidGlassDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference for liquid glass shading and bottom navigation interactions; some algorithms adapted to Flutter/Impeller.'**
+  String get referenceAndroidLiquidGlassDescription;
+
+  /// No description provided for @referenceZeroAI.
+  ///
+  /// In en, this message translates to:
+  /// **'ZeroAI'**
+  String get referenceZeroAI;
+
+  /// No description provided for @referenceZeroAIDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference for Android and Rust integration.'**
+  String get referenceZeroAIDescription;
+
+  /// No description provided for @referenceZeroClaw.
+  ///
+  /// In en, this message translates to:
+  /// **'ZeroClaw'**
+  String get referenceZeroClaw;
+
+  /// No description provided for @referenceZeroClawDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference for provider protocols, streaming, and tool execution.'**
+  String get referenceZeroClawDescription;
+
+  /// No description provided for @referenceSillyTavern.
+  ///
+  /// In en, this message translates to:
+  /// **'SillyTavern'**
+  String get referenceSillyTavern;
+
+  /// No description provided for @referenceSillyTavernDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference for roleplay, prompts, and interoperability behavior.'**
+  String get referenceSillyTavernDescription;
+
+  /// No description provided for @referenceTavernHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Tavern Helper (JS-Slash-Runner)'**
+  String get referenceTavernHelper;
+
+  /// No description provided for @referenceTavernHelperDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Source for the built-in Tavern Helper interfaces and runtime.'**
+  String get referenceTavernHelperDescription;
+
+  /// No description provided for @referenceCharacterCardV2.
+  ///
+  /// In en, this message translates to:
+  /// **'Character Card V2'**
+  String get referenceCharacterCardV2;
+
+  /// No description provided for @referenceCharacterCardV2Description.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference specification for the V2 character card format.'**
+  String get referenceCharacterCardV2Description;
+
+  /// No description provided for @referenceCharacterCardV3.
+  ///
+  /// In en, this message translates to:
+  /// **'Character Card V3'**
+  String get referenceCharacterCardV3;
+
+  /// No description provided for @referenceCharacterCardV3Description.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference specification for the V3 character card format.'**
+  String get referenceCharacterCardV3Description;
+
+  /// No description provided for @referenceSillyTavernDocs.
+  ///
+  /// In en, this message translates to:
+  /// **'SillyTavern Docs'**
+  String get referenceSillyTavernDocs;
+
+  /// No description provided for @referenceSillyTavernDocsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Documentation reference for character cards and interoperability.'**
+  String get referenceSillyTavernDocsDescription;
+
+  /// No description provided for @referenceGroupGreetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Extension-GroupGreetings'**
+  String get referenceGroupGreetings;
+
+  /// No description provided for @referenceGroupGreetingsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference for group greeting behavior.'**
+  String get referenceGroupGreetingsDescription;
 
   /// No description provided for @settings.
   ///

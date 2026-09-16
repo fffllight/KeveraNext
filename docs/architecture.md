@@ -32,7 +32,7 @@ incomplete; no ST provider request object or second transcript is introduced.
 
 ## Ownership
 
-Kevera Next has three deliberately narrow owners:
+Kevera has three deliberately narrow owners:
 
 - Flutter owns widgets, navigation, animation, selection, scrolling, and
   frame-scheduled projection of Rust events.
