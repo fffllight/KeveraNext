@@ -1168,3 +1168,32 @@ GEO-05 没有伪造关闭：DevTools 在嵌套 iframe 的同步 `confirm()` 未�
 **未做：正则渲染结果缓存**。`render()` 依赖宏变量与规则作用域，而变量投影只有写入序号（`sequence` 仅 `enqueue` 递增，`replaceSnapshots` 不递增），没有可判定的失效 stamp；缓存会把 `{{getvar}}` 一类的旧值显示出来。窗口化已经把每条消息的重渲染收敛到“进入窗口时一次”，收益不足，故不引入。
 
 **验证**：Node 28 项通过（含新增 `window_planner` 5 项）；`flutter analyze` 无问题；受影响 Flutter 测试通过（tavern 8 项、聊天页 71 项）；宿主浏览器实跑见上表（含两个由该实跑发现的缺陷：窗口化后 `planner` 从未被填充、以及渲染中被回收的面板高度被清零）。**未验证**：本轮没有重跑 APK、没有真机或模拟器采样，因此 Gecko 侧活跃 iframe 的实际创建/销毁耗时、滚动与缩放的真实帧时间、Gecko 高度估算的收敛速度、以及 HyperOS 上的表现都未取证。已知残留风险：(a) 未测量消息的高度是估算值，首次进入窗口时高度会修正（依赖 Gecko 滚动锚定稳定画面）；(b) `{{random}}`/`{{roll}}` 等非确定性宏会在消息重新进入窗口时再次求值，与旧实现“每次刷新渲染”不同；(c) 脚本若在 `*_message_rendered` 之外访问窗口外消息的 DOM，只会看到占位面板，该事件现在在消息真正物化时触发（同一事件在消息重新进入窗口时会再次触发）；(d) 消息 iframe 的 DOM 状态（展开的 `details` 等）随回收丢失，变量写入已在 `pagehide` 前提交。
+
+### 2026-09-17（后续）：窗口化回收与重挂载的正确性
+
+上一轮的窗口化把 iframe 数量降下来了，但回收/重挂载路径带来了四类正确性与退化问题，本轮逐一修复，保留上一轮的收益，未扩展无关范围。
+
+**1. 回收顺序**。上一轮 `deactivate()` 先 `content.replaceChildren()` 移除 iframe，之后才 `unloadFrames()`；而 `unloadFrames` 是在移除**之后**才注册 `pagehide` 监听。Gecko 的 `pagehide` 只在拆卸时投递一次，移除后注册永远收不到，唯一兜底是 3 s 超时；同时 `unloadFrames` 在滚动路径上被 `void` 掉，`refreshFromCore` 的写入校验和 `checkpoint`/`flush` 屏障都不观察它，页面卸载（`pagehide`）期间入队的最后一批变量写入可能落在屏障之后。现在：注册与拆卸分离（`beginUnload` 在仍连接时注册，`detachFrames` 负责移除），回收本身 `trackReclaim` 到集合，`checkpoint`/`flush`/`refreshFromCore` 都 `awaitReclaims()`；重挂载前 `awaitReclaim(index)`，避免新实例读到旧实例还在写的变量。滚动路径仍然只注册、不等待，不阻塞帧循环。
+
+**2. Worker 启动与销毁**。`MessageHtmlWorker` 之前有三处漏洞：`Isolate.spawn` 抛错时 `_startup` 已缓存失败 future，pending 请求悬挂且后续无法重试；`_spawn` 在 `await Isolate.spawn` 之后才发现 `_disposed`，此时局部 `ReceivePort` 未关闭、已 spawn 的 isolate 泄漏；握手等待期间 dispose 也只关掉 `_events`/`_control`，未保证启动协程自身清理。现在每个 worker 是一个带 `dead` 标记的实例，端口注册在实例上；spawn 失败即 `_abandon` 关闭端口、失败挂起请求并允许下次重试；dispose 会等待仍在飞行中的 spawn 完成（或失败）后才返回，因此 dispose 返回即端口已关闭；旧实例的回调因 `worker.dead` 不会影响新实例。
+
+**3. 容器扫描的尾部保留**。上一轮的增量扫描修好了“普通长容器”，但未闭合 token 的尾部（`_tail` / `_fromLastTag`）仍会在以下形状下无限增长并反复扫描：`<script>` / `<style>` 中出现一次 `a < b` 后跟大量普通行、跨多行的未闭合属性引号、未闭合标签。实测 2000 行时旧实现 227 / 1505 / 2325 / 2886 ms，且随行数平方增长。现在改为逐字符状态机：只保留能续接 `-->` 的有限 `-` 串（且换行即失效，因为正则的注释/终止符不允许跨行）、能续接 `</script`/`</style` 的有限名字前缀、以及未闭合起始标签的「引号 + 待补 `>`」状态（用栈容纳嵌套候选），不再保留任意长度文本。同一批量 2000 行 0.5–4.5 ms，且随行数线性。
+
+**4. 逻辑更新 vs 窗口重挂载**。上一轮把 `activate()` 直接接到 `*_message_rendered` 事件，于是滚出再滚入会无条件重新求值显示正则与宏（`{{random}}`/`{{roll}}` 等每次不同），并重复触发带副作用的渲染事件。现在 display 结果按 message id 缓存，失效条件为：文本、状态、role、depth、变量 `sequence` 变化，或显示投影（正则、`macro_environment`、greeting/creator notes 等）变化；纯窗口重挂载走 `remountMessage`，只重建 iframe，不重新求值、不重新触发事件；显式逻辑更新（`updateMessage`、脚本 emit `*_message_rendered`、`refreshRegexes`）才重新求值。
+
+**兼容策略（不是“保存 HTML 就能恢复”）**：保存 HTML 无法恢复 JavaScript 运行时状态，因此不假装可以，也不粗暴禁用脚本或事件。需要跨回收保留 JS 状态的前端可调用新的 `keepMessageAlive()`（消息 iframe 内，设置该消息面板的 `data-ke-keep-alive`），该消息即不参与窗口化回收。真实前端卡尚未使用该接口，属于明确的兼容入口而非已验证的卡行为。
+
+**实测（Chromium，ZCode 内嵌浏览器，1280×720，30 条消息；`before` = `3199f7c`）**：
+
+| 检查 | before | after |
+| --- | --- | --- |
+| 拆卸前已注册 teardown 监听 | 2 个监听（未注册 teardown） | 3 个监听（已注册） |
+| 回收后重挂载导致的显示重求值 | +6 | 0 |
+| 4 轮来回滚动导致的显示重求值 | 0 | 0 |
+| 在 `pagehide` 中写入变量的回收帧 | 21 | 21 |
+| 屏障返回时仍有回收在拆卸 | 无 | 无 |
+| 宿主错误 | 无 | 无 |
+
+`keepAlive=3` 变体 15/15 通过：被固定的消息离开窗口后仍物化。Chromium 对已拆卸 iframe 静默处理且仍向已拆卸 window 投递事件，与 Gecko 不同，因此 harness 主动合成 `pagehide`（并**异步**投递，模拟真实拆卸时序），并且不靠事件投递判断顺序，而是在拆卸瞬间统计该 window 上已注册的 `pagehide` 监听数（基线 2 个：fixture 自身的写入监听 + 宿主的 observer 清理）。
+
+**验证**：`dart format --output=none --set-exit-if-changed lib/ test/` 通过；`flutter analyze lib test` 无问题；`flutter test` 355 项全部通过（含新增 worker 4 项、容器退化形状 5 项与线性度 1 项）；Node 84 项通过；宿主浏览器 lifecycle harness 见上表。**未验证**：未重跑 APK，未在模拟器或真机采样；Gecko 的 `pagehide` 实际时序、回收/重建 iframe 的真实耗时、滚动与缩放的帧时间、HyperOS 表现均未取证，`keepMessageAlive()` 也未被任何真实前端卡调用过。已知残留风险：(a) 窗口外消息的高度仍是估算值，首次进入窗口时修正（依赖 Gecko 滚动锚定）；(b) 消息 iframe 的 DOM 状态（展开的 `details` 等）随回收丢失，除非该消息调用 `keepMessageAlive()`；脚本若在 `*_message_rendered` 之外访问窗口外消息的 DOM，只会看到占位面板，该事件在消息真正物化时触发，但纯滚动重挂载不再重复触发。

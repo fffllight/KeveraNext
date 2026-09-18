@@ -63,7 +63,16 @@ One host-level animation frame flushes every pending measurement together with t
 follow scroll and the message window update, instead of one frame and one scroll per
 iframe. Only messages inside the visible band plus one buffer keep a live frontend
 iframe; the rest keep a placeholder height, so scroll position, message indices,
-regex depth and every helper API still see the complete transcript. Converting a
+regex depth and every helper API still see the complete transcript. A reclaim
+registers its unload listener before the frame leaves the document, then waits off
+the scroll loop: every write barrier observes the in-flight teardown, so a frame's
+final pagehide write is in before a checkpoint, flush or close answers. Reclaiming
+and remounting are window decisions, not message changes: display markup is cached
+per message and reused while the message text, status, projection and variable write
+sequence are unchanged, so a scroll re-entry neither re-evaluates non-deterministic
+macros nor re-fires the side-effecting render event. A frontend whose JavaScript
+state an iframe reclaim would destroy pins its message with `keepMessageAlive()`.
+Converting a
 message body to frontend Markdown/HTML runs in one reused worker isolate rather than
 on the isolate that drives frames and awaits Core.
 It stays mounted within the current Android chat page; hiding the panel checkpoints
