@@ -19,6 +19,9 @@ cd benchmark/tavern_window
 for f in ../../android/app/src/main/assets/tavern-host/*; do ln -sf "$(realpath "$f")" "$(basename "$f")"; done
 # The baseline host, from before windowing existed, for the before/after run.
 git show ee592dd:android/app/src/main/assets/tavern-host/host.js > host-before.js
+# The baseline host for the lifecycle run: the windowing commit before the
+# reclaim-order and remount fixes.
+git show 3199f7c:android/app/src/main/assets/tavern-host/host.js > host-before-lifecycle.js
 python3 -m http.server 8731 &
 ```
 
@@ -35,6 +38,59 @@ Use `host=before` for the baseline. The harness follows the chat to the latest
 message, announces a `wheel` gesture so the host stops following (a real reader
 scroll does the same), then walks 12 scroll positions and records the live
 message indices, the iframe count and the document height at each one.
+
+## Lifecycle harness
+
+`lifecycle.html` + `lifecycle.js` answer the same bridge methods with a counting
+fixture: every message body carries a macro, and the bridge counts how many
+bodies were converted, so a message re-derived twice is a message whose macros
+ran twice. Both frontends write from their own `pagehide` handler, the way a
+card flushes variables on unload.
+
+Open `http://127.0.0.1:8731/lifecycle.html?messages=30` and read
+`window.__lifecycleResult`. `host=before` runs `host-before-lifecycle.js`, and
+`keepAlive=<index>` makes that message call `keepMessageAlive()`.
+
+The checks cover reclaim-then-reactivate, the teardown ordering, a write barrier
+racing an in-flight reclaim, a logical update, repeated scrolling, and the
+keep-alive escape hatch.
+
+Two things this harness has to fake deliberately:
+
+* Chromium detaches an iframe silently, while Gecko fires `pagehide`. The harness
+  synthesizes that callback, and **asynchronously**, because a real teardown
+  callback arrives after the element is gone -- which is exactly why registering
+  the listener before detaching matters.
+* Chromium keeps delivering events to a detached window, unlike Gecko. So the
+  ordering is not observable from event delivery alone. Instead each frontend
+  counts the `pagehide` listeners on its own window at the moment of detach: two
+  are baseline (the fixture's write listener and the host's observer cleanup),
+  and a reclaim that registers its teardown listener before detaching brings it
+  to three.
+
+### Measured on 2026-09-17 (reclaim order, remount reuse)
+
+Chromium (ZCode in-app browser), viewport 1280 × 720, 30 messages. `before` is
+`3199f7c`, `after` is this change.
+
+| check | before | after |
+| --- | --- | --- |
+| teardown listener registered before detach | 2 listeners: no | 3 listeners: yes |
+| display re-derivations on reclaim + remount | +6 | 0 |
+| display re-derivations over 4 scroll cycles | 0 | 0 |
+| reclaims whose `pagehide` wrote a variable | 21 | 21 |
+| barrier reply with a reclaim still unloading | none | none |
+| host errors | none | none |
+
+The `before` run re-derived six messages just for scrolling a band out and back,
+because the windowed path treated every re-entry as a new message; the `after`
+run reuses the cached markup and re-derives only on a logical change (one
+conversion for a rewritten body, unchanged for a pure scroll). With
+`keepAlive=3`, the pinned message survives leaving the window (15/15 checks).
+
+Both runs are browser DOM mechanism evidence for the reclaim/remount logic. They
+are **not** Gecko or HyperOS evidence: real `pagehide` delivery, iframe
+creation/destruction cost and frame timing on the target device are unmeasured.
 
 ## Measured on 2026-09-17
 
