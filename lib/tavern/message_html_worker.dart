@@ -3,19 +3,64 @@ import 'dart:isolate';
 
 import 'package:kevera_next/tavern/message_html.dart';
 
+/// One spawned worker and everything that belongs to it. The instance is the
+/// identity a callback checks: a message from a worker that has already been
+/// torn down must not complete a request, fail the current worker, or close a
+/// port that a replacement owns.
+class _Worker {
+  _Worker(this.events, this.control);
+
+  final ReceivePort events;
+  final ReceivePort control;
+
+  /// Answered with the request port once the isolate announces it. A worker
+  /// that exits or fails to spawn completes it with an error instead, so a
+  /// render waiting on the handshake cannot outlive the worker.
+  final started = Completer<SendPort>();
+
+  Isolate? isolate;
+  SendPort? requests;
+
+  /// Set before the ports are closed, so late callbacks stop being acted on.
+  bool dead = false;
+}
+
+/// Spawns the worker isolate. Injectable so a test can drive the paths a real
+/// `Isolate.spawn` does not produce on demand: a spawn that fails before the
+/// handshake, and a spawn still in flight when the worker is disposed.
+typedef MessageHtmlSpawner = Future<Isolate> Function(
+  void Function(SendPort events) entryPoint,
+  SendPort events,
+  SendPort control,
+);
+
 /// Runs the display-only Markdown/HTML conversion off the UI isolate.
 ///
 /// One worker is spawned on first use and reused for the whole page: a message
 /// render is frequent, and spawning an isolate per message costs more than the
-/// parse it moves away.
+/// parse it moves away. A worker that fails to start or exits leaves no
+/// half-state: its ports are closed, the requests it owed are failed, and the
+/// next render spawns a replacement.
 class MessageHtmlWorker {
-  Isolate? _isolate;
-  ReceivePort? _events;
-  ReceivePort? _control;
+  MessageHtmlWorker({MessageHtmlSpawner? spawn})
+    : _spawner = spawn ?? _spawnIsolate;
 
-  /// The worker's request port, once the handshake answered.
-  SendPort? _requests;
-  Future<SendPort>? _startup;
+  final MessageHtmlSpawner _spawner;
+
+  static Future<Isolate> _spawnIsolate(
+    void Function(SendPort events) entryPoint,
+    SendPort events,
+    SendPort control,
+  ) => Isolate.spawn(
+    entryPoint,
+    events,
+    debugName: 'kevera-message-html',
+    onExit: control,
+    onError: control,
+  );
+
+  _Worker? _active;
+  Future<_Worker>? _spawning;
   final _pending = <int, Completer<List<Map<String, Object>>>>{};
   int _nextId = 0;
   bool _disposed = false;
@@ -29,59 +74,104 @@ class MessageHtmlWorker {
     final id = _nextId++;
     final pending = Completer<List<Map<String, Object>>>();
     _pending[id] = pending;
-    final requests = _requests;
-    if (requests != null) {
-      _send(requests, id, text);
+    final worker = _active;
+    if (worker != null) {
+      _send(worker, id, text);
       return pending.future;
     }
-    // A failed handshake is swallowed here: [_teardown] has already failed this
-    // request, and an unhandled error would otherwise surface from the worker.
-    (_startup ??= _start()).then(
-      (port) => _send(port, id, text),
-      onError: (Object _) {},
+    // The handshake may still be in flight. [_fail] or a failed startup has
+    // already failed this request, so a startup error is swallowed here rather
+    // than surfacing as an unhandled rejection.
+    _ensureWorker().then(
+      (worker) => _send(worker, id, text),
+      onError: (Object error) => _failRequest(id, error),
     );
     return pending.future;
   }
 
-  void _send(SendPort requests, int id, String text) {
-    if (_pending[id] == null) return;
+  /// The worker being spawned, or the one already serving renders. Concurrent
+  /// first renders share one spawn instead of racing several isolates.
+  Future<_Worker> _ensureWorker() {
+    final current = _spawning;
+    if (current != null) return current;
+    final future = _spawn();
+    _spawning = future;
+    void settled() {
+      if (identical(_spawning, future)) _spawning = null;
+    }
+
+    future.then((_) => settled(), onError: (Object _) => settled());
+    return future;
+  }
+
+  void _send(_Worker worker, int id, String text) {
+    if (_pending[id] == null || worker.dead) return;
     try {
-      requests.send(<Object>[id, text]);
+      worker.requests!.send(<Object>[id, text]);
     } on Object catch (error) {
-      final pending = _pending.remove(id);
-      if (pending != null && !pending.isCompleted) pending.completeError(error);
+      _failRequest(id, error);
     }
   }
 
-  Future<SendPort> _start() async {
-    final events = ReceivePort();
-    final control = ReceivePort();
-    final started = Completer<SendPort>();
-    events.listen((message) {
+  Future<_Worker> _spawn() async {
+    final worker = _Worker(ReceivePort(), ReceivePort());
+    // Not every path awaits the handshake, and a worker released before it
+    // answered completes this with an error. Observing it here keeps that from
+    // surfacing as an unhandled rejection; a path that does await it still sees
+    // the same error.
+    worker.started.future.ignore();
+    worker.events.listen((message) {
+      if (worker.dead) return;
       if (message is SendPort) {
-        if (!started.isCompleted) started.complete(message);
+        if (!worker.started.isCompleted) worker.started.complete(message);
         return;
       }
       _complete(message as List<Object?>);
     });
     // A worker that exits or throws cannot answer, so what it owed fails now.
-    control.listen((_) => _teardown(StateError('message_html_worker_exited')));
-    final isolate = await Isolate.spawn(
-      _serve,
-      events.sendPort,
-      debugName: 'kevera-message-html',
-      onExit: control.sendPort,
-      onError: control.sendPort,
+    // This also fails the handshake if it never happened.
+    worker.control.listen(
+      (_) => _fail(worker, StateError('message_html_worker_exited')),
     );
+    Isolate isolate;
+    try {
+      isolate = await _spawner(
+        _serve,
+        worker.events.sendPort,
+        worker.control.sendPort,
+      );
+    } on Object catch (error) {
+      // Nothing was spawned, so this attempt only has to release its own ports
+      // and let a later render try again.
+      _abandon(worker, StateError('message_html_worker_spawn_failed: $error'));
+      rethrow;
+    }
+    worker.isolate = isolate;
+    // The handshake can still be in flight when the page goes away; releasing
+    // this attempt afterwards is what keeps its ports from outliving it.
     if (_disposed) {
+      _abandon(worker, StateError('message_html_worker_disposed'));
       isolate.kill(priority: Isolate.immediate);
       throw StateError('message_html_worker_disposed');
     }
-    _isolate = isolate;
-    _events = events;
-    _control = control;
-    _requests = await started.future;
-    return _requests!;
+    worker.requests = await worker.started.future;
+    if (_disposed || worker.dead) {
+      _abandon(worker, StateError('message_html_worker_disposed'));
+      isolate.kill(priority: Isolate.immediate);
+      throw StateError('message_html_worker_disposed');
+    }
+    _active = worker;
+    return worker;
+  }
+
+  /// Releases a worker that never became usable, so its ports cannot outlive it
+  /// and whatever waits on its handshake stops waiting.
+  void _abandon(_Worker worker, Object error) {
+    if (worker.dead) return;
+    worker.dead = true;
+    worker.events.close();
+    worker.control.close();
+    if (!worker.started.isCompleted) worker.started.completeError(error);
   }
 
   void _complete(List<Object?> message) {
@@ -95,30 +185,54 @@ class MessageHtmlWorker {
     pending.complete((message[1] as List).cast<Map<String, Object>>());
   }
 
+  void _failRequest(int id, Object error) {
+    final pending = _pending.remove(id);
+    if (pending != null && !pending.isCompleted) pending.completeError(error);
+  }
+
   /// Drops the worker and fails whatever it still owed, so no caller waits on a
   /// reply that cannot arrive. A later render spawns a fresh isolate.
-  void _teardown(Object? error) {
-    final failure = error ?? StateError('message_html_worker_lost');
+  void _fail(_Worker worker, Object error) {
+    _abandon(worker, error);
+    worker.isolate?.kill(priority: Isolate.immediate);
+    worker.isolate = null;
+    if (identical(_active, worker)) _active = null;
+    _failPending(error);
+  }
+
+  void _failPending(Object error) {
     final pending = _pending.values.toList();
     _pending.clear();
-    _startup = null;
-    _requests = null;
-    _events?.close();
-    _control?.close();
-    _events = null;
-    _control = null;
-    final isolate = _isolate;
-    _isolate = null;
-    isolate?.kill(priority: Isolate.immediate);
     for (final request in pending) {
-      if (!request.isCompleted) request.completeError(failure);
+      if (!request.isCompleted) request.completeError(error);
     }
   }
 
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
-    _teardown(StateError('message_html_worker_disposed'));
+    final error = StateError('message_html_worker_disposed');
+    final worker = _active;
+    if (worker != null) {
+      _fail(worker, error);
+    } else {
+      _failPending(error);
+    }
+    // A spawn may still be in flight. It releases its own ports and isolate when
+    // it sees [_disposed]; waiting for it here is what makes dispose() mean the
+    // ports are closed rather than merely scheduled to close.
+    while (true) {
+      final spawning = _spawning;
+      if (spawning == null) break;
+      try {
+        await spawning;
+      } on Object {
+        // The failed attempt already released itself.
+      }
+      final started = _active;
+      if (started != null) _fail(started, error);
+    }
+    _failPending(error);
   }
 }
 
