@@ -133,6 +133,16 @@ print('plain code');
     'nested same line': '<div><div>x</div></div>',
     'trailing dashes': '<div>\n<!--\nword--\n</div>',
     'terminator on later line': '<div>\n<style>\n.a{}\n</style>\n</div>',
+    // The shapes whose retained tail used to grow without bound. Each one made
+    // the previous scanner rescan a longer prefix on every line.
+    'unterminated script with less-than':
+        '<div>\n<script>\nvar x = 1 < 2;\nplain line\n</script>\n</div>',
+    'unterminated style with less-than':
+        '<div>\n<style>\n.a { width: 1 < 2 }\nplain line\n</style>\n</div>',
+    'stray less-than then prose': '<div>\nvalue < 3\nplain line\n</div>',
+    'attribute quote across lines':
+        '<div>\n<div class="\nplain line\n">\n</div>',
+    'unterminated tag before prose': '<div>\n<div\nplain line',
   };
 
   test('the incremental container scan matches the per-line rescan', () {
@@ -164,5 +174,56 @@ print('plain code');
       lessThan(const Duration(seconds: 20)),
       reason: 'semantics held, so this only guards against a quadratic rescan',
     );
+  });
+
+  // A plain long container only proves the common path is linear. These are the
+  // shapes that made the previous scanner quadratically rescan everything it
+  // had already read, because one unterminated token kept every earlier line
+  // live in the retained tail.
+  String prose(int lines) => List.generate(
+    lines,
+    (index) => 'plain prose line $index without tags',
+  ).join('\n');
+  final degenerate = <String, String Function(int)>{
+    'script less-than then prose': (lines) =>
+        '<div class="wrapper">\n<script>\nvar x = 1 < 2;\n'
+        '${prose(lines)}\n</script>\n</div>',
+    'style less-than then prose': (lines) =>
+        '<div class="wrapper">\n<style>\n.a { width: 1 < 2 }\n'
+        '${prose(lines)}\n</style>\n</div>',
+    'stray less-than then prose': (lines) =>
+        '<div class="wrapper">\nvalue < 3\n${prose(lines)}\n</div>',
+    'attribute quote across lines': (lines) =>
+        '<div class="wrapper">\n<div class="\n${prose(lines)}\n">\n</div>',
+    'unterminated tag before prose': (lines) =>
+        '<div class="wrapper">\n<div\n${prose(lines)}\n</div>',
+  };
+
+  test('degenerate container shapes stay near-linear as the body grows', () {
+    const small = 1000;
+    const large = 4000;
+    Duration time(String Function(int) build, int lines) {
+      final source = build(lines);
+      tavernMessageHtml(source); // warm the same fixtures being measured
+      final watch = Stopwatch()..start();
+      tavernMessageHtml(source);
+      watch.stop();
+      return watch.elapsed;
+    }
+
+    for (final entry in degenerate.entries) {
+      final fast = time(entry.value, small);
+      final slow = time(entry.value, large);
+      // Four times the lines is four times the work when the scan is linear.
+      // The floor absorbs timer noise on the sub-millisecond shapes; the
+      // quadratic form these shapes used to hit grows by roughly 16x.
+      expect(
+        slow.inMicroseconds,
+        lessThan(fast.inMicroseconds * 8 + 20000),
+        reason:
+            'shape: ${entry.key} grew from ${fast.inMicroseconds}us '
+            'to ${slow.inMicroseconds}us',
+      );
+    }
   });
 }

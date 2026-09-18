@@ -8,8 +8,18 @@
 // docs/tavern_helper.md; the body of a container block is where the old
 // per-line rescan became quadratic.
 //
+// A plain long container is not enough to catch that: it stayed linear even
+// before, because its tokens all matched on the same line. The degenerate
+// fixtures below are the shapes whose retained tail used to grow without bound,
+// so each line rescanned everything read so far.
+//
 //   dart run benchmark/tavern_message_parse.dart
 import 'package:kevera_next/tavern/message_html.dart';
+
+String _prose(int lines) => List.generate(
+  lines,
+  (index) => 'plain prose line $index without any tags at all',
+).join('\n');
 
 final _paragraphs = List.generate(
   4000,
@@ -30,6 +40,17 @@ final fixtures = <String, String>{
   'prose (400)': _paragraphs.split('\n').take(400).join('\n'),
   'unclosed comment':
       '<div class="note">\n<!-- draft\n${_paragraphs.split('\n').take(600).join('\n')}\n</div>',
+  // Degenerate shapes: one unterminated token followed by a long body.
+  'script less-than (2000)':
+      '<div class="wrapper">\n<script>\nvar x = 1 < 2;\n${_prose(2000)}\n</script>\n</div>',
+  'style less-than (2000)':
+      '<div class="wrapper">\n<style>\n.a { width: 1 < 2 }\n${_prose(2000)}\n</style>\n</div>',
+  'stray less-than (2000)':
+      '<div class="wrapper">\nvalue < 3\n${_prose(2000)}\n</div>',
+  'attribute quote (2000)':
+      '<div class="wrapper">\n<div class="\n${_prose(2000)}\n">\n</div>',
+  'unterminated tag (2000)':
+      '<div class="wrapper">\n<div\n${_prose(2000)}\n</div>',
 };
 
 void main() {
