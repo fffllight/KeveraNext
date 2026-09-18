@@ -29,20 +29,96 @@ function send(method, args = {}) {
   });
 }
 
-async function unloadFrames(frames) {
-      const unloaded = frames.filter(frame => frame.contentDocument).map(frame => new Promise(resolve => {
-        frame.contentWindow?.addEventListener('pagehide', resolve, { once: true });
-      }));
-      frames.forEach(frame => frame.remove());
-      // Wait for real Gecko teardown callbacks before taking the final queue barrier.
-      if (unloaded.length) {
-        let timeout;
-        try { await Promise.race([
-          Promise.all(unloaded),
-          new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('tavern_iframe_unload_timeout')), 3000); }),
-        ]); } finally { clearTimeout(timeout); }
-      }
+// Message iframes are reclaimed by scrolling them out of the window, and a
+// reclaim has to preserve two things: the pagehide callbacks that enqueue the
+// frame's final script writes, and the barrier that decides those writes are in.
+// The listener is therefore registered before the frame leaves the document; a
+// frame removed first may never fire pagehide, and the barrier would then only
+// wait for its own timeout.
+const unloading = new Map(); // frame -> promise of its Gecko teardown
+const reclaims = new Set(); // in-flight teardowns, observed by every barrier
+const reclaimingByIndex = new Map(); // message index -> promise of its teardown
 
+function beginUnload(frames) {
+  const pending = [];
+  for (const frame of frames) {
+    const existing = unloading.get(frame);
+    if (existing) {
+      // Already being torn down: waiting on the same teardown twice must not
+      // register a second listener or miss the real callback.
+      pending.push(existing);
+      continue;
+    }
+    // A frame that never got a document has nothing to unload.
+    if (!frame.contentDocument || !frame.contentWindow) continue;
+    const done = new Promise(resolve => {
+      frame.contentWindow.addEventListener('pagehide', resolve, { once: true });
+    });
+    unloading.set(frame, done);
+    pending.push(done);
+  }
+  return pending;
+}
+
+/// Waits for the teardowns [pending] (from [beginUnload] for [frames]) and drops
+/// their registry entries. A frame that never reports pagehide must not hold a
+/// barrier forever, so the wait is bounded.
+function settleUnload(frames, pending) {
+  if (!pending.length) return Promise.resolve();
+  let timeout;
+  return Promise.race([
+    Promise.all(pending),
+    new Promise((_, reject) => {
+      timeout = setTimeout(
+        () => reject(new Error('tavern_iframe_unload_timeout')), 3000);
+    }),
+  ]).finally(() => {
+    clearTimeout(timeout);
+    for (const frame of frames) unloading.delete(frame);
+  });
+}
+
+/// Registers the teardown of [frames] and removes them from the document. The
+/// promise settles when Gecko reports them gone, so a caller that awaits it can
+/// treat the writes their pagehide callbacks enqueue as enqueued.
+function detachFrames(frames) {
+  if (!frames.length) return Promise.resolve();
+  const pending = beginUnload(frames);
+  for (const frame of frames) frame.remove();
+  return settleUnload(frames, pending);
+}
+
+async function unloadFrames(frames) {
+  await detachFrames(frames);
+}
+
+/// Reclaims [frames], whose teardown [pending] was already registered by
+/// [beginUnload] before the caller detached them. The wait is observed by every
+/// write barrier instead of blocking the scroll path.
+function trackReclaim(index, frames, pending) {
+  if (!pending.length) return;
+  const tracked = settleUnload(frames, pending).catch(fail);
+  reclaims.add(tracked);
+  const release = () => {
+    reclaims.delete(tracked);
+    if (reclaimingByIndex.get(index) === tracked) reclaimingByIndex.delete(index);
+  };
+  tracked.then(release, release);
+  reclaimingByIndex.set(index, tracked);
+}
+
+/// Whether the iframes just reclaimed for [index] have finished unloading. A
+/// remount that ran before them could read variables the old instance was still
+/// writing, so it waits for this first.
+async function awaitReclaim(index) {
+  const reclaim = reclaimingByIndex.get(index);
+  if (reclaim) await reclaim;
+}
+
+/// Resolves once no iframe teardown is outstanding, so a flush, checkpoint or
+/// close sees the writes those pagehide callbacks enqueue.
+async function awaitReclaims() {
+  while (reclaims.size) await Promise.all([...reclaims]);
 }
 
 window.addEventListener('message', async event => {
@@ -67,14 +143,15 @@ window.addEventListener('message', async event => {
     let error;
     try {
       control = control.then(async () => {
-        if (payload.operation === 'refresh') await refreshFromCore?.();
-        else {
-          if (payload.operation !== 'checkpoint') {
-            closing = true;
-            await unloadFrames([...document.querySelectorAll('iframe')]);
-          }
-          await variables?.flush();
+        if (payload.operation === 'refresh') { await refreshFromCore?.(); return; }
+        // Closing unloads every remaining frontend; a checkpoint keeps them
+        // mounted, but both must observe the reclaims already in flight.
+        if (payload.operation !== 'checkpoint') {
+          closing = true;
+          await unloadFrames([...document.querySelectorAll('iframe')]);
         }
+        await awaitReclaims();
+        await variables?.flush();
       });
       const operation = control;
       control = operation.catch(() => {});
@@ -241,6 +318,15 @@ try {
     };
     frame.getIframeName = () => frame.name;
     frame.getLastMessageId = () => bootstrap.messages.length - 1;
+    // A frontend that keeps state an iframe reclaim would destroy (an open
+    // editor, a live widget) asks to stay materialized. Saving the HTML cannot
+    // restore JavaScript state, so this is the explicit compatibility path
+    // instead of the host guessing or disabling the window for every message.
+    frame.keepMessageAlive = () => {
+      if (scriptId) throw new Error('tavern_unsupported: script iframe has no message floor');
+      const panel = panels.get(Number(frame.name.split('--')[1]));
+      if (panel) panel.dataset.keKeepAlive = '';
+    };
     frame.errorCatched = fn => (...args) => {
       try {
         const result = fn(...args);
@@ -416,7 +502,9 @@ try {
     // The regex result decides the rendered height of every message, so the
     // measured placeholders go back to estimates and the window re-renders.
     for (const index of [...materialized]) deactivate(index);
+    await awaitReclaims();
     planner.invalidate();
+    rendered.clear();
     await variables.flush();
     bootstrap.regexes = regexRuntime.stores();
     renderRegexPanel();
@@ -444,6 +532,10 @@ try {
       if (sequence !== variables.sequence() || settingsSequence !== stHost.sequence() || stChat.hasPendingWrites()) continue;
       followNewMessages = !bootstrap.helper_visible && incoming.messages.slice(bootstrap.messages.length).some(message => message.role === 'user');
       const regexChanged = JSON.stringify(incoming.regexes) !== JSON.stringify(bootstrap.regexes);
+      // A core refresh hands back fresh objects for unchanged content, so the
+      // comparison is on the fields display rendering reads, not identity.
+      const projectionChanged = regexChanged || projectionFields.some(
+        field => JSON.stringify(incoming[field]) !== JSON.stringify(bootstrap[field]));
       const changed = incoming.messages.flatMap((message, index) =>
         !regexChanged && ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) ? [] : [index]);
       const frames = [];
@@ -453,7 +545,10 @@ try {
           // the re-render below restores it.
           if (materialized.has(index)) preserveHeight(index);
           frames.push(...panel.querySelectorAll('iframe'));
-          if (index >= incoming.messages.length) { panels.delete(index); materialized.delete(index); panel.hidden = true; }
+          if (index >= incoming.messages.length) {
+            panels.delete(index); materialized.delete(index); panel.hidden = true;
+            rendered.delete(panel.dataset.messageId);
+          }
         }
       }
       const desired = Object.values(incoming.scripts).flatMap(scope => scope.enabled ? scope.trees
@@ -467,6 +562,10 @@ try {
       }
       // pagehide may enqueue writes; fetch again after those commits before replacing the projection.
       if (frames.length) await unloadFrames(frames);
+      // Scroll-driven reclaims are not awaited where they start, so the retry
+      // below must observe them too: a pagehide write still in flight would
+      // otherwise let this pass treat the projection it just read as settled.
+      await awaitReclaims();
       document.querySelectorAll('#frontends > section[hidden]').forEach(panel => panel.remove());
       if (sequence !== variables.sequence() || settingsSequence !== stHost.sequence() || stChat.hasPendingWrites()) continue;
       stHost.replaceSnapshot(incoming.host_settings);
@@ -475,6 +574,10 @@ try {
       applyProjection(incoming);
       updateDisplay({ presentation: incoming.presentation });
       regexRuntime.replaceSnapshots(incoming.regexes);
+      // Only a projection that display rendering actually reads supersedes the
+      // cached markup; an unrelated refresh must not force every visible message
+      // to re-derive its macros and display regexes.
+      if (regexChanged || projectionChanged) rendered.clear();
       worldbooks.replaceSnapshot(incoming.worldbooks);
       // A rebuild replaces the editor controls, so it only happens when the
       // world book projection actually changed; an unrelated message refresh
@@ -521,6 +624,13 @@ try {
   const planner = createMessageWindowPlanner();
   const materialized = new Set();
   const pendingMeasures = new Set();
+  // Display markup per message, keyed by message id so deleting a message
+  // cannot hand an entry to its successor. The entry records the message object
+  // and the variable write sequence it was derived from; while both still match,
+  // a message that scrolls back into the window is remounted from this markup
+  // instead of being re-derived. That is what keeps {{random}}/{{roll}} and a
+  // display regex from re-running just because an iframe was reclaimed.
+  const rendered = new Map();
   // Everything a panel draws around its render: header, padding and margin.
   // It depends on the role (a user header is positioned out of flow), so it is
   // measured once per role instead of guessed per message.
@@ -576,6 +686,9 @@ try {
     const message = bootstrap.messages[index];
     panel = document.createElement('section');
     panel.dataset.role = message.role;
+    // A stable hook for scripts, and the attribute the keep-alive escape hatch
+    // sets on a message that cannot be reclaimed.
+    panel.dataset.messageId = message.id;
     const heading = document.createElement('header');
     const name = document.createElement('strong');
     name.textContent = message.name;
@@ -628,14 +741,76 @@ try {
     applyPlaceholder(panel, height);
   }
 
+  /// The event is the render trigger, as in the helper, so a script listener
+  /// registered with `eventMakeFirst` runs before this panel builds its iframes.
+  /// Emitting it is an explicit request to render again, which upstream cards
+  /// and the host's own update path both rely on, so it always re-derives the
+  /// markup rather than reusing it.
+  async function renderMessage(messageId) {
+    const message = bootstrap.messages[messageId];
+    if (!message || !materialized.has(messageId)) return;
+    const panel = panels.get(messageId);
+    if (!panel) return;
+    rendered.delete(message.id);
+    const revision = panel.renderRevision ?? (panel.renderRevision = Symbol());
+    await mountMessage(messageId, panel, revision);
+  }
+
+  /// Whether the cached display markup still describes what message [index]
+  /// would render now. A core refresh replaces the message projections with new
+  /// objects while their contents stay the same, so the comparison is on the
+  /// fields the render reads, not on object identity.
+  function renderCached(message, index) {
+    const cached = rendered.get(message.id);
+    if (!cached || cached.sequence !== variables.sequence()) return null;
+    if (cached.text !== message.text || cached.role !== message.role
+      || cached.status !== message.status) return null;
+    if (cached.depth !== bootstrap.messages.length - index - 1) return null;
+    return cached;
+  }
+
   function activate(index) {
     if (closing || materialized.has(index) || !bootstrap.messages[index]) return;
     materialized.add(index);
     // The placeholder height stays until this render's blocks have loaded and
     // been measured: releasing it earlier would collapse the panel, and the
     // window geometry with it, while the frames are still 1px tall.
-    ensurePanel(index);
-    void emitRendered(index)?.catch(fail);
+    const panel = ensurePanel(index);
+    panel.renderRevision = Symbol();
+    // Scrolling a message out and back is a window decision, not a message
+    // change. While the cached markup is current the panel is rebuilt from it,
+    // so the display regex and its macros do not run again for a reclaim.
+    if (renderCached(bootstrap.messages[index], index)) {
+      void remountMessage(index, panel, panel.renderRevision).catch(fail);
+    } else {
+      void emitRendered(index)?.catch(fail);
+    }
+  }
+
+  /// Rebuilds a reclaimed panel from its cached markup without re-deriving it.
+  async function remountMessage(messageId, panel, revision) {
+    const message = bootstrap.messages[messageId];
+    if (!message) return;
+    const cached = renderCached(message, messageId);
+    if (!cached) {
+      // The projection moved while this panel was reclaimed, so it is a real
+      // render after all.
+      await emitRendered(messageId);
+      return;
+    }
+    // A reclaim still unloading may be about to enqueue variable writes; it
+    // settles before this render re-enters the window.
+    await awaitReclaim(messageId);
+    if (closing || panel.renderRevision !== revision || !panel.isConnected) return;
+    if (!materialized.has(messageId)) return;
+    const contentPanel = panelContent(panel);
+    contentPanel.style.height = '';
+    contentPanel.replaceChildren();
+    panel.__keRendered = false;
+    contentPanel.append(...renderBlocks(messageId, message, cached.blocks, revision));
+    panel.__keRendered = true;
+    scheduleLayoutSync();
+    updateStatus();
   }
 
   /// Whether this panel shows a finished render: the render must have been
@@ -646,14 +821,28 @@ try {
     return [...panel.querySelectorAll('iframe')].every(frame => frame.__keMeasured === true);
   }
 
+  /// An explicit compatibility escape hatch for a frontend that keeps state an
+  /// iframe reclaim would destroy: a script sets this attribute on the message
+  /// panel and the message then stays materialized outside the window. Saving
+  /// the HTML cannot restore JavaScript state, so a card that needs it says so
+  /// instead of having the host guess or disable scripts for everyone.
+  function keepAlive(panel) {
+    return panel.dataset.keKeepAlive !== undefined;
+  }
+
   function deactivate(index) {
     const panel = panels.get(index);
     if (!panel || !materialized.has(index)) return;
+    if (keepAlive(panel)) return;
     const content = panelContent(panel);
     const role = panel.dataset.role;
     const settled = panelSettled(panel);
     const height = settled ? content.offsetHeight + chromeFor(role) : 0;
     const frames = [...content.querySelectorAll('iframe')];
+    // The teardown listener is registered while the frames are still attached,
+    // before the detach below; a frame removed first may never report pagehide,
+    // and the barrier that guards its final writes would then only time out.
+    const pending = beginUnload(frames);
     materialized.delete(index);
     // An in-flight render belongs to the message that just left the window.
     panel.renderRevision = Symbol();
@@ -664,7 +853,10 @@ try {
       planner.setHeight(index, height);
     }
     applyPlaceholder(panel, planner.height(index));
-    if (frames.length) void unloadFrames(frames).catch(fail);
+    // A reclaim is a window decision, not a logical message update: the cached
+    // markup stays, so coming back into the window remounts it instead of
+    // re-deriving it. The teardown itself stays off the scroll path.
+    trackReclaim(index, frames, pending);
     updateStatus();
   }
 
@@ -754,13 +946,53 @@ try {
     scheduleLayoutSync();
   }
 
-  async function renderMessage(messageId) {
+  /// A logical message update: the stored text or status changed, or the
+  /// projection it renders through did. The rendered markup is re-derived, and
+  /// only a materialized panel is actually re-rendered.
+  async function updateMessage(messageId, source) {
+    if (closing) return;
     const message = bootstrap.messages[messageId];
-    if (!message || !materialized.has(messageId)) return;
-    const panel = ensurePanel(messageId);
+    if (!message) return;
+    rendered.delete(message.id);
+    if (!materialized.has(messageId)) return;
+    const panel = panels.get(messageId);
+    if (panel) panel.renderRevision = Symbol();
+    await emitRendered(messageId, source);
+  }
+
+  /// The initial render of a message: built once when it enters the window, and
+  /// reused on later entries while the cached markup is still current.
+  async function mountMessage(messageId, panel, revision) {
+    const message = bootstrap.messages[messageId];
+    if (!message) return;
+    // One mount per revision at a time. A queued event that lost the race must
+    // not render over the newer revision that already owns the panel, and an
+    // aborted mount must not block a later retry of the same revision.
+    if (panel.__keMounting === revision) return;
+    panel.__keMounting = revision;
+    try {
+      await mountRevision(messageId, panel, revision, message);
+    } finally {
+      if (panel.__keMounting === revision) delete panel.__keMounting;
+    }
+  }
+
+  async function mountRevision(messageId, panel, revision, message) {
     const contentPanel = panelContent(panel);
     if (panel.dataset.role !== message.role) panel.dataset.role = message.role;
     if (followNewMessages) following = true;
+    // The frames of the render this one replaces are part of this update: their
+    // pagehide writes are registered and observed like a window reclaim, and
+    // their teardown settles before this render reads variables.
+    const previous = [...contentPanel.querySelectorAll('iframe')];
+    if (previous.length) {
+      const pending = beginUnload(previous);
+      contentPanel.replaceChildren();
+      trackReclaim(messageId, previous, pending);
+      await awaitReclaim(messageId);
+    }
+    if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message || !panel.isConnected) return;
+    if (!materialized.has(messageId)) return;
     const displayed = regexRuntime.render(message.text, message.role === 'user' ? 'user_input' : 'ai_output', bootstrap.messages.length - messageId - 1);
     contentPanel.style.height = '';
     contentPanel.replaceChildren();
@@ -773,10 +1005,25 @@ try {
       scheduleLayoutSync();
       return;
     }
-    const revision = Symbol(); panel.renderRevision = revision;
     const { blocks } = await send('renderMarkdown', { text: displayed });
     if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message || !panel.isConnected) return;
     if (!materialized.has(messageId)) return;
+    rendered.set(message.id, { sequence: variables.sequence(), text: message.text,
+      role: message.role, status: message.status,
+      depth: bootstrap.messages.length - messageId - 1, displayed, blocks });
+    contentPanel.append(...renderBlocks(messageId, message, blocks, revision));
+    // A message whose blocks are all empty still rendered; it just has no frame
+    // to measure, so the placeholder has to give way to its real height.
+    panel.__keRendered = true;
+    scheduleLayoutSync();
+    updateStatus();
+  }
+
+  /// Builds the iframes for [blocks]. Every teardown callback checks [revision],
+  /// so a block from a render that has since been replaced cannot mutate the
+  /// panel the newer render owns.
+  function renderBlocks(messageId, message, blocks, revision) {
+    const frames = [];
     for (const [blockId, block] of blocks.entries()) {
       const frame = document.createElement('iframe');
       frame.id = frame.name = `TH-message--${messageId}--${blockId}`;
@@ -813,6 +1060,8 @@ try {
           for (const event of ['touchstart', 'wheel', 'keydown']) doc.removeEventListener(event, userInteracted);
           pendingMeasures.delete(frame);
           frame.__keViewport = null;
+          // A newer revision owns this panel now; this block may not touch it.
+          if (panelLive(messageId, revision)) scheduleLayoutSync();
         }, { once: true });
         void KeveraRuntime.eventSource.emit('message_iframe_render_ended', frame.name).catch(fail);
       }, { once: true });
@@ -832,14 +1081,15 @@ try {
             ? content.replace(/<head\b[^>]*>/i, match => match + head)
             : head + content)
         : `<!doctype html><html><head>${head}</head><body>${KeveraRuntime.replaceVhInContent(content)}</body></html>`;
-      contentPanel.append(frame);
+      frames.push(frame);
       void KeveraRuntime.eventSource.emit('message_iframe_render_started', frame.name).catch(fail);
     }
-    // A message whose blocks are all empty still rendered; it just has no frame
-    // to measure, so the placeholder has to give way to its real height.
-    panel.__keRendered = true;
-    scheduleLayoutSync();
-    updateStatus();
+    return frames;
+  }
+
+  function panelLive(messageId, revision) {
+    const panel = panels.get(messageId);
+    return !!panel && panel.renderRevision === revision && panel.isConnected;
   }
 
   async function refreshMessages(indices, mode, awaitListeners = true, source) {
@@ -855,8 +1105,9 @@ try {
       // Windowed out: only its placeholder and estimate are refreshed, and the
       // render happens when it comes back into view.
       if (!materialized.has(index)) { refreshPlaceholder(index); continue; }
-      if (bootstrap.messages[index].status === 'generating') { await renderMessage(index); continue; }
-      const emitted = emitRendered(index, source);
+      // A logical update re-derives the markup; the waiting text for a message
+      // that is still generating is an update, not a remount.
+      const emitted = updateMessage(index, source);
       if (awaitListeners) await emitted; else void emitted.catch(fail);
     }
     updateStatus();
