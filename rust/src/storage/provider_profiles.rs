@@ -37,8 +37,19 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<(), CoreError> {
         position INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL,
         reasoning_effort TEXT,
         protocol TEXT NOT NULL, custom_body TEXT NOT NULL DEFAULT '{}',
-        vision INTEGER, tools INTEGER, reasoning INTEGER, favorite INTEGER NOT NULL DEFAULT 0
+        vision INTEGER, tools INTEGER, reasoning INTEGER, favorite INTEGER NOT NULL DEFAULT 0,
+        single_system_message INTEGER NOT NULL DEFAULT 0
     );")?;
+    let model_cols = {
+        let mut stmt = tx.prepare("PRAGMA table_info(provider_models)")?;
+        stmt.query_map([], |r| r.get::<_, String>(1))?
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    if !model_cols.iter().any(|c| c == "single_system_message") {
+        tx.execute_batch(
+            "ALTER TABLE provider_models ADD COLUMN single_system_message INTEGER NOT NULL DEFAULT 0;",
+        )?;
+    }
     let old: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider_profiles')", [], |r| r.get(0))?;
     if old {
         let cols = {
@@ -223,5 +234,38 @@ mod migration_tests {
                 )
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn existing_model_rows_gain_an_off_single_system_flag() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        // A provider_models table created before the compatibility column existed.
+        conn.execute_batch(
+            "CREATE TABLE providers(id TEXT PRIMARY KEY,display_name TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('openai_compatible','gemini','claude')),
+                base_url TEXT NOT NULL,allow_insecure_http INTEGER NOT NULL DEFAULT 0,custom_body TEXT NOT NULL DEFAULT '{}',
+                position INTEGER NOT NULL DEFAULT 0,created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL);
+             CREATE TABLE provider_models(id TEXT PRIMARY KEY,provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+                display_name TEXT NOT NULL,model TEXT NOT NULL,context_window_tokens INTEGER,response_reserve_tokens INTEGER,
+                position INTEGER NOT NULL DEFAULT 0,created_at_ms INTEGER NOT NULL,updated_at_ms INTEGER NOT NULL,
+                reasoning_effort TEXT,protocol TEXT NOT NULL,custom_body TEXT NOT NULL DEFAULT '{}',
+                vision INTEGER,tools INTEGER,reasoning INTEGER,favorite INTEGER NOT NULL DEFAULT 0);
+             INSERT INTO providers(id,display_name,kind,base_url,position,created_at_ms,updated_at_ms)
+                VALUES('p','Local','openai_compatible','https://example.com/v1',0,1,1);
+             INSERT INTO provider_models(id,provider_id,display_name,model,position,created_at_ms,updated_at_ms,protocol)
+                VALUES('m','p','Qwen','qwen',0,1,1,'openai_compatible');",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        assert!(
+            !conn
+                .query_row(
+                    "SELECT single_system_message FROM provider_models WHERE id='m'",
+                    [],
+                    |r| r.get::<_, bool>(0)
+                )
+                .unwrap()
+        );
+        // Re-running the migration must not fail on the now-present column.
+        migrate(&mut conn).unwrap();
     }
 }

@@ -32,6 +32,9 @@ pub struct ModelInput {
     pub tools: Option<bool>,
     pub reasoning: Option<bool>,
     pub favorite: bool,
+    /// Compatibility toggle for OpenAI-compatible Chat Completions only: some
+    /// local chat templates reject any system message that is not first.
+    pub single_system_message: bool,
 }
 #[derive(Clone, Debug)]
 pub struct ModelView {
@@ -60,7 +63,7 @@ pub struct DiscoveredModel {
 
 const SUPPLIER_SELECT: &str =
     "SELECT id,display_name,kind,base_url,allow_insecure_http,custom_body FROM providers";
-const MODEL_SELECT: &str = "SELECT id,provider_id,display_name,model,protocol,context_window_tokens,response_reserve_tokens,reasoning_effort,custom_body,vision,tools,reasoning,favorite FROM provider_models";
+const MODEL_SELECT: &str = "SELECT id,provider_id,display_name,model,protocol,context_window_tokens,response_reserve_tokens,reasoning_effort,custom_body,vision,tools,reasoning,favorite,single_system_message FROM provider_models";
 
 fn supplier_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SupplierView> {
     Ok(SupplierView {
@@ -92,6 +95,7 @@ fn model_row(r: &rusqlite::Row<'_>, active: Option<&str>) -> rusqlite::Result<Mo
             tools: r.get(10)?,
             reasoning: r.get(11)?,
             favorite: r.get(12)?,
+            single_system_message: r.get(13)?,
         },
     })
 }
@@ -119,10 +123,10 @@ fn persist_model(
     id: &str,
     input: &ModelInput,
 ) -> Result<(), CoreError> {
-    conn.execute("INSERT INTO provider_models(id,provider_id,display_name,model,protocol,context_window_tokens,response_reserve_tokens,reasoning_effort,custom_body,vision,tools,reasoning,favorite,position,created_at_ms,updated_at_ms)
-            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,(SELECT COALESCE(MAX(position),-1)+1 FROM provider_models WHERE provider_id=?2),?14,?14)
-            ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,model=excluded.model,protocol=excluded.protocol,context_window_tokens=excluded.context_window_tokens,response_reserve_tokens=excluded.response_reserve_tokens,reasoning_effort=excluded.reasoning_effort,custom_body=excluded.custom_body,vision=excluded.vision,tools=excluded.tools,reasoning=excluded.reasoning,favorite=excluded.favorite,updated_at_ms=excluded.updated_at_ms",
-            params![id,provider_id,input.display_name.trim(),input.model.trim(),input.protocol,input.context_window_tokens.map(|v|v as i64),input.response_reserve_tokens.map(|v|v as i64),input.reasoning_effort,input.custom_body,input.vision,input.tools,input.reasoning,input.favorite,now_ms()?])?;
+    conn.execute("INSERT INTO provider_models(id,provider_id,display_name,model,protocol,context_window_tokens,response_reserve_tokens,reasoning_effort,custom_body,vision,tools,reasoning,favorite,single_system_message,position,created_at_ms,updated_at_ms)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,(SELECT COALESCE(MAX(position),-1)+1 FROM provider_models WHERE provider_id=?2),?15,?15)
+            ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,model=excluded.model,protocol=excluded.protocol,context_window_tokens=excluded.context_window_tokens,response_reserve_tokens=excluded.response_reserve_tokens,reasoning_effort=excluded.reasoning_effort,custom_body=excluded.custom_body,vision=excluded.vision,tools=excluded.tools,reasoning=excluded.reasoning,favorite=excluded.favorite,single_system_message=excluded.single_system_message,updated_at_ms=excluded.updated_at_ms",
+            params![id,provider_id,input.display_name.trim(),input.model.trim(),input.protocol,input.context_window_tokens.map(|v|v as i64),input.response_reserve_tokens.map(|v|v as i64),input.reasoning_effort,input.custom_body,input.vision,input.tools,input.reasoning,input.favorite,input.single_system_message,now_ms()?])?;
     Ok(())
 }
 
@@ -735,6 +739,7 @@ mod tests {
             tools: None,
             reasoning: None,
             favorite: false,
+            single_system_message: false,
         }
     }
     #[tokio::test]
@@ -890,6 +895,148 @@ mod tests {
         let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
         assert_eq!(core.list_suppliers().unwrap()[0].id, second.id);
         assert_eq!(core.list_models(None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn single_system_message_flag_survives_restart_and_defaults_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
+        let p = core.save_supplier(None, provider(), None, vec![]).unwrap();
+        let off = core
+            .save_model(p.id.clone(), None, config(), None, vec![])
+            .unwrap();
+        assert!(!off.config.single_system_message);
+        let mut on = config();
+        on.display_name = "Qwen local".into();
+        on.single_system_message = true;
+        let on = core
+            .save_model(p.id.clone(), None, on, None, vec![])
+            .unwrap();
+        assert!(on.config.single_system_message);
+        drop(core);
+        let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
+        let models = core.list_models(None).unwrap();
+        assert!(
+            !models
+                .iter()
+                .find(|m| m.id == off.id)
+                .unwrap()
+                .config
+                .single_system_message
+        );
+        assert!(
+            models
+                .iter()
+                .find(|m| m.id == on.id)
+                .unwrap()
+                .config
+                .single_system_message
+        );
+    }
+
+    #[tokio::test]
+    async fn single_system_flag_reaches_the_wire_body_through_catalog_build() {
+        use futures_util::StreamExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        async fn captured_body(flag: bool) -> serde_json::Value {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut bytes = Vec::new();
+                let mut buffer = [0_u8; 2048];
+                let body = loop {
+                    let read = socket.read(&mut buffer).await.unwrap();
+                    bytes.extend_from_slice(&buffer[..read]);
+                    let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
+                        continue;
+                    };
+                    let raw = String::from_utf8_lossy(&bytes[..end]).to_ascii_lowercase();
+                    let length = raw
+                        .split("\r\n")
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .and_then(|value| value.trim().parse::<usize>().ok())
+                        .unwrap();
+                    if bytes.len() >= end + 4 + length {
+                        break String::from_utf8_lossy(&bytes[end + 4..end + 4 + length])
+                            .into_owned();
+                    }
+                };
+                let events = b"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+                let headers = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    events.len()
+                );
+                socket.write_all(headers.as_bytes()).await.unwrap();
+                socket.write_all(events).await.unwrap();
+                socket.shutdown().await.unwrap();
+                body
+            });
+            let dir = tempfile::tempdir().unwrap();
+            let core = KeveraCore::open(dir.path().to_str().unwrap().into(), false).unwrap();
+            let mut p = provider();
+            p.base_url = format!("http://{address}");
+            p.allow_insecure_http = true;
+            let p = core.save_supplier(None, p, None, vec![]).unwrap();
+            let mut input = config();
+            input.single_system_message = flag;
+            let m = core
+                .save_model(p.id.clone(), None, input, None, vec![])
+                .unwrap();
+            let options = options(&p.config, &m.config, &[]).unwrap();
+            let provider =
+                crate::provider::catalog::build(&p.config, &m.config, "key", options).unwrap();
+            let request = crate::provider::CanonicalGenerationRequest {
+                sampling: None,
+                messages: vec![
+                    crate::provider::CanonicalMessage {
+                        name: None,
+                        source_message_id: None,
+                        role: crate::provider::CanonicalMessageRole::System,
+                        parts: vec![crate::provider::CanonicalMessagePart::Text("leader".into())],
+                    },
+                    crate::provider::CanonicalMessage {
+                        name: None,
+                        source_message_id: None,
+                        role: crate::provider::CanonicalMessageRole::User,
+                        parts: vec![crate::provider::CanonicalMessagePart::Text("hi".into())],
+                    },
+                    crate::provider::CanonicalMessage {
+                        name: None,
+                        source_message_id: None,
+                        role: crate::provider::CanonicalMessageRole::System,
+                        parts: vec![crate::provider::CanonicalMessagePart::Text("mid".into())],
+                    },
+                ],
+                continuations: vec![],
+                tool_definitions: vec![],
+                response_message_id: uuid::Uuid::new_v4().to_string(),
+                asset_resolver: None,
+                cancellation: None,
+            };
+            let mut stream = provider.generate(request).await.unwrap();
+            while stream.next().await.is_some() {}
+            serde_json::from_str(&server.await.unwrap()).unwrap()
+        }
+
+        let on = captured_body(true).await;
+        assert_eq!(
+            on["messages"],
+            serde_json::json!([
+                {"role": "system", "content": "leader\n\nmid"},
+                {"role": "user", "content": "hi"},
+            ])
+        );
+        let off = captured_body(false).await;
+        assert_eq!(
+            off["messages"],
+            serde_json::json!([
+                {"role": "system", "content": "leader"},
+                {"role": "user", "content": "hi"},
+                {"role": "system", "content": "mid"},
+            ])
+        );
     }
 
     #[tokio::test]

@@ -164,6 +164,7 @@ pub(crate) fn resolve_provider(
                     model: model.clone(),
                     allow_insecure_http: preset.allow_insecure_http,
                     reasoning_effort: None,
+                    single_system_message: false,
                 };
                 let provider = OpenAiCompatibleProvider::new(config)?;
                 Ok((

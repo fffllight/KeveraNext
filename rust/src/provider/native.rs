@@ -854,6 +854,7 @@ mod tests {
                 tools: None,
                 reasoning: None,
                 favorite: false,
+                single_system_message: false,
             };
             let mut request = CanonicalGenerationRequest {
                 sampling: None,

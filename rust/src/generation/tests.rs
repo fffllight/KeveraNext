@@ -6711,6 +6711,7 @@ async fn native_protocols_complete_image_tool_roundtrips_and_persist_signed_cont
             tools: Some(true),
             reasoning: Some(true),
             favorite: false,
+            single_system_message: false,
         };
         let options = crate::api::providers::options(
             &supplier,

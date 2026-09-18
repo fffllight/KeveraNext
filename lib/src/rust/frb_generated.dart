@@ -9650,8 +9650,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ModelInput dco_decode_model_input(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 11)
-      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return ModelInput(
       displayName: dco_decode_String(arr[0]),
       model: dco_decode_String(arr[1]),
@@ -9664,6 +9664,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       tools: dco_decode_opt_box_autoadd_bool(arr[8]),
       reasoning: dco_decode_opt_box_autoadd_bool(arr[9]),
       favorite: dco_decode_bool(arr[10]),
+      singleSystemMessage: dco_decode_bool(arr[11]),
     );
   }
 
@@ -12258,6 +12259,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_tools = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_reasoning = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_favorite = sse_decode_bool(deserializer);
+    var var_singleSystemMessage = sse_decode_bool(deserializer);
     return ModelInput(
       displayName: var_displayName,
       model: var_model,
@@ -12270,6 +12272,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       tools: var_tools,
       reasoning: var_reasoning,
       favorite: var_favorite,
+      singleSystemMessage: var_singleSystemMessage,
     );
   }
 
@@ -14945,6 +14948,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_bool(self.tools, serializer);
     sse_encode_opt_box_autoadd_bool(self.reasoning, serializer);
     sse_encode_bool(self.favorite, serializer);
+    sse_encode_bool(self.singleSystemMessage, serializer);
   }
 
   @protected

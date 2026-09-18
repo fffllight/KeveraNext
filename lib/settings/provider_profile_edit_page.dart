@@ -24,6 +24,7 @@ ModelInput defaultModel(String kind, [String id = '', String name = '']) =>
       },
       customBody: '{}',
       favorite: false,
+      singleSystemMessage: false,
     );
 
 Widget _field(
@@ -477,6 +478,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
   String? _effort;
   bool? _vision, _tools, _reasoning;
   bool _favorite = false, _busy = false, _loading = true;
+  bool _singleSystemMessage = false;
   String? _error, _result;
   String? _testId;
   String get _target =>
@@ -502,6 +504,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
     _tools = input.tools;
     _reasoning = input.reasoning;
     _favorite = input.favorite;
+    _singleSystemMessage = input.singleSystemMessage;
     _load();
   }
 
@@ -571,6 +574,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
       tools: _tools,
       reasoning: _reasoning,
       favorite: _favorite,
+      singleSystemMessage: _singleSystemMessage,
     );
   }
 
@@ -806,6 +810,17 @@ class _ModelEditPageState extends State<ModelEditPage> {
                         label: context.l10n.apiProtocol,
                         value: _protocol,
                       ),
+                      if (_protocol == 'openai_compatible')
+                        KeSwitchRow(
+                          leading: const SettingsIcon(LucideIcons.layers),
+                          title: Text(context.l10n.singleSystemMessage),
+                          subtitle: Text(
+                            context.l10n.singleSystemMessageDescription,
+                          ),
+                          value: _singleSystemMessage,
+                          onChanged: (value) =>
+                              setState(() => _singleSystemMessage = value),
+                        ),
                       KeSwitchRow(
                         leading: const SettingsIcon(LucideIcons.star),
                         title: Text(context.l10n.favoriteModel),

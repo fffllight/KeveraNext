@@ -96,6 +96,7 @@ class FakeQuickSwitchCore implements KeveraCore {
           protocol: 'openai_compatible',
           customBody: '{}',
           favorite: false,
+          singleSystemMessage: false,
         ),
       ),
   ];

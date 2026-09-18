@@ -1235,6 +1235,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get useModelDefault => 'Use model default';
 
   @override
+  String get singleSystemMessage =>
+      'Qwen Template Compatibility (Single System)';
+
+  @override
+  String get singleSystemMessageDescription =>
+      'Merge all system messages into one at the beginning; system prompts originally injected mid-conversation are also moved forward. This changes prompt order and is not a semantics-preserving conversion. The chat template is still applied by the inference server.';
+
+  @override
   String get capabilityHint =>
       'Set capabilities according to actual provider support. Overrides cannot add capabilities the model does not have.';
 

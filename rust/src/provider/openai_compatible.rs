@@ -24,6 +24,10 @@ pub(crate) struct OpenAiCompatibleConfig {
     pub model: String,
     pub allow_insecure_http: bool,
     pub reasoning_effort: Option<ReasoningEffort>,
+    /// Some local chat templates (for example Qwen's) reject any `system` role
+    /// that is not the first message. When enabled, the adapter collapses every
+    /// system message into one leading message in the serialized request copy.
+    pub single_system_message: bool,
 }
 
 pub(crate) struct OpenAiCompatibleProvider {
@@ -33,6 +37,7 @@ pub(crate) struct OpenAiCompatibleProvider {
     api_key: String,
     model: String,
     reasoning_effort: Option<ReasoningEffort>,
+    single_system_message: bool,
 }
 
 impl OpenAiCompatibleProvider {
@@ -91,6 +96,7 @@ impl OpenAiCompatibleProvider {
             api_key: api_key.to_owned(),
             model: model.to_owned(),
             reasoning_effort: config.reasoning_effort,
+            single_system_message: config.single_system_message,
         })
     }
 }
@@ -106,7 +112,12 @@ impl Provider for OpenAiCompatibleProvider {
         let endpoint = self.endpoint.clone();
         let api_key = self.api_key.clone();
         let cancellation = request.cancellation.clone();
-        let body = match build_request(&self.model, self.reasoning_effort, request) {
+        let body = match build_request(
+            &self.model,
+            self.reasoning_effort,
+            self.single_system_message,
+            request,
+        ) {
             Ok(body) => body,
             Err(error) => return Box::pin(async move { Err(error) }),
         };
@@ -237,6 +248,7 @@ struct OpenAiFunctionDefinition {
 fn build_request(
     model: &str,
     effort: Option<ReasoningEffort>,
+    single_system_message: bool,
     request: CanonicalGenerationRequest,
 ) -> Result<ChatCompletionRequest, CoreError> {
     if let Some(c) = &request.cancellation
@@ -427,6 +439,11 @@ fn build_request(
         .map(openai_tool)
         .collect();
     let reasoning_effort = openai_normalize_effort(model, effort);
+    let messages = if single_system_message {
+        merge_system_messages(messages)
+    } else {
+        messages
+    };
     Ok(ChatCompletionRequest {
         model: model.to_owned(),
         messages,
@@ -434,6 +451,50 @@ fn build_request(
         tools,
         reasoning_effort,
     })
+}
+
+/// Separates the text of each collapsed system message. Two newlines keep the
+/// original blocks visually and structurally distinct once they share a message.
+const SYSTEM_MERGE_SEPARATOR: &str = "\n\n";
+
+/// Collapses every `system` message into a single leading one, in their original
+/// relative order. Only the serialized request copy changes: canonical messages,
+/// presets, history and the database keep their own order and roles. A single
+/// system message round-trips unchanged, including its `name`; a real merge drops
+/// names because one speaker cannot be attributed to the combined content.
+fn merge_system_messages(messages: Vec<ChatMessage>) -> Vec<ChatMessage> {
+    let system_count = messages.iter().filter(|m| m.role == "system").count();
+    if system_count == 0 {
+        return messages;
+    }
+    let mut texts = Vec::with_capacity(system_count);
+    let mut sole_name = None;
+    let mut rest = Vec::with_capacity(messages.len() - system_count);
+    for message in messages {
+        if message.role != "system" {
+            rest.push(message);
+            continue;
+        }
+        if system_count == 1 {
+            sole_name = message.name;
+        }
+        if let Some(ChatMessageContent::Text(text)) = message.content
+            && !text.is_empty()
+        {
+            texts.push(text);
+        }
+    }
+    rest.insert(
+        0,
+        ChatMessage {
+            role: "system",
+            name: sole_name,
+            content: Some(ChatMessageContent::Text(texts.join(SYSTEM_MERGE_SEPARATOR))),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        },
+    );
+    rest
 }
 
 fn openai_tool(definition: ToolDefinition) -> OpenAiTool {
@@ -843,12 +904,169 @@ mod tests {
             vec![],
         );
         req.messages[0].name = Some("example_user".into());
-        let body = serde_json::to_value(build_request("model", None, req).unwrap()).unwrap();
+        let body = serde_json::to_value(build_request("model", None, false, req).unwrap()).unwrap();
         assert_eq!(
             body["messages"][0],
             serde_json::json!({
                 "role":"system", "name":"example_user", "content":"unchanged example"
             })
+        );
+    }
+
+    fn message(role: CanonicalMessageRole, text: &str) -> super::super::CanonicalMessage {
+        super::super::CanonicalMessage {
+            name: None,
+            source_message_id: None,
+            role,
+            parts: vec![CanonicalMessagePart::Text(text.to_owned())],
+        }
+    }
+
+    fn chat_request(messages: Vec<super::super::CanonicalMessage>) -> CanonicalGenerationRequest {
+        CanonicalGenerationRequest {
+            sampling: None,
+            messages,
+            continuations: Vec::new(),
+            tool_definitions: Vec::new(),
+            response_message_id: "response".to_owned(),
+            asset_resolver: None,
+            cancellation: None,
+        }
+    }
+
+    fn messages_json(body: ChatCompletionRequest) -> serde_json::Value {
+        serde_json::to_value(body).unwrap()["messages"].clone()
+    }
+
+    #[test]
+    fn single_system_merges_consecutive_and_mid_conversation_system_messages() {
+        let req = chat_request(vec![
+            message(CanonicalMessageRole::System, "first"),
+            message(CanonicalMessageRole::System, "second"),
+            message(CanonicalMessageRole::User, "hello"),
+            message(CanonicalMessageRole::Assistant, "hi there"),
+            message(CanonicalMessageRole::System, "injected later"),
+            message(CanonicalMessageRole::User, "again"),
+        ]);
+        let messages = messages_json(build_request("model", None, true, req).unwrap());
+        assert_eq!(
+            messages,
+            serde_json::json!([
+                {"role": "system", "content": "first\n\nsecond\n\ninjected later"},
+                {"role": "user", "content": "hello"},
+                {"role": "assistant", "content": "hi there"},
+                {"role": "user", "content": "again"},
+            ])
+        );
+    }
+
+    #[test]
+    fn single_system_without_system_messages_adds_nothing() {
+        let req = chat_request(vec![
+            message(CanonicalMessageRole::User, "hello"),
+            message(CanonicalMessageRole::Assistant, "hi"),
+        ]);
+        let messages = messages_json(build_request("model", None, true, req).unwrap());
+        assert_eq!(
+            messages,
+            serde_json::json!([
+                {"role": "user", "content": "hello"},
+                {"role": "assistant", "content": "hi"},
+            ])
+        );
+    }
+
+    #[test]
+    fn single_system_keeps_a_lone_name_but_drops_names_on_a_real_merge() {
+        let mut lone = chat_request(vec![
+            message(CanonicalMessageRole::System, "alone"),
+            message(CanonicalMessageRole::User, "hi"),
+        ]);
+        lone.messages[0].name = Some("example_user".into());
+        let messages = messages_json(build_request("model", None, true, lone).unwrap());
+        assert_eq!(
+            messages,
+            serde_json::json!([
+                {"role": "system", "name": "example_user", "content": "alone"},
+                {"role": "user", "content": "hi"},
+            ])
+        );
+
+        let mut merged = chat_request(vec![
+            message(CanonicalMessageRole::System, "first"),
+            message(CanonicalMessageRole::User, "hi"),
+            message(CanonicalMessageRole::System, "second"),
+        ]);
+        merged.messages[0].name = Some("example_user".into());
+        let messages = messages_json(build_request("model", None, true, merged).unwrap());
+        assert_eq!(
+            messages,
+            serde_json::json!([
+                {"role": "system", "content": "first\n\nsecond"},
+                {"role": "user", "content": "hi"},
+            ])
+        );
+    }
+
+    #[test]
+    fn disabled_flag_preserves_system_positions() {
+        let req = chat_request(vec![
+            message(CanonicalMessageRole::System, "first"),
+            message(CanonicalMessageRole::User, "hello"),
+            message(CanonicalMessageRole::System, "injected later"),
+        ]);
+        let messages = messages_json(build_request("model", None, false, req).unwrap());
+        assert_eq!(
+            messages,
+            serde_json::json!([
+                {"role": "system", "content": "first"},
+                {"role": "user", "content": "hello"},
+                {"role": "system", "content": "injected later"},
+            ])
+        );
+    }
+
+    #[test]
+    fn single_system_preserves_tool_calls_ids_and_relative_order() {
+        let mut assistant = message(CanonicalMessageRole::Assistant, "calling");
+        assistant
+            .parts
+            .push(CanonicalMessagePart::ToolCall(tool_call(
+                "call-1",
+                "echo",
+                serde_json::json!({"text": "hi"}),
+            )));
+        assistant.parts.push(CanonicalMessagePart::ToolResult {
+            call_id: "call-1".to_owned(),
+            name: "echo".to_owned(),
+            result: ToolResult::Success {
+                output: serde_json::json!({"text": "hi"}),
+                attachments: Vec::new(),
+            },
+        });
+        let req = chat_request(vec![
+            message(CanonicalMessageRole::System, "leader"),
+            message(CanonicalMessageRole::User, "hello"),
+            message(CanonicalMessageRole::System, "mid"),
+            assistant,
+        ]);
+        let messages = messages_json(build_request("model", None, true, req).unwrap());
+        assert_eq!(
+            messages,
+            serde_json::json!([
+                {"role": "system", "content": "leader\n\nmid"},
+                {"role": "user", "content": "hello"},
+                {
+                    "role": "assistant",
+                    "content": "calling",
+                    "tool_calls": [{
+                        "id": "call-1",
+                        "type": "function",
+                        "function": {"name": "echo", "arguments": "{\"text\":\"hi\"}"}
+                    }]
+                },
+                {"role": "tool", "content": "{\"text\":\"hi\"}", "tool_call_id": "call-1"},
+            ])
         );
     }
 
@@ -890,6 +1108,7 @@ mod tests {
         let body = build_request(
             "model",
             None,
+            false,
             request(
                 CanonicalMessageRole::Assistant,
                 vec![
@@ -927,6 +1146,7 @@ mod tests {
         let body = build_request(
             "model",
             None,
+            false,
             request(
                 CanonicalMessageRole::User,
                 vec![CanonicalMessagePart::Text("hi".to_owned())],
@@ -1117,7 +1337,7 @@ mod tests {
         );
         req.asset_resolver = Some(resolver);
 
-        let body = build_request("gpt-4o", None, req).unwrap();
+        let body = build_request("gpt-4o", None, false, req).unwrap();
         let json = serde_json::to_value(body).unwrap();
         let messages = json["messages"].as_array().unwrap();
         assert_eq!(messages.len(), 1);
@@ -1153,7 +1373,7 @@ mod tests {
             }],
             vec![],
         );
-        let err = build_request("gpt-4o", None, req).unwrap_err();
+        let err = build_request("gpt-4o", None, false, req).unwrap_err();
         assert!(err.debug_context.contains("GIF format is not supported"));
     }
 
@@ -1169,7 +1389,7 @@ mod tests {
             }],
             vec![],
         );
-        let err = build_request("gpt-4o", None, req).unwrap_err();
+        let err = build_request("gpt-4o", None, false, req).unwrap_err();
         assert!(
             err.debug_context
                 .contains("Asset resolver is not available")
@@ -1186,7 +1406,7 @@ mod tests {
             vec![],
         );
         req.cancellation = Some(token);
-        let err = build_request("gpt-4o", None, req).unwrap_err();
+        let err = build_request("gpt-4o", None, false, req).unwrap_err();
         assert_eq!(err.kind, CoreErrorKind::Cancelled);
     }
 
@@ -1201,32 +1421,45 @@ mod tests {
         };
 
         // effort=Some(high) + gpt-5.1 -> "high"
-        let req1 = build_request("gpt-5.1", Some(ReasoningEffort::High), make_req()).unwrap();
+        let req1 =
+            build_request("gpt-5.1", Some(ReasoningEffort::High), false, make_req()).unwrap();
         let json1 = serde_json::to_value(req1).unwrap();
         assert_eq!(json1["reasoning_effort"], "high");
 
         // effort=Some(off) + gpt-5.1 -> "none"
-        let req2 = build_request("gpt-5.1", Some(ReasoningEffort::Off), make_req()).unwrap();
+        let req2 = build_request("gpt-5.1", Some(ReasoningEffort::Off), false, make_req()).unwrap();
         let json2 = serde_json::to_value(req2).unwrap();
         assert_eq!(json2["reasoning_effort"], "none");
 
         // effort=Some(off) + kimi-k3 -> "low"
-        let req3 = build_request("kimi-k3", Some(ReasoningEffort::Off), make_req()).unwrap();
+        let req3 = build_request("kimi-k3", Some(ReasoningEffort::Off), false, make_req()).unwrap();
         let json3 = serde_json::to_value(req3).unwrap();
         assert_eq!(json3["reasoning_effort"], "low");
 
         // effort=Some(off) + deepseek-chat -> None (field omitted)
-        let req4 = build_request("deepseek-chat", Some(ReasoningEffort::Off), make_req()).unwrap();
+        let req4 = build_request(
+            "deepseek-chat",
+            Some(ReasoningEffort::Off),
+            false,
+            make_req(),
+        )
+        .unwrap();
         let json4 = serde_json::to_value(req4).unwrap();
         assert!(json4.get("reasoning_effort").is_none());
 
         // effort=None -> None (field omitted)
-        let req5 = build_request("gpt-5.1", None, make_req()).unwrap();
+        let req5 = build_request("gpt-5.1", None, false, make_req()).unwrap();
         let json5 = serde_json::to_value(req5).unwrap();
         assert!(json5.get("reasoning_effort").is_none());
 
         // xhigh + unknown model -> "high"
-        let req6 = build_request("custom-llm", Some(ReasoningEffort::XHigh), make_req()).unwrap();
+        let req6 = build_request(
+            "custom-llm",
+            Some(ReasoningEffort::XHigh),
+            false,
+            make_req(),
+        )
+        .unwrap();
         let json6 = serde_json::to_value(req6).unwrap();
         assert_eq!(json6["reasoning_effort"], "high");
     }

@@ -3,6 +3,7 @@ import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -504,6 +505,79 @@ void main() {
     expect(find.text('My provider'), findsOneWidget);
   });
 
+  testWidgets('single system switch defaults off and persists per model', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final core = EditorCore();
+    await tester.pumpWidget(
+      _zhApp(
+        home: ModelEditPage(
+          core: core,
+          credentials: ProviderProfileCredentialStore(),
+          provider: supplier,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.widgetWithText(KeTextField, '模型 ID'),
+        matching: find.byType(TextField),
+      ),
+      'qwen-local',
+    );
+    final toggle = find.widgetWithText(KeSwitchRow, 'Qwen 模板兼容（单 System）');
+    await tester.ensureVisible(toggle);
+    expect(
+      tester
+          .widget<CupertinoSwitch>(
+            find.descendant(of: toggle, matching: find.byType(CupertinoSwitch)),
+          )
+          .value,
+      isFalse,
+    );
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(core.models.single.config.singleSystemMessage, isTrue);
+  });
+
+  testWidgets('single system switch is hidden for other protocols', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      _zhApp(
+        home: ModelEditPage(
+          core: EditorCore(),
+          credentials: ProviderProfileCredentialStore(),
+          provider: supplier,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(KeSwitchRow, 'Qwen 模板兼容（单 System）'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('OpenAI Chat Completions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OpenAI Responses').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(KeSwitchRow, 'Qwen 模板兼容（单 System）'),
+      findsNothing,
+    );
+  });
+
   testWidgets('model editor fits narrow screens with enlarged text', (
     tester,
   ) async {
@@ -527,7 +601,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.text('模型能力'));
+    await tester.scrollUntilVisible(
+      find.text('模型能力'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('模型能力'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

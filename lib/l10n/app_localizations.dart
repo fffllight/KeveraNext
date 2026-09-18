@@ -2246,6 +2246,18 @@ abstract class AppLocalizations {
   /// **'Use model default'**
   String get useModelDefault;
 
+  /// No description provided for @singleSystemMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Qwen Template Compatibility (Single System)'**
+  String get singleSystemMessage;
+
+  /// No description provided for @singleSystemMessageDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge all system messages into one at the beginning; system prompts originally injected mid-conversation are also moved forward. This changes prompt order and is not a semantics-preserving conversion. The chat template is still applied by the inference server.'**
+  String get singleSystemMessageDescription;
+
   /// No description provided for @capabilityHint.
   ///
   /// In en, this message translates to:

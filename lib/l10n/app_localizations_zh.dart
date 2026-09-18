@@ -1136,6 +1136,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get useModelDefault => '跟随模型默认值';
 
   @override
+  String get singleSystemMessage => 'Qwen 模板兼容（单 System）';
+
+  @override
+  String get singleSystemMessageDescription =>
+      '将所有系统消息合并至开头；原本插入对话中途的系统提示词也会前移。这会改变提示词顺序，并非语义等价的转换。聊天模板仍由推理服务端处理。';
+
+  @override
   String get capabilityHint => '按供应商实际支持情况设置；能力覆盖不会让模型获得原本不支持的能力。';
 
   @override

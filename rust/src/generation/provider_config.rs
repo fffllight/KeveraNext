@@ -261,6 +261,7 @@ impl CoreInner {
             model,
             allow_insecure_http,
             reasoning_effort: None,
+            single_system_message: false,
         };
         let instance = OpenAiCompatibleProvider::new(config.clone())?;
         let summary = ProviderSummary {

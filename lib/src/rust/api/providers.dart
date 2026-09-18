@@ -42,6 +42,10 @@ class ModelInput {
   final bool? reasoning;
   final bool favorite;
 
+  /// Compatibility toggle for OpenAI-compatible Chat Completions only: some
+  /// local chat templates reject any system message that is not first.
+  final bool singleSystemMessage;
+
   const ModelInput({
     required this.displayName,
     required this.model,
@@ -54,6 +58,7 @@ class ModelInput {
     this.tools,
     this.reasoning,
     required this.favorite,
+    required this.singleSystemMessage,
   });
 
   @override
@@ -68,7 +73,8 @@ class ModelInput {
       vision.hashCode ^
       tools.hashCode ^
       reasoning.hashCode ^
-      favorite.hashCode;
+      favorite.hashCode ^
+      singleSystemMessage.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -85,7 +91,8 @@ class ModelInput {
           vision == other.vision &&
           tools == other.tools &&
           reasoning == other.reasoning &&
-          favorite == other.favorite;
+          favorite == other.favorite &&
+          singleSystemMessage == other.singleSystemMessage;
 }
 
 class ModelView {

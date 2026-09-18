@@ -622,6 +622,27 @@ only after a valid terminal event, have a 30-second limit, and support cancellat
 model tests run sequentially. Favorites appear first in the chat model picker;
 search matches supplier name, model alias, and upstream ID.
 
+### Single-system compatibility (Qwen local templates)
+
+Some local inference servers apply a chat template that rejects any `system`
+role other than the first message (`System message must be at the beginning.`).
+A per-model `single_system_message` flag (default off, never inferred from the
+model ID) makes the OpenAI-compatible Chat Completions adapter collapse every
+system message into one leading message, in their original relative order,
+joined with a blank line. The toggle appears only for `openai_compatible`; the
+Responses adapter already lifts system text into `instructions`.
+
+The rewrite happens only on the serialized request copy, after canonical
+messages are mapped, so it covers first sends and tool-continuation turns
+alike without touching canonical messages, presets, history, or the database.
+Non-system messages keep their role, content, relative order, and
+`tool_calls`/`tool_call_id`; a single already-leading system message round-trips
+unchanged including its `name`, while a genuine merge drops ambiguous names.
+Moving mid-conversation injections to the front changes prompt order and is not
+a semantics-preserving conversion, which the setting text states explicitly.
+Kevera does not implement Jinja or emit Qwen control tokens; the chat template
+stays with the inference server.
+
 ### Native Claude and Gemini generateContent
 
 Alongside OpenAI Chat Completions, Responses, and Gemini Interactions, the native

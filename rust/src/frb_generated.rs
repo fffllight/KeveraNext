@@ -11348,6 +11348,7 @@ impl SseDecode for crate::api::providers::ModelInput {
         let mut var_tools = <Option<bool>>::sse_decode(deserializer);
         let mut var_reasoning = <Option<bool>>::sse_decode(deserializer);
         let mut var_favorite = <bool>::sse_decode(deserializer);
+        let mut var_singleSystemMessage = <bool>::sse_decode(deserializer);
         return crate::api::providers::ModelInput {
             display_name: var_displayName,
             model: var_model,
@@ -11360,6 +11361,7 @@ impl SseDecode for crate::api::providers::ModelInput {
             tools: var_tools,
             reasoning: var_reasoning,
             favorite: var_favorite,
+            single_system_message: var_singleSystemMessage,
         };
     }
 }
@@ -14725,6 +14727,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::providers::ModelInput {
             self.tools.into_into_dart().into_dart(),
             self.reasoning.into_into_dart().into_dart(),
             self.favorite.into_into_dart().into_dart(),
+            self.single_system_message.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -17142,6 +17145,7 @@ impl SseEncode for crate::api::providers::ModelInput {
         <Option<bool>>::sse_encode(self.tools, serializer);
         <Option<bool>>::sse_encode(self.reasoning, serializer);
         <bool>::sse_encode(self.favorite, serializer);
+        <bool>::sse_encode(self.single_system_message, serializer);
     }
 }
 

@@ -359,6 +359,8 @@
   "modelCapabilitiesDescription": "图像输入、工具调用与推理",
   "reasoningEffort": "推理强度",
   "useModelDefault": "跟随模型默认值",
+  "singleSystemMessage": "Qwen 模板兼容（单 System）",
+  "singleSystemMessageDescription": "将所有系统消息合并至开头；原本插入对话中途的系统提示词也会前移。这会改变提示词顺序，并非语义等价的转换。聊天模板仍由推理服务端处理。",
   "capabilityHint": "按供应商实际支持情况设置；能力覆盖不会让模型获得原本不支持的能力。",
   "contextBudget": "上下文预算",
   "contextBudgetDescription": "上下文窗口与回复预留 Token",

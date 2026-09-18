@@ -61,6 +61,9 @@ pub(crate) fn build(
                 model: m.model.clone(),
                 allow_insecure_http: p.allow_insecure_http,
                 reasoning_effort: effort,
+                // The compatibility toggle targets Chat Completions templates; the
+                // Responses adapter already lifts system text into `instructions`.
+                single_system_message: m.single_system_message && m.protocol == "openai_compatible",
             };
             if m.protocol == "openai_responses" {
                 Ok(Arc::new(

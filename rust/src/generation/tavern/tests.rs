@@ -1360,6 +1360,7 @@ async fn write_tavern_android_fixture() {
                 tools: Some(false),
                 reasoning: Some(false),
                 favorite: false,
+                single_system_message: false,
             },
             None,
             vec![],

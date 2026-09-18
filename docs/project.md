@@ -92,6 +92,15 @@ transactionally with their IDs and credential bindings preserved. See the curren
 provider section in `docs/architecture.md`; Phase 21/22 entries below record their
 original implementation, whose combined table and editor have now been replaced.
 
+Models whose protocol is OpenAI Chat Completions can enable a single-system
+compatibility switch (`single_system_message`, default off). It merges every
+system message into one leading message for local chat templates such as Qwen's
+that reject a non-leading system role. The rewrite affects only the serialized
+request copy, so canonical messages, presets, history and the database keep their
+order. Mid-conversation system prompts move to the front, so this is not a
+semantics-preserving conversion; the setting text states that explicitly. The
+chat template remains the inference server's responsibility.
+
 This update does not add proxy configuration, account balances, multiple-key
 rotation, OAuth, Vertex AI, provider sharing/groups, or provider-hosted tools.
 Deterministic tests do not constitute real-endpoint or HyperOS-device acceptance.
