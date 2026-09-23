@@ -80,6 +80,7 @@ test('upstream script API shares persisted trees, scoped buttons and script data
   await host.eventSource.emit(event); assert.equal(clicked, 1);
   scripts.stores.character.enabled = false; await queue.flush();
   assert.equal(scripts.enabledScripts().length, 0);
+  await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(api.getScriptButtons().length, 0);
   assert.throws(() => queue.bindFrame('s').getVariables({ type: 'script' }), /tavern_conflict/);
   assert.throws(() => queue.bindFrame('s').replaceVariables({ count: 2 }, { type: 'script' }), /tavern_conflict/);
@@ -529,6 +530,49 @@ test('a disabled script can save its script variables during pagehide', async ()
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.throws(() => bound.replaceVariables({ count: 2 }, { type: 'script' }), /tavern_conflict/);
   assert.throws(() => bound.getAllVariables(), /tavern_conflict/);
+});
+
+test('a disabled script can save buttons and info during pagehide', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const tree = { type: 'script', id: 's', enabled: true, name: 'Shared', content: '', info: 'Before',
+    button: { enabled: true, buttons: [{ name: 'Original', visible: true }] } };
+  const snapshot = enabled => ({ character: {
+    scope: 'character', owner: 'character:same', revision: 'r0', epoch: 'e', enabled, trees: [tree],
+  } });
+  const send = async (_method, args) => {
+    writes.push(structuredClone(args.change.trees)); return { revision: `r${writes.length}` };
+  };
+  host.initializeScripts(snapshot(true), queue, send, () => {}, lodash);
+  const iframe = frame('TH-script--Shared--s');
+  const api = host.bindScripts(iframe, 's');
+  host.initializeScripts(snapshot(false), queue, send, () => {}, lodash);
+  let observed, pagehideError;
+  iframe.addEventListener('pagehide', () => {
+    try {
+      observed = [api.getScriptName(), api.getScriptInfo(), api.getScriptButtons().map(button => button.name)];
+      api.replaceScriptButtons([{ name: 'Saved', visible: true }]);
+      api.appendInexistentScriptButtons([{ name: 'Added', visible: true }]);
+      api.replaceScriptInfo('After');
+    } catch (error) { pagehideError = error; }
+  });
+  iframe.dispatchEvent(new Event('pagehide'));
+  assert.ifError(pagehideError);
+  assert.deepEqual(JSON.parse(JSON.stringify(observed)), ['Shared', 'Before', ['Original']]);
+  await queue.flush();
+  assert.deepEqual(writes.at(-1)[0].button.buttons.map(button => button.name), ['Saved', 'Added']);
+  assert.equal(writes.at(-1)[0].info, 'After');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  api.replaceScriptInfo('Too late');
+  host.initializeScripts(snapshot(true), queue, send, () => {}, lodash);
+  api.replaceScriptButtons([{ name: 'Too late', visible: true }]);
+  api.replaceScriptInfo('Still too late');
+  await queue.flush();
+  assert.equal(api.getScriptName(), '');
+  assert.equal(writes.length, 3);
 });
 
 test('a script iframe stays stale after pagehide even when the same script is reenabled', async () => {

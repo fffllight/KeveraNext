@@ -88,7 +88,11 @@ export function getScriptsStoreByType(type: Scope) {
 
 export function useScriptIframeRuntimesStore() {
   return {
-    get: (id: string) => currentScripts().find(script => script.id === id),
+    get: (id: string, frame?: Window) => currentScripts().find(script => script.id === id) ??
+      (frame && unloadingFrames.has(frame) && frameIds.get(frame) === id && isBoundScriptCurrent(frame)
+        ? Object.values(stores).flatMap(store => store.script_trees.flatMap(flattenScriptTree))
+          .find((script: any) => script.id === id)
+        : undefined),
     get button_map() {
       return Object.fromEntries(currentScripts().filter(script => script.button.enabled).map(script => [script.id,
         script.button.buttons.filter((button: any) => button.visible).map((button: any) => ({

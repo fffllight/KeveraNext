@@ -63,8 +63,7 @@ export function _getButtonEvent(this: Window, button_name: string): string {
 }
 
 export function _getScriptButtons(this: Window): ScriptButton[] {
-  const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
-  // TODO: 对于预设脚本、角色脚本, $(window).on('pagehide') 时已经切换了角色卡, get 会失败
+  const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this), this);
   if (!script || !isBoundScriptCurrent(this)) {
     return [];
   }
@@ -80,8 +79,7 @@ export function _replaceScriptButtons(this: Window, buttons: ScriptButton[]): vo
 export function _replaceScriptButtons(this: Window, param1: string | ScriptButton[], param2?: ScriptButton[]): void {
   const boundId = _getScriptId.call(this);
   if (!isBoundScriptCurrent(this)) return;
-  const script = useScriptIframeRuntimesStore().get(typeof param1 === 'string' ? param1 : boundId);
-  // TODO: 对于预设脚本、角色脚本, $(window).on('pagehide') 时已经切换了角色卡, get 会失败
+  const script = useScriptIframeRuntimesStore().get(typeof param1 === 'string' ? param1 : boundId, this);
   if (!script) {
     return;
   }
@@ -130,7 +128,7 @@ export function _appendInexistentScriptButtons(
   const boundId = _getScriptId.call(this);
   if (!isBoundScriptCurrent(this)) return [];
   const id = typeof param1 === 'string' ? param1 : boundId;
-  const script = useScriptIframeRuntimesStore().get(id);
+  const script = useScriptIframeRuntimesStore().get(id, this);
   const new_buttons = (typeof param1 === 'string' ? param2! : param1).map(button => ScriptButton.parse(button));
   const buttons = script ? klona(script.button.buttons) : [];
   const inexistent_buttons = new_buttons.filter(button => !buttons.some(b => b.name === button.name));
@@ -140,8 +138,7 @@ export function _appendInexistentScriptButtons(
 }
 
 export function _getScriptName(this: Window): string {
-  // TODO: 对于预设脚本、角色脚本, $(window).on('pagehide') 时已经切换了角色卡, get 会失败
-  const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
+  const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this), this);
   if (!script || !isBoundScriptCurrent(this)) {
     return '';
   }
@@ -149,8 +146,7 @@ export function _getScriptName(this: Window): string {
 }
 
 export function _getScriptInfo(this: Window): string {
-  // TODO: 对于预设脚本、角色脚本, $(window).on('pagehide') 时已经切换了角色卡, get 会失败
-  const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
+  const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this), this);
   if (!script || !isBoundScriptCurrent(this)) {
     return '';
   }
@@ -158,7 +154,7 @@ export function _getScriptInfo(this: Window): string {
 }
 
 export function _replaceScriptInfo(this: Window, info: string): void {
-  const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this))!;
+  const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this), this)!;
   if (!script || !isBoundScriptCurrent(this)) {
     return;
   }

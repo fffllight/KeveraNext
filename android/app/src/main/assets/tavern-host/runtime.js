@@ -20451,7 +20451,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function useScriptIframeRuntimesStore() {
     return {
-      get: (id) => currentScripts().find((script) => script.id === id),
+      get: (id, frame) => currentScripts().find((script) => script.id === id) ?? (frame && unloadingFrames.has(frame) && frameIds.get(frame) === id && isBoundScriptCurrent(frame) ? Object.values(stores).flatMap((store) => store.script_trees.flatMap(flattenScriptTree)).find((script) => script.id === id) : void 0),
       get button_map() {
         return Object.fromEntries(currentScripts().filter((script) => script.button.enabled).map((script) => [
           script.id,
@@ -20974,7 +20974,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return getButtonId(String(_getScriptId.call(this)), button_name);
   }
   function _getScriptButtons() {
-    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
+    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this), this);
     if (!script || !isBoundScriptCurrent(this)) {
       return [];
     }
@@ -20986,7 +20986,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   function _replaceScriptButtons(param1, param2) {
     const boundId = _getScriptId.call(this);
     if (!isBoundScriptCurrent(this)) return;
-    const script = useScriptIframeRuntimesStore().get(typeof param1 === "string" ? param1 : boundId);
+    const script = useScriptIframeRuntimesStore().get(typeof param1 === "string" ? param1 : boundId, this);
     if (!script) {
       return;
     }
@@ -21016,7 +21016,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const boundId = _getScriptId.call(this);
     if (!isBoundScriptCurrent(this)) return [];
     const id = typeof param1 === "string" ? param1 : boundId;
-    const script = useScriptIframeRuntimesStore().get(id);
+    const script = useScriptIframeRuntimesStore().get(id, this);
     const new_buttons = (typeof param1 === "string" ? param2 : param1).map((button) => ScriptButton.parse(button));
     const buttons = script ? klona(script.button.buttons) : [];
     const inexistent_buttons = new_buttons.filter((button) => !buttons.some((b) => b.name === button.name));
@@ -21025,21 +21025,21 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return result;
   }
   function _getScriptName() {
-    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
+    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this), this);
     if (!script || !isBoundScriptCurrent(this)) {
       return "";
     }
     return script.name;
   }
   function _getScriptInfo() {
-    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
+    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this), this);
     if (!script || !isBoundScriptCurrent(this)) {
       return "";
     }
     return script.info;
   }
   function _replaceScriptInfo(info) {
-    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
+    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this), this);
     if (!script || !isBoundScriptCurrent(this)) {
       return;
     }
