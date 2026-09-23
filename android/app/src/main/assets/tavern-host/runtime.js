@@ -21477,7 +21477,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     "December"
   ];
   var DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  var FORMAT_TOKENS = /(YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|hh|h|mm|m|ss|s|A|a)/g;
+  var FORMAT_TOKENS = /(\[[^\]]*\]|YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|hh|h|mm|m|ss|s|A|a)/g;
   function pad(value, width = 2) {
     return String(value).padStart(width, "0");
   }
@@ -21489,6 +21489,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const month = useUtc ? at.getUTCMonth() : at.getMonth();
     const day = useUtc ? at.getUTCDate() : at.getDate();
     return format.replace(FORMAT_TOKENS, (token) => {
+      if (token.startsWith("[")) return token.slice(1, -1);
       const hours = useUtc ? at.getUTCHours() : at.getHours();
       switch (token) {
         case "YYYY":

@@ -82,6 +82,8 @@ test('host clock macros read the request stamp and stay rejected without one', (
   // Token formatting shares the stamp, so the local forms agree with each other.
   assert.equal(format('{{datetimeformat HH:mm}}'), format('{{isotime}}'));
   assert.equal(format('{{datetimeformat YYYY-MM-DD}}'), format('{{isodate}}'));
+  assert.equal(format('{{datetimeformat [YYYY] YYYY}}'), `YYYY ${format('{{datetimeformat YYYY}}')}`);
+  assert.equal(format('{{datetimeformat [HH:mm] HH:mm}}'), `HH:mm ${format('{{isotime}}')}`);
   assert.ok(['Thursday', 'Friday'].includes(format('{{weekday}}')), format('{{weekday}}'));
   assert.match(format('{{date}}'), /^\d{4}-\d{2}-\d{2}$/);
   assert.match(format('{{time}}'), /^\d{2}:\d{2}$/);
