@@ -750,6 +750,44 @@ test('stop during the variable barrier prevents native generation and unsupporte
   await assert.rejects(engine.api.generate({ generation_id: 'stream', should_stream: 1 }), /tavern_unsupported/);
 });
 
+test('stopping local generation preparation settles before its barrier returns', async () => {
+  const host = runtime(); const gate = deferred(); const calls = [];
+  const engine = host.createGenerations(async method => { calls.push(method); return {}; },
+    () => gate.promise, 'epoch', assert.fail, async input => input,
+    async (_input, _order, _stopped, dispatch) => dispatch());
+  const request = engine.api.generate({ generation_id: 'local-wait' });
+  let settled = false;
+  request.catch(() => { settled = true; });
+  assert.equal(engine.api.stopGenerationById('local-wait'), true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(settled, true);
+  assert.equal(engine.api.stopGenerationById('local-wait'), false);
+  gate.resolve();
+  await assert.rejects(request, /generation_cancelled/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, []);
+});
+
+test('stopping an in-flight native request settles locally and still cancels Core after acceptance', async () => {
+  const host = runtime(); const accepted = deferred(); const calls = [];
+  const engine = host.createGenerations(async method => {
+    calls.push(method);
+    return method === 'generate' ? accepted.promise : {};
+  }, async () => {}, 'epoch', assert.fail, async input => input,
+  async (_input, _order, _stopped, dispatch) => dispatch());
+  const request = engine.api.generate({ generation_id: 'in-flight' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['generate']);
+  assert.equal(engine.api.stopGenerationById('in-flight'), true);
+  await assert.rejects(request, /generation_cancelled/);
+  engine.onEvent({ type: 'history_prepared', generation_id: 'in-flight' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['generate', 'stopGeneration']);
+  accepted.resolve({});
+  engine.onEvent({ type: 'failed', generation_id: 'in-flight', code: 'cancelled' });
+  assert.equal(engine.api.stopGenerationById('in-flight'), false);
+});
+
 test('preset field overrides are captured before input preparation and leave unsupported dependencies explicit', async () => {
   const host=runtime(), gate=deferred(), calls=[];
   const engine=host.createGenerations(async (method,args)=>{calls.push({method,args});},()=>gate.promise,'e',assert.fail,async input=>input, async (_input,_order,_stopped,dispatch)=>dispatch());

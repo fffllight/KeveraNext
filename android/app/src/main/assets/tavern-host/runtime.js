@@ -21232,7 +21232,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       const entry = active.get(id);
       if (!entry || entry.stopped) return false;
       entry.stopped = true;
-      if (entry.coreAccepted) cancel(entry);
+      entry.reject(new Error("generation_cancelled"));
+      if (!entry.coreRequested) end(entry);
+      else if (entry.coreAccepted) cancel(entry);
       void eventSource.emit("generation_stopped", id);
       return true;
     }
@@ -21307,6 +21309,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           stream: options.should_stream ?? false,
           silence: options.should_silence ?? false,
           stopped: false,
+          coreRequested: false,
           coreAccepted: false,
           resolve,
           reject
@@ -21326,6 +21329,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             if (entry.stopped) throw new Error("generation_cancelled");
             const dispatch = (history_plan) => {
               if (disconnectedError) return Promise.reject(disconnectedError);
+              if (entry.stopped || active.get(id) !== entry) return Promise.reject(new Error("generation_cancelled"));
+              entry.coreRequested = true;
               return send("generate", {
                 epoch,
                 generation_id: id,

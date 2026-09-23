@@ -7,7 +7,7 @@ export const builtin_prompt_default_order = [
 ];
 type Entry = {
   id: string; text: string; stream: boolean; silence: boolean; stopped: boolean;
-  coreAccepted: boolean; gate?: HistoryGate;
+  coreRequested: boolean; coreAccepted: boolean; gate?: HistoryGate;
   resolve: (text: string) => void; reject: (error: Error) => void;
   finalText?: string;
 };
@@ -39,7 +39,9 @@ export function createGenerations(
     const entry = active.get(id);
     if (!entry || entry.stopped) return false;
     entry.stopped = true;
-    if (entry.coreAccepted) cancel(entry);
+    entry.reject(new Error('generation_cancelled'));
+    if (!entry.coreRequested) end(entry);
+    else if (entry.coreAccepted) cancel(entry);
     void eventSource.emit('generation_stopped', id);
     return true;
   }
@@ -111,7 +113,7 @@ export function createGenerations(
     return new Promise((resolve, reject) => {
       const entry: Entry = {
         id, text: '', stream: options.should_stream ?? false,
-        silence: options.should_silence ?? false, stopped: false, coreAccepted: false, resolve, reject,
+        silence: options.should_silence ?? false, stopped: false, coreRequested: false, coreAccepted: false, resolve, reject,
       };
       active.set(id, entry);
       (async () => {
@@ -128,6 +130,8 @@ export function createGenerations(
           if (entry.stopped) throw new Error('generation_cancelled');
           const dispatch = (history_plan?: any) => {
             if (disconnectedError) return Promise.reject(disconnectedError);
+            if (entry.stopped || active.get(id) !== entry) return Promise.reject(new Error('generation_cancelled'));
+            entry.coreRequested = true;
             return send('generate', {
               epoch, generation_id: id, user_input: prepared, should_silence: entry.silence, prompt_hook: true, input_prepared: true, preparation,
               output_hook: entry.stream,
