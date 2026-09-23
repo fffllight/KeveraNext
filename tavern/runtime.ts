@@ -1,10 +1,11 @@
 import * as helper from './upstream/event';
 import * as script from './upstream/script';
 import * as global from './upstream/global';
-import { bindScriptIdentity } from './script_host';
+import { bindScriptIdentity, isBoundScriptCurrent } from './script_host';
 import { eventSource, setReservedEvents } from './host';
 setReservedEvents([...Object.values(helper.iframe_events), ...Object.values(helper.tavern_events)]);
 export { eventSource };
+export { isBoundScriptCurrent };
 export const iframe_events = helper.iframe_events;
 export const tavern_events = helper.tavern_events;
 export function bind(frame: Window) {

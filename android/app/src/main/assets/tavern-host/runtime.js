@@ -5558,6 +5558,7 @@ var KeveraRuntime = (() => {
     initializeRegexes: () => initializeRegexes,
     initializeScripts: () => initializeScripts,
     initializeWorldbooks: () => initializeWorldbooks,
+    isBoundScriptCurrent: () => isBoundScriptCurrent,
     loadedWorldbookLores: () => loadedWorldbookLores,
     notifyWorldInfoActivated: () => notifyWorldInfoActivated,
     notifyWorldbookEntriesLoaded: () => notifyWorldbookEntriesLoaded,

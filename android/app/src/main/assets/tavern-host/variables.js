@@ -77,12 +77,13 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
     enqueue(async () => write.accept(await send('replaceVariables', write.command())));
   }
 
-  function updateVariablesWith(updater, option) {
+  function updateVariablesWith(updater, option, validate = () => {}) {
     const selected = lodash.cloneDeep(option);
     const current = getVariables(selected);
     const original = lodash.cloneDeep(current);
     const result = updater(current);
     const replaceAndRead = value => {
+      validate();
       if (!lodash.isEqual(getVariables(selected), original)) throw new Error('tavern_conflict: variables changed during update');
       replaceVariables(value, selected);
       return getVariables(selected);
@@ -116,13 +117,20 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
 
   return {
     api,
-    bindFrame: (scriptId, messageId) => {
+    bindFrame: (scriptId, messageId, isScriptCurrent = () => true) => {
       const bound = { ...api };
+      const assertScriptCurrent = () => {
+        if (!isScriptCurrent()) throw new Error('tavern_conflict: script is no longer active');
+      };
       if (scriptId) {
         for (const name of Object.keys(api)) {
           const optionIndex = name === 'getVariables' ? 0 : 1;
           bound[name] = (...args) => {
-            if (args[optionIndex]?.type === 'script') args[optionIndex] = { type: 'script', script_id: scriptId };
+            if (args[optionIndex]?.type === 'script') {
+              assertScriptCurrent();
+              args[optionIndex] = { type: 'script', script_id: scriptId };
+              if (name === 'updateVariablesWith') return updateVariablesWith(args[0], args[1], assertScriptCurrent);
+            }
             return api[name](...args);
           };
         }
@@ -132,8 +140,10 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
         // Upstream uses shallow assign, deliberately omits preset, and only includes
         // message data up to this iframe's floor (not the most recent message).
         const result = lodash.assign({}, slots.get('global')?.value, slots.get('character')?.value);
-        if (scriptId) lodash.assign(result, getVariables({ type: 'script', script_id: scriptId }));
-        else if (!Number.isInteger(messageId) || messageId < 0 || messageId >= messages.length) {
+        if (scriptId) {
+          assertScriptCurrent();
+          lodash.assign(result, getVariables({ type: 'script', script_id: scriptId }));
+        } else if (!Number.isInteger(messageId) || messageId < 0 || messageId >= messages.length) {
           throw new Error('tavern_message_out_of_range');
         }
         lodash.assign(result, slot({ type: 'chat' }).value);

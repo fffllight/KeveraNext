@@ -291,7 +291,8 @@ try {
   window.bindTavernFrame = frame => {
     applyPresentation(frame.document);
     const scriptId = frame.frameElement?.dataset.scriptId;
-    const frameApi = { ...api, ...variables.bindFrame(scriptId, Number(frame.name.split('--')[1])),
+    const frameApi = { ...api, ...variables.bindFrame(scriptId, Number(frame.name.split('--')[1]),
+      () => KeveraRuntime.isBoundScriptCurrent(frame)),
       ...KeveraRuntime.bind(frame), ...KeveraRuntime.bindScripts(frame, scriptId), ...KeveraRuntime.bindMacroLike(frame) };
     if (scriptId) {
       // Upstream scripts use the parent's jQuery realm; message iframes use their own.
