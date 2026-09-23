@@ -77,6 +77,40 @@ test('stopping while loaded world book listeners run prevents native generation'
   assert.deepEqual(calls, ['historyContext']);
 });
 
+test('input macros use the same chat and card projection as Core', async () => {
+  const {prepare} = await import('../tavern/input.js');
+  const send = async (method, args) => {
+    assert.equal(method, 'prepareInput');
+    return {user_input:args.plan.result.text,variables:{}};
+  };
+  const {snapshot, variables, runtime} = setup(send);
+  snapshot.conversation_id = 'chat-1';
+  snapshot.character_version = 'v2';
+  snapshot.greetings = {first_mes:'Hello',alternate_greetings:[]};
+  const text = '{{pick::red,blue}} {{charversion}} {{greeting}}';
+  const expected = JSON.parse(prepare(JSON.stringify({snapshot,text,sendIfEmpty:''}))).text;
+  assert.match(expected, /^(red|blue) v2 Hello$/);
+  const actual = await runtime.createInputPreparation(snapshot, variables, send, () => snapshot.regexes)(text);
+  assert.equal(actual, expected);
+});
+
+test('output regex macros use the same chat and card projection as Core', async () => {
+  const {prepareOutput} = await import('../tavern/input.js');
+  const send = async method => { assert.equal(method, 'output'); return {variables:{}}; };
+  const {snapshot, variables, runtime} = setup(send);
+  snapshot.conversation_id = 'chat-1';
+  snapshot.character_version = 'v2';
+  snapshot.greetings = {first_mes:'Hello',alternate_greetings:[]};
+  snapshot.regexes.global = {enabled:true,rules:[{id:'r',findRegex:'/TOKEN/g',replaceString:'{{pick::red,blue}} {{charversion}} {{greeting}}',
+    placement:[2],promptOnly:false,markdownOnly:false,trimStrings:[],substituteRegex:0}]};
+  const expected = JSON.parse(prepareOutput(JSON.stringify({snapshot,text:'TOKEN',delta:'TOKEN',is_final:true})));
+  assert.match(expected.final_text, /^(red|blue) v2 Hello$/);
+  const result = runtime.createOutputPreparation(snapshot, variables, send, () => snapshot.regexes)('TOKEN', 'TOKEN', true);
+  await result.committed;
+  assert.equal(result.incremental, expected.incremental);
+  assert.equal(result.final_text, expected.final_text);
+});
+
 test('a pure input failure leaves the queue usable; a rejected optimistic input write blocks it', async () => {
   const fail = async () => { throw new Error('tavern_conflict'); };
   const first = setup(fail);

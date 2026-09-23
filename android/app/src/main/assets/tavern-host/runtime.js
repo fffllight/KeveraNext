@@ -22121,6 +22121,21 @@ ${block.trim()}
     if (time3) overrides.macro_time = time3;
     return overrides;
   }
+  function textSnapshot(snapshot2, variables, regexes) {
+    return {
+      conversation_id: snapshot2.conversation_id,
+      macro_environment: snapshot2.macro_environment,
+      messages: snapshot2.messages,
+      depth_prompt: snapshot2.depth_prompt,
+      creator_notes: snapshot2.creator_notes,
+      character_version: snapshot2.character_version,
+      greetings: snapshot2.greetings,
+      host_budget: snapshot2.host_budget,
+      outlets: snapshot2.outlets,
+      variables,
+      regexes
+    };
+  }
   function textContext(snapshot2, overrides = {}) {
     const environment = macroEnvironment(snapshot2, overrides);
     const variables = Object.fromEntries(["chat", "global"].map((scope) => [scope, JSON.parse(snapshot2.variables[scope].variables_json)]));
@@ -22364,12 +22379,7 @@ ${block.trim()}
       variables.ensureReady();
       const values = Object.fromEntries(["global", "chat"].map((scope) => [scope, { variables_json: JSON.stringify(variables.api.getVariables({ type: scope })) }]));
       const result = JSON.parse(prepare(JSON.stringify({
-        snapshot: {
-          macro_environment: snapshot2.macro_environment,
-          messages: snapshot2.messages,
-          variables: values,
-          regexes: getRegexes()
-        },
+        snapshot: textSnapshot(snapshot2, values, getRegexes()),
         text: user_input,
         sendIfEmpty: snapshot2.send_if_empty ?? ""
       })));
@@ -22403,12 +22413,12 @@ ${block.trim()}
       variables.ensureReady();
       const finalInput = is_final ? text : "";
       const values = Object.fromEntries(["global", "chat"].map((scope) => [scope, { variables_json: JSON.stringify(variables.api.getVariables({ type: scope })) }]));
-      const result = JSON.parse(prepareOutput(JSON.stringify({ snapshot: {
-        macro_environment: snapshot2.macro_environment,
-        messages: snapshot2.messages,
-        variables: values,
-        regexes: getRegexes()
-      }, text: finalInput, delta, is_final })));
+      const result = JSON.parse(prepareOutput(JSON.stringify({
+        snapshot: textSnapshot(snapshot2, values, getRegexes()),
+        text: finalInput,
+        delta,
+        is_final
+      })));
       const writes = Object.entries(result.variables).map(([scope, value]) => [scope, variables.prepareWrite(value, { type: scope })]);
       for (const [, write] of writes) write.apply();
       let rejected;
