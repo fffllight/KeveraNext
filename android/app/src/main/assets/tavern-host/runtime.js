@@ -21815,13 +21815,37 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   function unboundedAt(source, index) {
     return source[index] === "*" || source[index] === "+" || source[index] === "{" && /^\{\d+,\}/.test(source.slice(index));
   }
+  var wordRanges = [[48, 57], [65, 90], [95, 95], [97, 122]];
+  var spaceRanges = [
+    [9, 13],
+    [32, 32],
+    [160, 160],
+    [5760, 5760],
+    [8192, 8202],
+    [8232, 8233],
+    [8239, 8239],
+    [8287, 8287],
+    [12288, 12288],
+    [65279, 65279]
+  ];
+  function complementRanges(ranges) {
+    const complement = [];
+    let next = 0;
+    for (const [start, end] of ranges) {
+      if (next < start) complement.push([next, start - 1]);
+      next = end + 1;
+    }
+    if (next <= 1114111) complement.push([next, 1114111]);
+    return complement;
+  }
   function literalAlternatives(source, ignoreCase, unicode, dotAll) {
     const alternatives = [[]];
-    const append = (choices) => alternatives.at(-1).push(choices.flatMap((choice) => {
+    const append = (choices, fold = true) => alternatives.at(-1).push(choices.flatMap((choice) => {
       const [start, end] = typeof choice === "string" ? [choice.codePointAt(0), choice.codePointAt(0)] : choice;
-      if (!ignoreCase) return [[start, end]];
+      if (!ignoreCase || !fold) return [[start, end]];
       const foldedStart = String.fromCodePoint(start).toLowerCase().codePointAt(0);
       const foldedEnd = String.fromCodePoint(end).toLowerCase().codePointAt(0);
+      if (!unicode && start === end && start >= 128 && foldedStart < 128) return [[start, end]];
       return foldedStart <= foldedEnd ? [[start, end], [foldedStart, foldedEnd]] : [[start, end]];
     }));
     let depth = 0;
@@ -21829,14 +21853,19 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       const character = source[index];
       if (character === "\\") {
         const escaped = source[++index];
-        if (escaped === void 0 || /[bBsSwWpPkK1-9]/.test(escaped)) return null;
+        if (escaped === void 0 || /[bBpPkK1-9]/.test(escaped)) return null;
         const rest = source.slice(index + 1);
         const hex3 = escaped === "x" ? /^[0-9a-f]{2}/i.exec(rest)?.[0] : escaped === "u" ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
         const codePoint = escaped === "u" && unicode && !hex3 ? /^\{([0-9a-f]{1,6})\}/i.exec(rest) : null;
         if (escaped === "d") {
-          append([[48, 57]]);
+          append([[48, 57]], false);
         } else if (escaped === "D") {
-          append([[0, 47], [58, 1114111]]);
+          append([[0, 47], [58, 1114111]], false);
+        } else if (escaped === "w" || escaped === "W") {
+          const word = ignoreCase && unicode ? [...wordRanges, [383, 383], [8490, 8490]] : wordRanges;
+          append(escaped === "w" ? word : complementRanges(word), false);
+        } else if (escaped === "s" || escaped === "S") {
+          append(escaped === "s" ? spaceRanges : complementRanges(spaceRanges), false);
         } else if (hex3) {
           append([String.fromCharCode(parseInt(hex3, 16))]);
           index += hex3.length;
@@ -21855,7 +21884,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           append([{ n: "\n", r: "\r", t: "	", v: "\v", f: "\f" }[escaped] ?? escaped]);
         }
       } else if (character === ".") {
-        append(dotAll ? [[0, 1114111]] : [[0, 9], [11, 12], [14, 8231], [8234, 1114111]]);
+        append(dotAll ? [[0, 1114111]] : [[0, 9], [11, 12], [14, 8231], [8234, 1114111]], false);
       } else if (character === "[") {
         const closing = source.indexOf("]", index + 1);
         const body = source.slice(index + 1, closing);
