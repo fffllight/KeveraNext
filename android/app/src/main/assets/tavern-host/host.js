@@ -8,6 +8,7 @@ let slash;
 let closing = false;
 let refreshFromCore;
 let updateDisplay;
+let pendingLocaleRefresh = false;
 let control = Promise.resolve();
 const status = document.querySelector('#status');
 let lastError;
@@ -152,7 +153,11 @@ window.addEventListener('message', async event => {
   }
   if (event.data?.channel !== 'kevera-response') return;
   const payload = event.data.payload;
-  if (payload.display) { updateDisplay?.(payload.display); return; }
+  if (payload.display) {
+    if (updateDisplay) updateDisplay(payload.display);
+    else if (payload.display.locale_changed) pendingLocaleRefresh = true;
+    return;
+  }
   if (payload.event) { generations?.onEvent(payload.event); slash?.onEvent(payload.event); return; }
   if (payload.stopBound) { generations?.stopBound(); return; }
   if (payload.flush) {
@@ -204,11 +209,16 @@ try {
   };
   const userInteracted = () => { following = false; userScrolling = true; };
   function applyPresentation(doc) {
+    doc.documentElement.lang = bootstrap.locale;
     for (const [name, value] of Object.entries(bootstrap.presentation ?? {})) {
       doc.documentElement.style.setProperty(name, value);
     }
   }
   updateDisplay = display => {
+    if (display.locale_changed) {
+      const operation = control.then(() => refreshFromCore());
+      control = operation.catch(fail);
+    }
     if (display.presentation) {
       bootstrap.presentation = display.presentation;
       applyPresentation(document);
@@ -236,6 +246,10 @@ try {
     }
   };
   updateDisplay(bootstrap);
+  if (pendingLocaleRefresh) {
+    pendingLocaleRefresh = false;
+    updateDisplay({ locale_changed: true });
+  }
   window.toastr.options = {
     positionClass: 'toast-top-center', closeButton: false, progressBar: false,
     showDuration: 250, hideDuration: 250, timeOut: 4000, extendedTimeOut: 10000,
@@ -401,6 +415,14 @@ try {
   function renderScriptPanel() {
     const panel = document.querySelector('#scripts');
     panel.querySelector('summary').textContent = bootstrap.labels.scripts;
+    const editor = document.querySelector('#script-editor');
+    if (editor.children.length === 4) {
+      const [name, source, save, cancel] = editor.children;
+      name.setAttribute('aria-label', bootstrap.labels.scriptName);
+      source.setAttribute('aria-label', bootstrap.labels.scriptSource);
+      save.textContent = bootstrap.labels.save;
+      cancel.textContent = bootstrap.labels.cancel;
+    }
     const container = document.querySelector('#script-list');
     container.replaceChildren();
     for (const [scope, store] of Object.entries(scripts.stores)) {
@@ -557,7 +579,7 @@ try {
   // payload, so a refresh that republishes a hand-copied subset is how a rebound
   // or unbound character leaves stale card metadata in {{charversion}} /
   // {{greeting}} / {{charcreatornotes}} while {{char}} already shows the new one.
-  const projectionFields = ['labels', 'macro_environment', 'send_if_empty', 'regexes',
+  const projectionFields = ['locale', 'labels', 'macro_environment', 'send_if_empty', 'regexes',
     'depth_prompt', 'creator_notes', 'character_version', 'greetings'];
   const applyProjection = snapshot => { for (const field of projectionFields) bootstrap[field] = snapshot[field]; };
   let refreshReady = Promise.resolve(), projectionVersion = 0;
@@ -621,6 +643,8 @@ try {
       bootstrap.variables = incoming.variables;
       messagesApi.replaceSnapshot(incoming);
       applyProjection(incoming);
+      document.documentElement.lang = bootstrap.locale;
+      document.querySelector('#script-settings > summary').textContent = bootstrap.labels.scriptSettings;
       updateDisplay({ presentation: incoming.presentation });
       regexRuntime.replaceSnapshots(incoming.regexes);
       // Only a projection that display rendering actually reads supersedes the
@@ -633,7 +657,7 @@ try {
       // A rebuild replaces the editor controls, so it only happens when the
       // world book projection actually changed; an unrelated message refresh
       // must not cost an editor rebuild or its RPC.
-      const worldbookProjectionNow = JSON.stringify(incoming.worldbooks);
+      const worldbookProjectionNow = JSON.stringify([incoming.worldbooks, incoming.labels]);
       if (worldbookProjection !== worldbookProjectionNow) {
         await renderWorldbooks();
         worldbookProjection = worldbookProjectionNow;

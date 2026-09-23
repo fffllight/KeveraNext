@@ -99,10 +99,16 @@ class TavernPageState extends State<TavernPage> {
   final Set<String> _outputGenerations = {};
   final _messageHtml = MessageHtmlWorker();
   Map<String, String> _presentation = {};
+  String? _locale;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final locale = context.l10n.localeName.replaceAll('_', '-');
+    if (_locale != locale) {
+      _locale = locale;
+      _notifyDisplay({'locale_changed': true});
+    }
     final tokens = context.keTokens;
     final colors = tokens.colors;
     final scale = MediaQuery.textScalerOf(context);

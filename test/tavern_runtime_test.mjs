@@ -1895,8 +1895,10 @@ test('concurrent snapshots cannot apply an older response after a newer one', as
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const refresh = source.slice(source.indexOf('  const runRefreshFromCore = async (beforeRender, release) => {'),
     source.indexOf('  async function publishDisplayEnabled()'));
-  const bootstrap = { epoch: 'epoch', character_version: 'initial', helper_visible: true, messages: [], variables: {}, regexes: {} };
-  const snapshot = character_version => ({ epoch: 'epoch', character_version, messages: [], variables: {}, regexes: {}, scripts: {},
+  const bootstrap = { epoch: 'epoch', character_version: 'initial', helper_visible: true, locale: 'en',
+    labels: { scriptSettings: 'Scripts' }, messages: [], variables: {}, regexes: {} };
+  const snapshot = character_version => ({ epoch: 'epoch', character_version, locale: 'en',
+    labels: { scriptSettings: 'Scripts' }, messages: [], variables: {}, regexes: {}, scripts: {},
     worldbooks: {}, host_settings: {}, presentation: {} });
   let requests = 0; const applied = [];
   const context = {
@@ -1912,7 +1914,9 @@ test('concurrent snapshots cannot apply an older response after a newer one', as
       applied.push(incoming.character_version); bootstrap.character_version = incoming.character_version;
     },
     panels: new Map(), materialized: new Set(), scriptFrames: new Map(), awaitReclaims: async () => {},
-    document: { querySelectorAll: () => [] }, messagesApi: { replaceSnapshot() {} }, updateDisplay() {},
+    document: { documentElement: { lang: 'en' }, querySelectorAll: () => [],
+      querySelector: () => ({ textContent: '' }) },
+    messagesApi: { replaceSnapshot() {} }, updateDisplay() {},
     regexRuntime: { replaceSnapshots() {} }, rendered: new Map(), worldbooks: { replaceSnapshot() {} },
     KeveraRuntime: { initializeScripts: () => ({}) }, refreshScripts() {}, window: { _: {} },
     worldbookProjection: '{}', renderWorldbooks: async () => {}, renderRegexPanel() {},
@@ -1935,7 +1939,8 @@ test('appending a message refreshes earlier floors whose display regex depth cha
   const refresh = source.slice(source.indexOf('  const runRefreshFromCore = async (beforeRender, release) => {'),
     source.indexOf('  async function publishDisplayEnabled()'));
   const message = id => ({ id, text: 'a', status: 'complete', name: 'Character', role: 'assistant', swipe_id: 0 });
-  const bootstrap = { epoch: 'epoch', helper_visible: true, messages: [message('old')], variables: {}, regexes: {} };
+  const bootstrap = { epoch: 'epoch', helper_visible: true, locale: 'en', labels: { scriptSettings: 'Scripts' },
+    messages: [message('old')], variables: {}, regexes: {} };
   const incoming = { ...bootstrap, messages: [message('old'), message('new')], scripts: {}, worldbooks: {},
     host_settings: {}, presentation: {} };
   const refreshed = [];
@@ -1947,7 +1952,8 @@ test('appending a message refreshes earlier floors whose display regex depth cha
     stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },
     send: async () => incoming, projectionFields: [], applyProjection() {},
     panels: new Map(), materialized: new Set(), scriptFrames: new Map(), awaitReclaims: async () => {},
-    document: { querySelectorAll: () => [] }, messagesApi: { replaceSnapshot: value => {
+    document: { documentElement: { lang: 'en' }, querySelectorAll: () => [],
+      querySelector: () => ({ textContent: '' }) }, messagesApi: { replaceSnapshot: value => {
       bootstrap.messages.splice(0, bootstrap.messages.length, ...value.messages);
     } }, updateDisplay() {}, regexRuntime: { replaceSnapshots() {} }, rendered,
     worldbooks: { replaceSnapshot() {} }, KeveraRuntime: { initializeScripts: () => ({}) },
@@ -1961,4 +1967,50 @@ test('appending a message refreshes earlier floors whose display regex depth cha
   await context.refreshFromCore();
   assert.deepEqual(refreshed, [[0, 1]]);
   assert.equal(rendered.size, 0);
+});
+
+test('a locale notification requests a fresh bootstrap snapshot', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const update = source.slice(source.indexOf('  updateDisplay = display => {'), source.indexOf('  updateDisplay(bootstrap);'));
+  let refreshed = 0;
+  const context = { updateDisplay: null, bootstrap: {}, control: Promise.resolve(),
+    refreshFromCore: async () => { refreshed++; }, fail: assert.fail };
+  runInNewContext(update, context);
+  context.updateDisplay({ locale_changed: true });
+  await context.control;
+  assert.equal(refreshed, 1);
+});
+
+test('a changed locale updates the host and relabels the worldbook editor', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const projection = source.slice(source.indexOf('  const projectionFields = '), source.indexOf('  let refreshReady = '));
+  const refresh = source.slice(source.indexOf('  const runRefreshFromCore = async (beforeRender, release) => {'),
+    source.indexOf('  async function publishDisplayEnabled()'));
+  const bootstrap = { epoch: 'epoch', helper_visible: true, locale: 'zh', labels: { worldbooks: '世界书', scriptSettings: '脚本' },
+    messages: [], variables: {}, regexes: {} };
+  const incoming = { ...bootstrap, locale: 'en', labels: { worldbooks: 'Worldbooks', scriptSettings: 'Scripts' },
+    scripts: {}, worldbooks: {}, host_settings: {}, presentation: {} };
+  let worldbookRenders = 0;
+  const document = { documentElement: { lang: 'zh' }, querySelectorAll: () => [],
+    querySelector: () => ({ textContent: '' }) };
+  const context = {
+    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0,
+    closing: false, triggersPending: () => 0,
+    variables: { flush: async () => {}, sequence: () => 0, replaceSnapshots() {}, attachScripts() {} },
+    stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },
+    send: async () => incoming, panels: new Map(), materialized: new Set(), scriptFrames: new Map(),
+    awaitReclaims: async () => {}, document, messagesApi: { replaceSnapshot() {} }, updateDisplay() {},
+    regexRuntime: { replaceSnapshots() {} }, rendered: new Map(), worldbooks: { replaceSnapshot() {} },
+    KeveraRuntime: { initializeScripts: () => ({}) }, refreshScripts() {}, window: { _: {} },
+    worldbookProjection: '{}', renderWorldbooks: async () => { worldbookRenders++; }, renderRegexPanel() {},
+    publishDisplayEnabled: async () => {}, renderScripts: async () => {},
+    planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1,
+    refreshMessages: async () => {}, syncWindow() {}, scheduleLayoutSync() {},
+    followNewMessages: false, following: false,
+  };
+  runInNewContext(`${projection}\n${refresh}`, context);
+  await context.refreshFromCore();
+  assert.equal(bootstrap.locale, 'en');
+  assert.equal(document.documentElement.lang, 'en');
+  assert.equal(worldbookRenders, 1);
 });
