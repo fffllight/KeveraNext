@@ -23,6 +23,7 @@ export { createGenerations, builtin_prompt_default_order } from './generation';
 export { createInputPreparation, createHistoryPreparation, createOutputPreparation } from './input.js';
 export { replaceVhInContent } from './upstream/iframe';
 export { createMacros } from './macros';
+export { messageMacroState } from './macro_environment.js';
 export { initializeRegexes, bindMacroLike } from './regex_host';
 export * as YAML from 'yaml';
 export { bindGlobalMessages } from './upstream/global';

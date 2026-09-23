@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import { webcrypto as crypto } from 'node:crypto';
+import { messageMacroState } from '../tavern/macro_environment.js';
 
 function runtime() {
   const window = new EventTarget();
@@ -3870,7 +3871,7 @@ test('concurrent snapshots cannot apply an older response after a newer one', as
       querySelector: () => ({ textContent: '' }) },
     messagesApi: { replaceSnapshot() {} }, updateDisplay() {},
     regexRuntime: { replaceSnapshots() {} }, rendered: new Map(), worldbooks: { replaceSnapshot() {} },
-    KeveraRuntime: { initializeScripts: () => ({}) }, refreshScripts() {}, window: { _: {} },
+    KeveraRuntime: { initializeScripts: () => ({}), messageMacroState }, refreshScripts() {}, window: { _: {} },
     worldbookProjection: '{}', renderWorldbooks: async () => {}, renderRegexPanel() {},
     publishDisplayEnabled: async () => {}, renderScripts: async () => {},
     planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1,
@@ -3908,7 +3909,7 @@ test('appending a message refreshes earlier floors whose display regex depth cha
       querySelector: () => ({ textContent: '' }) }, messagesApi: { replaceSnapshot: value => {
       bootstrap.messages.splice(0, bootstrap.messages.length, ...value.messages);
     } }, updateDisplay() {}, regexRuntime: { replaceSnapshots() {} }, rendered,
-    worldbooks: { replaceSnapshot() {} }, KeveraRuntime: { initializeScripts: () => ({}) },
+    worldbooks: { replaceSnapshot() {} }, KeveraRuntime: { initializeScripts: () => ({}), messageMacroState },
     refreshScripts() {}, window: { _: {} }, worldbookProjection: '{}', renderWorldbooks: async () => {},
     renderRegexPanel() {}, publishDisplayEnabled: async () => {}, renderScripts: async () => {},
     planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1,
@@ -3919,6 +3920,50 @@ test('appending a message refreshes earlier floors whose display regex depth cha
   await context.refreshFromCore();
   assert.deepEqual(refreshed, [[0, 1]]);
   assert.equal(rendered.size, 0);
+});
+
+test('changing the last message refreshes earlier floors that may display chat macros', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const refresh = source.slice(source.indexOf('  const runRefreshFromCore = async (beforeRender, release) => {'),
+    source.indexOf('  async function publishDisplayEnabled()'));
+  const message = (id, text) => ({ id, text, status: 'complete', name: 'Character', role: 'assistant',
+    swipe_id: 0, swipes: [text] });
+  const bootstrap = { epoch: 'e', helper_visible: true, locale: 'en', labels: { scriptSettings: 'Scripts' },
+    messages: [message('old', '{{lastmessage}}'), message('last', 'before')], variables: {}, regexes: {} };
+  const incoming = { ...bootstrap, messages: [message('old', '{{lastmessage}}'), message('last', 'after')],
+    scripts: {}, worldbooks: {}, host_settings: {}, presentation: {} };
+  const refreshed = [];
+  const rendered = new Map([['old', { blocks: ['before'] }]]);
+  const context = {
+    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0, pendingMessageRefresh: new Set(),
+    closing: false, triggersPending: () => 0,
+    variables: { flush: async () => {}, sequence: () => 0, replaceSnapshots() {}, attachScripts() {} },
+    stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },
+    send: async () => incoming, projectionFields: [], applyProjection() {},
+    panels: new Map(), materialized: new Set(), scriptFrames: new Map(), awaitReclaims: async () => {},
+    document: { documentElement: { lang: 'en' }, querySelectorAll: () => [],
+      querySelector: () => ({ textContent: '' }) },
+    messagesApi: { replaceSnapshot: value => bootstrap.messages.splice(0, bootstrap.messages.length, ...value.messages) },
+    updateDisplay() {}, regexRuntime: { replaceSnapshots() {} }, rendered,
+    worldbooks: { replaceSnapshot() {} }, KeveraRuntime: { initializeScripts: () => ({}), messageMacroState },
+    refreshScripts() {}, window: { _: {} }, worldbookProjection: '{}', renderWorldbooks: async () => {},
+    renderRegexPanel() {}, publishDisplayEnabled: async () => {}, renderScripts: async () => {},
+    planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1,
+    refreshMessages: async indices => refreshed.push(Array.from(indices)), syncWindow() {}, scheduleLayoutSync() {},
+    followNewMessages: false, following: false,
+  };
+  runInNewContext(refresh, context);
+  await context.refreshFromCore();
+  assert.deepEqual(refreshed, [[0, 1]]);
+  assert.equal(rendered.size, 0);
+  incoming.messages = [message('old', '{{lastmessage}}'),
+    { ...message('swiped', 'after'), swipe_id: 1, swipes: ['after', 'after'] }];
+  await context.refreshFromCore();
+  assert.deepEqual(refreshed, [[0, 1], [0, 1]]);
+  incoming.messages = [message('old', 'edited {{lastmessage}}'),
+    { ...message('swiped', 'after'), swipe_id: 1, swipes: ['after', 'after'] }];
+  await context.refreshFromCore();
+  assert.deepEqual(refreshed, [[0, 1], [0, 1], [0]]);
 });
 
 test('failed trigger and render callbacks do not strand a changed message', async () => {
@@ -3946,7 +3991,7 @@ test('failed trigger and render callbacks do not strand a changed message', asyn
       querySelector: () => ({ textContent: '' }) },
     messagesApi: { replaceSnapshot: value => bootstrap.messages.splice(0, bootstrap.messages.length, ...value.messages) },
     updateDisplay() {}, regexRuntime: { replaceSnapshots() {} }, rendered: new Map(),
-    worldbooks: { replaceSnapshot() {} }, KeveraRuntime: { initializeScripts: () => ({}) },
+    worldbooks: { replaceSnapshot() {} }, KeveraRuntime: { initializeScripts: () => ({}), messageMacroState },
     refreshScripts() {}, window: { _: {} }, worldbookProjection: '{}', renderWorldbooks: async () => {},
     renderRegexPanel() {}, publishDisplayEnabled: async () => {}, renderScripts: async () => {},
     planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1,
@@ -3990,7 +4035,7 @@ test('a new swipe refreshes its visible floor even when the active text is uncha
       querySelector: () => ({ textContent: '' }) },
     messagesApi: { replaceSnapshot: value => bootstrap.messages.splice(0, bootstrap.messages.length, ...value.messages) },
     updateDisplay() {}, regexRuntime: { replaceSnapshots() {} }, rendered: new Map(),
-    worldbooks: { replaceSnapshot() {} }, KeveraRuntime: { initializeScripts: () => ({}) },
+    worldbooks: { replaceSnapshot() {} }, KeveraRuntime: { initializeScripts: () => ({}), messageMacroState },
     refreshScripts() {}, window: { _: {} }, worldbookProjection: '{}', renderWorldbooks: async () => {},
     renderRegexPanel() {}, publishDisplayEnabled: async () => {}, renderScripts: async () => {},
     planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1,
@@ -4023,7 +4068,7 @@ test('an unchanged snapshot restarts a visible floor still waiting for its first
       querySelector: () => ({ textContent: '' }) },
     messagesApi: { replaceSnapshot: value => bootstrap.messages.splice(0, bootstrap.messages.length, ...value.messages) },
     updateDisplay() {}, regexRuntime: { replaceSnapshots() {} }, rendered: new Map(), worldbooks: { replaceSnapshot() {} },
-    KeveraRuntime: { initializeScripts: () => ({}) }, refreshScripts() {}, window: { _: {} },
+    KeveraRuntime: { initializeScripts: () => ({}), messageMacroState }, refreshScripts() {}, window: { _: {} },
     worldbookProjection: '{}', renderWorldbooks: async () => {}, renderRegexPanel() {},
     publishDisplayEnabled: async () => {}, renderScripts: async () => {},
     planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1, preserveHeight() {},
@@ -4067,7 +4112,7 @@ test('locale and unbound book revision changes rebuild the worldbook editor', as
     send: async () => incoming, panels: new Map(), materialized: new Set(), scriptFrames: new Map(),
     awaitReclaims: async () => {}, document, messagesApi: { replaceSnapshot() {} }, updateDisplay() {},
     regexRuntime: { replaceSnapshots() {} }, rendered: new Map(), worldbooks: { replaceSnapshot() {} },
-    KeveraRuntime: { initializeScripts: () => ({}) }, refreshScripts() {}, window: { _: {} },
+    KeveraRuntime: { initializeScripts: () => ({}), messageMacroState }, refreshScripts() {}, window: { _: {} },
     worldbookProjection: '{}', renderWorldbooks: async () => { worldbookRenders++; }, renderRegexPanel() {},
     publishDisplayEnabled: async () => {}, renderScripts: async () => {},
     planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1,

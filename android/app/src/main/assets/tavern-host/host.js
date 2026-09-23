@@ -683,9 +683,11 @@ try {
       // Display regex depth is measured from the final floor, so adding or
       // removing a message changes the render of every earlier floor.
       const depthChanged = incoming.messages.length !== bootstrap.messages.length;
+      const messageMacrosChanged = JSON.stringify(KeveraRuntime.messageMacroState(incoming.messages)) !==
+        JSON.stringify(KeveraRuntime.messageMacroState(bootstrap.messages));
       // A core refresh hands back fresh objects for unchanged content, so the
       // comparison is on the fields display rendering reads, not identity.
-      const projectionChanged = depthChanged || regexChanged || variablesChanged || projectionFields.some(
+      const projectionChanged = depthChanged || messageMacrosChanged || regexChanged || variablesChanged || projectionFields.some(
         field => JSON.stringify(incoming[field]) !== JSON.stringify(bootstrap[field]));
       const changed = incoming.messages.flatMap((message, index) => {
         // A replaced snapshot object aborts a render already in flight. Restart

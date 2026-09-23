@@ -1,10 +1,24 @@
-// Shared browser/Core projection of the canonical conversation for classic macros.
-export function macroEnvironment(snapshot, overrides = {}) {
-  const messages = snapshot.messages;
+// These values depend on the transcript, even when an older displayed message
+// and its display regexes have not changed. The host uses the same projection
+// to decide whether its rendered message cache is still current.
+export function messageMacroState(messages) {
   const available = (message) => !message.swipes || message.swipe_id < message.swipes.length;
   const last = messages.findLast(available);
   const lastIndex = messages.indexOf(last);
   const current = messages.at(-1);
+  return {
+    lastmessage: last?.text ?? '',
+    lastmessageid: lastIndex < 0 ? '' : String(lastIndex),
+    lastusermessage: messages.findLast((message) => message.role === 'user' && available(message))?.text ?? '',
+    lastcharmessage: messages.findLast((message) => message.role === 'assistant' && available(message))?.text ?? '',
+    lastswipeid: current?.swipes ? String(current.swipes.length) : '',
+    currentswipeid: current && Number.isInteger(current.swipe_id) ? String(current.swipe_id + 1) : '',
+    allchatrange: messages.length ? `0-${messages.length - 1}` : '',
+  };
+}
+
+// Shared browser/Core projection of the canonical conversation for classic macros.
+export function macroEnvironment(snapshot, overrides = {}) {
   return {
     ...snapshot.macro_environment,
     // ST keys {{pick}} on the chat file; snaphots without one keep it unsupported.
@@ -21,13 +35,7 @@ export function macroEnvironment(snapshot, overrides = {}) {
         ? snapshot.greetings.alternate_greetings : [],
     },
     macro_budget: snapshot.host_budget && typeof snapshot.host_budget === 'object' ? snapshot.host_budget : null,
-    lastmessage: last?.text ?? '',
-    lastmessageid: lastIndex < 0 ? '' : String(lastIndex),
-    lastusermessage: messages.findLast((message) => message.role === 'user' && available(message))?.text ?? '',
-    lastcharmessage: messages.findLast((message) => message.role === 'assistant' && available(message))?.text ?? '',
-    lastswipeid: current ? String(current.swipes.length) : '',
-    currentswipeid: current ? String(current.swipe_id + 1) : '',
-    allchatrange: messages.length ? `0-${messages.length - 1}` : '',
+    ...messageMacroState(snapshot.messages),
     ...(overrides.char === undefined ? {} : { group: overrides.char, charifnotgroup: overrides.char, groupnotmuted: overrides.char }),
     ...overrides,
   };
