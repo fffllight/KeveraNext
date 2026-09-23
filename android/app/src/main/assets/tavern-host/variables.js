@@ -168,7 +168,7 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
         const result = lodash.assign({}, slots.get('global')?.value, slots.get('character')?.value);
         if (scriptId) {
           assertScriptCurrent();
-          lodash.assign(result, getVariables({ type: 'script', script_id: scriptId }));
+          lodash.assign(result, bound.getVariables({ type: 'script' }));
         } else if (!Number.isInteger(messageId) || messageId < 0 || messageId >= messages.length) {
           throw new Error('tavern_message_out_of_range');
         }

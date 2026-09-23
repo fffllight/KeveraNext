@@ -421,7 +421,9 @@ test('a disabled script can save its script variables during pagehide', async ()
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   await import('../android/app/src/main/assets/tavern-host/variables.js');
   const host = runtime(); const writes = [];
-  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const queue = createTavernVariables({ chat: { version: {
+    scope: { type: 'chat' }, owner: 'chat:c', revision: 'r0', epoch: 'e',
+  }, variables_json: '{}' } }, [], assert.fail, assert.fail, lodash);
   const tree = { type: 'script', id: 's', enabled: true, name: 'Shared', content: '', data: { count: 0 } };
   const snapshot = enabled => ({ character: {
     scope: 'character', owner: 'character:same', revision: 'r0', epoch: 'e', enabled, trees: [tree],
@@ -439,21 +441,24 @@ test('a disabled script can save its script variables during pagehide', async ()
     return { revision: `r${writes.length}` };
   }, () => {}, lodash);
   queue.attachScripts(scripts);
-  let pagehideError;
+  let pagehideError, allDuringPagehide;
   iframe.addEventListener('pagehide', () => {
     try {
       bound.replaceVariables({ count: 1 }, { type: 'script' });
       bound.insertOrAssignVariables({ count: 2 }, { type: 'script' });
+      allDuringPagehide = bound.getAllVariables();
     }
     catch (error) { pagehideError = error; }
   });
   iframe.dispatchEvent(new Event('pagehide'));
   assert.ifError(pagehideError);
+  assert.equal(allDuringPagehide.count, 2);
   await queue.flush();
   assert.equal(writes.length, 2);
   assert.equal(writes.at(-1)[0].data.count, 2);
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.throws(() => bound.replaceVariables({ count: 2 }, { type: 'script' }), /tavern_conflict/);
+  assert.throws(() => bound.getAllVariables(), /tavern_conflict/);
 });
 
 test('a script iframe stays stale after pagehide even when the same script is reenabled', async () => {
