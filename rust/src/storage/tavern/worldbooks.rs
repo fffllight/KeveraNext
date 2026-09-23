@@ -425,29 +425,31 @@ impl Storage {
                 if old.as_ref().and_then(|book| book["revision"].as_str()) != expected.as_deref() {
                     return Err(CoreError::tavern_conflict("Worldbook changed"));
                 }
-                let mut statement =
-                    transaction.prepare("SELECT owner,data_json FROM tavern_worldbook_bindings")?;
-                let bindings = statement
-                    .query_map([], |row| {
-                        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-                    })?
-                    .collect::<Result<Vec<_>, _>>()?;
-                for (owner, raw) in bindings {
-                    let mut value: Value = serde_json::from_str(&raw)
-                        .map_err(|_| CoreError::storage("Invalid worldbook binding"))?;
-                    let before = value.clone();
-                    for key in ["name", "primary"] {
-                        if value[key] == name {
-                            value[key] = Value::Null;
+                if old.is_some() {
+                    let mut statement = transaction
+                        .prepare("SELECT owner,data_json FROM tavern_worldbook_bindings")?;
+                    let bindings = statement
+                        .query_map([], |row| {
+                            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                        })?
+                        .collect::<Result<Vec<_>, _>>()?;
+                    for (owner, raw) in bindings {
+                        let mut value: Value = serde_json::from_str(&raw)
+                            .map_err(|_| CoreError::storage("Invalid worldbook binding"))?;
+                        let before = value.clone();
+                        for key in ["name", "primary"] {
+                            if value[key] == name {
+                                value[key] = Value::Null;
+                            }
                         }
-                    }
-                    for key in ["names", "additional"] {
-                        if let Some(names) = value.get_mut(key).and_then(Value::as_array_mut) {
-                            names.retain(|value| value != &name);
+                        for key in ["names", "additional"] {
+                            if let Some(names) = value.get_mut(key).and_then(Value::as_array_mut) {
+                                names.retain(|value| value != &name);
+                            }
                         }
-                    }
-                    if before != value {
-                        transaction.execute("UPDATE tavern_worldbook_bindings SET revision=?1,data_json=?2 WHERE owner=?3",params![Uuid::new_v4().to_string(),value.to_string(),owner])?;
+                        if before != value {
+                            transaction.execute("UPDATE tavern_worldbook_bindings SET revision=?1,data_json=?2 WHERE owner=?3",params![Uuid::new_v4().to_string(),value.to_string(),owner])?;
+                        }
                     }
                 }
                 json!({"deleted":transaction.execute("DELETE FROM tavern_worldbooks WHERE name=?1",[name])?!=0})

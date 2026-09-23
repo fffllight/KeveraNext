@@ -2,6 +2,51 @@ use super::*;
 use crate::{api::core::KeveraCore, domain::GenerationStatus};
 
 #[test]
+fn deleting_a_missing_worldbook_does_not_clear_an_unresolved_character_binding() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let character = core
+        .import_character_card(
+            serde_json::to_vec(&json!({
+                "spec":"chara_card_v2", "spec_version":"2.0", "data":{
+                    "name":"Missing lore fixture", "description":"", "personality":"", "scenario":"",
+                    "first_mes":"", "mes_example":"", "extensions":{"world":"Unresolved Book"}
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    let chat = core.create_character_chat(character.id, None).unwrap();
+    let before: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    assert_eq!(
+        before["worldbooks"]["bindings"]["character"]["data"]["primary"],
+        "Unresolved Book"
+    );
+    let result: Value = serde_json::from_str(
+        &core
+            .tavern_worldbook_command(
+                chat.id.clone(),
+                before["epoch"].as_str().unwrap().into(),
+                json!({"type":"delete","name":"Unresolved Book","expected":null}).to_string(),
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(result["result"]["deleted"], false);
+    let after: Value = serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+    assert_eq!(
+        after["worldbooks"]["bindings"],
+        before["worldbooks"]["bindings"]
+    );
+    assert_eq!(
+        after["worldbooks"]["missing"],
+        before["worldbooks"]["missing"]
+    );
+}
+
+#[test]
 fn tavern_regex_scopes_export_reopen_and_reject_partial_or_stale_updates() {
     use serde_json::{Value, json};
     let directory = tempfile::tempdir().unwrap();
