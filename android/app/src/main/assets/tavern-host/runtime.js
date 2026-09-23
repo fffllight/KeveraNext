@@ -29378,8 +29378,11 @@ ${end.comment}` : end.comment;
         getTavernRegexes,
         replaceTavernRegexes,
         updateTavernRegexesWith: async (updater, option) => {
-          const result = await updater(getTavernRegexes(option));
-          await replaceTavernRegexes(result, option);
+          const selected = _2.cloneDeep(option);
+          const original = getTavernRegexes(selected);
+          const result = await updater(_2.cloneDeep(original));
+          if (!_2.isEqual(getTavernRegexes(selected), original)) throw new Error("tavern_conflict: regex rules changed during update");
+          await replaceTavernRegexes(result, selected);
           return result;
         },
         isCharacterTavernRegexesEnabled: () => {

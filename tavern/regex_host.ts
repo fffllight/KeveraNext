@@ -115,7 +115,12 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
     api: {
       getTavernRegexes, replaceTavernRegexes,
       updateTavernRegexesWith: async (updater: Function, option?: any) => {
-        const result = await updater(getTavernRegexes(option)); await replaceTavernRegexes(result, option); return result;
+        const selected = _.cloneDeep(option);
+        const original = getTavernRegexes(selected);
+        const result = await updater(_.cloneDeep(original));
+        if (!_.isEqual(getTavernRegexes(selected), original)) throw new Error('tavern_conflict: regex rules changed during update');
+        await replaceTavernRegexes(result, selected);
+        return result;
       },
       isCharacterTavernRegexesEnabled: () => { queue.ensureReady(); return stores.character?.enabled ?? false; },
       formatAsTavernRegexedString: (text: string, source: string, destination: string, options?: any) => {

@@ -171,6 +171,31 @@ test('editing a regex through the public API preserves its imported substitution
   assert.equal(format(), 'Z axb');
 });
 
+test('an async regex updater cannot overwrite rules changed while it waited', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime(); const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const bootstrap = { epoch: 'e', messages: [], regexes: { global: {
+    owner: 'global', revision: 'r0', enabled: true, rules: [rule()],
+  } } };
+  const regexes = runtime.initializeRegexes(bootstrap, queue, async (_method, args) => {
+    writes.push(structuredClone(args)); return { global: { revision: `r${writes.length}` } };
+  }, plain, () => {}, lodash, () => {});
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const stale = regexes.api.updateTavernRegexesWith(async rules => {
+    rules[0].replace_string = 'stale';
+    await gate;
+    return rules;
+  }, { type: 'global' });
+  const latest = regexes.api.getTavernRegexes({ type: 'global' });
+  latest[0].replace_string = 'latest';
+  await regexes.api.replaceTavernRegexes(latest, { type: 'global' });
+  release();
+  await assert.rejects(stale, /tavern_conflict/);
+  assert.equal(regexes.api.getTavernRegexes({ type: 'global' })[0].replace_string, 'latest');
+  assert.equal(writes.length, 1);
+});
+
 test('saving an unnamed regex does not mutate the caller rule', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime(); let saved;
