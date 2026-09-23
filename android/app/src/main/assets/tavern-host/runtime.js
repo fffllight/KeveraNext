@@ -29422,6 +29422,20 @@ ${end.comment}` : end.comment;
       replace: applyFormatVariable
     }
   ];
+  var waitingMacros = /* @__PURE__ */ new Map();
+  function removeMacro(macro) {
+    const index = macros.indexOf(macro);
+    const waiting = waitingMacros.get(macro.regex.source);
+    if (index !== -1) {
+      const next = waiting?.shift();
+      if (next) macros.splice(index, 1, next);
+      else macros.splice(index, 1);
+    } else if (waiting) {
+      const pendingIndex = waiting.indexOf(macro);
+      if (pendingIndex !== -1) waiting.splice(pendingIndex, 1);
+    }
+    if (waiting?.length === 0) waitingMacros.delete(macro.regex.source);
+  }
   function demacroOnPrompt(event_data, dry_run) {
     if (dry_run) return;
     for (const message of event_data.prompt) {
@@ -29442,13 +29456,12 @@ ${end.comment}` : end.comment;
   }
   function registerMacroLike(regex, replace) {
     const registered = { regex, replace };
-    if (!macros.some((macro) => macro.regex.source === regex.source)) {
-      macros.push(registered);
-    }
-    return { unregister: () => {
-      const index = macros.indexOf(registered);
-      if (index !== -1) macros.splice(index, 1);
-    } };
+    if (macros.some((macro) => macro.regex.source === regex.source)) {
+      const waiting = waitingMacros.get(regex.source) ?? [];
+      waiting.push(registered);
+      waitingMacros.set(regex.source, waiting);
+    } else macros.push(registered);
+    return { unregister: () => removeMacro(registered) };
   }
   function _registerMacroLike(regex, replace) {
     const { unregister } = registerMacroLike(regex, replace);
@@ -29456,10 +29469,8 @@ ${end.comment}` : end.comment;
     return { unregister };
   }
   function unregisterMacroLike(regex) {
-    const index = macros.findIndex((macro) => macro.regex.source === regex.source);
-    if (index !== -1) {
-      macros.splice(index, 1);
-    }
+    const registered = macros.find((macro) => macro.regex.source === regex.source);
+    if (registered) removeMacro(registered);
   }
 
   // regex_host.ts

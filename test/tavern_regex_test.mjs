@@ -21,6 +21,25 @@ const loadRuntime = () => {
   return context.KeveraRuntime;
 };
 
+test('a live script keeps its macro when an earlier registrant unloads', () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const jquery = frame => ({ on: (name, listener) => frame.addEventListener(name, listener) });
+  const regexes = runtime.initializeRegexes({ epoch: 'e', messages: [], regexes: {} }, queue,
+    assert.fail, plain, assert.fail, lodash, jquery);
+  const first = new EventTarget();
+  const second = new EventTarget();
+  runtime.bindMacroLike(first).registerMacroLike(/\{\{shared\}\}/g, () => 'first');
+  runtime.bindMacroLike(second).registerMacroLike(/\{\{shared\}\}/g, () => 'second');
+  const expand = () => regexes.api.formatAsTavernRegexedString('{{shared}}', 'ai_output', 'display');
+  assert.equal(expand(), 'first');
+  first.dispatchEvent(new Event('pagehide'));
+  assert.equal(expand(), 'second');
+  second.dispatchEvent(new Event('pagehide'));
+  assert.equal(expand(), '{{shared}}');
+});
+
 test('ST regex destination, depth, lookbehind and callback capture semantics are retained', () => {
   const rules = [rule({ findRegex: '/(?<=a+)(?<letter>b)/g', replaceString: '$<letter>:$1:{{match}}:$&', trimStrings: ['b'], minDepth: 1, maxDepth: 2 })];
   assert.equal(getRegexedString('aaab', rules, 2, { isMarkdown: true, depth: 1 }, plain), 'aaa:::$&');
