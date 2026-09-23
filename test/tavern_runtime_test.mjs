@@ -3372,6 +3372,47 @@ test('an async worldbook updater cannot save after its message iframe unloads', 
   assert.equal(saves, 0);
 });
 
+test('worldbook read-then-write APIs do not save after their iframe unloads', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  window.bindTavernFrame = frame => {');
+  const end = source.indexOf('  async function renderScripts() {', start);
+  assert.ok(start >= 0 && end > start);
+  for (const method of ['replaceWorldbook', 'createWorldbookEntries', 'deleteWorldbookEntries']) {
+    const reading = deferred(), release = deferred();
+    let saves = 0;
+    const book = { name: 'Book', revision: 'r0', data: { entries: {} } };
+    const metadata = { names: ['Book'], bindings: {} };
+    const send = async (_method, { command }) => {
+      if (command.type === 'get') { reading.resolve(); await release.promise; return { result: book, metadata }; }
+      assert.equal(command.type, 'save'); saves++;
+      return { result: { book: { ...book, data: command.data }, created: false }, metadata };
+    };
+    const queue = { ensureReady() {}, enqueue: operation => operation() };
+    const worldbooks = runtime().initializeWorldbooks({ epoch: 'e', worldbooks: metadata }, queue, send, () => {}, lodash);
+    const window = { $: {} };
+    const context = { window, unloading: new Map(), bootstrap: { messages: [{ id: 'same' }] },
+      applyPresentation() {}, wrapApi: value => value, variables: { bindFrame: () => ({}) },
+      api: worldbooks.api, worldbooks,
+      KeveraRuntime: { bind: () => ({}), bindScripts: () => ({}), bindMacroLike: () => ({}),
+        iframe_events: {}, tavern_events: {}, z: {}, YAML: {} },
+      stHost: { context: {} }, panels: new Map(), fail: assert.fail };
+    runInNewContext(source.slice(start, end), context);
+    const element = { dataset: {}, isConnected: true };
+    const frame = { name: 'TH-message--0--0', document: {}, frameElement: element, addEventListener() {} };
+    window.bindTavernFrame(frame);
+    const pending = method === 'replaceWorldbook' ? frame.replaceWorldbook('Book', [{ content: 'replacement' }])
+      : method === 'createWorldbookEntries' ? frame.createWorldbookEntries('Book', [{ content: 'created' }])
+      : frame.deleteWorldbookEntries('Book', () => true);
+    await reading.promise;
+    element.isConnected = false;
+    release.resolve();
+    await assert.rejects(pending, /tavern_conflict/, method);
+    assert.equal(saves, 0, method);
+  }
+});
+
 test('an async regex updater cannot save after its iframe becomes stale', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

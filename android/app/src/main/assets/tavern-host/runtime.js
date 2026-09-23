@@ -30483,14 +30483,18 @@ ${module}
       await eventSource.emit("worldinfo_updated", name, _3.cloneDeep(result.book.data));
       refresh(name, render);
     }
-    async function save(name, values, previous, render) {
-      const result = await persist(name, values, previous);
+    async function save(name, values, previous, render, validate = () => {
+    }) {
+      const result = await persist(name, values, previous, validate);
       await publish(name, result, render);
       return result;
     }
-    async function replace(name, values, option) {
+    async function replace(name, values, option, validate = () => {
+    }) {
       const render = options(option), captured = _3.cloneDeep(values);
-      await save(name, captured, await read(name), render);
+      const previous = await read(name);
+      validate();
+      await save(name, captured, previous, render, validate);
     }
     async function createOrReplace(name, values = [], option) {
       const render = options(option), data = convert(_3.cloneDeep(values));
@@ -30688,21 +30692,23 @@ ${module}
           refresh(name, "immediate");
           return result.deleted;
         },
-        createWorldbookEntries: async (name, values, option) => {
+        createWorldbookEntries: async (name, values, option, validate = () => {
+        }) => {
           const captured = _3.cloneDeep(values);
           let start = 0;
           const worldbook = await update(name, (old) => {
             start = old.length;
             return [...old, ...captured];
-          }, option);
+          }, option, validate);
           return { worldbook, new_entries: worldbook.slice(start) };
         },
-        deleteWorldbookEntries: async (name, predicate, option) => {
+        deleteWorldbookEntries: async (name, predicate, option, validate = () => {
+        }) => {
           let deleted_entries = [];
           const worldbook = await update(name, (old) => {
             deleted_entries = _3.remove(old, predicate);
             return old;
-          }, option);
+          }, option, validate);
           return { worldbook, deleted_entries };
         }
       },

@@ -349,6 +349,9 @@ try {
       assertMessageCurrent(); return true;
     }),
       updateWorldbookWith: (name, updater, option) => worldbooks.api.updateWorldbookWith(name, updater, option, assertFrameCurrent),
+      replaceWorldbook: (name, values, option) => worldbooks.api.replaceWorldbook(name, values, option, assertFrameCurrent),
+      createWorldbookEntries: (name, values, option) => worldbooks.api.createWorldbookEntries(name, values, option, assertFrameCurrent),
+      deleteWorldbookEntries: (name, predicate, option) => worldbooks.api.deleteWorldbookEntries(name, predicate, option, assertFrameCurrent),
       updateTavernRegexesWith: (updater, option) => regexRuntime.api.updateTavernRegexesWith(updater, option, assertFrameCurrent),
       ...KeveraRuntime.bind(frame), ...KeveraRuntime.bindScripts(frame, scriptId), ...KeveraRuntime.bindMacroLike(frame) };
     if (scriptId) {

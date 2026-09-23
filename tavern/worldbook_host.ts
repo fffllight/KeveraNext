@@ -147,14 +147,16 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     await eventSource.emit('worldinfo_updated', name, _.cloneDeep(result.book.data));
     refresh(name, render);
   }
-  async function save(name: string, values: any[], previous: any, render: string) {
-    const result = await persist(name, values, previous);
+  async function save(name: string, values: any[], previous: any, render: string, validate: () => void = () => {}) {
+    const result = await persist(name, values, previous, validate);
     await publish(name, result, render);
     return result;
   }
-  async function replace(name: string, values: any[], option?: any) {
+  async function replace(name: string, values: any[], option?: any, validate: () => void = () => {}) {
     const render = options(option), captured = _.cloneDeep(values);
-    await save(name, captured, await read(name), render);
+    const previous = await read(name);
+    validate();
+    await save(name, captured, previous, render, validate);
   }
   async function createOrReplace(name: string, values: any[] = [], option?: any) {
     const render = options(option), data = convert(_.cloneDeep(values));
@@ -317,15 +319,15 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
         refresh(name, 'immediate');
         return result.deleted;
       },
-      createWorldbookEntries: async (name: string, values: any[], option?: any) => {
+      createWorldbookEntries: async (name: string, values: any[], option?: any, validate: () => void = () => {}) => {
         const captured = _.cloneDeep(values);
         let start = 0;
-        const worldbook = await update(name, (old: any[]) => { start = old.length; return [...old,...captured]; }, option);
+        const worldbook = await update(name, (old: any[]) => { start = old.length; return [...old,...captured]; }, option, validate);
         return {worldbook,new_entries:worldbook.slice(start)};
       },
-      deleteWorldbookEntries: async (name: string, predicate: Function, option?: any) => {
+      deleteWorldbookEntries: async (name: string, predicate: Function, option?: any, validate: () => void = () => {}) => {
         let deleted_entries: any[] = [];
-        const worldbook = await update(name, (old: any[]) => { deleted_entries = _.remove(old,predicate); return old; }, option);
+        const worldbook = await update(name, (old: any[]) => { deleted_entries = _.remove(old,predicate); return old; }, option, validate);
         return {worldbook,deleted_entries};
       },
     },
