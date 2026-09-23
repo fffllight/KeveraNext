@@ -92,7 +92,7 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
     const scopes = ['global', 'character'].filter(key => stores[key] && (scope === 'all' || scope === key));
     if (!scopes.length) return;
     return save(scopes.map(key => ({ scope: key, enabled: stores[key].enabled,
-      rules: convert(rules.filter(rule => (rule.scope === 'global' ? 'global' : 'character') === key), key) })));
+      rules: convert(rules.filter(rule => (rule.scope ?? (scope === 'all' ? 'character' : scope)) === key), key) })));
   }
   function apply(text: string, source: string, destination: string, options: any = {}) {
     queue.ensureReady();

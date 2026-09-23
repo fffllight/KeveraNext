@@ -29400,7 +29400,7 @@ ${end.comment}` : end.comment;
       return save(scopes.map((key) => ({
         scope: key,
         enabled: stores2[key].enabled,
-        rules: convert(rules.filter((rule) => (rule.scope === "global" ? "global" : "character") === key), key)
+        rules: convert(rules.filter((rule) => (rule.scope ?? (scope === "all" ? "character" : scope)) === key), key)
       })));
     }
     function apply(text, source, destination, options = {}) {

@@ -171,6 +171,23 @@ test('editing a regex through the public API preserves its imported substitution
   assert.equal(format(), 'Z axb');
 });
 
+test('a scoped regex replacement keeps rules without per-rule scope', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime(); const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const bootstrap = { epoch:'e', messages:[], regexes:{ global:{
+    owner:'global', revision:'r0', enabled:true, rules:[rule()],
+  } } };
+  const regexes = runtime.initializeRegexes(bootstrap, queue, async (_method, args) => {
+    writes.push(structuredClone(args)); return { global:{revision:'r1'} };
+  }, plain, () => {}, lodash, () => {});
+  const rules = regexes.api.getTavernRegexes({type:'global'});
+  rules[0].replace_string = 'changed';
+  await regexes.api.replaceTavernRegexes(rules, {scope:'global'});
+  assert.equal(writes[0].changes[0].rules[0].replaceString, 'changed');
+  assert.equal(regexes.api.getTavernRegexes({type:'global'})[0].replace_string, 'changed');
+});
+
 test('an async regex updater cannot overwrite rules changed while it waited', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime(); const writes = [];
