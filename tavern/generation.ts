@@ -7,7 +7,7 @@ export const builtin_prompt_default_order = [
 ];
 type Entry = {
   id: string; text: string; stream: boolean; silence: boolean; stopped: boolean;
-  coreRequested: boolean; coreAccepted: boolean; gate?: HistoryGate;
+  coreRequested: boolean; coreAccepted: boolean; cancelSent: boolean; gate?: HistoryGate;
   resolve: (text: string) => void; reject: (error: Error) => void;
   finalText?: string;
 };
@@ -33,6 +33,8 @@ export function createGenerations(
     closeHistoryGate(entry.gate);
   }
   function cancel(entry: Entry) {
+    if (entry.cancelSent) return;
+    entry.cancelSent = true;
     send('stopGeneration', { generation_id: entry.id }).catch(report);
   }
   function stopGenerationById(id: string) {
@@ -113,7 +115,7 @@ export function createGenerations(
     return new Promise((resolve, reject) => {
       const entry: Entry = {
         id, text: '', stream: options.should_stream ?? false,
-        silence: options.should_silence ?? false, stopped: false, coreRequested: false, coreAccepted: false, resolve, reject,
+        silence: options.should_silence ?? false, stopped: false, coreRequested: false, coreAccepted: false, cancelSent: false, resolve, reject,
       };
       active.set(id, entry);
       (async () => {

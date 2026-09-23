@@ -21255,6 +21255,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       closeHistoryGate(entry.gate);
     }
     function cancel(entry) {
+      if (entry.cancelSent) return;
+      entry.cancelSent = true;
       send("stopGeneration", { generation_id: entry.id }).catch(report2);
     }
     function stopGenerationById(id) {
@@ -21340,6 +21342,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           stopped: false,
           coreRequested: false,
           coreAccepted: false,
+          cancelSent: false,
           resolve,
           reject
         };

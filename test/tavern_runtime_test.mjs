@@ -784,6 +784,9 @@ test('stopping an in-flight native request settles locally and still cancels Cor
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, ['generate', 'stopGeneration']);
   accepted.resolve({});
+  await new Promise(resolve => setImmediate(resolve));
+  engine.onEvent({ type: 'started', generation_id: 'in-flight' });
+  assert.deepEqual(calls, ['generate', 'stopGeneration']);
   engine.onEvent({ type: 'failed', generation_id: 'in-flight', code: 'cancelled' });
   assert.equal(engine.api.stopGenerationById('in-flight'), false);
 });
