@@ -656,14 +656,22 @@ where
                         Ok(())
                     }) {
                         state.pending.push_back(ProviderEvent::Failed(error));
+                        state.terminal = true;
                     }
                     if !state.terminal {
-                        state
-                            .pending
-                            .push_back(ProviderEvent::Failed(CoreError::protocol(
-                                "OpenAI-compatible stream ended before [DONE]",
-                            )));
-                        state.terminal = true;
+                        if state.finish_reason.is_some() || state.tool_calls_finished {
+                            if let Err(error) = finish_stream(&mut state) {
+                                state.pending.push_back(ProviderEvent::Failed(error));
+                                state.terminal = true;
+                            }
+                        } else {
+                            state
+                                .pending
+                                .push_back(ProviderEvent::Failed(CoreError::protocol(
+                                    "OpenAI-compatible stream ended without a finish reason",
+                                )));
+                            state.terminal = true;
+                        }
                     }
                 }
             }
@@ -673,30 +681,40 @@ where
 
 fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreError> {
     if data.trim() == "[DONE]" {
-        if state.tool_calls_finished {
-            finish_tool_calls(state)?;
-        } else {
-            let finish_reason = state.finish_reason.ok_or_else(|| {
-                CoreError::protocol("OpenAI-compatible stream ended without a finish reason")
-            })?;
-            if !state.tool_calls.is_empty() {
-                return Err(CoreError::protocol(
-                    "OpenAI tool calls ended without finish_reason=tool_calls",
-                ));
-            }
-            state.pending.push_back(ProviderEvent::Completed {
-                finish_reason,
-                continuation: None,
-            });
-        }
-        state.terminal = true;
-        return Ok(());
+        return finish_stream(state);
     }
     if state.finish_reason.is_some() || state.tool_calls_finished {
         let usage_only: StreamChunk = serde_json::from_str(data).map_err(|error| {
             CoreError::protocol(format!("malformed OpenAI stream event: {error}"))
         })?;
-        if !usage_only.choices.is_empty() {
+        if usage_only.choices.iter().any(|choice| {
+            choice.finish_reason.is_some()
+                || choice
+                    .delta
+                    .content
+                    .as_deref()
+                    .is_some_and(|value| !value.is_empty())
+                || choice
+                    .delta
+                    .refusal
+                    .as_deref()
+                    .is_some_and(|value| !value.is_empty())
+                || choice
+                    .delta
+                    .reasoning
+                    .as_deref()
+                    .is_some_and(|value| !value.is_empty())
+                || choice
+                    .delta
+                    .reasoning_content
+                    .as_deref()
+                    .is_some_and(|value| !value.is_empty())
+                || choice
+                    .delta
+                    .tool_calls
+                    .as_ref()
+                    .is_some_and(|calls| !calls.is_empty())
+        }) {
             return Err(CoreError::protocol(
                 "OpenAI-compatible stream emitted choices after finish reason",
             ));
@@ -735,6 +753,7 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
         }
         if let Some(reason) = choice.finish_reason {
             match reason.as_str() {
+                "stop" if !state.tool_calls.is_empty() => state.tool_calls_finished = true,
                 "stop" => state.finish_reason = Some(ProviderFinishReason::Stop),
                 "length" => state.finish_reason = Some(ProviderFinishReason::Length),
                 "tool_calls" => state.tool_calls_finished = true,
@@ -752,6 +771,27 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
         }
     }
     push_usage(chunk.usage, &mut state.pending);
+    Ok(())
+}
+
+fn finish_stream<S>(state: &mut DecodeState<S>) -> Result<(), CoreError> {
+    if state.tool_calls_finished {
+        finish_tool_calls(state)?;
+    } else {
+        let finish_reason = state.finish_reason.ok_or_else(|| {
+            CoreError::protocol("OpenAI-compatible stream ended without a finish reason")
+        })?;
+        if !state.tool_calls.is_empty() {
+            return Err(CoreError::protocol(
+                "OpenAI tool calls ended without finish_reason=tool_calls",
+            ));
+        }
+        state.pending.push_back(ProviderEvent::Completed {
+            finish_reason,
+            continuation: None,
+        });
+    }
+    state.terminal = true;
     Ok(())
 }
 
@@ -831,17 +871,20 @@ fn finish_tool_calls<S>(state: &mut DecodeState<S>) -> Result<(), CoreError> {
                 "OpenAI tool call index {index} has an empty id or name"
             )));
         }
-        if partial.call_type.as_deref() != Some("function") {
+        if !matches!(partial.call_type.as_deref(), None | Some("function")) {
             return Err(CoreError::protocol(format!(
                 "OpenAI tool call index {index} is missing type=function"
             )));
         }
-        let arguments: serde_json::Value =
+        let arguments: serde_json::Value = if partial.arguments.trim().is_empty() {
+            serde_json::json!({})
+        } else {
             serde_json::from_str(&partial.arguments).map_err(|error| {
                 CoreError::protocol(format!(
                     "OpenAI tool call index {index} has malformed arguments: {error}"
                 ))
-            })?;
+            })?
+        };
         if !arguments.is_object() {
             return Err(CoreError::protocol(format!(
                 "OpenAI tool call index {index} arguments were not a JSON object"
@@ -1170,6 +1213,75 @@ mod tests {
         assert!(
             matches!(events.as_slice(), [ProviderEvent::ToolCallsRequested { calls, continuation: None }] if calls[0].arguments == serde_json::json!({"text":"hello"}))
         );
+    }
+
+    #[tokio::test]
+    async fn empty_tool_arguments_are_an_empty_object() {
+        let events = collect_events(stream_data(&[
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call","type":"function","function":{"name":"clock","arguments":"  "}}]},"finish_reason":"tool_calls"}]}"#,
+            "[DONE]",
+        ]))
+        .await;
+        assert!(
+            matches!(events.as_slice(), [ProviderEvent::ToolCallsRequested { calls, .. }] if calls[0].arguments == serde_json::json!({}))
+        );
+    }
+
+    #[tokio::test]
+    async fn completed_reply_without_done_is_retained() {
+        let events = collect_events(stream_data(&[
+            r#"{"choices":[{"delta":{"content":"reply"}}]}"#,
+            r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
+        ]))
+        .await;
+        assert!(
+            matches!(events.as_slice(), [ProviderEvent::TextDelta(text), ProviderEvent::Completed { .. }] if text == "reply")
+        );
+    }
+
+    #[tokio::test]
+    async fn compatible_tool_call_can_omit_type_and_finish_with_stop() {
+        let events = collect_events(stream_data(&[
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call","function":{"name":"clock","arguments":""}}]},"finish_reason":"stop"}]}"#,
+        ]))
+        .await;
+        assert!(
+            matches!(events.as_slice(), [ProviderEvent::ToolCallsRequested { calls, .. }] if calls[0].arguments == serde_json::json!({}))
+        );
+    }
+
+    #[tokio::test]
+    async fn empty_choice_after_finish_keeps_usage() {
+        let events = collect_events(stream_data(&[
+            r#"{"choices":[{"delta":{"content":"reply"}}]}"#,
+            r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
+            r#"{"choices":[{"delta":{}}],"usage":{"completion_tokens":3}}"#,
+            "[DONE]",
+        ]))
+        .await;
+        assert!(matches!(
+            events.as_slice(),
+            [
+                ProviderEvent::TextDelta(_),
+                ProviderEvent::UsageUpdated(_),
+                ProviderEvent::Completed { .. }
+            ]
+        ));
+    }
+
+    #[tokio::test]
+    async fn incomplete_or_conflicting_streams_still_fail() {
+        for events in [
+            vec![r#"{"choices":[{"delta":{"content":"partial"}}]}"#],
+            vec![r#"{"choices":[{"delta":{},"finish_reason":"unknown"}]}"#],
+            vec![
+                r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
+                r#"{"choices":[{"delta":{"content":"late"}}]}"#,
+            ],
+        ] {
+            let decoded = collect_events(stream_data(&events)).await;
+            assert!(matches!(decoded.last(), Some(ProviderEvent::Failed(_))));
+        }
     }
 
     #[tokio::test]
