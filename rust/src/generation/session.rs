@@ -437,6 +437,34 @@ pub(super) async fn run_session(
                                     status: ToolStateView::Failed,
                                 });
                             }
+                            Err(tool_error)
+                                if matches!(
+                                    tool_error.kind,
+                                    crate::tool::ToolErrorKind::NotFound
+                                        | crate::tool::ToolErrorKind::InvalidArguments
+                                ) =>
+                            {
+                                let result = ToolResult::Failure { error: tool_error };
+                                if let Err(storage_error) = storage.finish_tool_run(
+                                    &tool_run.id,
+                                    ToolRunStatus::Failed,
+                                    Some(&result),
+                                ) {
+                                    sink.add_error(storage_error.clone());
+                                    return SessionExit::TerminalPersistenceFailed(storage_error);
+                                }
+                                parts.push(MessagePart::ToolResult {
+                                    call_id: call.id,
+                                    name: call.name.clone(),
+                                    result,
+                                });
+                                sink.add(GenerationEvent::ToolStateUpdated {
+                                    generation_id: generation_id.clone(),
+                                    tool_run_id: tool_run.id,
+                                    tool_name: call.name,
+                                    status: ToolStateView::Failed,
+                                });
+                            }
                             Err(tool_error) => {
                                 if let Err(storage_error) = storage.finish_tool_run(
                                     &tool_run.id,

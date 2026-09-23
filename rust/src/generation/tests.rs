@@ -2859,15 +2859,13 @@ async fn mock_tool_result_is_scoped_to_the_current_generation() {
 }
 
 #[tokio::test]
-async fn unknown_and_failing_tools_fail_for_both_provider_adapters() {
+async fn execution_failure_stops_generation_for_both_provider_adapters() {
     for (gemini, tool_name, arguments) in [
-        (false, "missing", serde_json::json!({"text": "hello"})),
         (
             false,
             "echo",
             serde_json::json!({"text": "hello", "fail": true}),
         ),
-        (true, "missing", serde_json::json!({"text": "hello"})),
         (
             true,
             "echo",
@@ -2915,6 +2913,76 @@ async fn unknown_and_failing_tools_fail_for_both_provider_adapters() {
             core.storage.load_messages(&conversation_id).unwrap()[1].status,
             MessageStatus::Failed
         );
+    }
+}
+
+#[tokio::test]
+async fn unknown_and_invalid_tool_calls_return_failure_to_model() {
+    for (gemini, tool_name, arguments) in [
+        (false, "missing", serde_json::json!({})),
+        (false, "echo", serde_json::json!({})),
+        (true, "missing", serde_json::json!({})),
+        (true, "echo", serde_json::json!({})),
+    ] {
+        let tool_turn = if gemini {
+            gemini_tool_turn("call-fail", tool_name, &arguments, "sig-fail")
+        } else {
+            openai_tool_turn(&[("call-fail", tool_name, arguments)])
+        };
+        let mut server = sequence_test_server(vec![
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(Duration::ZERO, tool_turn)],
+            },
+            TestResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/event-stream",
+                chunks: vec![(
+                    Duration::ZERO,
+                    if gemini {
+                        gemini_success("recovered", None)
+                    } else {
+                        openai_success("recovered")
+                    },
+                )],
+            },
+        ])
+        .await;
+        let (_directory, core, conversation_id) = test_core();
+        if gemini {
+            configure_gemini_test(&core, server.base_url);
+        } else {
+            configure_network(&core, server.base_url);
+        }
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let generation_id = core
+            .start_text_generation(
+                conversation_id.clone(),
+                "use tool".into(),
+                Arc::new(ChannelSink(sender)),
+            )
+            .unwrap();
+        loop {
+            match next_event(&mut receiver).await {
+                GenerationEvent::Completed { .. } => break,
+                GenerationEvent::Failed { error, .. } => panic!("unexpected failure: {error:?}"),
+                _ => {}
+            }
+        }
+        let runs = core.storage.load_tool_runs(&generation_id).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status, ToolRunStatus::Failed);
+        assert!(matches!(runs[0].result, Some(ToolResult::Failure { .. })));
+        assert_eq!(
+            core.storage.load_messages(&conversation_id).unwrap()[1].status,
+            MessageStatus::Complete
+        );
+        let _ = server.requests.recv().await.unwrap();
+        let continuation = request_json(&server.requests.recv().await.unwrap());
+        assert!(continuation.to_string().contains("call-fail"));
     }
 }
 
