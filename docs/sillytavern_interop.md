@@ -37,7 +37,7 @@ Rust 侧实现最初来自历史提交 `1bec136`，随后已被当前 Tavern Hel
 | 启停 | 编排启停与定义分开保存；未编排定义可在编辑器中加入，加入时默认禁用 |
 | Relative / In-chat | Relative 遵循活动编排；In-chat 使用保留聊天窗口计算 depth，超深度夹到窗口开头 |
 | 同深度排序 | 使用原始 `injection_order`，支持有符号 64 位值；不会用 UI 列表位置替代 |
-| `injection_trigger` | 保存并匹配 normal、continue、regenerate、impersonate；不伪装为关键词触发 |
+| `injection_trigger` | 保存并匹配 normal、continue、swipe、impersonate；完整回复的 Kevera regenerate 按 swipe 匹配，失败回复的重试按 normal 匹配；ST 原生 regenerate 触发器保留但当前不会触发 |
 | runtime slots | 角色描述、性格、场景、Persona 和历史从当前绑定数据读取，避免重复注入定义正文 |
 | `forbid_overrides` | 持久化、可编辑、导出，并约束角色卡覆盖 |
 | 未知字段 | 原样保留；导出只合并当前已知字段，删除定义时同步删除其编排引用 |

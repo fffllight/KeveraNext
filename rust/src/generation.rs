@@ -799,6 +799,7 @@ impl CoreInner {
                 generation_id: started.generation_id,
                 assistant_message_id: String::new(),
                 user_message_id: None,
+                preserved_prior_variant: false,
             },
             provider,
             provider_name,
@@ -865,6 +866,12 @@ impl CoreInner {
         let generation_id = started.generation_id.clone();
         let assistant_message_id = started.assistant_message_id.clone();
         let user_message_id = started.user_message_id.clone();
+        let prompt_generation_type =
+            if operation == "regenerate" && !started.preserved_prior_variant {
+                "retry"
+            } else {
+                operation
+            };
         let cancellation = CancellationToken::new();
         self.generation_state
             .lock()
@@ -902,7 +909,7 @@ impl CoreInner {
                 control_instruction,
                 &tool_definitions,
                 None,
-                operation,
+                prompt_generation_type,
                 tavern_request,
                 prompt_hook.is_some(),
                 true,
@@ -1010,7 +1017,7 @@ impl CoreInner {
         let task_generation_id = generation_id.clone();
         let task_conversation_id = conversation_id.clone();
         let task_control_instruction = control_instruction.map(str::to_owned);
-        let task_generation_type = operation.to_owned();
+        let task_generation_type = prompt_generation_type.to_owned();
         let summary_needed = operation != "trigger"
             && prompt.inspection.iter().any(|e| {
                 matches!(
@@ -1278,6 +1285,7 @@ impl CoreInner {
         let replaces_history = preparation.is_some_and(|options| options.replaces_history());
         configuration.generation_type = match generation_type {
             "retry" | "send" | "edit" | "trigger" => "normal",
+            "regenerate" => "swipe",
             other => other,
         }
         .to_owned();

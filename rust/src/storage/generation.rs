@@ -19,6 +19,7 @@ pub struct StartedGeneration {
     pub generation_id: String,
     pub assistant_message_id: String,
     pub user_message_id: Option<String>,
+    pub preserved_prior_variant: bool,
 }
 
 /// Phase 17 headless generation handle: impersonate drafts own a generation
@@ -158,6 +159,7 @@ impl Storage {
             generation_id,
             assistant_message_id,
             user_message_id,
+            preserved_prior_variant: false,
         })
     }
 
@@ -287,6 +289,7 @@ impl Storage {
             generation_id,
             assistant_message_id,
             user_message_id: Some(user_message_id),
+            preserved_prior_variant: false,
         })
     }
 
@@ -362,6 +365,7 @@ impl Storage {
             generation_id,
             assistant_message_id: assistant_message_id.to_owned(),
             user_message_id: None,
+            preserved_prior_variant: false,
         })
     }
 

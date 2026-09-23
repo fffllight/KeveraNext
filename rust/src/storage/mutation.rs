@@ -277,6 +277,7 @@ impl Storage {
                 generation_id: new_generation_id,
                 assistant_message_id,
                 user_message_id: Some(user_message_id.to_owned()),
+                preserved_prior_variant: false,
             })
         } else {
             transaction.execute(
@@ -533,6 +534,7 @@ impl Storage {
             generation_id: new_generation_id,
             assistant_message_id: new_assistant_message_id,
             user_message_id: Some(user_message_id),
+            preserved_prior_variant: keep_as_variant,
         })
     }
 

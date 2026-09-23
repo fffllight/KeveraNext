@@ -232,7 +232,7 @@ pub(crate) fn parse(bytes: &[u8], file_name: &str) -> Result<ParsedPreset, CoreE
             _ => return Err(invalid("injection_trigger")),
         };
         for trigger in &generation_triggers {
-            if !["normal", "continue", "regenerate", "impersonate"].contains(&trigger.as_str()) {
+            if !["normal", "continue", "swipe", "impersonate"].contains(&trigger.as_str()) {
                 warning(&mut warnings, "preset_unsupported_trigger", trigger);
             }
         }

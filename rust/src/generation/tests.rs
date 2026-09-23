@@ -7212,8 +7212,8 @@ fn backup_api_keys_roundtrip_preserves_bindings_and_reopened_data() {
 async fn interop_preset_preview_matches_dispatch_and_generation_types_reach_wire() {
     let (_dir, core, conversation) = test_core();
     let prompts = serde_json::json!({"name":"Wire preset","temperature":0.42,"top_p":0.8,"frequency_penalty":0.1,"presence_penalty":0.2,"openai_max_tokens":128,
-        "prompts":[{"identifier":"normal","content":"NORMAL","injection_trigger":["normal"]},{"identifier":"regen","content":"REGEN","injection_trigger":["regenerate"]},{"identifier":"continue","content":"CONTINUE","injection_trigger":["continue"]},{"identifier":"chatHistory","marker":true}],
-        "prompt_order":[{"character_id":100001,"order":[{"identifier":"normal","enabled":true},{"identifier":"regen","enabled":true},{"identifier":"continue","enabled":true},{"identifier":"chatHistory","enabled":true}]}]});
+        "prompts":[{"identifier":"normal","content":"NORMAL","injection_trigger":["normal"]},{"identifier":"swipe","content":"SWIPE","injection_trigger":["swipe"]},{"identifier":"regen","content":"REGEN","injection_trigger":["regenerate"]},{"identifier":"continue","content":"CONTINUE","injection_trigger":["continue"]},{"identifier":"chatHistory","marker":true}],
+        "prompt_order":[{"character_id":100001,"order":[{"identifier":"normal","enabled":true},{"identifier":"swipe","enabled":true},{"identifier":"regen","enabled":true},{"identifier":"continue","enabled":true},{"identifier":"chatHistory","enabled":true}]}]});
     let preset = core
         .storage
         .import_st_preset(
@@ -7224,7 +7224,7 @@ async fn interop_preset_preview_matches_dispatch_and_generation_types_reach_wire
     core.storage
         .update_conversation_profile(&conversation, None, None, &preset)
         .unwrap();
-    let responses=(0..3).map(|_|TestResponse{status:200,reason:"OK",content_type:"text/event-stream",chunks:vec![(Duration::ZERO,b"data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".to_vec())]}).collect();
+    let responses=(0..4).map(|_|TestResponse{status:200,reason:"OK",content_type:"text/event-stream",chunks:vec![(Duration::ZERO,b"data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".to_vec())]}).collect();
     let mut server = sequence_test_server(responses).await;
     configure_network(&core, server.base_url.clone());
     let preview = core
@@ -7233,7 +7233,10 @@ async fn interop_preset_preview_matches_dispatch_and_generation_types_reach_wire
         .into_iter()
         .map(|e| e.content)
         .collect::<Vec<_>>();
-    for (index, expected) in ["NORMAL", "REGEN", "CONTINUE"].into_iter().enumerate() {
+    for (index, expected) in ["NORMAL", "SWIPE", "CONTINUE", "NORMAL"]
+        .into_iter()
+        .enumerate()
+    {
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let sink = Arc::new(ChannelSink(sender));
         match index {
@@ -7253,7 +7256,7 @@ async fn interop_preset_preview_matches_dispatch_and_generation_types_reach_wire
                 core.regenerate_assistant(conversation.clone(), assistant, sink)
                     .unwrap();
             }
-            _ => {
+            2 => {
                 let assistant = core
                     .storage
                     .load_messages(&conversation)
@@ -7263,6 +7266,26 @@ async fn interop_preset_preview_matches_dispatch_and_generation_types_reach_wire
                     .id
                     .clone();
                 core.continue_generation(conversation.clone(), assistant, sink)
+                    .unwrap();
+            }
+            _ => {
+                let assistant = core
+                    .storage
+                    .load_messages(&conversation)
+                    .unwrap()
+                    .last()
+                    .unwrap()
+                    .clone();
+                core.storage
+                    .finish_generation(
+                        assistant.generation_id.as_deref().unwrap(),
+                        &assistant.id,
+                        GenerationStatus::Failed,
+                        &[],
+                        Some(&CoreError::provider("failed reply")),
+                    )
+                    .unwrap();
+                core.regenerate_assistant(conversation.clone(), assistant.id, sink)
                     .unwrap();
             }
         }
@@ -7280,6 +7303,7 @@ async fn interop_preset_preview_matches_dispatch_and_generation_types_reach_wire
             .map(|m| m["content"].as_str().unwrap().to_owned())
             .collect::<Vec<_>>();
         assert_eq!(content[0], expected);
+        assert!(!content.iter().any(|item| item == "REGEN"));
         if index == 0 {
             assert_eq!(content, preview);
         }
