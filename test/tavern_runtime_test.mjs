@@ -1876,3 +1876,42 @@ test('replacement script iframe mounts after the old pagehide writes flush', asy
   assert.equal(mountedBeforePagehide, false);
   assert.deepEqual(order, ['pagehide write', 'flush', 'append']);
 });
+
+test('concurrent snapshots cannot apply an older response after a newer one', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const refresh = source.slice(source.indexOf('  const runRefreshFromCore = async (beforeRender, release) => {'),
+    source.indexOf('  async function publishDisplayEnabled()'));
+  const bootstrap = { epoch: 'epoch', character_version: 'initial', helper_visible: true, messages: [], variables: {}, regexes: {} };
+  const snapshot = character_version => ({ epoch: 'epoch', character_version, messages: [], variables: {}, regexes: {}, scripts: {},
+    worldbooks: {}, host_settings: {}, presentation: {} });
+  let requests = 0; const applied = [];
+  const context = {
+    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0,
+    closing: false, triggersPending: () => 0,
+    variables: { flush: async () => {}, sequence: () => 0, replaceSnapshots() {}, attachScripts() {} },
+    stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },
+    send: () => new Promise(resolve => {
+      const index = requests++;
+      setTimeout(() => resolve(snapshot(index === 0 ? 'old' : 'new')), index === 0 ? 20 : 0);
+    }),
+    projectionFields: ['character_version'], applyProjection: incoming => {
+      applied.push(incoming.character_version); bootstrap.character_version = incoming.character_version;
+    },
+    panels: new Map(), materialized: new Set(), scriptFrames: new Map(), awaitReclaims: async () => {},
+    document: { querySelectorAll: () => [] }, messagesApi: { replaceSnapshot() {} }, updateDisplay() {},
+    regexRuntime: { replaceSnapshots() {} }, rendered: new Map(), worldbooks: { replaceSnapshot() {} },
+    KeveraRuntime: { initializeScripts: () => ({}) }, refreshScripts() {}, window: { _: {} },
+    worldbookProjection: '{}', renderWorldbooks: async () => {}, renderRegexPanel() {},
+    publishDisplayEnabled: async () => {}, renderScripts: async () => {},
+    planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1,
+    refreshMessages: async () => {}, syncWindow() {}, scheduleLayoutSync() {},
+    followNewMessages: false, following: false,
+  };
+  runInNewContext(refresh, context);
+  await Promise.all([context.refreshFromCore(), context.refreshFromCore()]);
+  assert.equal(bootstrap.character_version, 'new');
+  assert.deepEqual(applied.at(-1), 'new');
+  let callback = false;
+  await context.refreshFromCore(async () => { callback = true; await context.refreshFromCore(); });
+  assert.equal(callback, true);
+});

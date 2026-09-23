@@ -560,7 +560,8 @@ try {
   const projectionFields = ['labels', 'macro_environment', 'send_if_empty', 'regexes',
     'depth_prompt', 'creator_notes', 'character_version', 'greetings'];
   const applyProjection = snapshot => { for (const field of projectionFields) bootstrap[field] = snapshot[field]; };
-  refreshFromCore = async (beforeRender = null) => {
+  let refreshReady = Promise.resolve(), projectionVersion = 0;
+  const runRefreshFromCore = async (beforeRender, release) => {
     if (closing || (triggersPending() && !beforeRender)) return;
     for (let attempt = 0; attempt < 8; attempt++) {
       await variables.flush();
@@ -642,8 +643,13 @@ try {
       if (regexChanged) planner.invalidate();
       planner.reset(incoming.messages.map(message => message.id), index => estimatePanelHeight(index));
       for (const index of changed) planner.invalidate(index);
+      const version = ++projectionVersion;
+      // A message listener may start another refresh; its callback must run outside this lock.
+      release();
       if (beforeRender) await beforeRender();
+      if (version !== projectionVersion) return;
       await refreshMessages(changed, 'affected', !!beforeRender, beforeRender ? 'normal' : undefined);
+      if (version !== projectionVersion) return;
       if (followNewMessages) {
         following = true;
         followLatest();
@@ -654,6 +660,12 @@ try {
       return;
     }
     throw new Error('tavern_snapshot_busy');
+  };
+  refreshFromCore = (beforeRender = null) => {
+    const previous = refreshReady;
+    let release;
+    refreshReady = new Promise(resolve => { release = resolve; });
+    return previous.then(() => runRefreshFromCore(beforeRender, release)).finally(release);
   };
   async function publishDisplayEnabled() {
     const enabled = Object.values(regexRuntime.stores()).some(store => store.enabled &&
