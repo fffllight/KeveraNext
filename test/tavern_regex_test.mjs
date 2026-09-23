@@ -188,6 +188,28 @@ test('saving an unnamed regex does not mutate the caller rule', async () => {
   assert.equal(saved.scriptName, 'Unnamed-new');
 });
 
+test('a duplicate macro registration cannot remove another frame\'s macro', () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const regexes = runtime.initializeRegexes({ epoch: 'e', messages: [], regexes: {} },
+    { ensureReady() {} }, assert.fail, plain, () => {}, lodash,
+    target => ({ on: (event, listener) => target.addEventListener(event, listener) }));
+  const text = '{{same-macro}}';
+  const format = () => regexes.api.formatAsTavernRegexedString(text, 'ai_output', 'display');
+  const firstFrame = new EventTarget(); const duplicateFrame = new EventTarget();
+  const first = runtime.bindMacroLike(firstFrame).registerMacroLike(/\{\{same-macro\}\}/g, () => 'first');
+  runtime.bindMacroLike(duplicateFrame).registerMacroLike(/\{\{same-macro\}\}/gi, () => 'duplicate');
+  assert.equal(format(), 'first');
+  duplicateFrame.dispatchEvent(new Event('pagehide'));
+  assert.equal(format(), 'first');
+  first.unregister();
+  assert.equal(format(), text);
+  const later = runtime.bindMacroLike(new EventTarget()).registerMacroLike(/\{\{same-macro\}\}/g, () => 'later');
+  first.unregister();
+  assert.equal(format(), 'later');
+  later.unregister();
+});
+
 test('open-ended quantifier bounds count as repetition, matching + and *', () => {
   for (const shape of openRepeatedUnsafe) {
     assert.throws(() => assertWebRegexSourceSafe(shape, 'r'), /tavern_unsafe_regex: r/, shape);

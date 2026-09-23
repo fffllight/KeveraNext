@@ -29216,10 +29216,14 @@ ${end.comment}` : end.comment;
     }
   }
   function registerMacroLike(regex, replace) {
+    const registered = { regex, replace };
     if (!macros.some((macro) => macro.regex.source === regex.source)) {
-      macros.push({ regex, replace });
+      macros.push(registered);
     }
-    return { unregister: () => unregisterMacroLike(regex) };
+    return { unregister: () => {
+      const index = macros.indexOf(registered);
+      if (index !== -1) macros.splice(index, 1);
+    } };
   }
   function _registerMacroLike(regex, replace) {
     const { unregister } = registerMacroLike(regex, replace);

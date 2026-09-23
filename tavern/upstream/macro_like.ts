@@ -100,10 +100,14 @@ export function registerMacroLike(
   regex: RegExp,
   replace: (context: MacroLikeContext, substring: string, ...args: any[]) => string,
 ): { unregister: () => void } {
+  const registered = { regex, replace };
   if (!macros.some(macro => macro.regex.source === regex.source)) {
-    macros.push({ regex, replace });
+    macros.push(registered);
   }
-  return { unregister: () => unregisterMacroLike(regex) };
+  return { unregister: () => {
+    const index = macros.indexOf(registered);
+    if (index !== -1) macros.splice(index, 1);
+  } };
 }
 export function _registerMacroLike(
   this: Window,
