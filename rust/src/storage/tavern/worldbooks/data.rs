@@ -56,6 +56,33 @@ pub(super) fn normalize(data: &mut Value) -> Result<(), CoreError> {
     if size > crate::preset::MAX_PRESET_BYTES {
         return Err(CoreError::prompt_expansion_limit());
     }
+    let active = data
+        .get("entries")
+        .and_then(Value::as_object)
+        .ok_or_else(|| CoreError::invalid_input("Worldbook entries must be an object"))?
+        .keys()
+        .cloned()
+        .collect::<std::collections::HashSet<_>>();
+    if let Some(original) = data
+        .get_mut("originalData")
+        .and_then(|value| value.get_mut("entries"))
+        .and_then(Value::as_array_mut)
+    {
+        let previous = std::mem::take(original);
+        for (index, mut entry) in previous.into_iter().enumerate() {
+            let uid = entry.get("id").cloned().unwrap_or_else(|| json!(index));
+            if uid
+                .as_u64()
+                .is_some_and(|uid| active.contains(&uid.to_string()))
+            {
+                if entry.get("id").is_none() {
+                    entry["id"] = uid;
+                }
+                original.push(entry);
+            }
+        }
+    }
+    size = data.to_string().len();
     let entries = data
         .get_mut("entries")
         .and_then(Value::as_object_mut)
@@ -343,5 +370,40 @@ mod tests {
             from_character_book(&book).unwrap_err().code,
             "tavern_unsupported"
         );
+    }
+
+    #[test]
+    fn deleted_embedded_entry_does_not_give_its_unknown_fields_to_a_reused_uid() {
+        let imported = json!({"name":"Book","entries":[
+            {"id":7,"content":"old","future_field":"belongs to old entry"}
+        ]});
+        let mut data = from_character_book(&imported).unwrap();
+        data["entries"].as_object_mut().unwrap().remove("7");
+        normalize(&mut data).unwrap();
+
+        let mut replacement = template();
+        replacement["uid"] = json!(7);
+        replacement["content"] = json!("new");
+        data["entries"]["7"] = replacement;
+        normalize(&mut data).unwrap();
+
+        let exported = to_character_book("Book", &data);
+        assert_eq!(exported["entries"][0]["content"], "new");
+        assert!(exported["entries"][0].get("future_field").is_none());
+    }
+
+    #[test]
+    fn deleting_an_implicit_id_keeps_the_remaining_entry_identity_and_unknown_fields() {
+        let imported = json!({"name":"Book","entries":[
+            {"content":"removed","future_field":"removed"},
+            {"content":"kept","future_field":"kept"}
+        ]});
+        let mut data = from_character_book(&imported).unwrap();
+        data["entries"].as_object_mut().unwrap().remove("0");
+        normalize(&mut data).unwrap();
+
+        let exported = to_character_book("Book", &data);
+        assert_eq!(exported["entries"][0]["id"], 1);
+        assert_eq!(exported["entries"][0]["future_field"], "kept");
     }
 }
