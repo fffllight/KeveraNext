@@ -1864,7 +1864,7 @@ test('script panel toggle keeps its node identity across reorder and owner chang
   const original = [{ type: 'script', id: 'a', name: 'A', enabled: true },
     { type: 'script', id: 'b', name: 'B', enabled: true }];
   let current = structuredClone(original), writes = 0;
-  const errors = [], elements = [];
+  const errors = [], elements = [], opened = [];
   const editor = { children: [] };
   const panel = { querySelector: () => ({}) };
   const list = { replaceChildren() {}, append() {} };
@@ -1872,7 +1872,8 @@ test('script panel toggle keeps its node identity across reorder and owner chang
     createElement: tag => { const element = { tag, append() {}, dataset: {} }; elements.push(element); return element; },
     createTextNode: text => text };
   const scripts = { stores: { character: { owner: 'character:first', enabled: true } } };
-  const context = { document, scripts, bootstrap: { labels: { scripts: 'Scripts', character: 'Character', edit: 'Edit', newScript: 'New' } },
+  const context = { document, scripts, openScriptEditor: (...args) => opened.push(args),
+    bootstrap: { labels: { scripts: 'Scripts', character: 'Character', edit: 'Edit', newScript: 'New' } },
     window: { TavernHelper: { getScriptTrees: () => structuredClone(current), updateScriptTreesWith: updater => {
       writes++; current = updater(structuredClone(current));
     } } }, fail: error => errors.push(error) };
@@ -1882,10 +1883,18 @@ test('script panel toggle keeps its node identity across reorder and owner chang
   current.reverse();
   toggles[1].checked = false; toggles[1].onchange();
   assert.deepEqual(current.map(item => [item.id, item.enabled]), [['b', true], ['a', false]]);
+  const oldStore = scripts.stores.character;
   scripts.stores.character = { owner: 'character:second', enabled: true };
   toggles[2].checked = false; toggles[2].onchange();
   assert.equal(writes, 1);
   assert.match(errors[0].message, /tavern_conflict/);
+  toggles[0].checked = false; toggles[0].onchange();
+  elements.find(element => element.tag === 'button' && element.textContent === 'New').onclick();
+  elements.find(element => element.tag === 'button' && element.textContent === 'Edit').onclick();
+  assert.equal(oldStore.enabled, true);
+  assert.equal(writes, 1);
+  assert.equal(opened.length, 0);
+  assert.equal(errors.length, 4);
 });
 
 test('a script save keeps edits typed while its persistence is pending', async () => {

@@ -426,10 +426,13 @@ try {
     const container = document.querySelector('#script-list');
     container.replaceChildren();
     for (const [scope, store] of Object.entries(scripts.stores)) {
+      const ensureCurrent = () => {
+        if (scripts.stores[scope]?.owner !== store.owner) throw new Error('tavern_conflict: script binding changed');
+      };
       const section = document.createElement('section');
       const scopeLabel = document.createElement('label');
       const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = store.enabled;
-      enabled.onchange = () => { try { store.enabled = enabled.checked; } catch (error) { fail(error); } };
+      enabled.onchange = () => { try { ensureCurrent(); store.enabled = enabled.checked; } catch (error) { fail(error); } };
       scopeLabel.append(enabled, document.createTextNode(bootstrap.labels[scope])); section.append(scopeLabel);
       const trees = window.TavernHelper.getScriptTrees({ type: scope });
       function row(item) {
@@ -438,7 +441,7 @@ try {
         const toggle = document.createElement('input'); toggle.type = 'checkbox'; toggle.checked = item.enabled;
         toggle.onchange = () => {
           try {
-            if (scripts.stores[scope]?.owner !== store.owner) throw new Error('tavern_conflict: script binding changed');
+            ensureCurrent();
             window.TavernHelper.updateScriptTreesWith(trees => {
               const target = trees.flatMap(tree => tree.type === 'folder' ? [tree, ...tree.scripts] : [tree])
                 .find(node => node.id === item.id);
@@ -455,14 +458,14 @@ try {
         if (item.type === 'script') {
           line.dataset.scriptId = item.id;
           const edit = document.createElement('button'); edit.textContent = bootstrap.labels.edit;
-          edit.onclick = () => openScriptEditor(scope, item.id);
+          edit.onclick = () => { try { ensureCurrent(); openScriptEditor(scope, item.id); } catch (error) { fail(error); } };
           line.append(edit);
         }
         section.append(line);
       }
       trees.forEach(tree => { row(tree); if (tree.type === 'folder') tree.scripts.forEach(item => row(item)); });
       const add = document.createElement('button'); add.textContent = bootstrap.labels.newScript;
-      add.onclick = () => { try { window.TavernHelper.updateScriptTreesWith(trees => [...trees,
+      add.onclick = () => { try { ensureCurrent(); window.TavernHelper.updateScriptTreesWith(trees => [...trees,
         { type: 'script', name: bootstrap.labels.newScript }], { type: scope }); } catch (error) { fail(error); } };
       section.append(add); container.append(section);
     }
