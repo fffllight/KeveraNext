@@ -21851,6 +21851,26 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
     return null;
   }
+  function caseFoldedAsciiClassRanges(choices, unicode) {
+    const ranges = [];
+    for (const choice of choices) {
+      if (choice.ranges) {
+        ranges.push(...choice.ranges);
+        continue;
+      }
+      const [start, end] = typeof choice === "string" ? [choice.codePointAt(0), choice.codePointAt(0)] : choice;
+      if (end > 127) return null;
+      for (let codePoint = start; codePoint <= end; codePoint++) {
+        const character = String.fromCharCode(codePoint);
+        const lower = character.toLowerCase().codePointAt(0);
+        const upper = character.toUpperCase().codePointAt(0);
+        ranges.push([codePoint, codePoint], [lower, lower], [upper, upper]);
+        if (unicode && lower === 107) ranges.push([8490, 8490]);
+        if (unicode && lower === 115) ranges.push([383, 383]);
+      }
+    }
+    return ranges;
+  }
   function literalAlternatives(source, ignoreCase, unicode, dotAll) {
     const alternatives = [[]];
     const append = (choices, fold = true) => alternatives.at(-1).push(choices.flatMap((choice) => {
@@ -21897,7 +21917,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         const closing = source.indexOf("]", index + 1);
         const body = source.slice(index + 1, closing);
         const negated = body.startsWith("^");
-        if (closing < 0 || !body || body.includes("[") || negated && ignoreCase) return null;
+        if (closing < 0 || !body || body.includes("[")) return null;
         const characters = [...negated ? body.slice(1) : body];
         if (!characters.length) return null;
         const choices = [];
@@ -21934,8 +21954,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             position += 2;
           } else choices.push(characters[position]);
         }
-        append(choices);
-        if (negated) {
+        if (negated && ignoreCase) {
+          const excluded = caseFoldedAsciiClassRanges(choices, unicode);
+          if (!excluded) return null;
+          append([{ ranges: complementRanges(excluded) }]);
+        } else {
+          append(choices);
+        }
+        if (negated && !ignoreCase) {
           const alternative = alternatives.at(-1);
           alternative[alternative.length - 1] = complementRanges(alternative.at(-1));
         }
