@@ -541,7 +541,7 @@ try {
       const projectionChanged = regexChanged || variablesChanged || projectionFields.some(
         field => JSON.stringify(incoming[field]) !== JSON.stringify(bootstrap[field]));
       const changed = incoming.messages.flatMap((message, index) =>
-        !regexChanged && !variablesChanged && ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) ? [] : [index]);
+        !projectionChanged && ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) ? [] : [index]);
       const frames = [];
       for (const [index, panel] of panels) {
         if (index >= incoming.messages.length || changed.includes(index)) {
