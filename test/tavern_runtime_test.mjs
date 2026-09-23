@@ -2264,6 +2264,39 @@ test('ST chat shares mutable variables with helper APIs and saves every swipe th
   assert.throws(() => row.variables, /tavern_conflict/);
 });
 
+test('oversized saveChat batches reject before poisoning the shared queue', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const version = id => ({ owner: `message:${id}`, scope: { type: 'message', message_id: id }, revision: 'r0', epoch: 'e' });
+  const snapshot = { epoch: 'e', messages: [{ id: 'm', text: 'reply', name: 'C', role: 'assistant',
+    swipe_id: 1, swipe_ids: ['old', 'new'], swipes: ['old', 'reply'] }] };
+  const slots = Object.fromEntries(['old', 'new'].map(id => [`message:${id}`, { version: version(id), variables_json: '{}' }]));
+  const calls = []; const errors = [];
+  const send = async (_method, args) => {
+    calls.push(args);
+    if (Buffer.byteLength(JSON.stringify(args.changes)) > 10 * 1024 * 1024) {
+      throw new Error('prompt_expansion_limit');
+    }
+    return Object.fromEntries(args.changes.map(change => [change.write.expected.scope.message_id,
+      { version: { ...change.write.expected, revision: 'r1' } }]));
+  };
+  const variables = createTavernVariables(slots, snapshot.messages, send, error => errors.push(error), lodash);
+  const chat = runtime().createStChat(snapshot, variables, { transcript: () => 't' }, send, lodash);
+  const row = chat.chat[0];
+  const half = '界'.repeat(2 * 1024 * 1024);
+  row.variables[0].text = half;
+  row.variables[1].text = half;
+  await assert.rejects(chat.saveChat(), /prompt_expansion_limit/);
+  assert.equal(calls.length, 0);
+  assert.equal(chat.hasPendingWrites(), true);
+  row.variables[0].text = 'small';
+  row.variables[1].text = 'small';
+  await chat.saveChat();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(errors, []);
+});
+
 test('unchanged snapshot refresh keeps a held ST chat variable object writable', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
