@@ -40,6 +40,23 @@ test('a script containing an HTML closing tag keeps its exact module source', ()
     '<script type="module">\nwindow.ready = true;\n</script>'), true);
 });
 
+test('message document bootstrap skips head tags inside comments', () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  function renderBlocks(messageId, message, blocks, revision) {');
+  const end = source.indexOf('\n  function panelLive(messageId, revision) {', start);
+  assert.ok(start >= 0 && end > start);
+  const frame = { style: {}, setAttribute() {}, addEventListener() {} };
+  const context = { document: { createElement: () => frame }, URL,
+    location: { href: 'https://host/' }, KeveraRuntime: {
+      replaceVhInContent: value => value, eventSource: { emit: async () => {} },
+    }, fail: assert.fail };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.renderBlocks = renderBlocks;`, context);
+  const html = '<!doctype html><!-- <head> note -->\n<html><head><title>Page</title></head><body>Hi</body></html>';
+  context.renderBlocks(0, { role: 'assistant' }, [{ html, isDocument: true }], Symbol());
+  assert.ok(frame.srcdoc.includes('<!-- <head> note -->'));
+  assert.match(frame.srcdoc, /<html><head><meta charset="utf-8">/);
+});
+
 test('fixed native bridge carries heterogeneous JSON arrays as strings in both directions', () => {
   let listener; let receive; let transmitted; let response;
   const window = { addEventListener: (_event, fn) => { listener = fn; }, postMessage: value => { response = value; } };

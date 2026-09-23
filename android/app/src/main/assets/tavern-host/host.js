@@ -1261,10 +1261,18 @@ try {
         <script>parent.bindTavernFrame(window);document.documentElement.style.setProperty('--TH-viewport-height', parent.innerHeight + 'px');</script>`;
       // Let Gecko parse full documents as documents; nested html/head/body tags
       // inside a host body change their layout and style cascade.
+      let documentHtml = content;
+      if (block.isDocument) {
+        let opening;
+        for (const candidate of content.matchAll(/<!--[\s\S]*?(?:-->|$)|<head\b[^>]*>/gi)) {
+          if (!candidate[0].startsWith('<!--')) { opening = candidate; break; }
+        }
+        documentHtml = opening
+          ? content.slice(0, opening.index + opening[0].length) + head + content.slice(opening.index + opening[0].length)
+          : head + content;
+      }
       frame.srcdoc = block.isDocument
-        ? KeveraRuntime.replaceVhInContent(/<head\b[^>]*>/i.test(content)
-            ? content.replace(/<head\b[^>]*>/i, match => match + head)
-            : head + content)
+        ? KeveraRuntime.replaceVhInContent(documentHtml)
         : `<!doctype html><html><head>${head}</head><body>${KeveraRuntime.replaceVhInContent(content)}</body></html>`;
       frames.push(frame);
       void KeveraRuntime.eventSource.emit('message_iframe_render_started', frame.name).catch(fail);
