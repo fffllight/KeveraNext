@@ -769,7 +769,8 @@ test('stopping local generation preparation settles before its barrier returns',
 });
 
 test('stopping an in-flight native request settles locally and still cancels Core after acceptance', async () => {
-  const host = runtime(); const accepted = deferred(); const calls = [];
+  const host = runtime(); const api = host.bind(frame('late-start')); const accepted = deferred(); const calls = []; const starts = [];
+  api.eventOn(host.iframe_events.GENERATION_STARTED, id => starts.push(id));
   const engine = host.createGenerations(async method => {
     calls.push(method);
     return method === 'generate' ? accepted.promise : {};
@@ -787,6 +788,7 @@ test('stopping an in-flight native request settles locally and still cancels Cor
   await new Promise(resolve => setImmediate(resolve));
   engine.onEvent({ type: 'started', generation_id: 'in-flight' });
   assert.deepEqual(calls, ['generate', 'stopGeneration']);
+  assert.deepEqual(starts, []);
   engine.onEvent({ type: 'failed', generation_id: 'in-flight', code: 'cancelled' });
   assert.equal(engine.api.stopGenerationById('in-flight'), false);
 });

@@ -185,8 +185,8 @@ export function createGenerations(
         break;
       case 'started':
         entry.coreAccepted = true;
+        if (entry.stopped) { cancel(entry); return; }
         void eventSource.emit('js_generation_started', entry.id);
-        if (entry.stopped) cancel(entry);
         break;
       case 'delta':
         if (entry.stopped) return;
