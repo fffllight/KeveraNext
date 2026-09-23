@@ -30113,6 +30113,17 @@ ${end.comment}` : end.comment;
 
   // upstream/script_iframe.ts
   function createScriptDocument(content, hostUrl) {
+    const source = content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content;
+    const module = /<\/script(?=[\s/>])/i.test(source) ? `<script data-ke-script-loader>
+(() => {
+  const script = document.createElement('script');
+  script.type = 'module';
+  script.textContent = ${JSON.stringify(source).replaceAll("<", "\\u003c")};
+  document.body.append(script);
+})();
+<\/script>` : `<script type="module">
+${source}
+<\/script>`;
     return `<!DOCTYPE html>
 <html>
 <head>
@@ -30123,9 +30134,7 @@ ${end.comment}` : end.comment;
 <script>parent.bindTavernFrame(window);<\/script>
 </head>
 <body>
-<script type="module">
-${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
-<\/script>
+${module}
 </body>
 </html>
 `;

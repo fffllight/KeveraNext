@@ -8,7 +8,7 @@ function runtime() {
   const window = new EventTarget();
   // Gecko has ErrorEvent; the host reports swallowed listener errors through it.
   class ErrorEvent extends Event { constructor(type, init = {}) { super(type); this.error = init.error; this.message = init.message ?? ''; } }
-  const context = { window, console, Event, EventTarget, ErrorEvent, setTimeout, clearTimeout, crypto, structuredClone };
+  const context = { window, console, Event, EventTarget, ErrorEvent, URL, setTimeout, clearTimeout, crypto, structuredClone };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
   // Host-level listeners (window error / unhandled rejection) live on this page.
   context.KeveraRuntime.testWindow = window;
@@ -22,6 +22,22 @@ test('frontend minimum viewport height follows the host while ordinary viewport 
   const content = '<style>body{min-height:100vh}.app{height:100dvh}.dialog{min-height:50vh}</style>';
   assert.equal(replaceVhInContent(content), '<style>body{min-height:var(--TH-viewport-height)}.app{height:100dvh}.dialog{min-height:calc(var(--TH-viewport-height) * 0.5)}</style>');
   assert.equal(replaceVhInContent('<style>.app{height:100dvh}</style>'), '<style>.app{height:100dvh}</style>');
+});
+
+test('a script containing an HTML closing tag keeps its exact module source', () => {
+  const { createScriptDocument } = runtime();
+  const source = 'const markup = String.raw`</ScRiPt >`; window.markup = markup;';
+  const html = createScriptDocument(source, 'https://host/');
+  const loader = /<script data-ke-script-loader>([\s\S]*?)<\/script>/i.exec(html);
+  assert.ok(loader);
+  const appended = [];
+  const document = { createElement: () => ({}), body: { append: value => appended.push(value) } };
+  runInNewContext(loader[1], { document });
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].type, 'module');
+  assert.equal(appended[0].textContent, source);
+  assert.equal(createScriptDocument('window.ready = true;', 'https://host/').includes(
+    '<script type="module">\nwindow.ready = true;\n</script>'), true);
 });
 
 test('fixed native bridge carries heterogeneous JSON arrays as strings in both directions', () => {
