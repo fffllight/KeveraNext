@@ -551,8 +551,21 @@ impl NativeDecoder {
         }
         let v: Value = serde_json::from_str(raw)
             .map_err(|_| CoreError::protocol("Invalid provider event JSON."))?;
-        if v.get("error").is_some() {
-            return Err(CoreError::protocol("Provider returned a stream error."));
+        if let Some(error) = v.get("error") {
+            let kind = error["type"].as_str().or_else(|| error["status"].as_str());
+            let context = format!("provider stream error: {error}");
+            return Err(match kind {
+                Some("rate_limit_error" | "RESOURCE_EXHAUSTED") => {
+                    CoreError::rate_limit("Provider rate limit reached.", context)
+                }
+                Some("authentication_error" | "UNAUTHENTICATED") => {
+                    CoreError::authentication("Provider authentication failed.", context)
+                }
+                _ if error["code"].as_i64() == Some(429) => {
+                    CoreError::rate_limit("Provider rate limit reached.", context)
+                }
+                _ => CoreError::provider(context),
+            });
         }
         if self.claude {
             self.claude_event(v)
@@ -633,8 +646,12 @@ impl NativeDecoder {
                     self.blocks
                         .get_mut(&i)
                         .ok_or_else(|| CoreError::protocol("Unknown block."))?["input"] =
-                        serde_json::from_str(&raw)
-                            .map_err(|_| CoreError::protocol("Malformed tool arguments."))?;
+                        if raw.trim().is_empty() {
+                            json!({})
+                        } else {
+                            serde_json::from_str(&raw)
+                                .map_err(|_| CoreError::protocol("Malformed tool arguments."))?
+                        };
                 }
             }
             "message_delta" => {
@@ -672,7 +689,10 @@ impl NativeDecoder {
                 }));
         }
         if v["promptFeedback"]["blockReason"].is_string() {
-            return Err(CoreError::protocol("Gemini blocked the prompt."));
+            return Err(CoreError::provider(format!(
+                "Gemini blocked the prompt: {}",
+                v["promptFeedback"]["blockReason"]
+            )));
         }
         let Some(candidates) = v["candidates"].as_array() else {
             return Ok(());
@@ -728,11 +748,44 @@ impl NativeDecoder {
         }
         if !matches!(
             reason,
-            "end_turn" | "stop_sequence" | "max_tokens" | "tool_use" | "STOP" | "MAX_TOKENS"
+            "end_turn"
+                | "stop_sequence"
+                | "max_tokens"
+                | "model_context_window_exceeded"
+                | "tool_use"
+                | "STOP"
+                | "MAX_TOKENS"
+                | "pause_turn"
         ) {
-            return Err(CoreError::protocol(format!(
-                "Unsupported native finish reason: {reason}"
-            )));
+            return Err(
+                if !self.claude
+                    && matches!(
+                        reason,
+                        "SAFETY"
+                            | "PROHIBITED_CONTENT"
+                            | "RECITATION"
+                            | "BLOCKLIST"
+                            | "SPII"
+                            | "IMAGE_SAFETY"
+                            | "IMAGE_PROHIBITED_CONTENT"
+                            | "IMAGE_RECITATION"
+                            | "ESCALATION"
+                    )
+                {
+                    CoreError::provider(format!(
+                        "Gemini blocked the response (finishReason: {reason})"
+                    ))
+                } else if !self.claude && reason == "MALFORMED_FUNCTION_CALL" {
+                    CoreError::provider("Gemini returned a malformed function call.")
+                } else {
+                    CoreError::protocol(format!("Unsupported native finish reason: {reason}"))
+                },
+            );
+        }
+        if self.claude && reason == "pause_turn" {
+            return Err(CoreError::provider(
+                "Claude paused the turn; server-tool continuation is unsupported.",
+            ));
         }
         let mut calls = Vec::new();
         let mut ids = HashSet::new();
@@ -771,7 +824,12 @@ impl NativeDecoder {
                 "Tool calls disagree with finish reason.",
             ));
         }
-        if !calls.is_empty() && matches!(reason, "max_tokens" | "MAX_TOKENS") {
+        if !calls.is_empty()
+            && matches!(
+                reason,
+                "max_tokens" | "model_context_window_exceeded" | "MAX_TOKENS"
+            )
+        {
             return Err(CoreError::protocol("Tool call was truncated."));
         }
         self.prefix.push(if self.claude {
@@ -786,7 +844,10 @@ impl NativeDecoder {
         });
         self.events.push_back(if calls.is_empty() {
             ProviderEvent::Completed {
-                finish_reason: if matches!(reason, "max_tokens" | "MAX_TOKENS") {
+                finish_reason: if matches!(
+                    reason,
+                    "max_tokens" | "model_context_window_exceeded" | "MAX_TOKENS"
+                ) {
                     ProviderFinishReason::Length
                 } else {
                     ProviderFinishReason::Stop
@@ -807,6 +868,81 @@ impl NativeDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::CoreErrorKind;
+    #[test]
+    fn claude_empty_tool_argument_delta_keeps_empty_object() {
+        let mut decoder = NativeDecoder::new(true, vec![]);
+        for event in [
+            json!({"type":"message_start","message":{}}),
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call","name":"clock","input":{}}}),
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"  "}}),
+            json!({"type":"content_block_stop","index":0}),
+            json!({"type":"message_delta","delta":{"stop_reason":"tool_use"}}),
+            json!({"type":"message_stop"}),
+        ] {
+            decoder.push(&event.to_string()).unwrap();
+        }
+        assert!(
+            matches!(decoder.events.pop_back(), Some(ProviderEvent::ToolCallsRequested { calls, .. }) if calls[0].arguments == json!({}))
+        );
+    }
+    #[test]
+    fn native_stream_errors_keep_provider_kind_and_context() {
+        for (claude, event, expected) in [
+            (
+                true,
+                json!({"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}),
+                CoreErrorKind::Provider,
+            ),
+            (
+                true,
+                json!({"type":"error","error":{"type":"rate_limit_error","message":"Slow down"}}),
+                CoreErrorKind::RateLimit,
+            ),
+            (
+                false,
+                json!({"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Quota"}}),
+                CoreErrorKind::RateLimit,
+            ),
+        ] {
+            let error = NativeDecoder::new(claude, vec![])
+                .push(&event.to_string())
+                .unwrap_err();
+            assert_eq!(error.kind, expected);
+            assert!(error.debug_context.contains("message"));
+        }
+    }
+
+    #[test]
+    fn native_documented_finish_reasons_are_classified() {
+        for (claude, reason, expected) in [
+            (
+                true,
+                "model_context_window_exceeded",
+                Some(ProviderFinishReason::Length),
+            ),
+            (true, "pause_turn", None),
+            (false, "SAFETY", None),
+            (false, "PROHIBITED_CONTENT", None),
+            (false, "RECITATION", None),
+            (false, "MALFORMED_FUNCTION_CALL", None),
+        ] {
+            let mut decoder = NativeDecoder::new(claude, vec![]);
+            decoder.finish = Some(reason.into());
+            match expected {
+                Some(expected) => {
+                    decoder.complete().unwrap();
+                    assert!(
+                        matches!(decoder.events.pop_back(), Some(ProviderEvent::Completed { finish_reason, .. }) if finish_reason == expected)
+                    );
+                }
+                None => assert_eq!(
+                    decoder.complete().unwrap_err().kind,
+                    CoreErrorKind::Provider
+                ),
+            }
+        }
+    }
     #[test]
     fn claude_requires_closed_blocks_and_preserves_thinking_for_tools() {
         let mut decoder = NativeDecoder::new(true, vec![]);
