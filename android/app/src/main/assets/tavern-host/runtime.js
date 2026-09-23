@@ -30349,11 +30349,17 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           return data();
         },
         set variables(values) {
-          if (!Array.isArray(values) || values.length !== ids().length || Array.from(values).some((value2) => !lodash2.isPlainObject(value2))) {
+          const variants = ids();
+          if (!Array.isArray(values) || values.length !== variants.length || Array.from(values).some((value2) => !lodash2.isPlainObject(value2))) {
             throw new Error("tavern_unsupported: variables must contain one object per swipe");
           }
-          const captured = lodash2.cloneDeep(values);
-          ids().forEach((variant, index) => variables.replaceMutableMessageVariables(variant, captured[index]));
+          const captured = Array.from(values, (value2) => {
+            const projection = JSON.parse(JSON.stringify(value2));
+            if (!lodash2.isPlainObject(projection)) throw new TypeError("tavern_variables_must_be_object");
+            return projection;
+          });
+          variants.forEach((variant) => variables.mutableMessageVariables(variant));
+          variants.forEach((variant, index) => variables.replaceMutableMessageVariables(variant, captured[index]));
         }
       };
       const projected = new Proxy(value, {

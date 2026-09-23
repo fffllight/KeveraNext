@@ -45,13 +45,19 @@ export function createStChat(bootstrap: any, variables: any, messagesApi: any, s
       },
       get variables() { return data(); },
       set variables(values: any) {
-        if (!Array.isArray(values) || values.length !== ids().length ||
+        const variants = ids();
+        if (!Array.isArray(values) || values.length !== variants.length ||
             Array.from(values).some(value => !lodash.isPlainObject(value))) {
           throw new Error('tavern_unsupported: variables must contain one object per swipe');
         }
         // Validate the complete assignment before changing any projection.
-        const captured = lodash.cloneDeep(values);
-        ids().forEach((variant: string, index: number) => variables.replaceMutableMessageVariables(variant, captured[index]));
+        const captured = Array.from(values, value => {
+          const projection = JSON.parse(JSON.stringify(value));
+          if (!lodash.isPlainObject(projection)) throw new TypeError('tavern_variables_must_be_object');
+          return projection;
+        });
+        variants.forEach((variant: string) => variables.mutableMessageVariables(variant));
+        variants.forEach((variant: string, index: number) => variables.replaceMutableMessageVariables(variant, captured[index]));
       },
     };
     const projected = new Proxy(value, {
