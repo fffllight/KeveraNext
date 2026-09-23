@@ -29892,8 +29892,8 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       const render = options(option);
       const previous = await read(name);
       const values = await updater(entries(previous));
-      await save(name, values, previous, render);
-      return entries(await read(name));
+      const saved = await save(name, values, previous, render);
+      return entries(saved.book);
     }
     async function rebind(scope, data) {
       const captured = _3.cloneDeep(data);

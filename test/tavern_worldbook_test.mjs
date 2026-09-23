@@ -170,6 +170,31 @@ test('worldbook entry creation captures caller values before its pending read', 
   assert.deepEqual(Object.values(book.data.entries).map(entry => entry.content), ['original']);
 });
 
+test('worldbook entry creation reports only entries saved by its own request', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  let book = { name: 'Book', revision: 'r0', data: { entries: {} } };
+  let revision = 0;
+  const metadata = () => ({ settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {} });
+  const send = async (_method, { command }) => {
+    if (command.type === 'save') book = { name: 'Book', revision: `r${++revision}`, data: command.data };
+    return { result: command.type === 'save' ? { book, created: false } : book, metadata: metadata() };
+  };
+  const queue = createTavernVariables({}, [], send, assert.fail, lodash);
+  const runtime = context.KeveraRuntime;
+  const api = runtime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata() }, queue, send, () => {}, lodash).api;
+  let nested = false;
+  runtime.eventSource.on('worldinfo_updated', async () => {
+    if (nested) return;
+    nested = true;
+    await api.createWorldbookEntries('Book', [{ content: 'listener' }]);
+  });
+  const created = await api.createWorldbookEntries('Book', [{ content: 'requested' }]);
+  assert.deepEqual(Array.from(created.new_entries, value => value.content), ['requested']);
+  assert.deepEqual((await api.getWorldbook('Book')).map(value => value.content), ['requested', 'listener']);
+});
+
 test('legacy lorebook read uses the filter supplied before its pending read', async () => {
   const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);

@@ -147,8 +147,8 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     const render = options(option);
     const previous = await read(name);
     const values = await updater(entries(previous));
-    await save(name, values, previous, render);
-    return entries(await read(name));
+    const saved = await save(name, values, previous, render);
+    return entries(saved.book);
   }
   async function rebind(scope: string, data: any) {
     const captured = _.cloneDeep(data);
