@@ -32,7 +32,7 @@ function unboundedAt(source, index) {
     source[index] === '{' && /^\{\d+,\}/.test(source.slice(index));
 }
 
-function literalAlternatives(source, ignoreCase, unicode) {
+function literalAlternatives(source, ignoreCase, unicode, dotAll) {
   const alternatives = [[]];
   const append = choices => alternatives.at(-1).push(choices.flatMap(choice => {
     const [start, end] = typeof choice === 'string'
@@ -70,6 +70,9 @@ function literalAlternatives(source, ignoreCase, unicode) {
       } else {
         append([{n:'\n',r:'\r',t:'\t',v:'\v',f:'\f'}[escaped] ?? escaped]);
       }
+    } else if (character === '.') {
+      // Dot excludes the four ECMAScript line terminators unless the s flag is set.
+      append(dotAll ? [[0, 0x10ffff]] : [[0, 9], [11, 12], [14, 0x2027], [0x202a, 0x10ffff]]);
     } else if (character === '[') {
       const closing = source.indexOf(']', index + 1);
       const body = source.slice(index + 1, closing);
@@ -118,8 +121,9 @@ function overlappingPrefix(left, right) {
   return true;
 }
 
-function overlappingSimpleAtoms(left, right, ignoreCase, unicode) {
-  const alternatives = literalAlternatives(`${left}|${right}`, ignoreCase, unicode);
+function overlappingSimpleAtoms(left, right, ignoreCase, unicode, dotAll) {
+  if (!left || !right) return false;
+  const alternatives = literalAlternatives(`${left}|${right}`, ignoreCase, unicode, dotAll);
   return alternatives?.length === 2 && alternatives.every(value => value.length === 1) &&
     overlappingPrefix(alternatives[0], alternatives[1]);
 }
@@ -197,10 +201,10 @@ export function assertWebRegexSafe(regex, ruleId) {
       const identity = character === '{' && /^\{1(?:,1)?\}/.test(source.slice(index));
       if (unbounded && lastAtom?.atom && previousAtom?.unbounded &&
           (lastAtom.atom === previousAtom.atom || overlappingSimpleAtoms(lastAtom.atom, previousAtom.atom,
-            regex.ignoreCase, regex.unicode || regex.unicodeSets))) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
+            regex.ignoreCase, regex.unicode || regex.unicodeSets, regex.dotAll))) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
       if (repeats && lastAtom?.end !== undefined) {
         const alternatives = literalAlternatives(source.slice(lastAtom.contentStart, lastAtom.end),
-          regex.ignoreCase, regex.unicode || regex.unicodeSets);
+          regex.ignoreCase, regex.unicode || regex.unicodeSets, regex.dotAll);
         const ambiguous = alternatives?.some((value, left) => alternatives.some((other, right) =>
           left !== right && overlappingPrefix(value, other)));
         if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
@@ -218,7 +222,7 @@ export function assertWebRegexSafe(regex, ruleId) {
       const atom = String.fromCodePoint(source.codePointAt(index));
       index += atom.length - 1;
       previousAtom = lastAtom;
-      lastAtom = { repeated: false, atom: !'\\/.^$*+?{}()[]|'.includes(atom)
+      lastAtom = { repeated: false, atom: atom === '.' || !'\\/.^$*+?{}()[]|'.includes(atom)
         ? (regex.ignoreCase ? atom.toLowerCase() : atom) : null, raw: atom };
     }
   }

@@ -21815,7 +21815,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   function unboundedAt(source, index) {
     return source[index] === "*" || source[index] === "+" || source[index] === "{" && /^\{\d+,\}/.test(source.slice(index));
   }
-  function literalAlternatives(source, ignoreCase, unicode) {
+  function literalAlternatives(source, ignoreCase, unicode, dotAll) {
     const alternatives = [[]];
     const append = (choices) => alternatives.at(-1).push(choices.flatMap((choice) => {
       const [start, end] = typeof choice === "string" ? [choice.codePointAt(0), choice.codePointAt(0)] : choice;
@@ -21850,6 +21850,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         } else {
           append([{ n: "\n", r: "\r", t: "	", v: "\v", f: "\f" }[escaped] ?? escaped]);
         }
+      } else if (character === ".") {
+        append(dotAll ? [[0, 1114111]] : [[0, 9], [11, 12], [14, 8231], [8234, 1114111]]);
       } else if (character === "[") {
         const closing = source.indexOf("]", index + 1);
         const body = source.slice(index + 1, closing);
@@ -21894,8 +21896,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
     return true;
   }
-  function overlappingSimpleAtoms(left, right, ignoreCase, unicode) {
-    const alternatives = literalAlternatives(`${left}|${right}`, ignoreCase, unicode);
+  function overlappingSimpleAtoms(left, right, ignoreCase, unicode, dotAll) {
+    if (!left || !right) return false;
+    const alternatives = literalAlternatives(`${left}|${right}`, ignoreCase, unicode, dotAll);
     return alternatives?.length === 2 && alternatives.every((value) => value.length === 1) && overlappingPrefix(alternatives[0], alternatives[1]);
   }
   function assertWebRegexSafe(regex, ruleId) {
@@ -21971,13 +21974,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           lastAtom.atom,
           previousAtom.atom,
           regex.ignoreCase,
-          regex.unicode || regex.unicodeSets
+          regex.unicode || regex.unicodeSets,
+          regex.dotAll
         ))) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
         if (repeats && lastAtom?.end !== void 0) {
           const alternatives = literalAlternatives(
             source.slice(lastAtom.contentStart, lastAtom.end),
             regex.ignoreCase,
-            regex.unicode || regex.unicodeSets
+            regex.unicode || regex.unicodeSets,
+            regex.dotAll
           );
           const ambiguous = alternatives?.some((value, left) => alternatives.some((other, right) => left !== right && overlappingPrefix(value, other)));
           if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
@@ -22000,7 +22005,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         const atom = String.fromCodePoint(source.codePointAt(index));
         index += atom.length - 1;
         previousAtom = lastAtom;
-        lastAtom = { repeated: false, atom: !"\\/.^$*+?{}()[]|".includes(atom) ? regex.ignoreCase ? atom.toLowerCase() : atom : null, raw: atom };
+        lastAtom = { repeated: false, atom: atom === "." || !"\\/.^$*+?{}()[]|".includes(atom) ? regex.ignoreCase ? atom.toLowerCase() : atom : null, raw: atom };
       }
     }
   }
