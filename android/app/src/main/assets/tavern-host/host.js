@@ -557,7 +557,7 @@ try {
       const section = document.createElement('section');
       const label = document.createElement('label');
       const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = store.enabled;
-      enabled.onchange = () => { void regexRuntime.setEnabled(scope, enabled.checked).catch(fail); };
+      enabled.onchange = () => { void regexRuntime.setEnabled(scope, enabled.checked, store.owner).catch(fail); };
       label.append(enabled, document.createTextNode(bootstrap.labels[scope === 'global' ? 'globalRegexes' : scope])); section.append(label);
       store.rules.forEach(rule => {
         const row = document.createElement('label');

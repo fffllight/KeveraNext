@@ -135,7 +135,11 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
       },
     },
     stores: () => { queue.ensureReady(); return _.cloneDeep(stores); },
-    setEnabled: (scope: string, enabled: boolean) => save([{ scope, enabled, rules: store(scope).rules }]),
+    setEnabled: async (scope: string, enabled: boolean, owner: string) => {
+      const selected = store(scope);
+      if (selected.owner !== owner) throw new Error('tavern_conflict: regex binding changed');
+      return save([{ scope, enabled, rules: selected.rules }]);
+    },
     setRuleEnabled: async (scope: string, id: string, enabled: boolean, owner: string) => {
       const selected = store(scope);
       if (selected.owner !== owner) throw new Error('tavern_conflict: regex binding changed');

@@ -29454,7 +29454,11 @@ ${end.comment}` : end.comment;
         queue.ensureReady();
         return _2.cloneDeep(stores2);
       },
-      setEnabled: (scope, enabled) => save([{ scope, enabled, rules: store(scope).rules }]),
+      setEnabled: async (scope, enabled, owner) => {
+        const selected = store(scope);
+        if (selected.owner !== owner) throw new Error("tavern_conflict: regex binding changed");
+        return save([{ scope, enabled, rules: selected.rules }]);
+      },
       setRuleEnabled: async (scope, id, enabled, owner) => {
         const selected = store(scope);
         if (selected.owner !== owner) throw new Error("tavern_conflict: regex binding changed");

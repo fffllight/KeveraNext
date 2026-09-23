@@ -1845,12 +1845,15 @@ test('regex panel toggles the displayed rule identity', () => {
   }, bootstrap: { labels: { regexes: 'Regexes', character: 'Character' } },
   regexRuntime: { stores: () => ({ character: { owner: 'character:c', enabled: true,
     rules: [{ id: 'first', scriptName: 'First', disabled: false }, { id: 'second', scriptName: 'Second', disabled: false }] } }),
+    setEnabled: (...args) => { calls.push(args); return Promise.resolve(); },
     setRuleEnabled: (...args) => { calls.push(args); return Promise.resolve(); } }, fail: assert.fail };
   runInNewContext(`${source.slice(start, end)}\nglobalThis.renderRegexPanel = renderRegexPanel;`, context);
   context.renderRegexPanel();
   const toggles = elements.filter(element => element.tag === 'input');
   toggles[1].checked = false; toggles[1].onchange();
   assert.deepEqual(calls[0], ['character', 'first', false, 'character:c']);
+  toggles[0].checked = false; toggles[0].onchange();
+  assert.deepEqual(calls[1], ['character', false, 'character:c']);
 });
 
 test('a script save keeps edits typed while its persistence is pending', async () => {

@@ -86,11 +86,11 @@ test('public regex APIs share versioned rules, ordered scopes and actual variabl
   }], { type: 'global' }), /tavern_unsafe_regex: r/);
   assert.equal(writes.length, 1);
   assert.equal(regexes.api.formatAsTavernRegexedString('a', 'ai_output', 'display'), 'e');
-  await regexes.setEnabled('global', false);
+  await regexes.setEnabled('global', false, 'global');
   assert.equal(writes[1].changes[0].revision, 'r1');
   assert.equal(refreshed, 2);
-  await regexes.setEnabled('preset', false);
-  await regexes.setEnabled('character', false);
+  await regexes.setEnabled('preset', false, 'preset:p');
+  await regexes.setEnabled('character', false, 'character:c');
   const formatted = regexes.api.formatAsTavernRegexedString('{{get_message_variable::state}}', 'ai_output', 'display');
   assert.deepEqual(JSON.parse(formatted), { a: 1, nested: { b: 3 } });
   assert.equal(regexes.api.formatAsTavernRegexedString('  {{format_chat_variable::state}}', 'ai_output', 'display'), '  a: 1\n  nested:\n    b: 3');
@@ -162,6 +162,7 @@ test('a stale regex toggle follows its rule id after reorder and refuses a new o
   regexes.replaceSnapshots({ character: { owner: 'character:second', revision: 'r0', enabled: true,
     rules: [rule({ id: 'a' })] } });
   await assert.rejects(regexes.setRuleEnabled('character', 'a', false, 'character:first'), /tavern_conflict/);
+  await assert.rejects(regexes.setEnabled('character', false, 'character:first'), /tavern_conflict/);
   assert.equal(writes.length, 2);
 });
 
@@ -430,11 +431,11 @@ test('the regex enable entry points refuse stored open-ended rules until they ar
   // Quarantining the preset rule exposes the still-enabled character rule to the same guard.
   assert.throws(display, /tavern_unsafe_regex: c/);
   // Scope-level toggle: re-enabling a scope that still holds an enabled open-ended rule is refused.
-  await regexes.setEnabled('character', false);
+  await regexes.setEnabled('character', false, 'character:c');
   assert.equal(writes.length, 2);
   assert.equal(regexes.stores().character.enabled, false);
   assert.equal(regexes.stores().character.revision, 'r2');
-  await assert.rejects(regexes.setEnabled('character', true), /tavern_unsafe_regex: c/);
+  await assert.rejects(regexes.setEnabled('character', true, 'character:c'), /tavern_unsafe_regex: c/);
   assert.equal(writes.length, 2);
   assert.equal(regexes.stores().character.enabled, false);
   // Both quarantines hold: the display path applies the safe rule again and nothing was rewritten.
