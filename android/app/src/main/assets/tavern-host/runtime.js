@@ -29839,6 +29839,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     _3 = lodash2;
     let metadata = _3.cloneDeep(bootstrap.worldbooks);
     let pendingSettings = 0, pendingGlobals = 0;
+    const snapshotBindingVersions = {};
     function acceptMetadata(incoming, settingsAck = false, globalAck = false) {
       if (pendingSettings) incoming.settings = {
         ...incoming.settings,
@@ -29926,9 +29927,12 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     async function rebind(scope, data) {
       const captured = _3.cloneDeep(data);
       const owner = binding(scope).owner;
+      const snapshotVersion = snapshotBindingVersions[scope] ?? 0;
       await ordered(() => {
         const selected = binding(scope);
-        if (selected.owner !== owner) throw new Error("tavern_conflict: worldbook binding changed");
+        if (selected.owner !== owner || (snapshotBindingVersions[scope] ?? 0) !== snapshotVersion) {
+          throw new Error("tavern_conflict: worldbook binding changed");
+        }
         return command({ type: "bind", scope, revision: selected.revision, data: captured });
       });
       refresh(null, "immediate");
@@ -30081,6 +30085,12 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       },
       replaceSnapshot: (incoming) => {
         queue2.ensureReady();
+        for (const scope of Object.keys(metadata.bindings)) {
+          const previous = metadata.bindings[scope], next = incoming.bindings[scope];
+          if (previous?.owner !== next?.owner || previous?.revision !== next?.revision) {
+            snapshotBindingVersions[scope] = (snapshotBindingVersions[scope] ?? 0) + 1;
+          }
+        }
         acceptMetadata(_3.cloneDeep(incoming));
       }
     };

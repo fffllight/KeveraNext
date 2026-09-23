@@ -368,6 +368,48 @@ test('a queued character lorebook rebind cannot target a newly selected characte
   assert.equal(calls.length,1);
 });
 
+test('a queued lorebook rebind cannot borrow an external revision of the same binding', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata = revision => ({ settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {
+    character: { owner: 'character:c', revision, data: { primary: null, additional: [] } },
+  } });
+  const calls = []; let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata('r0') }, queue,
+    async (_method, args) => { calls.push(structuredClone(args.command)); return { result: {}, metadata: metadata('r2') }; },
+    () => {}, lodash);
+  queue.enqueue(() => gate);
+  const stale = host.api.rebindCharWorldbooks('current', { primary: 'Book', additional: [] });
+  host.replaceSnapshot(metadata('r1'));
+  release();
+  await assert.rejects(stale, /tavern_conflict/);
+  assert.equal(calls.length, 0);
+});
+
+test('queued local lorebook rebinds use their own preceding receipt', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata = revision => ({ settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {
+    character: { owner: 'character:c', revision, data: { primary: null, additional: [] } },
+  } });
+  const revisions = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata('r0') }, queue,
+    async (_method, args) => {
+      revisions.push(args.command.revision);
+      return { result: {}, metadata: metadata(`r${revisions.length}`) };
+    }, () => {}, lodash);
+  await Promise.all([
+    host.api.rebindCharWorldbooks('current', { primary: 'Book', additional: [] }),
+    host.api.rebindCharWorldbooks('current', { primary: null, additional: ['Book'] }),
+  ]);
+  assert.deepEqual(revisions, ['r0', 'r1']);
+});
+
 
 test('loaded lore groups expose real bound entries and listener removals reach the scan', async () => {
   const context = {window:new EventTarget(),Event,EventTarget,ErrorEvent:HostErrorEvent,console,setTimeout,clearTimeout};

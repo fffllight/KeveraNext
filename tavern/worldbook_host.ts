@@ -75,6 +75,7 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
   _ = lodash;
   let metadata = _.cloneDeep(bootstrap.worldbooks);
   let pendingSettings = 0, pendingGlobals = 0;
+  const snapshotBindingVersions: Record<string, number> = {};
   function acceptMetadata(incoming: any, settingsAck = false, globalAck = false) {
     if (pendingSettings) incoming.settings = {
       ...incoming.settings, data:metadata.settings.data,
@@ -153,9 +154,12 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
   async function rebind(scope: string, data: any) {
     const captured = _.cloneDeep(data);
     const owner = binding(scope).owner;
+    const snapshotVersion = snapshotBindingVersions[scope] ?? 0;
     await ordered(() => {
       const selected = binding(scope);
-      if (selected.owner !== owner) throw new Error('tavern_conflict: worldbook binding changed');
+      if (selected.owner !== owner || (snapshotBindingVersions[scope] ?? 0) !== snapshotVersion) {
+        throw new Error('tavern_conflict: worldbook binding changed');
+      }
       return command({type:'bind',scope,revision:selected.revision,data:captured});
     });
     refresh(null, 'immediate');
@@ -271,6 +275,15 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
         return {worldbook,deleted_entries};
       },
     },
-    replaceSnapshot: (incoming: any) => { queue.ensureReady(); acceptMetadata(_.cloneDeep(incoming)); },
+    replaceSnapshot: (incoming: any) => {
+      queue.ensureReady();
+      for (const scope of Object.keys(metadata.bindings)) {
+        const previous = metadata.bindings[scope], next = incoming.bindings[scope];
+        if (previous?.owner !== next?.owner || previous?.revision !== next?.revision) {
+          snapshotBindingVersions[scope] = (snapshotBindingVersions[scope] ?? 0) + 1;
+        }
+      }
+      acceptMetadata(_.cloneDeep(incoming));
+    },
   };
 }
