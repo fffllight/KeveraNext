@@ -81,7 +81,7 @@ function literalAlternatives(source, ignoreCase, unicode) {
 // JavaScript does not expose a regexp execution budget. Reject known
 // backtracking shapes before they can block Gecko's display or worldbook scan:
 // nested repetition, prefix-overlapping repeated alternatives, and adjacent
-// unbounded repeats of the same literal. Rust's prompt path has an interrupt
+// unbounded repeats of the same simple atom. Rust's prompt path has an interrupt
 // handler, but the Web path cannot recover once synchronous RegExp starts.
 export function assertWebRegexSafe(regex, ruleId) {
   const source = regex.source;
@@ -91,18 +91,28 @@ export function assertWebRegexSafe(regex, ruleId) {
   for (let index = 0; index < source.length; index++) {
     const character = source[index];
     if (character === '\\') {
-      index++;
+      const start = index;
+      const escaped = source[++index];
+      const rest = source.slice(index + 1);
+      const hex = escaped === 'x' ? /^[0-9a-f]{2}/i.exec(rest)?.[0]
+        : escaped === 'u' ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
+      const codePoint = escaped === 'u' && (regex.unicode || regex.unicodeSets) && !hex
+        ? /^\{[0-9a-f]{1,6}\}/i.exec(rest)?.[0] : null;
+      index += (hex ?? codePoint ?? '').length;
       previousAtom = lastAtom;
-      lastAtom = { repeated: false };
+      const atom = source.slice(start, index + 1);
+      lastAtom = { repeated: false, atom: regex.ignoreCase ? atom.toLowerCase() : atom };
       continue;
     }
     if (character === '[') {
+      const start = index;
       while (++index < source.length) {
         if (source[index] === '\\') index++;
         else if (source[index] === ']') break;
       }
       previousAtom = lastAtom;
-      lastAtom = { repeated: false };
+      const atom = source.slice(start, index + 1);
+      lastAtom = { repeated: false, atom: regex.ignoreCase ? atom.toLowerCase() : atom };
       continue;
     }
     if (character === '(') {
@@ -127,8 +137,8 @@ export function assertWebRegexSafe(regex, ruleId) {
     if ('*+?{'.includes(character)) {
       const repeats = repeatedAt(source, index);
       const unbounded = unboundedAt(source, index);
-      if (unbounded && lastAtom?.literal && previousAtom?.unbounded &&
-          lastAtom.literal === previousAtom.literal) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
+      if (unbounded && lastAtom?.atom && previousAtom?.unbounded &&
+          lastAtom.atom === previousAtom.atom) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
       if (repeats && lastAtom?.end !== undefined) {
         const alternatives = literalAlternatives(source.slice(lastAtom.contentStart, lastAtom.end),
           regex.ignoreCase, regex.unicode || regex.unicodeSets);
@@ -146,9 +156,11 @@ export function assertWebRegexSafe(regex, ruleId) {
     }
     if (character === '|') { previousAtom = null; lastAtom = null; }
     else {
+      const atom = String.fromCodePoint(source.codePointAt(index));
+      index += atom.length - 1;
       previousAtom = lastAtom;
-      lastAtom = { repeated: false, literal: /[a-z0-9]/i.test(character)
-        ? (regex.ignoreCase ? character.toLowerCase() : character) : null };
+      lastAtom = { repeated: false, atom: !'\\/.^$*+?{}()[]|'.includes(atom)
+        ? (regex.ignoreCase ? atom.toLowerCase() : atom) : null };
     }
   }
 }
