@@ -2,7 +2,8 @@
 export function createStChat(bootstrap: any, variables: any, messagesApi: any, send: Function, lodash: any) {
   const rows = new Map<string, any>();
   const reject = () => { throw new Error('tavern_unsupported: direct chat structure or message edits'); };
-  const readOnly = (value: any) => new Proxy(value, { set: reject, deleteProperty: reject, defineProperty: reject });
+  const readOnly = (value: any) => new Proxy(value, { set: reject, deleteProperty: reject,
+    defineProperty: reject, setPrototypeOf: reject, preventExtensions: reject });
   function current(id: string) {
     variables.ensureReady();
     const message = bootstrap.messages.find((value: any) => value.id === id);

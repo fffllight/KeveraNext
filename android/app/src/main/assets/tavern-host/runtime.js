@@ -30621,7 +30621,13 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     const reject = () => {
       throw new Error("tavern_unsupported: direct chat structure or message edits");
     };
-    const readOnly = (value) => new Proxy(value, { set: reject, deleteProperty: reject, defineProperty: reject });
+    const readOnly = (value) => new Proxy(value, {
+      set: reject,
+      deleteProperty: reject,
+      defineProperty: reject,
+      setPrototypeOf: reject,
+      preventExtensions: reject
+    });
     function current(id) {
       variables.ensureReady();
       const message = bootstrap.messages.find((value) => value.id === id);

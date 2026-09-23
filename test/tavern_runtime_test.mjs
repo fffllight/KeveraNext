@@ -1870,6 +1870,16 @@ test('a held ST chat swipe variable array keeps the swipe identities it exposed'
   assert.equal(chat.chat[0].variables[0].value, 'held second');
 });
 
+test('the read-only ST chat view cannot change the canonical array structure', () => {
+  const snapshot = { epoch: 'e', messages: [] };
+  const view = runtime().createStChat(snapshot, { ensureReady() {} }, { transcript: () => 't' }, assert.fail, {}).chat;
+  assert.throws(() => Object.preventExtensions(view), /tavern_unsupported/);
+  assert.throws(() => Object.setPrototypeOf(view, null), /tavern_unsupported/);
+  snapshot.messages.push({ id: 'next', text: 'reply' });
+  assert.equal(view.length, 1);
+  assert.equal(view[0].mes, 'reply');
+});
+
 
 test('a trigger cancelled while its activation listener hangs releases the guard and settles the command', async () => {
   const { createSlash, eventSource } = runtime();
