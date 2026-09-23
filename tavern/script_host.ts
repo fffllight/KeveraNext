@@ -84,18 +84,24 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
           queue.ensureReady();
           if (typeof key === 'symbol') throw new TypeError('tavern_invalid_script_tree_value');
           const arrayIndex = Array.isArray(target) && /^(0|[1-9][0-9]*)$/.test(key);
+          const oldLength = Array.isArray(target) ? target.length : null;
           if (value === undefined) {
             if (arrayIndex) Reflect.set(target, key, null);
             else Reflect.deleteProperty(target, key);
           } else {
             Reflect.set(target, key, jsonValue(value));
           }
+          if (oldLength !== null) {
+            for (let index = oldLength; index < target.length; index++) {
+              if (!Object.hasOwn(target, index)) target[index] = null;
+            }
+          }
           persist();
           return true;
         },
         deleteProperty(target, key) {
           queue.ensureReady();
-          if (Array.isArray(target) && typeof key === 'string' && /^(0|[1-9][0-9]*)$/.test(key)) {
+          if (Array.isArray(target) && typeof key === 'string' && /^(0|[1-9][0-9]*)$/.test(key) && Number(key) < target.length) {
             Reflect.set(target, key, null);
           } else Reflect.deleteProperty(target, key);
           persist();

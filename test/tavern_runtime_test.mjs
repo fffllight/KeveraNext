@@ -151,6 +151,14 @@ test('direct script tree edits read back the JSON value sent to Core', async () 
   assert.deepEqual(Array.from(data.values), [null, 2]);
   await queue.flush();
   assert.deepEqual(JSON.parse(JSON.stringify(data)), submitted.change.trees[0].data);
+  data.values.length = 4;
+  assert.deepEqual(Array.from(data.values), [null, 2, null, null]);
+  delete data.values[20];
+  assert.equal(data.values.length, 4);
+  data.values[6] = 7;
+  assert.deepEqual(Array.from(data.values), [null, 2, null, null, null, null, 7]);
+  await queue.flush();
+  assert.deepEqual(Array.from(data.values), submitted.change.trees[0].data.values);
   const api = host.bindScripts(frame('TH-script--Script--s'), 's');
   api.replaceScriptTrees([{ type: 'script', id: 's', enabled: true, name: 'Script', content: '',
     data: { score: NaN } }], { type: 'global' });
