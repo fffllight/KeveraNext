@@ -204,9 +204,12 @@ test('send-if-empty follows the latest chat role, not the oldest', async () => {
     include_history: true, input_inside_history: false, history_budget: 1000, worldbook_context: 4096 };
   const user = { id: 'u', role: 'user', name: 'User', content: 'user' };
   const assistant = { id: 'a', role: 'assistant', name: 'Character', content: 'assistant' };
-  const prepare = history => JSON.parse(prepareHistoryPreview(JSON.stringify({ ...base, history })));
+  const prepare = (history, changes = {}) => JSON.parse(prepareHistoryPreview(JSON.stringify({ ...base, history, ...changes })));
   assert.equal(prepare([user, assistant]).empty_input, 'EMPTY');
   assert.equal(prepare([assistant, user]).empty_input, '');
+  const currentInput = prepare([user, assistant], { user_input: 'NOW', input_inside_history: true });
+  assert.equal(currentInput.empty_input, '');
+  assert.deepEqual(currentInput.messages.map(message => message.content), ['user', 'assistant', 'NOW']);
 });
 
 test('raw history keeps the newest messages within the cumulative budget and counts reserved input once', async () => {

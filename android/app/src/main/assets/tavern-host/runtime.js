@@ -22510,7 +22510,7 @@ ${block.trim()}
         inserted += atDepth.length;
       }
       candidates.reverse();
-      let empty_input = regexed.at(-1)?.role === "assistant" ? settings.send_if_empty ?? "" : "";
+      let empty_input = !inputMessage && regexed.at(-1)?.role === "assistant" ? settings.send_if_empty ?? "" : "";
       if (tokens(empty_input) > capacity) empty_input = "";
       capacity -= tokens(empty_input);
       const messages = [];

@@ -222,7 +222,7 @@ export function prepareHistory(serialized, tokens = globalThis.__keveraTextToken
     // Core has already reserved the current input, whether it occupies a
     // separate prompt slot or this chat collection. ST admits chat from newest
     // to oldest and charges each accepted message against the remaining budget.
-    let empty_input = regexed.at(-1)?.role === 'assistant' ? settings.send_if_empty ?? '' : '';
+    let empty_input = !inputMessage && regexed.at(-1)?.role === 'assistant' ? settings.send_if_empty ?? '' : '';
     if (tokens(empty_input) > capacity) empty_input = '';
     capacity -= tokens(empty_input);
     const messages = [];
