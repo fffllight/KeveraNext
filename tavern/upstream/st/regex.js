@@ -116,10 +116,26 @@ function literalAlternatives(source, ignoreCase, unicode, dotAll) {
       const choices = [];
       for (let position = 0; position < characters.length; position++) {
         if (characters[position] === '\\') {
-          const shorthand = shorthandRanges(characters[position + 1], ignoreCase, unicode);
-          if (!shorthand || characters[position - 1] === '-' || characters[position + 2] === '-') return null;
-          choices.push({ ranges: shorthand });
-          position++;
+          const escaped = characters[position + 1];
+          const rest = characters.slice(position + 2, position + 10).join('');
+          const shorthand = shorthandRanges(escaped, ignoreCase, unicode);
+          const hex = escaped === 'x' ? /^[0-9a-f]{2}/i.exec(rest)?.[0]
+            : escaped === 'u' ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
+          const codePoint = escaped === 'u' && unicode && !hex
+            ? /^\{([0-9a-f]{1,6})\}/i.exec(rest) : null;
+          let consumed = 1;
+          let choice;
+          if (shorthand) choice = { ranges: shorthand };
+          else if (hex) { choice = String.fromCharCode(parseInt(hex, 16)); consumed += hex.length; }
+          else if (codePoint) { choice = String.fromCodePoint(parseInt(codePoint[1], 16)); consumed += codePoint[0].length; }
+          else if (escaped === 'c' && /^[a-z]/i.test(rest)) {
+            choice = String.fromCharCode(rest[0].toUpperCase().charCodeAt(0) % 32);
+            consumed++;
+          } else if (escaped === '0' && !/^[0-9]/.test(rest)) choice = '\0';
+          else choice = { b: '\b', n: '\n', r: '\r', t: '\t', v: '\v', f: '\f' }[escaped];
+          if (!choice || characters[position - 1] === '-' || characters[position + consumed + 1] === '-') return null;
+          choices.push(choice);
+          position += consumed;
         } else if (characters[position + 1] === '-' && position + 2 < characters.length) {
           if (characters[position + 2] === '\\') return null;
           const start = characters[position].codePointAt(0);

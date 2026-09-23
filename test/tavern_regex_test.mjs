@@ -535,6 +535,21 @@ test('the regex guard compares shorthands inside character classes', () => {
   }
 });
 
+test('the regex guard compares escaped literals inside character classes', () => {
+  for (const findRegex of [String.raw`/^(?:a|[\x61])+b$/`,
+    String.raw`/^(?:a|[\u0061])+b$/`, String.raw`/^(?:a|[\u{61}])+b$/u`,
+    String.raw`/^(?:\n|[\n])+b$/`, String.raw`/^(?:\x01|[\cA])+b$/`,
+    String.raw`/^(?:[a-z]|[\x61])+b$/`, String.raw`/^(?:A|[\x61])+b$/i`]) {
+    assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/, findRegex);
+    assert.throws(() => getRegexedString('a!', [rule({ findRegex })], 2, { isMarkdown: true }, plain),
+      /tavern_unsafe_regex: r/, findRegex);
+  }
+  for (const safe of [String.raw`/^(?:a|[\x62])+b$/`, String.raw`/^(?:a|[\u{62}])+b$/u`,
+    String.raw`/^(?:A|[\x61])+b$/`]) {
+    assert.doesNotThrow(() => assertWebRegexSourceSafe(safe, 'r'), safe);
+  }
+});
+
 test('the regex guard rejects adjacent repeats of the same simple atom before execution', () => {
   for (const findRegex of ['/^a*a*a*a*a*a*a*a*a*a*$/', '/^a{1,}a+$/', '/^a*A*$/i', '/^你*你*$/',
     '/^[a]*[a]*$/', String.raw`/^\x61*\x61*$/`, '/^😀*😀*$/u',
@@ -590,7 +605,7 @@ test('the regex save entry point rejects unsafe repeats without mutating state',
 
   for (const shape of [...openRepeatedUnsafe, 'a*a*a*a*a*a*a*a*a*a*', '^(.|a)+b$', '^.*a*b$',
     String.raw`^(?:\d|[0-9])+b$`, String.raw`^(?:\w|[A-Za-z0-9_])+b$`, String.raw`^(?:\s| )+b$`,
-    String.raw`^(?:[\w]|[A-Za-z0-9_])+b$`]) {
+    String.raw`^(?:[\w]|[A-Za-z0-9_])+b$`, String.raw`^(?:a|[\x61])+b$`]) {
     const current = regexes.api.getTavernRegexes({ type: 'global' })[0];
     await assert.rejects(regexes.api.replaceTavernRegexes([{ ...current, find_regex: `/${shape}/g` }], { type: 'global' }),
       /tavern_unsafe_regex: g/, shape);
