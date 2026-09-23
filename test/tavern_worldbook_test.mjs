@@ -153,6 +153,25 @@ test('actual helper conversion and CRUD use ordered revisions and refresh a real
   assert.deepEqual(savedEvents,['Book','Book','Book','Book']);
 });
 
+test('a duplicate worldbook UID does not take a later entry’s unique UID', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata = { settings: { revision: 's0', data: defaultSettings }, names: [], bindings: {} };
+  const queue = { ensureReady() {}, enqueue: work => work() };
+  let saved;
+  const send = async (_method, { command }) => {
+    saved = Object.values(command.data.entries);
+    return { result: { created: true, book: { data: command.data } }, metadata };
+  };
+  const api = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata }, queue, send, () => {}, lodash).api;
+  await api.createWorldbook('Book', [
+    { uid: 1, name: 'First' }, { uid: 1, name: 'Duplicate' }, { uid: 2, name: 'Later' },
+  ]);
+  assert.equal(saved.find(value => value.comment === 'Later').uid, 2);
+  assert.equal(new Set(saved.map(value => value.uid)).size, 3);
+});
+
 test('worldbook entry creation captures caller values before its pending read', async () => {
   const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);

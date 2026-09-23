@@ -29755,14 +29755,19 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     if (entries.length > MAX_UID || entries.some((entry) => entry.uid !== void 0 && (!Number.isSafeInteger(entry.uid) || entry.uid < 0))) {
       throw new Error("tavern_invalid_worldbook_uid");
     }
+    const requested = new Set(entries.map((entry) => entry.uid).filter((uid) => uid !== void 0));
     const uid_set = /* @__PURE__ */ new Set();
     const handle_uid_collision = (index) => {
+      if (index !== void 0 && !uid_set.has(index)) {
+        uid_set.add(index);
+        return index;
+      }
       if (index === void 0) {
         index = _3.random(0, MAX_UID - 1);
       }
       let i2 = 1;
       while (i2 <= MAX_UID) {
-        if (!uid_set.has(index)) {
+        if (!uid_set.has(index) && !requested.has(index)) {
           uid_set.add(index);
           return index;
         }
