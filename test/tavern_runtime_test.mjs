@@ -1416,11 +1416,12 @@ test('unchanged snapshot refresh keeps a held ST chat variable object writable',
   const vars = globalThis.createTavernVariables(snapshot.variables, snapshot.messages, send, assert.fail, lodash);
   const chat = runtime().createStChat(snapshot, vars, { transcript: () => 't' }, send, lodash);
   const held = chat.chat[0].variables[0];
-  vars.replaceSnapshots({ 'message:m': { version: { ...version }, variables_json: '{"count":1}' } });
+  vars.replaceSnapshots({ 'message:m': { version: { ...version, revision: 'external' }, variables_json: '{"count":1}' } });
   assert.equal(chat.chat[0].variables[0], held);
   held.count = 2;
   await chat.saveChat();
   assert.equal(calls.length, 1);
+  assert.equal(calls[0].args.changes[0].write.expected.revision, 'external');
   assert.equal(JSON.parse(calls[0].args.changes[0].write.variables_json).count, 2);
   vars.replaceSnapshots({ 'message:m': { version: { ...version, revision: 'r2' }, variables_json: '{"count":8}' } });
   assert.equal(chat.chat[0].variables[0].count, 8);

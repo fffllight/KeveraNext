@@ -226,9 +226,11 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
         const value = JSON.parse(snapshot.variables_json);
         const initialized = snapshot.version.revision !== '';
         const old = slots.get(key);
-        if (old && lodash.isEqual(old.version, snapshot.version) &&
+        if (old && old.version.owner === snapshot.version.owner && old.version.epoch === snapshot.version.epoch &&
+            lodash.isEqual(old.version.scope, snapshot.version.scope) &&
             old.initialized === initialized && old.queuedInitialized === initialized &&
             JSON.stringify(old.value) === old.queuedJson && lodash.isEqual(old.value, value)) {
+          old.version = snapshot.version;
           next.set(key, old);
         } else {
           next.set(key, { version: snapshot.version, value, initialized,
