@@ -443,9 +443,10 @@ impl KeveraCore {
         &self,
         conversation_id: String,
         generation_id: String,
+        run_id: String,
     ) -> Result<bool, CoreError> {
         self.inner
-            .stop_tavern_generation(&conversation_id, &generation_id)
+            .stop_tavern_generation(&conversation_id, &generation_id, &run_id)
     }
 
     pub fn load_tavern_variables(

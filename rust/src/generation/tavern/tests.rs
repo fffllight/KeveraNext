@@ -430,7 +430,11 @@ async fn helper_generation_returns_text_without_sending_and_reopens_terminal_sta
         "Mock response: One-shot input"
     );
     assert!(core.storage.load_messages(&conv).unwrap().is_empty());
-    assert!(!core.stop_tavern_generation(&conv, "external-id").unwrap());
+    assert!(
+        !core
+            .stop_tavern_generation(&conv, "external-id", "test-run-external-id")
+            .unwrap()
+    );
     drop(core);
     let storage = Storage::open(dir.path()).unwrap();
     assert!(storage.load_messages(&conv).unwrap().is_empty());
@@ -696,7 +700,8 @@ async fn cancelled_prompt_wait_rejects_late_reply_after_id_reuse_and_rechecks_bu
     assert_eq!(events.recv().await.unwrap()["type"], "history_prepared");
     let first = events.recv().await.unwrap();
     assert_eq!(first["type"], "prompt");
-    core.stop_tavern_generation(&conv, "reused").unwrap();
+    core.stop_tavern_generation(&conv, "reused", "test-run-reused")
+        .unwrap();
     assert_eq!(
         task.await.unwrap().unwrap_err().kind,
         crate::error::CoreErrorKind::Cancelled
@@ -1173,7 +1178,8 @@ async fn history_effects_commit_before_hooks_and_survive_cancel_budget_failure_a
             .unwrap()
             .starts_with("1 ")
     );
-    core.stop_tavern_generation(&conv, "effects").unwrap();
+    core.stop_tavern_generation(&conv, "effects", "test-run-effects")
+        .unwrap();
     assert_eq!(
         task.await.unwrap().unwrap_err().kind,
         crate::error::CoreErrorKind::Cancelled
@@ -1267,16 +1273,22 @@ async fn helper_parallel_ids_cancel_independently_and_reject_foreign_stop() {
         .is_err()
     );
     assert_eq!(
-        core.stop_tavern_generation("foreign", "first")
+        core.stop_tavern_generation("foreign", "first", "test-run-first")
             .unwrap_err()
             .code,
         "tavern_conflict"
     );
-    assert!(core.stop_tavern_generation(&conv, "first").unwrap());
+    assert!(
+        core.stop_tavern_generation(&conv, "first", "test-run-first")
+            .unwrap()
+    );
     let first = tasks.remove(0).await.unwrap().unwrap_err();
     assert_eq!(first.kind, crate::error::CoreErrorKind::Cancelled);
     assert!(!tasks[0].is_finished());
-    assert!(core.stop_tavern_generation(&conv, "second").unwrap());
+    assert!(
+        core.stop_tavern_generation(&conv, "second", "test-run-second")
+            .unwrap()
+    );
     assert_eq!(
         tasks.remove(0).await.unwrap().unwrap_err().kind,
         crate::error::CoreErrorKind::Cancelled
@@ -2098,7 +2110,8 @@ async fn stream_output_waits_for_receipt_and_keeps_cleanup_effects_after_cancell
         let command = json!({"operation":"prepare","plan":{"text":input["text"],"delta":input["delta"],"is_final":true,
             "expected":[snapshot["variables"]["global"]["version"],snapshot["variables"]["chat"]["version"]],"result":result}});
         if outcome == "cancel" {
-            core.stop_tavern_generation(&conv, "stream").unwrap();
+            core.stop_tavern_generation(&conv, "stream", "test-run-stream")
+                .unwrap();
         }
         if outcome == "fail" {
             core.tavern_output_command(
@@ -2144,7 +2157,11 @@ async fn stream_output_waits_for_receipt_and_keeps_cleanup_effects_after_cancell
                 "tavern_conflict"
             );
         }
-        assert!(!core.stop_tavern_generation(&conv, "stream").unwrap());
+        assert!(
+            !core
+                .stop_tavern_generation(&conv, "stream", "test-run-stream")
+                .unwrap()
+        );
         drop(core);
         let storage = Storage::open(dir.path()).unwrap();
         assert!(storage.load_messages(&conv).unwrap().is_empty());
@@ -2211,7 +2228,10 @@ async fn stale_output_failure_cannot_cancel_a_new_run_with_the_same_generation_i
     })
     .await
     .unwrap();
-    assert!(core.stop_tavern_generation(&conv, "reused").unwrap());
+    assert!(
+        core.stop_tavern_generation(&conv, "reused", "old-run")
+            .unwrap()
+    );
     assert_eq!(
         first.await.unwrap().unwrap_err().kind,
         crate::error::CoreErrorKind::Cancelled
@@ -2235,6 +2255,11 @@ async fn stale_output_failure_cannot_cancel_a_new_run_with_the_same_generation_i
             .unwrap_err()
             .code,
         "tavern_conflict"
+    );
+    assert!(
+        !core
+            .stop_tavern_generation(&conv, "reused", "old-run")
+            .unwrap()
     );
     assert!(!second.is_finished());
     core.tavern_output_command(

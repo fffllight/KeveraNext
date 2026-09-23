@@ -36,7 +36,7 @@ export function createGenerations(
   function cancel(entry: Entry) {
     if (entry.cancelSent) return;
     entry.cancelSent = true;
-    send('stopGeneration', { generation_id: entry.id }).catch(report);
+    send('stopGeneration', { generation_id: entry.id, run_id: entry.runId }).catch(report);
   }
   function stopGenerationById(id: string) {
     const entry = active.get(id);

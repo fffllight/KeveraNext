@@ -93,6 +93,7 @@ class TavernPageState extends State<TavernPage> {
   bool _flushFailed = false;
   final Set<String> _boundGenerations = {};
   final Set<String> _preparingGenerations = {};
+  final Map<String, String> _generationRunIds = {};
   // Native `/trigger` sessions waiting for the Web prompt callback. They are
   // cancelled through the native generation API, not the helper stop API.
   final Set<String> _preparingTriggers = {};
@@ -448,6 +449,8 @@ class TavernPageState extends State<TavernPage> {
           });
         case 'generate':
           final id = args['generation_id'] as String;
+          final runId = args['run_id'] as String;
+          _generationRunIds[id] = runId;
           _preparingGenerations.add(id);
           if (args['output_hook'] == true) _outputGenerations.add(id);
           final ready = Completer<Map<String, dynamic>>();
@@ -457,7 +460,7 @@ class TavernPageState extends State<TavernPage> {
             epoch: args['epoch'] as String,
             optionsJson: jsonEncode({
               'generation_id': id,
-              'run_id': args['run_id'] as String,
+              'run_id': runId,
               'user_input': args['user_input'] as String,
               if (args.containsKey('ordered_prompts'))
                 'ordered_prompts': args['ordered_prompts'],
@@ -474,10 +477,11 @@ class TavernPageState extends State<TavernPage> {
           // receipt. The subscription ends at the persisted terminal event.
           stream.listen(
             (raw) {
+              if (_generationRunIds[id] != runId) return;
               final event = jsonDecode(raw) as Map<String, dynamic>;
               if (event['type'] == 'failed') {
                 terminalReceived = true;
-                _finished(id);
+                _finished(id, runId);
                 final code = event['code'] as String;
                 final message = coreErrorMessage(
                   l10n,
@@ -503,6 +507,7 @@ class TavernPageState extends State<TavernPage> {
                   widget.core.stopTavernGeneration(
                     conversationId: widget.conversation.id,
                     generationId: id,
+                    runId: runId,
                   ),
                 );
                 return;
@@ -524,13 +529,14 @@ class TavernPageState extends State<TavernPage> {
               }
               if (event['type'] == 'completed') {
                 terminalReceived = true;
-                _finished(id);
+                _finished(id, runId);
               }
               _notify(event);
             },
             onError: (Object error) {
               terminalReceived = true;
-              _finished(id);
+              if (_generationRunIds[id] != runId) return;
+              _finished(id, runId);
               if (!ready.isCompleted) ready.completeError(error);
               _notify({
                 'type': 'failed',
@@ -540,7 +546,8 @@ class TavernPageState extends State<TavernPage> {
               });
             },
             onDone: () {
-              _finished(id);
+              if (_generationRunIds[id] != runId) return;
+              _finished(id, runId);
               if (!terminalReceived) {
                 if (!ready.isCompleted) {
                   ready.completeError(
@@ -565,6 +572,7 @@ class TavernPageState extends State<TavernPage> {
             'stopped': await widget.core.stopTavernGeneration(
               conversationId: widget.conversation.id,
               generationId: args['generation_id'] as String,
+              runId: args['run_id'] as String,
             ),
           });
         default:
@@ -595,7 +603,9 @@ class TavernPageState extends State<TavernPage> {
     if (generationId != null) _preparingTriggers.remove(generationId);
   }
 
-  void _finished(String id) {
+  void _finished(String id, String runId) {
+    if (_generationRunIds[id] != runId) return;
+    _generationRunIds.remove(id);
     _outputGenerations.remove(id);
     _preparingGenerations.remove(id);
     if (mounted) setState(() => _boundGenerations.remove(id));
@@ -703,10 +713,13 @@ class TavernPageState extends State<TavernPage> {
 
   void _cancelWebDependent() {
     for (final id in {..._preparingGenerations, ..._outputGenerations}) {
+      final runId = _generationRunIds[id];
+      if (runId == null) continue;
       unawaited(
         widget.core.stopTavernGeneration(
           conversationId: widget.conversation.id,
           generationId: id,
+          runId: runId,
         ),
       );
     }

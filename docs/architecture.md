@@ -127,8 +127,8 @@ Core where no host event source exists; `WORLDINFO_SCAN_DONE` stays unsupported 
 than being faked, since ST emits it from a scan loop whose mutable payload steers the
 scan.
 Each helper generation carries a run ID distinct from its script-visible generation ID;
-Core checks it before accepting an output failure, so a late failure from a previous
-run cannot cancel a new run that reuses the visible ID.
+Core checks it before accepting a stop or output failure, so a late command from a
+previous run cannot cancel a new run that reuses the visible ID.
 Imported preset preparation, preset history variable macros and ordinary-chat source-ingestion regexes remain incomplete
 and their dependencies fail explicitly before helper generation.
 The current partial implementation, Gecko 155 file-access configuration, API gaps and

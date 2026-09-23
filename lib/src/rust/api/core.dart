@@ -580,6 +580,7 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<bool> stopTavernGeneration({
     required String conversationId,
     required String generationId,
+    required String runId,
   });
 
   Future<List<GenerationSnapshot>> takeCompletedGenerations();

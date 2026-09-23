@@ -770,9 +770,12 @@ test('stopping local generation preparation settles before its barrier returns',
 
 test('stopping an in-flight native request settles locally and still cancels Core after acceptance', async () => {
   const host = runtime(); const api = host.bind(frame('late-start')); const accepted = deferred(); const calls = []; const starts = [];
+  let runId;
   api.eventOn(host.iframe_events.GENERATION_STARTED, id => starts.push(id));
-  const engine = host.createGenerations(async method => {
+  const engine = host.createGenerations(async (method, args) => {
     calls.push(method);
+    if (method === 'generate') runId = args.run_id;
+    if (method === 'stopGeneration') assert.equal(args.run_id, runId);
     return method === 'generate' ? accepted.promise : {};
   }, async () => {}, 'epoch', assert.fail, async input => input,
   async (_input, _order, _stopped, dispatch) => dispatch());

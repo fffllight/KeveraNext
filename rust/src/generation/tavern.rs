@@ -554,6 +554,7 @@ impl CoreInner {
         &self,
         conversation_id: &str,
         external_id: &str,
+        run_id: &str,
     ) -> Result<bool, CoreError> {
         let sessions = self
             .tavern_sessions
@@ -566,6 +567,9 @@ impl CoreInner {
             return Err(CoreError::tavern_conflict(
                 "Generation belongs to another conversation",
             ));
+        }
+        if session.run_id != run_id {
+            return Ok(false);
         }
         session.cancellation.cancel();
         Ok(true)

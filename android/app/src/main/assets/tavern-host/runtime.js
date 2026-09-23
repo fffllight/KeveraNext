@@ -21258,7 +21258,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     function cancel(entry) {
       if (entry.cancelSent) return;
       entry.cancelSent = true;
-      send("stopGeneration", { generation_id: entry.id }).catch(report2);
+      send("stopGeneration", { generation_id: entry.id, run_id: entry.runId }).catch(report2);
     }
     function stopGenerationById(id) {
       const entry = active.get(id);
