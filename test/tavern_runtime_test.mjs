@@ -111,6 +111,35 @@ test('explicit script button targets change the named script', async () => {
   assert.deepEqual(writes.at(-1).change.trees[1].button.buttons.map(button => button.name), ['remote', 'another']);
 });
 
+test('invalid script buttons reject before poisoning the shared queue', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const calls = []; const errors = [];
+  const queue = createTavernVariables({}, [], assert.fail, error => errors.push(error), lodash);
+  host.initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: [{ type: 'script', id: 's', enabled: true, name: 'Script', content: '' }],
+  } }, queue, async (_method, args) => {
+    calls.push(args);
+    const buttons = args.change.trees[0].button.buttons;
+    if (buttons.some(button => typeof button.name !== 'string' || typeof button.visible !== 'boolean')) {
+      throw new Error('invalid_input: invalid script button');
+    }
+    return { revision: 'r1' };
+  }, () => {}, lodash);
+  const api = host.bindScripts(frame('TH-script--Script--s'), 's');
+  assert.throws(() => api.replaceScriptButtons([{ name: 'Bad', visible: 'yes' }]), /invalid/i);
+  assert.throws(() => api.appendInexistentScriptButtons([{ name: 'Bad', visible: 'yes' }]), /invalid/i);
+  assert.equal(api.getScriptButtons().length, 0);
+  assert.equal(calls.length, 0);
+  assert.equal(errors.length, 0);
+  api.replaceScriptButtons([{ name: 'Good', visible: true }]);
+  await queue.flush();
+  assert.equal(calls.length, 1);
+  assert.equal(api.getScriptButtons()[0].name, 'Good');
+});
+
 test('script variable writes read back the JSON value sent to Core', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
