@@ -21735,7 +21735,6 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   function literalAlternatives(source, ignoreCase, unicode) {
     const alternatives = [""];
     let depth = 0;
-    let characterClass = false;
     for (let index = 0; index < source.length; index++) {
       const character = source[index];
       if (character === "\\") {
@@ -21753,11 +21752,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         } else {
           alternatives[alternatives.length - 1] += escaped;
         }
-      } else if (characterClass) {
-        if (character === "]") characterClass = false;
-        else return null;
       } else if (character === "[") {
-        characterClass = true;
+        const closing = source.indexOf("]", index + 1);
+        const body = source.slice(index + 1, closing);
+        if (closing < 0 || body.length !== 1 || body === "^" || body === "\\") return null;
+        alternatives[alternatives.length - 1] += body;
+        index = closing;
       } else if (character === "(") {
         depth++;
         return null;

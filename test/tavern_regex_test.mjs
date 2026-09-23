@@ -385,6 +385,14 @@ test('the regex guard compares decoded literal escapes in repeated alternatives'
   assert.doesNotThrow(() => assertWebRegexSourceSafe(String.raw`/^(?:ab|a\x63)+$/`, 'r'));
 });
 
+test('the regex guard compares single-character classes in repeated alternatives', () => {
+  const findRegex = '/^(?:ab|a[b])+$/';
+  assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/);
+  assert.throws(() => getRegexedString('ab', [rule({ findRegex })], 2, { isMarkdown: true }, plain),
+    /tavern_unsafe_regex: r/);
+  assert.doesNotThrow(() => assertWebRegexSourceSafe('/^(?:ab|a[c])+$/', 'r'));
+});
+
 test('the execution guard rejects open-ended shapes before any RegExp runs', () => {
   // Short inputs are deliberate: the guard throws before execution, so a hang here
   // would mean the guard did not run and no long pathological string is needed.
