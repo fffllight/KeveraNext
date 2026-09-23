@@ -2,6 +2,7 @@ use super::{Owner, resolve_owner};
 use crate::{error::CoreError, storage::Storage, tavern::TavernVariableScope};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 #[derive(serde::Deserialize)]
@@ -54,18 +55,25 @@ fn normalize(rules: &mut Value) -> Result<(), CoreError> {
     if rules.len() > 2000 {
         return Err(CoreError::invalid_input("Too many regex rules"));
     }
+    let mut ids = HashSet::new();
     for rule in rules {
         let rule = rule
             .as_object_mut()
             .ok_or_else(|| CoreError::invalid_input("Regex rule must be an object"))?;
         rule.entry("id")
             .or_insert_with(|| json!(Uuid::new_v4().to_string()));
-        for key in ["id", "scriptName", "findRegex", "replaceString"] {
+        for key in ["scriptName", "findRegex", "replaceString"] {
             if !rule.entry(key).or_insert(json!("")).is_string() {
                 return Err(CoreError::invalid_input(
                     "Regex text fields must be strings",
                 ));
             }
+        }
+        let id = rule["id"]
+            .as_str()
+            .ok_or_else(|| CoreError::invalid_input("Regex identity must be text"))?;
+        if !ids.insert(id.to_owned()) {
+            return Err(CoreError::invalid_input("Duplicate regex identity"));
         }
         for key in ["disabled", "markdownOnly", "promptOnly", "runOnEdit"] {
             if !rule.entry(key).or_insert(json!(false)).is_boolean() {
@@ -241,5 +249,16 @@ impl Storage {
         }
         tx.commit()?;
         Ok(Value::Object(saved))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regex_rules_reject_duplicate_ids() {
+        let mut rules = json!([{"id":"same"},{"id":"same"}]);
+        assert_eq!(normalize(&mut rules).unwrap_err().code, "invalid_input");
     }
 }
