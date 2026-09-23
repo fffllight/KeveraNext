@@ -38,7 +38,8 @@ const spaceRanges = [[9, 13], [32, 32], [160, 160], [5760, 5760], [8192, 8202],
 function complementRanges(ranges) {
   const complement = [];
   let next = 0;
-  for (const [start, end] of ranges) {
+  for (const [start, end] of [...ranges].sort((left, right) => left[0] - right[0])) {
+    if (end < next) continue;
     if (next < start) complement.push([next, start - 1]);
     next = end + 1;
   }
@@ -110,9 +111,10 @@ function literalAlternatives(source, ignoreCase, unicode, dotAll) {
     } else if (character === '[') {
       const closing = source.indexOf(']', index + 1);
       const body = source.slice(index + 1, closing);
-      if (closing < 0 || !body || body.startsWith('^') ||
-          body.includes('[')) return null;
-      const characters = [...body];
+      const negated = body.startsWith('^');
+      if (closing < 0 || !body || body.includes('[') || negated && ignoreCase) return null;
+      const characters = [...(negated ? body.slice(1) : body)];
+      if (!characters.length) return null;
       const choices = [];
       for (let position = 0; position < characters.length; position++) {
         if (characters[position] === '\\') {
@@ -146,6 +148,10 @@ function literalAlternatives(source, ignoreCase, unicode, dotAll) {
         } else choices.push(characters[position]);
       }
       append(choices);
+      if (negated) {
+        const alternative = alternatives.at(-1);
+        alternative[alternative.length - 1] = complementRanges(alternative.at(-1));
+      }
       index = closing;
     } else if (character === '(') {
       depth++;
