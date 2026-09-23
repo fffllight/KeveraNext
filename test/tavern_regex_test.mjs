@@ -418,6 +418,17 @@ test('open-ended quantifier bounds count as repetition, matching + and *', () =>
   }
 });
 
+test('the regex guard accepts identity quantifiers while comparing repeated branches', () => {
+  for (const findRegex of ['/^(?:a{1}|b)+$/', '/^(?:a{1,1}|b)+$/']) {
+    assert.doesNotThrow(() => assertWebRegexSourceSafe(findRegex, 'r'), findRegex);
+  }
+  assert.equal(getRegexedString('aab', [rule({ findRegex: '/^(?:a{1}|b)+$/' })], 2,
+    { isMarkdown: true }, plain), 'b');
+  for (const findRegex of ['/^(?:a{1}|a)+$/', '/^(?:a{1,1}|a)+$/', '/^(?:a{0}|b)+$/']) {
+    assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/, findRegex);
+  }
+});
+
 test('the regex guard checks repeated alternatives under case insensitive matching', () => {
   for (const findRegex of ['/^(?:a|AA)+$/i', '/^(?:a|AA){1,}$/i']) {
     assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/, findRegex);

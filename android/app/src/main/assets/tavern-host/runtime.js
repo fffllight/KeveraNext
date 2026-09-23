@@ -21875,6 +21875,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         return null;
       } else if (character === "|" && depth === 0) {
         alternatives.push([]);
+      } else if (character === "{") {
+        const identity = /^\{1(?:,1)?\}/.exec(source.slice(index));
+        if (!identity) return null;
+        index += identity[0].length - 1;
       } else if (".^$*+?{}".includes(character)) {
         return null;
       } else {
@@ -21947,6 +21951,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       if ("*+?{".includes(character)) {
         const repeats = repeatedAt(source, index);
         const unbounded = unboundedAt(source, index);
+        const identity = character === "{" && /^\{1(?:,1)?\}/.test(source.slice(index));
         if (unbounded && lastAtom?.atom && previousAtom?.unbounded && (lastAtom.atom === previousAtom.atom || overlappingSimpleAtoms(
           lastAtom.atom,
           previousAtom.atom,
@@ -21963,10 +21968,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
         }
         if (lastAtom) {
-          lastAtom.repeated = true;
+          lastAtom.repeated ||= !identity;
           lastAtom.unbounded = unbounded;
         }
-        stack.at(-1).repeated = true;
+        stack.at(-1).repeated ||= !identity;
         if (character === "{") {
           const quantifier = /^\{\d+(?:,\d*)?\}/.exec(source.slice(index));
           if (quantifier) index += quantifier[0].length - 1;

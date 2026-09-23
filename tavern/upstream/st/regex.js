@@ -96,6 +96,10 @@ function literalAlternatives(source, ignoreCase, unicode) {
       return null;
     } else if (character === '|' && depth === 0) {
       alternatives.push([]);
+    } else if (character === '{') {
+      const identity = /^\{1(?:,1)?\}/.exec(source.slice(index));
+      if (!identity) return null;
+      index += identity[0].length - 1;
     } else if ('.^$*+?{}'.includes(character)) {
       return null;
     } else {
@@ -180,6 +184,7 @@ export function assertWebRegexSafe(regex, ruleId) {
     if ('*+?{'.includes(character)) {
       const repeats = repeatedAt(source, index);
       const unbounded = unboundedAt(source, index);
+      const identity = character === '{' && /^\{1(?:,1)?\}/.test(source.slice(index));
       if (unbounded && lastAtom?.atom && previousAtom?.unbounded &&
           (lastAtom.atom === previousAtom.atom || overlappingSimpleAtoms(lastAtom.atom, previousAtom.atom,
             regex.ignoreCase, regex.unicode || regex.unicodeSets))) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
@@ -190,8 +195,8 @@ export function assertWebRegexSafe(regex, ruleId) {
           left !== right && overlappingPrefix(value, other)));
         if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
       }
-      if (lastAtom) { lastAtom.repeated = true; lastAtom.unbounded = unbounded; }
-      stack.at(-1).repeated = true;
+      if (lastAtom) { lastAtom.repeated ||= !identity; lastAtom.unbounded = unbounded; }
+      stack.at(-1).repeated ||= !identity;
       if (character === '{') {
         const quantifier = /^\{\d+(?:,\d*)?\}/.exec(source.slice(index));
         if (quantifier) index += quantifier[0].length - 1;
