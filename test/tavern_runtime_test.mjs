@@ -2168,17 +2168,21 @@ test('script panel toggle keeps its node identity across reorder and owner chang
   toggles[1].checked = false; toggles[1].onchange();
   assert.deepEqual(current.map(item => [item.id, item.enabled]), [['b', true], ['a', false]]);
   const oldStore = scripts.stores.character;
+  scripts.stores.character = { owner: 'character:first', enabled: true };
+  toggles[0].checked = false; toggles[0].onchange();
+  assert.equal(oldStore.enabled, true);
+  assert.match(errors[0].message, /tavern_conflict/);
   scripts.stores.character = { owner: 'character:second', enabled: true };
   toggles[2].checked = false; toggles[2].onchange();
   assert.equal(writes, 1);
-  assert.match(errors[0].message, /tavern_conflict/);
+  assert.match(errors[1].message, /tavern_conflict/);
   toggles[0].checked = false; toggles[0].onchange();
   elements.find(element => element.tag === 'button' && element.textContent === 'New').onclick();
   elements.find(element => element.tag === 'button' && element.textContent === 'Edit').onclick();
   assert.equal(oldStore.enabled, true);
   assert.equal(writes, 1);
   assert.equal(opened.length, 0);
-  assert.equal(errors.length, 4);
+  assert.equal(errors.length, 5);
 });
 
 test('a script save keeps edits typed while its persistence is pending', async () => {

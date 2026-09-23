@@ -438,7 +438,7 @@ try {
     container.replaceChildren();
     for (const [scope, store] of Object.entries(scripts.stores)) {
       const ensureCurrent = () => {
-        if (scripts.stores[scope]?.owner !== store.owner) throw new Error('tavern_conflict: script binding changed');
+        if (scripts.stores[scope] !== store) throw new Error('tavern_conflict: script binding changed');
       };
       const section = document.createElement('section');
       const scopeLabel = document.createElement('label');
