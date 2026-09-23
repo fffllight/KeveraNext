@@ -1722,3 +1722,43 @@ test('world book drafts protect only the entries a user actually edited', async 
   assert.equal(drafts.view('book', stored('a', 'recreated')).name, 'recreated');
   assert.equal(drafts.view('another book', stored('a', 'stored')).name, 'still exists');
 });
+
+test('creating a world book selects the submitted name after the input changes', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  async function renderWorldbooks() {');
+  const end = source.indexOf('\n  function renderRegexPanel()', start);
+  assert.ok(start >= 0 && end > start);
+  const elements = []; const names = ['Existing']; const created = deferred(); const loaded = [];
+  const container = { replaceChildren() {}, append() {} };
+  const panel = { querySelector: selector => selector === 'summary' ? {} : container };
+  const document = {
+    querySelector: () => panel,
+    createElement: tag => {
+      const element = { tag, value: '', setAttribute() {}, append() {}, add() {} };
+      elements.push(element); return element;
+    },
+  };
+  const context = {
+    document, Option: class {}, selectedWorldbook: 'Existing', worldbookRenderSequence: 0,
+    bootstrap: { labels: { worldbooks: 'Worldbooks', worldbookName: 'Name', newWorldbook: 'New',
+      bindChatWorldbook: 'Bind', newWorldbookEntry: 'Entry' } },
+    worldbookDrafts: { keepWorlds() {}, keep() {} }, fail: assert.fail,
+    worldbooks: { api: {
+      getWorldbookNames: () => [...names],
+      getWorldbook: async name => { loaded.push(name); return []; },
+      getChatWorldbookName: () => '',
+      createWorldbook: async name => { await created.promise; names.push(name); },
+    } },
+  };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.renderWorldbooks = renderWorldbooks;`, context);
+  await context.renderWorldbooks();
+  const input = elements.find(element => element.tag === 'input');
+  const add = elements.find(element => element.textContent === 'New');
+  input.value = 'Created';
+  const saving = add.onclick();
+  input.value = 'Existing';
+  created.resolve();
+  await saving;
+  assert.equal(context.selectedWorldbook, 'Created');
+  assert.deepEqual(loaded, ['Existing', 'Created']);
+});

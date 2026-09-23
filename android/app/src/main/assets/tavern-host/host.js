@@ -448,7 +448,14 @@ try {
     select.onchange = () => { selectedWorldbook = select.value; renderWorldbooks().catch(fail); };
     const name = document.createElement('input'); name.type = 'text'; name.setAttribute('aria-label', bootstrap.labels.worldbookName);
     const add = document.createElement('button'); add.textContent = bootstrap.labels.newWorldbook;
-    add.onclick = async () => { try { await worldbooks.api.createWorldbook(name.value); selectedWorldbook = name.value; await renderWorldbooks(); } catch(error) { fail(error); } };
+    add.onclick = async () => {
+      try {
+        const created = name.value;
+        await worldbooks.api.createWorldbook(created);
+        selectedWorldbook = created;
+        await renderWorldbooks();
+      } catch (error) { fail(error); }
+    };
     container.append(select,name,add);
     if (!selected) return;
     const bind = document.createElement('button'); bind.textContent = bootstrap.labels.bindChatWorldbook;
