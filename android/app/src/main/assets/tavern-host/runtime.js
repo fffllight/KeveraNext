@@ -30002,14 +30002,16 @@ ${end.comment}` : end.comment;
       if (!Array.isArray(changes) || !["none", "affected", "all"].includes(mode)) throw new Error("tavern_unsupported: setChatMessages options");
       const merged = /* @__PURE__ */ new Map();
       for (const change of changes) {
-        if (!change || !Number.isInteger(change.message_id)) throw new TypeError("tavern_message_out_of_range");
+        const messageId = change?.message_id;
+        if (!Number.isInteger(messageId)) throw new TypeError("tavern_message_out_of_range");
         for (const key of Object.keys(change)) {
           if (!["message_id", "message", "data", "swipes_data"].includes(key)) throw new Error(`tavern_unsupported: setChatMessages.${key}`);
         }
-        const index = change.message_id < 0 ? messages.length + change.message_id : change.message_id;
+        const index = messageId < 0 ? messages.length + messageId : messageId;
         if (index < 0 || index >= messages.length) continue;
-        if (change.message !== void 0 && typeof change.message !== "string") throw new TypeError("tavern_message_must_be_string");
-        merged.set(index, { ...merged.get(index), ...change });
+        const captured = { ...merged.get(index), ...change, message_id: messageId };
+        if (captured.message !== void 0 && typeof captured.message !== "string") throw new TypeError("tavern_message_must_be_string");
+        merged.set(index, captured);
       }
       const prepared = [...merged].sort(([a], [b]) => a - b).map(([index, change]) => {
         const message = messages[index];

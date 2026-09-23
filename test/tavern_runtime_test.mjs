@@ -1410,6 +1410,43 @@ test('message batches share the variable queue and keep later optimistic writes'
   assert.equal(calls.length, 3);
 });
 
+test('message edits validate captured fields before changing the transcript', async () => {
+  const host = runtime();
+  const message = { id: 'm', text: 'original', role: 'assistant' };
+  const snapshot = { epoch: 'e', transcript: 't', messages: [message] };
+  const calls = [];
+  const variables = { ensureReady() {}, enqueue: work => work() };
+  const api = host.createMessages(snapshot, variables, async (method, args) => {
+    calls.push({ method, args });
+    return { transcript: 'next', updated_variables: {} };
+  }, async () => {}, {});
+  let textReads = 0;
+  const changingText = { message_id: 0 };
+  Object.defineProperty(changingText, 'message', {
+    enumerable: true, get: () => ++textReads <= 2 ? 'valid' : 42,
+  });
+  await api.setChatMessages([changingText], { refresh: 'none' });
+  assert.equal(textReads, 1);
+  assert.equal(message.text, 'valid');
+  assert.equal(calls[0].args.changes[0].text, 'valid');
+
+  await assert.rejects(api.setChatMessages([{ message_id: 0, message: 42 }], { refresh: 'none' }),
+    /tavern_message_must_be_string/);
+  assert.equal(message.text, 'valid');
+  assert.equal(calls.length, 1);
+
+  let idReads = 0;
+  const changingId = { message: 'edited' };
+  Object.defineProperty(changingId, 'message_id', {
+    enumerable: true, get: () => ++idReads === 1 ? 0 : 99,
+  });
+  await api.setChatMessages([changingId], { refresh: 'none' });
+  assert.equal(idReads, 2);
+  assert.equal(message.text, 'edited');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].args.changes[0].id, 'm');
+});
+
 test('message save refresh skips a floor replaced by a concurrent transcript snapshot', async () => {
   const host = runtime();
   const floor = (id, text) => ({ id, text, role: 'assistant', name: 'Character', status: 'complete', is_hidden: false,

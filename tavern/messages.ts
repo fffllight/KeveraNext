@@ -45,14 +45,16 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
     if (!Array.isArray(changes) || !['none', 'affected', 'all'].includes(mode)) throw new Error('tavern_unsupported: setChatMessages options');
     const merged = new Map<number, any>();
     for (const change of changes) {
-      if (!change || !Number.isInteger(change.message_id)) throw new TypeError('tavern_message_out_of_range');
+      const messageId = change?.message_id;
+      if (!Number.isInteger(messageId)) throw new TypeError('tavern_message_out_of_range');
       for (const key of Object.keys(change)) {
         if (!['message_id', 'message', 'data', 'swipes_data'].includes(key)) throw new Error(`tavern_unsupported: setChatMessages.${key}`);
       }
-      const index = change.message_id < 0 ? messages.length + change.message_id : change.message_id;
+      const index = messageId < 0 ? messages.length + messageId : messageId;
       if (index < 0 || index >= messages.length) continue; // Upstream ignores absent targets.
-      if (change.message !== undefined && typeof change.message !== 'string') throw new TypeError('tavern_message_must_be_string');
-      merged.set(index, { ...merged.get(index), ...change });
+      const captured = { ...merged.get(index), ...change, message_id: messageId };
+      if (captured.message !== undefined && typeof captured.message !== 'string') throw new TypeError('tavern_message_must_be_string');
+      merged.set(index, captured);
     }
     // Validate every variable object before any local change; persist the batch atomically.
     const prepared = [...merged].sort(([a], [b]) => a-b).map(([index, change]) => {
