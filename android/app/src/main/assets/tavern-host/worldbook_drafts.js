@@ -11,19 +11,26 @@
 function createWorldbookDrafts() {
   const drafts = new Map();
   const key = (world, uid) => `${world}\u0000${uid}`;
+  const fields = ['name', 'content', 'enabled'];
+  const values = entry => Object.fromEntries(fields.map(field => [field, entry[field]]));
   return {
-    /// What the editor must show: the edit when this entry has one, otherwise
-    /// the stored entry, including an update that arrived after it was shown.
+    /// Show edited fields from the draft and untouched fields from the latest
+    /// stored entry, including updates that arrived after the first edit.
     view(world, entry) {
-      return drafts.get(key(world, entry.uid))
-        ?? { name: entry.name, content: entry.content, enabled: entry.enabled };
+      const draft = drafts.get(key(world, entry.uid));
+      if (!draft) return values(entry);
+      return Object.fromEntries(fields.map(field => [field,
+        draft.values[field] !== draft.base[field] ? draft.values[field] : entry[field]]));
     },
     /// Records an edit and returns the version it captured. A save writes that
     /// version, so an edit made while it was in flight is not lost to it.
-    edit(world, uid, values) {
-      const draft = { name: values.name, content: values.content, enabled: values.enabled };
+    edit(world, uid, changed, entry) {
+      const draft = { values: values(changed), base: drafts.get(key(world, uid))?.base ?? values(entry) };
       drafts.set(key(world, uid), draft);
       return draft;
+    },
+    pending(world, uid) {
+      return drafts.get(key(world, uid));
     },
     /// A save clears only the draft it captured; anything typed after it stays.
     saved(world, uid, draft) {

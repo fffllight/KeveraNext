@@ -1712,29 +1712,82 @@ test('world book drafts protect only the entries a user actually edited', async 
   assert.deepEqual(drafts.view('book', stored('a', 'first')), { name: 'first', content: 'first content', enabled: false });
   assert.deepEqual(drafts.view('book', stored('a', 'updated')), { name: 'updated', content: 'updated content', enabled: false });
   // An edit is what a rebuild has to keep alive.
-  const first = drafts.edit('book', 'a', { name: 'mine', content: 'edited', enabled: true });
+  const first = drafts.edit('book', 'a', { name: 'mine', content: 'edited', enabled: true }, stored('a', 'updated'));
   assert.deepEqual(drafts.view('book', stored('a', 'updated')), { name: 'mine', content: 'edited', enabled: true });
   // An edit made while that save was in flight is newer, and the save that
   // captured the older version must not clear it.
-  const second = drafts.edit('book', 'a', { name: 'later', content: 'typed during the save', enabled: false });
+  const second = drafts.edit('book', 'a', { name: 'later', content: 'typed during the save', enabled: false }, stored('a', 'updated'));
   drafts.saved('book', 'a', first);
   assert.equal(drafts.view('book', stored('a', 'updated')).name, 'later');
   drafts.saved('book', 'a', second);
   assert.equal(drafts.view('book', stored('a', 'updated')).name, 'updated');
   // Drafts are per entry and per world book, and an entry the book no longer
   // holds cannot be edited or saved at all.
-  drafts.edit('book', 'b', { name: 'other entry', content: 'x', enabled: true });
-  drafts.edit('another book', 'a', { name: 'other world', content: 'y', enabled: true });
+  drafts.edit('book', 'b', { name: 'other entry', content: 'x', enabled: true }, stored('b', 'stored'));
+  drafts.edit('another book', 'a', { name: 'other world', content: 'y', enabled: true }, stored('a', 'stored'));
   drafts.keep('book', ['a']);
   assert.equal(drafts.view('book', stored('b', 'stored')).name, 'stored');
   assert.equal(drafts.view('another book', stored('a', 'stored')).name, 'other world');
   drafts.drop('another book', 'a');
   assert.equal(drafts.view('another book', stored('a', 'stored')).name, 'stored');
-  drafts.edit('book', 'a', { name: 'deleted book draft', content: 'old', enabled: true });
-  drafts.edit('another book', 'a', { name: 'still exists', content: 'new', enabled: true });
+  drafts.edit('book', 'a', { name: 'deleted book draft', content: 'old', enabled: true }, stored('a', 'stored'));
+  drafts.edit('another book', 'a', { name: 'still exists', content: 'new', enabled: true }, stored('a', 'stored'));
   drafts.keepWorlds(['another book']);
   assert.equal(drafts.view('book', stored('a', 'recreated')).name, 'recreated');
   assert.equal(drafts.view('another book', stored('a', 'stored')).name, 'still exists');
+});
+
+test('world book draft follows external updates to fields the user did not edit', async () => {
+  await import('../android/app/src/main/assets/tavern-host/worldbook_drafts.js');
+  const drafts = globalThis.createWorldbookDrafts();
+  const original = { uid: 1, name: 'Old', content: 'old body', enabled: false };
+  drafts.edit('Book', 1, { name: 'Mine', content: original.content, enabled: false }, original);
+  const external = { ...original, content: 'new body' };
+  assert.deepEqual(drafts.view('Book', external), { name: 'Mine', content: 'new body', enabled: false });
+});
+
+test('world book editor saves only edited fields and rejects a conflicting field', async () => {
+  await import('../android/app/src/main/assets/tavern-host/worldbook_drafts.js');
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  async function renderWorldbooks() {');
+  const end = source.indexOf('\n  function renderRegexPanel()', start);
+  assert.ok(start >= 0 && end > start);
+  const elements = []; const errors = []; let writes = 0;
+  const original = { uid: 1, name: 'Old', content: 'old body', enabled: false };
+  let stored = { ...original };
+  const container = { replaceChildren() {}, append() {} };
+  const panel = { querySelector: selector => selector === 'summary' ? {} : container };
+  const document = { querySelector: () => panel, createElement: tag => {
+    const element = { tag, value: '', attributes: {}, setAttribute(key, value) { this.attributes[key] = value; },
+      append() {}, add() {}, listeners: {}, addEventListener(type, listener) { this.listeners[type] = listener; } };
+    elements.push(element); return element;
+  } };
+  const context = { document, Option: class {}, selectedWorldbook: 'Book', worldbookRenderSequence: 0,
+    bootstrap: { labels: { worldbooks: 'Worldbooks', worldbookName: 'Book', newWorldbook: 'New',
+      bindChatWorldbook: 'Bind', worldbookEntryName: 'Entry name', worldbookContent: 'Body',
+      newWorldbookEntry: 'New entry', save: 'Save', delete: 'Delete', enabled: 'Enabled' } },
+    worldbookDrafts: globalThis.createWorldbookDrafts(), fail: error => errors.push(error),
+    worldbooks: { api: { getWorldbookNames: () => ['Book'], getWorldbook: async () => [original],
+      getChatWorldbookName: () => '', updateWorldbookWith: async (_name, updater) => {
+        writes++; const [updated] = await updater([{ ...stored }]); stored = updated;
+      } } },
+  };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.renderWorldbooks = renderWorldbooks;`, context);
+  await context.renderWorldbooks();
+  const save = elements.find(element => element.textContent === 'Save');
+  await save.onclick();
+  assert.equal(writes, 0);
+  const label = elements.find(element => element.attributes['aria-label'] === 'Entry name');
+  label.value = 'Mine'; label.listeners.input();
+  stored = { ...stored, content: 'external body' };
+  await save.onclick();
+  assert.deepEqual(stored, { uid: 1, name: 'Mine', content: 'external body', enabled: false });
+  assert.equal(errors.length, 0);
+  label.value = 'Later'; label.listeners.input();
+  stored = { ...stored, name: 'Someone else' };
+  await save.onclick();
+  assert.match(errors[0].message, /tavern_conflict/);
+  assert.equal(stored.name, 'Someone else');
 });
 
 test('creating a world book selects the submitted name after the input changes', async () => {

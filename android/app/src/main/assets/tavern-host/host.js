@@ -518,15 +518,24 @@ try {
       const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = draft.enabled; enabled.setAttribute('aria-label', bootstrap.labels.enabled);
       const label = document.createElement('input'); label.type = 'text'; label.value = draft.name; label.setAttribute('aria-label', bootstrap.labels.worldbookEntryName);
       const content = document.createElement('textarea'); content.value = draft.content; content.setAttribute('aria-label', bootstrap.labels.worldbookContent);
-      const capture = () => worldbookDrafts.edit(selected, entry.uid, { name: label.value, content: content.value, enabled: enabled.checked });
+      const capture = () => worldbookDrafts.edit(selected, entry.uid, { name: label.value, content: content.value, enabled: enabled.checked }, entry);
       for (const control of [enabled, label, content]) control.addEventListener('input', capture);
       const save = document.createElement('button'); save.textContent = bootstrap.labels.save;
       save.onclick = () => {
-        const captured = capture();
+        const captured = worldbookDrafts.pending(selected, entry.uid);
+        if (!captured) return;
+        const dirty = ['name', 'content', 'enabled'].filter(field => captured.values[field] !== captured.base[field]);
+        if (!dirty.length) { worldbookDrafts.saved(selected, entry.uid, captured); return; }
         return worldbooks.api.updateWorldbookWith(selected, values => {
           const current = values.find(value => value.uid === entry.uid);
           if (!current) throw new Error('tavern_worldbook_entry_removed');
-          current.name = captured.name; current.content = captured.content; current.enabled = captured.enabled; return values;
+          for (const field of dirty) {
+            if (current[field] !== captured.base[field] && current[field] !== captured.values[field]) {
+              throw new Error('tavern_conflict: worldbook entry changed');
+            }
+          }
+          for (const field of dirty) current[field] = captured.values[field];
+          return values;
         }, {render:'immediate'}).then(() => worldbookDrafts.saved(selected, entry.uid, captured), fail);
       };
       const remove = document.createElement('button'); remove.textContent = bootstrap.labels.delete;
