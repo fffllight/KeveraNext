@@ -22107,10 +22107,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           lastAtom.unbounded = unbounded;
         }
         stack.at(-1).repeated ||= !identity;
+        let quantified = character !== "{";
         if (character === "{") {
           const quantifier = /^\{\d+(?:,\d*)?\}/.exec(source.slice(index));
-          if (quantifier) index += quantifier[0].length - 1;
+          if (quantifier) {
+            index += quantifier[0].length - 1;
+            quantified = true;
+          }
         }
+        if (quantified && source[index + 1] === "?") index++;
         continue;
       }
       if (character === "|") {

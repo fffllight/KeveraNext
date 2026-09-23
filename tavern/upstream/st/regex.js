@@ -304,10 +304,14 @@ export function assertWebRegexSafe(regex, ruleId) {
       }
       if (lastAtom) { lastAtom.repeated ||= !identity; lastAtom.unbounded = unbounded; }
       stack.at(-1).repeated ||= !identity;
+      let quantified = character !== '{';
       if (character === '{') {
         const quantifier = /^\{\d+(?:,\d*)?\}/.exec(source.slice(index));
-        if (quantifier) index += quantifier[0].length - 1;
+        if (quantifier) { index += quantifier[0].length - 1; quantified = true; }
       }
+      // The trailing `?` only changes greediness; it must not clear the
+      // preceding atom's repetition state before the next adjacent atom.
+      if (quantified && source[index + 1] === '?') index++;
       continue;
     }
     if (character === '|') { previousAtom = null; lastAtom = null; }

@@ -670,6 +670,17 @@ test('the regex guard rejects adjacent repeats of the same simple atom before ex
   }
 });
 
+test('the regex guard keeps unbounded repeats through lazy quantifier suffixes', () => {
+  for (const findRegex of ['/^a*?a*?b$/', '/^a+?a+?b$/', '/^a{1,}?a*?b$/']) {
+    assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/, findRegex);
+    assert.throws(() => getRegexedString('aaaa!', [rule({ findRegex })], 2, { isMarkdown: true }, plain),
+      /tavern_unsafe_regex: r/, findRegex);
+  }
+  for (const safe of ['/^a*?b$/', '/^a*?c*?b$/', '/^a{2}?a*?b$/']) {
+    assert.doesNotThrow(() => assertWebRegexSourceSafe(safe, 'r'), safe);
+  }
+});
+
 test('the regex guard compares equivalent adjacent repeated atoms', () => {
   for (const findRegex of ['/^a*[a]*a*[a]*a*[a]*a*[a]*a*[a]*b$/', '/^a*[a-z]*a*[a-z]*a*[a-z]*a*[a-z]*a*[a-z]*b$/',
     String.raw`/^\x61*[a]*b$/`, '/^A*[a]*b$/i']) {
