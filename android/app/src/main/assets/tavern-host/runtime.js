@@ -20476,19 +20476,42 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         };
         const field = (value, name, type) => !Object.hasOwn(value, name) || typeof value[name] === type;
         if (!object2(item) || item.type !== "script" && !(allowFolder && item.type === "folder") || !field(item, "enabled", "boolean") || !field(item, "name", "string")) invalid();
+        let missing = (item.type === "folder" ? ["enabled", "name", "icon", "color", "scripts"] : ["enabled", "name", "content", "info", "data", "button", "export_with"]).some((key) => !Object.hasOwn(item, key));
         if (item.type === "folder") {
           if (!field(item, "icon", "string") || !field(item, "color", "string") || item.scripts !== void 0 && !Array.isArray(item.scripts)) invalid();
-          for (const child of item.scripts ?? []) assertValidShape(child, false);
+          for (const child of item.scripts ?? []) missing = assertValidShape(child, false) || missing;
         } else {
           if (!field(item, "content", "string") || !field(item, "info", "string") || item.data !== void 0 && !object2(item.data) || item.button !== void 0 && (!object2(item.button) || !field(item.button, "enabled", "boolean") || item.button.buttons !== void 0 && (!Array.isArray(item.button.buttons) || item.button.buttons.some((button) => !object2(button) || typeof button.name !== "string" || typeof button.visible !== "boolean"))) || item.export_with !== void 0 && (!object2(item.export_with) || !field(item.export_with, "data", "boolean") || !field(item.export_with, "button", "boolean"))) invalid();
+          if (item.button) missing ||= ["enabled", "buttons"].some((key) => !Object.hasOwn(item.button, key));
+          if (item.export_with) missing ||= ["data", "button"].some((key) => !Object.hasOwn(item.export_with, key));
+        }
+        return missing;
+      }, fillMissing = function(target, source) {
+        if (Array.isArray(target) && Array.isArray(source)) {
+          for (let index = 0; index < target.length; index++) fillMissing(target[index], source[index]);
+          return;
+        }
+        if (!object2(target) || !object2(source)) return;
+        for (const [key, value] of Object.entries(source)) {
+          if (Object.hasOwn(target, key)) fillMissing(target[key], value);
+          else if (key === "__proto__") Object.defineProperty(target, key, {
+            value,
+            writable: true,
+            enumerable: true,
+            configurable: true
+          });
+          else target[key] = value;
         }
       }, assertValidIdentities = function() {
-        for (const tree of trees) assertValidShape(tree, true);
+        const defaults = trees.map((tree) => assertValidShape(tree, true));
         const ids = treeIds(trees);
         const otherIds = Object.entries(stores).filter(([other]) => other !== scope).flatMap(([, store]) => treeIds(store.script_trees));
         if (ids.some((id) => typeof id !== "string" || !id) || (/* @__PURE__ */ new Set([...ids, ...otherIds])).size !== ids.length + otherIds.length) {
           throw new Error("tavern_invalid_script_tree_identity");
         }
+        trees.forEach((tree, index) => {
+          if (defaults[index]) fillMissing(tree, ScriptTree.parse(tree));
+        });
       }, restoreArray = function(target, previous) {
         target.length = 0;
         for (let index = 0; index < previous.length; index++) {

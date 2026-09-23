@@ -116,15 +116,19 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
     let trees = snapshot.trees;
     let enabled = snapshot.enabled;
     const object = (value: any) => value !== null && typeof value === 'object' && !Array.isArray(value);
-    function assertValidShape(item: any, allowFolder: boolean) {
+    function assertValidShape(item: any, allowFolder: boolean): boolean {
       const invalid = () => { throw new Error('tavern_invalid_script_tree'); };
       const field = (value: any, name: string, type: string) => !Object.hasOwn(value, name) || typeof value[name] === type;
       if (!object(item) || (item.type !== 'script' && !(allowFolder && item.type === 'folder')) ||
           !field(item, 'enabled', 'boolean') || !field(item, 'name', 'string')) invalid();
+      let missing = (item.type === 'folder'
+        ? ['enabled', 'name', 'icon', 'color', 'scripts']
+        : ['enabled', 'name', 'content', 'info', 'data', 'button', 'export_with'])
+        .some(key => !Object.hasOwn(item, key));
       if (item.type === 'folder') {
         if (!field(item, 'icon', 'string') || !field(item, 'color', 'string') ||
             (item.scripts !== undefined && !Array.isArray(item.scripts))) invalid();
-        for (const child of item.scripts ?? []) assertValidShape(child, false);
+        for (const child of item.scripts ?? []) missing = assertValidShape(child, false) || missing;
       } else {
         if (!field(item, 'content', 'string') || !field(item, 'info', 'string') ||
             (item.data !== undefined && !object(item.data)) ||
@@ -134,10 +138,27 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
                   typeof button.name !== 'string' || typeof button.visible !== 'boolean'))))) ||
             (item.export_with !== undefined && (!object(item.export_with) ||
               !field(item.export_with, 'data', 'boolean') || !field(item.export_with, 'button', 'boolean')))) invalid();
+        if (item.button) missing ||= ['enabled', 'buttons'].some(key => !Object.hasOwn(item.button, key));
+        if (item.export_with) missing ||= ['data', 'button'].some(key => !Object.hasOwn(item.export_with, key));
+      }
+      return missing;
+    }
+    function fillMissing(target: any, source: any) {
+      if (Array.isArray(target) && Array.isArray(source)) {
+        for (let index = 0; index < target.length; index++) fillMissing(target[index], source[index]);
+        return;
+      }
+      if (!object(target) || !object(source)) return;
+      for (const [key, value] of Object.entries(source)) {
+        if (Object.hasOwn(target, key)) fillMissing(target[key], value);
+        else if (key === '__proto__') Object.defineProperty(target, key, {
+          value, writable: true, enumerable: true, configurable: true,
+        });
+        else target[key] = value;
       }
     }
     function assertValidIdentities() {
-      for (const tree of trees) assertValidShape(tree, true);
+      const defaults = trees.map((tree: any) => assertValidShape(tree, true));
       const ids = treeIds(trees);
       const otherIds = Object.entries(stores).filter(([other]) => other !== scope)
         .flatMap(([, store]) => treeIds(store.script_trees));
@@ -145,6 +166,9 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
           new Set([...ids, ...otherIds]).size !== ids.length + otherIds.length) {
         throw new Error('tavern_invalid_script_tree_identity');
       }
+      trees.forEach((tree: any, index: number) => {
+        if (defaults[index]) fillMissing(tree, ScriptTree.parse(tree));
+      });
     }
     function restoreArray(target: any[], previous: any[]) {
       target.length = 0;
