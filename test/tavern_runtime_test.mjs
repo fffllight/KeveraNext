@@ -1762,3 +1762,44 @@ test('creating a world book selects the submitted name after the input changes',
   assert.equal(context.selectedWorldbook, 'Created');
   assert.deepEqual(loaded, ['Existing', 'Created']);
 });
+
+test('a script save keeps edits typed while its persistence is pending', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  function openScriptEditor(scope, id) {');
+  const end = source.indexOf('\n  const panels = new Map();', start);
+  assert.ok(start >= 0 && end > start);
+  const saved = deferred(); const children = []; const writes = []; let renders = 0;
+  const container = {
+    replaceChildren() { children.length = 0; },
+    append(...elements) { children.push(...elements); },
+    contains(element) { return children.includes(element); },
+  };
+  const context = {
+    document: {
+      querySelector: () => container,
+      createElement: tag => ({ tag, value: '', setAttribute() {} }),
+    },
+    window: { TavernHelper: {
+      getScriptTrees: () => [{ type: 'script', id: 'script', name: 'Original', content: 'source' }],
+      updateScriptTreesWith: updater => { writes.push(updater([{ type: 'script', id: 'script', name: 'Original', content: 'source' }])); },
+    } },
+    bootstrap: { labels: { scriptName: 'Name', scriptSource: 'Source', save: 'Save', cancel: 'Cancel' } },
+    variables: { flush: () => saved.promise }, renderScriptPanel: () => renders++, fail: assert.fail,
+  };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.openScriptEditor = openScriptEditor;`, context);
+  context.openScriptEditor('character', 'script');
+  const [name, , save] = children;
+  name.value = 'Submitted';
+  const saving = save.onclick();
+  name.value = 'Later edit';
+  saved.resolve();
+  await saving;
+  assert.equal(writes[0][0].name, 'Submitted');
+  assert.equal(children.includes(save), true);
+  assert.equal(name.value, 'Later edit');
+  assert.equal(renders, 0);
+  await save.onclick();
+  assert.equal(writes[1][0].name, 'Later edit');
+  assert.equal(children.length, 0);
+  assert.equal(renders, 1);
+});

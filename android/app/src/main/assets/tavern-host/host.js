@@ -420,12 +420,15 @@ try {
     const source = document.createElement('textarea'); source.value = script.content; source.setAttribute('aria-label', bootstrap.labels.scriptSource);
     const save = document.createElement('button'); save.textContent = bootstrap.labels.save;
     save.onclick = async () => { try {
+      const savedName = name.value, savedSource = source.value;
       window.TavernHelper.updateScriptTreesWith(trees => {
         const current = trees.flatMap(item => item.type === 'folder' ? item.scripts : [item]).find(item => item.id === id);
         if (!current) throw new Error('tavern_script_removed');
-        current.name = name.value; current.content = source.value; return trees;
+        current.name = savedName; current.content = savedSource; return trees;
       }, { type: scope });
-      await variables.flush(); container.replaceChildren(); renderScriptPanel();
+      await variables.flush();
+      if (!container.contains(save) || name.value !== savedName || source.value !== savedSource) return;
+      container.replaceChildren(); renderScriptPanel();
     } catch (error) { fail(error); } };
     const cancel = document.createElement('button'); cancel.textContent = bootstrap.labels.cancel;
     cancel.onclick = () => { container.replaceChildren(); renderScriptPanel(); };
