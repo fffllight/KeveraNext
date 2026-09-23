@@ -34,7 +34,21 @@ export * as z from 'zod';
 export function bindScripts(frame: Window, scriptId?: string) {
   if (scriptId) bindScriptIdentity(frame, scriptId);
   return Object.fromEntries(Object.entries(script).filter(([, value]) => typeof value === 'function')
-    .map(([name, value]) => [name.startsWith('_') ? name.slice(1) : name, name.startsWith('_') ? value.bind(frame) : value]));
+    .map(([name, value]) => {
+      const publicName = name.startsWith('_') ? name.slice(1) : name;
+      if (scriptId && (publicName === 'replaceScriptTrees' || publicName === 'updateScriptTreesWith')) {
+        const validate = () => {
+          if (!isBoundScriptCurrent(frame)) throw new Error('tavern_conflict: script is no longer active');
+        };
+        return [publicName, (...args: any[]) => {
+          validate();
+          return publicName === 'updateScriptTreesWith'
+            ? script.updateScriptTreesWith(args[0], args[1], validate)
+            : script.replaceScriptTrees(args[0], args[1]);
+        }];
+      }
+      return [publicName, name.startsWith('_') ? value.bind(frame) : value];
+    }));
 }
 
 export { initializeWorldbooks, notifyWorldbookEntriesLoaded, notifyWorldInfoActivated, loadedWorldbookLores } from './worldbook_host';

@@ -20895,13 +20895,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const store = getScriptsStoreByType(option.type);
     store.script_trees = parsed;
   }
-  function updateScriptTreesWith(updater, option) {
+  function updateScriptTreesWith(updater, option, validate = () => {
+  }) {
     const selected = { ...option };
     const store = getScriptsStoreByType(selected.type);
     const binding = { owner: store.owner, revision: store.revision, enabled: store.enabled };
     const original = getScriptTrees(selected);
     const result = updater(klona(original));
     const commit = (trees) => {
+      validate();
       const current = getScriptsStoreByType(selected.type);
       if (current.owner !== binding.owner || current.revision !== binding.revision || current.enabled !== binding.enabled || !_.isEqual(getScriptTrees(selected), original)) throw new Error("tavern_conflict: script trees changed during update");
       replaceScriptTrees(trees, selected);
@@ -30520,7 +30522,19 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
   }
   function bindScripts(frame, scriptId) {
     if (scriptId) bindScriptIdentity(frame, scriptId);
-    return Object.fromEntries(Object.entries(script_exports).filter(([, value]) => typeof value === "function").map(([name, value]) => [name.startsWith("_") ? name.slice(1) : name, name.startsWith("_") ? value.bind(frame) : value]));
+    return Object.fromEntries(Object.entries(script_exports).filter(([, value]) => typeof value === "function").map(([name, value]) => {
+      const publicName = name.startsWith("_") ? name.slice(1) : name;
+      if (scriptId && (publicName === "replaceScriptTrees" || publicName === "updateScriptTreesWith")) {
+        const validate = () => {
+          if (!isBoundScriptCurrent(frame)) throw new Error("tavern_conflict: script is no longer active");
+        };
+        return [publicName, (...args) => {
+          validate();
+          return publicName === "updateScriptTreesWith" ? updateScriptTreesWith(args[0], args[1], validate) : replaceScriptTrees(args[0], args[1]);
+        }];
+      }
+      return [publicName, name.startsWith("_") ? value.bind(frame) : value];
+    }));
   }
   return __toCommonJS(runtime_exports);
 })();

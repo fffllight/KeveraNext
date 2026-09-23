@@ -20,16 +20,19 @@ export function replaceScriptTrees(script_trees: PartialDeep<ScriptTree>[], opti
 export function updateScriptTreesWith(
   updater: (script_trees: ScriptTree[]) => PartialDeep<ScriptTree>[],
   option: ScriptTreesOptions,
+  validate?: () => void,
 ): ScriptTree[];
 export function updateScriptTreesWith(
   updater: (script_trees: ScriptTree[]) => Promise<PartialDeep<ScriptTree>[]>,
   option: ScriptTreesOptions,
+  validate?: () => void,
 ): Promise<ScriptTree[]>;
 export function updateScriptTreesWith(
   updater:
     | ((script_trees: ScriptTree[]) => PartialDeep<ScriptTree>[])
     | ((script_trees: ScriptTree[]) => Promise<PartialDeep<ScriptTree>[]>),
   option: ScriptTreesOptions,
+  validate: () => void = () => {},
 ): ScriptTree[] | Promise<ScriptTree[]> {
   const selected = { ...option };
   const store = getScriptsStoreByType(selected.type);
@@ -37,6 +40,7 @@ export function updateScriptTreesWith(
   const original = getScriptTrees(selected);
   const result = updater(klona(original));
   const commit = (trees: PartialDeep<ScriptTree>[]) => {
+    validate();
     const current = getScriptsStoreByType(selected.type);
     if (current.owner !== binding.owner || current.revision !== binding.revision || current.enabled !== binding.enabled ||
       !_.isEqual(getScriptTrees(selected), original)) throw new Error('tavern_conflict: script trees changed during update');

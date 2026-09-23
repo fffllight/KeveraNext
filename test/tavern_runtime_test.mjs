@@ -285,6 +285,51 @@ test('an old script iframe cannot edit buttons of a replacement with the same sc
   assert.equal(writes.length, 1);
 });
 
+test('an old script iframe cannot replace trees of a newly selected character', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const tree = name => ({ type: 'script', id: 's', enabled: true, name, content: '' });
+  const snapshot = owner => ({ character: { scope: 'character', owner, revision: 'r0', epoch: 'e',
+    enabled: true, trees: [tree('Shared')] } });
+  const send = async (_method, args) => { writes.push(structuredClone(args)); return { revision: 'r1' }; };
+  host.initializeScripts(snapshot('character:old'), queue, send, () => {}, lodash);
+  const old = host.bindScripts(frame('TH-script--Shared--s'), 's');
+  host.initializeScripts(snapshot('character:new'), queue, send, () => {}, lodash);
+  assert.throws(() => old.replaceScriptTrees([tree('Stale')], { type: 'character' }), /tavern_conflict/);
+  await queue.flush();
+  assert.equal(host.bindScripts(frame('TH-script--Shared--s'), 's').getScriptTrees({ type: 'character' })[0].name, 'Shared');
+  assert.equal(writes.length, 0);
+});
+
+test('a script tree updater cannot finish after its iframe changes owner', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const writes = []; const gate = deferred();
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const tree = (id, name) => ({ type: 'script', id, enabled: true, name, content: '' });
+  const snapshot = owner => ({
+    global: { scope: 'global', owner: 'global', revision: 'g0', epoch: 'e', enabled: true, trees: [tree('g', 'Global')] },
+    character: { scope: 'character', owner, revision: 'c0', epoch: 'e', enabled: true, trees: [tree('s', 'Character')] },
+  });
+  const send = async (_method, args) => { writes.push(structuredClone(args)); return { revision: 'g1' }; };
+  host.initializeScripts(snapshot('character:old'), queue, send, () => {}, lodash);
+  const old = host.bindScripts(frame('TH-script--Character--s'), 's');
+  const update = old.updateScriptTreesWith(async trees => {
+    await gate.promise;
+    trees[0].name = 'Stale';
+    return trees;
+  }, { type: 'global' });
+  host.initializeScripts(snapshot('character:new'), queue, send, () => {}, lodash);
+  gate.resolve();
+  await assert.rejects(update, /tavern_conflict/);
+  await queue.flush();
+  assert.equal(writes.length, 0);
+});
+
 test('an old script iframe cannot update variables of a replacement with the same script id', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
