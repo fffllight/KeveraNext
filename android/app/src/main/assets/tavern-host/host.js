@@ -633,8 +633,13 @@ try {
       // comparison is on the fields display rendering reads, not identity.
       const projectionChanged = depthChanged || regexChanged || variablesChanged || projectionFields.some(
         field => JSON.stringify(incoming[field]) !== JSON.stringify(bootstrap[field]));
-      const changed = incoming.messages.flatMap((message, index) =>
-        !projectionChanged && ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) ? [] : [index]);
+      const changed = incoming.messages.flatMap((message, index) => {
+        // A replaced snapshot object aborts a render already in flight. Restart
+        // it even when the message contents did not change.
+        const unfinished = materialized.has(index) && !panels.get(index)?.__keRendered;
+        return !projectionChanged && !unfinished &&
+          ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) ? [] : [index];
+      });
       const frames = [];
       for (const [index, panel] of panels) {
         if (index >= incoming.messages.length || changed.includes(index)) {
@@ -967,6 +972,7 @@ try {
     // An in-flight render belongs to the message that just left the window.
     panel.renderRevision = Symbol();
     content.replaceChildren();
+    panel.__keRendered = false;
     // Reclaimed before it rendered: put the placeholder back, because a render
     // that was still waiting for its blocks had already released it.
     if (settled && height > chromeFor(role)) {
@@ -1108,6 +1114,7 @@ try {
     if (previous.length) {
       const pending = beginUnload(previous);
       contentPanel.replaceChildren();
+      panel.__keRendered = false;
       trackReclaim(messageId, previous, pending);
       await awaitReclaim(messageId);
     }

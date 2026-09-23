@@ -2253,6 +2253,39 @@ test('appending a message refreshes earlier floors whose display regex depth cha
   assert.equal(rendered.size, 0);
 });
 
+test('an unchanged snapshot restarts a visible floor still waiting for its first render', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const refresh = source.slice(source.indexOf('  const runRefreshFromCore = async (beforeRender, release) => {'),
+    source.indexOf('  async function publishDisplayEnabled()'));
+  const message = () => ({ id: 'm', text: 'hello', status: 'complete', name: 'Character', role: 'assistant', swipe_id: 0 });
+  const bootstrap = { epoch: 'e', helper_visible: true, locale: 'en', labels: { scriptSettings: 'Scripts' },
+    messages: [message()], variables: {}, regexes: {} };
+  const incoming = { ...bootstrap, messages: [message()], scripts: {}, worldbooks: {}, host_settings: {}, presentation: {} };
+  const refreshed = [];
+  const panel = { __keRendered: false, querySelectorAll: () => [] };
+  const context = {
+    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0,
+    closing: false, triggersPending: () => 0,
+    variables: { flush: async () => {}, sequence: () => 0, replaceSnapshots() {}, attachScripts() {} },
+    stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },
+    send: async () => incoming, projectionFields: [], applyProjection() {},
+    panels: new Map([[0, panel]]), materialized: new Set([0]), scriptFrames: new Map(), awaitReclaims: async () => {},
+    document: { documentElement: { lang: 'en' }, querySelectorAll: () => [],
+      querySelector: () => ({ textContent: '' }) },
+    messagesApi: { replaceSnapshot: value => bootstrap.messages.splice(0, bootstrap.messages.length, ...value.messages) },
+    updateDisplay() {}, regexRuntime: { replaceSnapshots() {} }, rendered: new Map(), worldbooks: { replaceSnapshot() {} },
+    KeveraRuntime: { initializeScripts: () => ({}) }, refreshScripts() {}, window: { _: {} },
+    worldbookProjection: '{}', renderWorldbooks: async () => {}, renderRegexPanel() {},
+    publishDisplayEnabled: async () => {}, renderScripts: async () => {},
+    planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1, preserveHeight() {},
+    refreshMessages: async indices => refreshed.push(Array.from(indices)), syncWindow() {}, scheduleLayoutSync() {},
+    followNewMessages: false, following: false,
+  };
+  runInNewContext(refresh, context);
+  await context.refreshFromCore();
+  assert.deepEqual(refreshed, [[0]]);
+});
+
 test('a locale notification requests a fresh bootstrap snapshot', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const update = source.slice(source.indexOf('  updateDisplay = display => {'), source.indexOf('  updateDisplay(bootstrap);'));
