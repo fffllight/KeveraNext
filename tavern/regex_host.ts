@@ -74,9 +74,8 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
         ids.add(rule.id);
       }
     }
-    // A preceding queued save can replace a short revision with a UUID.
     const json = JSON.stringify(captured.map(change => ({
-      scope: change.scope, owner: change.target.owner, revision: change.target.revision.padEnd(36, '0'),
+      scope: change.scope, owner: change.target.owner, revision: change.target.revision,
       enabled: change.enabled, rules: change.rules,
     })), (_key, value) => {
       if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('tavern_invalid_regex_number');

@@ -29833,7 +29833,7 @@ ${end.comment}` : end.comment;
       const json2 = JSON.stringify(captured.map((change) => ({
         scope: change.scope,
         owner: change.target.owner,
-        revision: change.target.revision.padEnd(36, "0"),
+        revision: change.target.revision,
         enabled: change.enabled,
         rules: change.rules
       })), (_key, value) => {
