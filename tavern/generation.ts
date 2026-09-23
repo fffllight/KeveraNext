@@ -64,7 +64,9 @@ export function createGenerations(
     if (result.error) return result.committed;
     if (final) entry.finalText = result.final_text;
     void eventSource.emit('js_stream_token_received_fully', entry.text, entry.id);
-    void eventSource.emit('js_stream_token_received_incrementally', result.incremental, entry.id);
+    if (!entry.stopped && active.get(entry.id) === entry) {
+      void eventSource.emit('js_stream_token_received_incrementally', result.incremental, entry.id);
+    }
     return result.committed;
   }
   async function generate(options: any = {}, raw = false): Promise<string> {

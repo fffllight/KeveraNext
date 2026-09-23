@@ -793,6 +793,28 @@ test('stopping an in-flight native request settles locally and still cancels Cor
   assert.equal(engine.api.stopGenerationById('in-flight'), false);
 });
 
+test('stopping from a full stream token skips its incremental callback', async () => {
+  const host = runtime(); const api = host.bind(frame('stream-stop')); const calls = []; const events = [];
+  let engine;
+  api.eventOn('js_stream_token_received_fully', () => {
+    events.push('full');
+    engine.api.stopGenerationById('stream-stop');
+  });
+  api.eventOn('js_stream_token_received_incrementally', () => events.push('incremental'));
+  engine = host.createGenerations(async method => { calls.push(method); return {}; }, async () => {},
+    'e', assert.fail, async input => input,
+    async (_input, _order, _stopped, dispatch) => dispatch(),
+    (text, delta) => ({ committed: Promise.resolve(), incremental: delta, final_text: text }));
+  const request = engine.api.generate({ generation_id: 'stream-stop', should_stream: true });
+  await new Promise(resolve => setImmediate(resolve));
+  engine.onEvent({ type: 'started', generation_id: 'stream-stop' });
+  engine.onEvent({ type: 'delta', generation_id: 'stream-stop', text: 'word' });
+  await assert.rejects(request, /generation_cancelled/);
+  assert.deepEqual(events, ['full']);
+  assert.deepEqual(calls, ['generate', 'stopGeneration']);
+  engine.onEvent({ type: 'failed', generation_id: 'stream-stop', code: 'cancelled' });
+});
+
 test('preset field overrides are captured before input preparation and leave unsupported dependencies explicit', async () => {
   const host=runtime(), gate=deferred(), calls=[];
   const engine=host.createGenerations(async (method,args)=>{calls.push({method,args});},()=>gate.promise,'e',assert.fail,async input=>input, async (_input,_order,_stopped,dispatch)=>dispatch());
