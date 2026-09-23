@@ -392,6 +392,41 @@ test('oversized regex rules reject before poisoning the shared queue', async () 
   assert.deepEqual(errors, []);
 });
 
+test('regex size preflight reserves room for a queued revision change', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const calls = []; const errors = [];
+  let started, release;
+  const firstSent = new Promise(resolve => { started = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const send = async (_method, args) => {
+    calls.push(structuredClone(args.changes));
+    if (calls.length === 1) { started(); await gate; }
+    if (Buffer.byteLength(JSON.stringify(args.changes)) > 10 * 1024 * 1024) throw new Error('prompt_expansion_limit');
+    return { global: { revision: '00000000-0000-0000-0000-000000000001' } };
+  };
+  const queue = createTavernVariables({}, [], send, error => errors.push(error), lodash);
+  const regexes = runtime.initializeRegexes({ epoch: 'e', messages: [], labels: { unnamedRegex: 'Unnamed' },
+    regexes: { global: { owner: 'global', revision: '', enabled: true, rules: [rule()] } } },
+  queue, send, plain, () => {}, lodash, () => {});
+  const original = regexes.api.getTavernRegexes({ type: 'global' })[0];
+  const first = regexes.api.replaceTavernRegexes([original], { type: 'global' });
+  await firstSent;
+  const baseline = structuredClone(calls[0]);
+  baseline[0].rules[0].replaceString = '';
+  const remaining = 10 * 1024 * 1024 - Buffer.byteLength(JSON.stringify(baseline)) - 10;
+  const nearLimit = { ...original, replace_string: 'x'.repeat(remaining) };
+  const second = regexes.api.replaceTavernRegexes([nearLimit], { type: 'global' });
+  release();
+  await first;
+  await assert.rejects(second, /tavern_invalid_regex_options/);
+  assert.equal(calls.length, 1);
+  await regexes.api.replaceTavernRegexes([{ ...original, replace_string: 'small' }], { type: 'global' });
+  await queue.flush();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(errors, []);
+});
+
 test('invalid regex fields reject before poisoning the shared queue', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime();
