@@ -216,8 +216,10 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     loadWorldInfo: async (name: string) => {
       queue.ensureReady();
       if (!name) return undefined;
-      if (!metadata.names.includes(name)) return null;
-      return _.cloneDeep((await read(name)).data);
+      return ordered(async () => {
+        if (!metadata.names.includes(name)) return null;
+        return _.cloneDeep((await command({type:'get',name})).data);
+      });
     },
     api: {
       getLorebookSettings, setLorebookSettings, getCharLorebooks, getLorebookEntries,

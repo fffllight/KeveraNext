@@ -217,6 +217,32 @@ test('legacy lorebook read uses the filter supplied before its pending read', as
   assert.deepEqual(Array.from(await pending, value => value.comment), ['One']);
 });
 
+test('loadWorldInfo observes a worldbook created earlier in the shared queue', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const books = new Map();
+  const metadata = () => ({ settings: { revision: 's0', data: defaultSettings }, names: [...books.keys()], bindings: {} });
+  const send = async (_method, { command }) => {
+    if (command.type === 'save') {
+      const book = { name: command.name, revision: 'r1', data: command.data };
+      books.set(command.name, book);
+      return { result: { created: true, book }, metadata: metadata() };
+    }
+    assert.equal(command.type, 'get');
+    return { result: books.get(command.name), metadata: metadata() };
+  };
+  const queue = createTavernVariables({}, [], send, assert.fail, lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata() },
+    queue, send, () => {}, lodash);
+  const creating = host.api.createWorldbook('New');
+  const loading = host.loadWorldInfo('New');
+  assert.equal(await creating, true);
+  const loaded = await loading;
+  assert.ok(loaded);
+  assert.deepEqual(Object.keys(loaded.entries), []);
+});
+
 test('worldbook depth groups preserve helper reverse insertion and macro phases with character notes', () => {
   const snapshot = {messages:[],macro_environment:{char:'Character',user:'User'},regexes:{},
     variables:{global:{variables_json:'{}'},chat:{variables_json:JSON.stringify({deferred:'{{incvar::stage}}'})}},

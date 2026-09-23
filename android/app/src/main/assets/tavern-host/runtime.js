@@ -29995,8 +29995,10 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       loadWorldInfo: async (name) => {
         queue2.ensureReady();
         if (!name) return void 0;
-        if (!metadata.names.includes(name)) return null;
-        return _3.cloneDeep((await read(name)).data);
+        return ordered(async () => {
+          if (!metadata.names.includes(name)) return null;
+          return _3.cloneDeep((await command({ type: "get", name })).data);
+        });
       },
       api: {
         getLorebookSettings,
