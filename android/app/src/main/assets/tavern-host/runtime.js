@@ -29568,7 +29568,7 @@ ${end.comment}` : end.comment;
           for (const swipe of item.swipes) swipe.write.accept(result.updated_variables[swipe.id]);
         }
       });
-      await refresh(prepared.map((item) => item.index), mode);
+      await refresh(prepared.filter((item) => messages[item.index]?.id === item.message.id).map((item) => item.index), mode);
     }
     async function createChatMessages(creating, options = {}) {
       variables.ensureReady();

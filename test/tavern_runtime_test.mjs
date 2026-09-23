@@ -839,6 +839,28 @@ test('message batches share the variable queue and keep later optimistic writes'
   assert.equal(api.getChatMessages(0)[0].message, 'second');
 });
 
+test('message save refresh skips a floor replaced by a concurrent transcript snapshot', async () => {
+  const host = runtime();
+  const floor = (id, text) => ({ id, text, role: 'assistant', name: 'Character', status: 'complete', is_hidden: false,
+    swipe_id: 0, swipe_ids: [id], swipes: [text], swipes_data: [{}], extra: {} });
+  const snapshot = { epoch: 'e', transcript: 't0', messages: [floor('old', 'original')] };
+  const refreshed = [];
+  let api;
+  const variables = {
+    ensureReady() {},
+    async enqueue(work) {
+      await work();
+      api.replaceSnapshot({ epoch: 'e', transcript: 'newer', messages: [floor('replacement', 'new text')] });
+    },
+  };
+  api = host.createMessages(snapshot, variables,
+    async () => ({ transcript: 'saved', updated_variables: {} }),
+    async (indices, mode) => refreshed.push({ ids: Array.from(indices, index => snapshot.messages[index]?.id), mode }), {});
+  await api.setChatMessages([{ message_id: 0, message: 'edited' }]);
+  assert.deepEqual(refreshed, [{ ids: [], mode: 'affected' }]);
+  assert.equal(snapshot.messages[0].id, 'replacement');
+});
+
 test('message ranges outside the transcript return no floors', () => {
   const snapshot = { transcript: 't', messages: Array.from({ length: 3 }, (_, index) => ({
     id: `m${index}`, text: `message ${index}`, role: 'assistant', name: 'Character',

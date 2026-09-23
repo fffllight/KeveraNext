@@ -76,7 +76,7 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
         for (const swipe of item.swipes) swipe.write.accept(result.updated_variables[swipe.id]);
       }
     });
-    await refresh(prepared.map(item => item.index), mode);
+    await refresh(prepared.filter(item => messages[item.index]?.id === item.message.id).map(item => item.index), mode);
   }
   async function createChatMessages(creating: any[], options: any = {}) {
     variables.ensureReady();
