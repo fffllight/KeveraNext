@@ -996,7 +996,7 @@ test('native trigger waits beyond the ordinary bridge request timeout', async()=
   const source=readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js',import.meta.url),'utf8');
   const send=source.match(/function send\(method, args = \{\}\) \{[\s\S]*?\n\}/)[0];
   const requests=new Map();const timers=[];let id=0;const posts=[];
-  const context={requests,crypto:{randomUUID:()=>String(++id)},window:{postMessage:message=>posts.push(message)},
+  const context={requests,disconnected:false,crypto:{randomUUID:()=>String(++id)},window:{postMessage:message=>posts.push(message)},
     setTimeout:(callback,delay)=>{timers.push({callback,delay});return timers.length;}};
   runInNewContext(send+';globalThis.send=send;',context);
   const trigger=context.send('trigger');const ordinary=context.send('bootstrap');
@@ -1004,6 +1004,26 @@ test('native trigger waits beyond the ordinary bridge request timeout', async()=
   const failed=assert.rejects(ordinary,/tavern_request_timeout/);timers[0].callback();await failed;
   assert.equal(requests.has('1'),true);requests.get('1').resolve({assistant_message_id:'persisted'});
   assert.equal((await trigger).assistant_message_id,'persisted');assert.equal(posts.length,2);
+});
+
+test('a disconnected host rejects later requests without sending them to the dead bridge', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const prefix = source.slice(0, source.indexOf('\ntry {\n  const bootstrap'));
+  assert.ok(prefix.trimEnd().endsWith("window.addEventListener('error', event => fail(event.error ?? new Error(event.message)));"));
+  const listeners = new Map(); const posts = []; const status = { textContent: '' };
+  const window = {
+    addEventListener: (type, listener) => listeners.set(type, listener),
+    postMessage: message => posts.push(message),
+  };
+  const context = { window, document: { querySelector: () => status }, crypto, setTimeout, clearTimeout };
+  runInNewContext(`${prefix}\nglobalThis.sendRequest = send; globalThis.pendingRequests = requests;\n})();`, context);
+  const pending = context.sendRequest('trigger');
+  listeners.get('message')({ source: window, data: { channel: 'kevera-disconnected' } });
+  await assert.rejects(pending, /tavern_disconnected/);
+  await assert.rejects(context.sendRequest('trigger'), /tavern_disconnected/);
+  assert.equal(context.pendingRequests.size, 0);
+  assert.equal(posts.length, 1);
+  assert.equal(status.textContent, 'tavern_disconnected');
 });
 
 

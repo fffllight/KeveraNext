@@ -1,6 +1,7 @@
 (async () => {
 
 const requests = new Map();
+let disconnected = false;
 let variables;
 let generations;
 let slash;
@@ -18,6 +19,7 @@ function fail(error) {
 }
 
 function send(method, args = {}) {
+  if (disconnected) return Promise.reject(new Error('tavern_disconnected'));
   const id = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     const timeout = method === 'trigger' ? undefined : setTimeout(() => {
@@ -124,6 +126,7 @@ async function awaitReclaims() {
 window.addEventListener('message', async event => {
   if (event.source !== window) return;
   if (event.data?.channel === 'kevera-disconnected') {
+    disconnected = true;
     const error = new Error('tavern_disconnected');
     for (const request of requests.values()) {
       clearTimeout(request.timeout);
