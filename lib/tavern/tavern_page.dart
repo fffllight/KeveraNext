@@ -687,6 +687,18 @@ class TavernPageState extends State<TavernPage> {
     await _barrier('refresh');
   }
 
+  Future<void> _stopBound() async {
+    final channel = _channel;
+    if (channel == null || !_bootstrapped || _disconnected) return;
+    try {
+      await channel
+          .invokeMethod<void>('stopBound')
+          .timeout(const Duration(seconds: 10));
+    } on Object {
+      if (mounted) setState(() => _error = context.l10n.tavernEngineFailed);
+    }
+  }
+
   Future<void> _close() async {
     if (_closing) return;
     _closing = true;
@@ -746,11 +758,13 @@ class TavernPageState extends State<TavernPage> {
             ),
             title: context.l10n.tavernHelper,
             actions: [
-              if (_boundGenerations.isNotEmpty)
+              if (_bootstrapped &&
+                  !_disconnected &&
+                  _boundGenerations.isNotEmpty)
                 KeButton(
                   role: KeButtonRole.plain,
                   label: context.l10n.stop,
-                  onPressed: () => _channel?.invokeMethod<void>('stopBound'),
+                  onPressed: _stopBound,
                 ),
             ],
           )
