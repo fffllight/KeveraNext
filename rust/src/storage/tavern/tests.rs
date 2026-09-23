@@ -2,6 +2,87 @@ use super::*;
 use crate::{api::core::KeveraCore, domain::GenerationStatus};
 
 #[test]
+fn duplicating_character_preserves_saved_tavern_settings() {
+    use serde_json::{Value, json};
+
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Original","description":"",
+        "character_book":{"name":"Original Lore","entries":[]},
+        "extensions":{
+            "tavern_helper":{
+                "variables":{"hp":1},
+                "scripts":[{"id":"counter","type":"script","name":"Counter","content":"old"}]
+            },
+            "regex_scripts":[{"id":"swap","scriptName":"Swap","findRegex":"/old/g",
+                "replaceString":"old","placement":[2]}]
+        }
+    }});
+    let character = core
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = core
+        .create_character_chat(character.id.clone(), None)
+        .unwrap();
+    let before: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    let variables = before["variables"]["character"]["version"].clone();
+    core.replace_tavern_variables(
+        chat.id.clone(),
+        serde_json::from_value(variables).unwrap(),
+        json!({"hp":9}).to_string(),
+    )
+    .unwrap();
+    let mut script = before["scripts"]["character"].clone();
+    script.as_object_mut().unwrap().remove("epoch");
+    script["enabled"] = json!(true);
+    script["trees"][0]["content"] = json!("updated");
+    core.replace_tavern_scripts(
+        chat.id.clone(),
+        before["epoch"].as_str().unwrap().into(),
+        script.to_string(),
+    )
+    .unwrap();
+    let mut regex = before["regexes"]["character"].clone();
+    regex.as_object_mut().unwrap().remove("epoch");
+    regex["enabled"] = json!(true);
+    regex["rules"][0]["replaceString"] = json!("updated");
+    core.replace_tavern_regexes(
+        chat.id,
+        before["epoch"].as_str().unwrap().into(),
+        json!([regex]).to_string(),
+    )
+    .unwrap();
+
+    let copy = core.duplicate_character(character.id).unwrap();
+    let copy_chat = core.create_character_chat(copy.id, None).unwrap();
+    let copied: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(copy_chat.id).unwrap()).unwrap();
+    let copied_variables: Value = serde_json::from_str(
+        copied["variables"]["character"]["variables_json"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(copied_variables["hp"], 9);
+    assert_eq!(copied["scripts"]["character"]["enabled"], true);
+    assert_eq!(
+        copied["scripts"]["character"]["trees"][0]["content"],
+        "updated"
+    );
+    assert_eq!(copied["regexes"]["character"]["enabled"], true);
+    assert_eq!(
+        copied["regexes"]["character"]["rules"][0]["replaceString"],
+        "updated"
+    );
+    assert_eq!(
+        copied["worldbooks"]["bindings"]["character"]["data"],
+        before["worldbooks"]["bindings"]["character"]["data"]
+    );
+}
+
+#[test]
 fn flat_v1_card_imports_tavern_variables_scripts_and_regexes() {
     use serde_json::{Value, json};
 
