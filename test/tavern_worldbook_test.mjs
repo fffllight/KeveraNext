@@ -79,6 +79,16 @@ test('worldbook selective matching and overflow preserve macro order and explici
   assert.equal(overridden.variables.chat.committed,1);
 });
 
+test('blank worldbook keys do not activate an entry', () => {
+  const substitute = text => text;
+  const entries = [entry({ key: ['   '], content: 'WRONG' }),
+    entry({ uid: 2, key: ['KEY'], keysecondary: ['   '], content: 'ALSO WRONG' })];
+  const result = scanWorldbooks({ entries }, [{ role: 'user', scan: 'User: unrelated' }],
+    'KEY input', 4000, substitute, [], previewTextTokens);
+  assert.equal(result.before, '');
+  assert.deepEqual(result.activated, []);
+});
+
 test('actual helper conversion and CRUD use ordered revisions and refresh a real editor callback', async () => {
   const context = {window:new EventTarget(),Event,EventTarget,console,setTimeout,clearTimeout};
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);

@@ -21934,14 +21934,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         const depth2 = Math.min(entry.scanDepth ?? settings.scan_depth, 1e3);
         const haystack = depth2 <= 0 ? "" : "" + chat.slice(0, depth2).join("\n") + (injection ? "\n" + injection : "") + (recursive.length ? "\n" + recursive.join("\n") : "");
         if (!entry.key.find((key) => {
-          const value = substitute(key);
-          return value && matchKey(haystack, value.trim(), entry, settings);
+          const value = substitute(key).trim();
+          return value && matchKey(haystack, value, entry, settings);
         })) return false;
         if (!entry.selective || !entry.keysecondary.length) return true;
         let any2 = false, all = true;
         for (const key of entry.keysecondary) {
-          const value = substitute(key);
-          const matches = value && matchKey(haystack, value.trim(), entry, settings);
+          const value = substitute(key).trim();
+          const matches = value && matchKey(haystack, value, entry, settings);
           if (matches) any2 = true;
           else all = false;
           if (entry.selectiveLogic === 0 && matches) return true;

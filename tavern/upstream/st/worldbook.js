@@ -63,11 +63,11 @@ export function scanWorldbooks(store, history, input, context, substitute, rules
       if (entry.constant) return true;
       const depth = Math.min(entry.scanDepth ?? settings.scan_depth, 1000);
       const haystack = depth <= 0 ? '' : '\x01' + chat.slice(0, depth).join('\n\x01') + (injection ? '\n\x01' + injection : '') + (recursive.length ? '\n\x01' + recursive.join('\n\x01') : '');
-      if (!entry.key.find(key => { const value = substitute(key); return value && matchKey(haystack, value.trim(), entry, settings); })) return false;
+      if (!entry.key.find(key => { const value = substitute(key).trim(); return value && matchKey(haystack, value, entry, settings); })) return false;
       if (!entry.selective || !entry.keysecondary.length) return true;
       let any = false, all = true;
       for (const key of entry.keysecondary) {
-        const value = substitute(key); const matches = value && matchKey(haystack, value.trim(), entry, settings);
+        const value = substitute(key).trim(); const matches = value && matchKey(haystack, value, entry, settings);
         if (matches) any = true; else all = false;
         if (entry.selectiveLogic === 0 && matches) return true;
         if (entry.selectiveLogic === 1 && !matches) return true;
