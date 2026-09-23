@@ -174,13 +174,16 @@ export function prepareHistory(serialized, tokens = globalThis.__keveraTextToken
     const examples = parseExamples(fields.dialogue_examples, snapshot.macro_environment.user, snapshot.macro_environment.char);
     const names = settings.names_behavior ?? 0;
     if (![-1, 0, 2].includes(names) && (include_history || names !== 1)) throw new Error('tavern_unsupported: completion message names');
+    const includeNames = snapshot.worldbooks?.settings?.data?.include_names === true;
+    const scanText = (role, content) => includeNames
+      ? `${snapshot.macro_environment[role === 'user' ? 'user' : 'char']}: ${content}` : content;
     let regexed = hasOverride ? historyOverride.prompts.map(message => ({id:null,source:'history_override',...message,
-      scan:`${snapshot.macro_environment[message.role === 'user' ? 'user' : 'char']}: ${message.content}`})) : history.map((message, index) => {
+      scan:scanText(message.role, message.content)})) : history.map((message, index) => {
       let content = getRegexedString(message.content, rules, message.role === 'user' ? 1 : 2,
         { isPrompt: true, depth: history.length - index - 1 }, substitute);
       if (names === 2 && message.role !== 'system') content = `${message.name}: ${content}`;
       return { id: message.id, role: message.role, content: content.replace(/\r/g, ''),
-        scan: `${snapshot.macro_environment[message.role === 'user' ? 'user' : 'char']}: ${content.replace(/\r/g, '')}` };
+        scan: scanText(message.role, content.replace(/\r/g, '')) };
     });
     if (!hasOverride && options?.max_chat_history != null) regexed = regexed.reverse().slice(0,options.max_chat_history).reverse();
     const { activated: worldbookActivated = [], outlets: worldbookOutlets = {}, ...worldbook } = scanWorldbooks(snapshot.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens, worldbook_removed ?? []);

@@ -89,6 +89,25 @@ test('blank worldbook keys do not activate an entry', () => {
   assert.deepEqual(result.activated, []);
 });
 
+test('worldbook name matching follows the include_names setting', () => {
+  const snapshot = { messages: [], macro_environment: { user: 'User', char: 'Character' }, regexes: {},
+    variables: { global: { variables_json: '{}' }, chat: { variables_json: '{}' } },
+    worldbooks: { settings: { data: { ...defaultSettings, include_names: false } },
+      entries: [entry({ key: ['User'], content: 'NAME_MATCH' })] } };
+  const context = { snapshot, history: [{ id: 'old', role: 'user', name: 'User', content: 'ordinary' }],
+    settings: {}, user_input: 'unrelated', include_history: false, history_budget: 400,
+    worldbook_context: 4096, worldbook_slots: [] };
+  const prepare = () => JSON.parse(prepareHistoryPreview(JSON.stringify(context)));
+  assert.equal(prepare().worldbook.before, '');
+  snapshot.worldbooks.settings.data.include_names = true;
+  assert.equal(prepare().worldbook.before, 'NAME_MATCH');
+  context.options = { overrides: { chat_history: { prompts: [{ role: 'user', content: 'ordinary' }] } } };
+  snapshot.worldbooks.settings.data.include_names = false;
+  assert.equal(prepare().worldbook.before, '');
+  snapshot.worldbooks.settings.data.include_names = true;
+  assert.equal(prepare().worldbook.before, 'NAME_MATCH');
+});
+
 test('actual helper conversion and CRUD use ordered revisions and refresh a real editor callback', async () => {
   const context = {window:new EventTarget(),Event,EventTarget,console,setTimeout,clearTimeout};
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
