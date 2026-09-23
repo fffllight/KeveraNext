@@ -20494,6 +20494,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             if (value2 === void 0) {
               if (arrayIndex) Reflect.set(target, key, null);
               else Reflect.deleteProperty(target, key);
+            } else if (key === "__proto__") {
+              Object.defineProperty(target, key, { value: jsonValue(value2), writable: true, enumerable: true, configurable: true });
             } else {
               Reflect.set(target, key, jsonValue(value2));
             }

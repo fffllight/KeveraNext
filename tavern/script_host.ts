@@ -131,6 +131,8 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
           if (value === undefined) {
             if (arrayIndex) Reflect.set(target, key, null);
             else Reflect.deleteProperty(target, key);
+          } else if (key === '__proto__') {
+            Object.defineProperty(target, key, { value: jsonValue(value), writable: true, enumerable: true, configurable: true });
           } else {
             Reflect.set(target, key, jsonValue(value));
           }
