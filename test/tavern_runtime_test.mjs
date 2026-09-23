@@ -1965,6 +1965,28 @@ test('failed host settings persistence rejects the shared barrier', async () => 
   assert.throws(host.context.saveSettingsDebounced, failure);
 });
 
+test('oversized host settings reject before poisoning the shared queue', async () => {
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const calls = []; const errors = [];
+  const queue = globalThis.createTavernVariables({}, [], assert.fail, error => errors.push(error), {});
+  const host = runtime().createStHost({ epoch: 'e', host_settings: { revision: 'r0', settings: {} } },
+    queue, async (_method, args) => {
+      calls.push(args);
+      if (Buffer.byteLength(args.settings_json) > 10 * 1024 * 1024) throw new Error('prompt_expansion_limit');
+      return { revision: 'r1' };
+    }, assert.fail);
+  const settings = host.context.extensionSettings;
+  settings.large = '界'.repeat(4 * 1024 * 1024);
+  host.context.saveSettingsDebounced();
+  await assert.rejects(queue.flush(), /prompt_expansion_limit/);
+  assert.equal(calls.length, 0);
+  settings.large = 'small';
+  host.context.saveSettingsDebounced();
+  await queue.flush();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(errors, []);
+});
+
 
 test('a prompt callback cannot keep a trigger task registered or delay a refresh', async () => {
   const { createSlash, eventSource } = runtime();

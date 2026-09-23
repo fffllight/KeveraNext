@@ -52,6 +52,9 @@ export function createStHost(bootstrap: any, variables: any, send: Function, rep
     timer = undefined;
     if (!dirty) return;
     const settings_json = JSON.stringify(settings);
+    if (new TextEncoder().encode(settings_json).length > 10 * 1024 * 1024) {
+      throw new Error('prompt_expansion_limit');
+    }
     dirty = false;
     variables.enqueue(async () => {
       const saved = await send('replaceHostSettings', {
