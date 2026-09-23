@@ -33,6 +33,7 @@ test('random stays rejected without a shared seed and resolves under one', () =>
   // ST splits the body into arguments, so the :: form is equivalent to commas.
   const pair = evaluateClassicMacros('{{random::a::b}}', { char: 'A', macro_seed: 'request-2' }, values).text;
   assert.ok(['a', 'b'].includes(pair), pair);
+  assert.equal(evaluateClassicMacros('{{random:a\u0000}}', { macro_seed: 'request-2' }, values).text, 'a\u0000');
 });
 
 test('card runtime and budget host macros read the projection and stay rejected without it', () => {
@@ -68,6 +69,8 @@ test('pick is stable per chat and random keeps ST list semantics', () => {
   assert.match(both, /^[a-z]+-[a-z]+$/);
   // ST has no numeric range form, so a lone value stays literal.
   assert.equal(evaluateClassicMacros('{{random::1-5}}', { char: 'A', macro_seed: 's' }, values).text, '1-5');
+  assert.equal(evaluateClassicMacros('{{pick:a\u0000}}', chat, values).text, 'a\u0000');
+  assert.equal(evaluateClassicMacros('{{pick:a\\,b}}', chat, values).text, 'a,b');
 });
 
 test('host clock macros read the request stamp and stay rejected without one', () => {

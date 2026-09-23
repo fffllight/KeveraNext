@@ -25,7 +25,19 @@ function seededRoll(seed) {
 // trimming only the comma form. Escaped commas stay part of the value.
 function macroValues(body) {
   if (body.includes('::')) return body.split('::');
-  return body.replace(/\\,/g, '\u0000').split(',').map(value => value.trim().replace(/\u0000/g, ','));
+  const values = [];
+  let value = '';
+  for (let index = 0; index < body.length; index++) {
+    if (body[index] === '\\' && body[index + 1] === ',') {
+      value += ',';
+      index++;
+    } else if (body[index] === ',') {
+      values.push(value.trim());
+      value = '';
+    } else value += body[index];
+  }
+  values.push(value.trim());
+  return values;
 }
 
 function randomChoice(body, roll) {

@@ -21623,7 +21623,19 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function macroValues(body) {
     if (body.includes("::")) return body.split("::");
-    return body.replace(/\\,/g, "\0").split(",").map((value) => value.trim().replace(/\u0000/g, ","));
+    const values = [];
+    let value = "";
+    for (let index = 0; index < body.length; index++) {
+      if (body[index] === "\\" && body[index + 1] === ",") {
+        value += ",";
+        index++;
+      } else if (body[index] === ",") {
+        values.push(value.trim());
+        value = "";
+      } else value += body[index];
+    }
+    values.push(value.trim());
+    return values;
   }
   function randomChoice(body, roll) {
     const values = macroValues(body);
