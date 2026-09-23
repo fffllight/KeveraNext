@@ -27,7 +27,7 @@ function repeatedAt(source, index) {
   return maximum > 1;
 }
 
-function literalAlternatives(source) {
+function literalAlternatives(source, ignoreCase) {
   const alternatives = [''];
   let depth = 0;
   let characterClass = false;
@@ -56,7 +56,8 @@ function literalAlternatives(source) {
       alternatives[alternatives.length - 1] += character;
     }
   }
-  return alternatives.length > 1 ? alternatives : null;
+  return alternatives.length > 1
+    ? (ignoreCase ? alternatives.map(value => value.toLowerCase()) : alternatives) : null;
 }
 
 // JavaScript does not expose a regexp execution budget. Reject the two
@@ -103,7 +104,7 @@ function assertWebRegexSafe(regex, ruleId) {
     if ('*+?{'.includes(character)) {
       const repeats = repeatedAt(source, index);
       if (repeats && lastAtom?.end !== undefined) {
-        const alternatives = literalAlternatives(source.slice(lastAtom.contentStart, lastAtom.end));
+        const alternatives = literalAlternatives(source.slice(lastAtom.contentStart, lastAtom.end), regex.ignoreCase);
         const ambiguous = alternatives?.some((value, left) => alternatives.some((other, right) =>
           left !== right && (value.startsWith(other) || other.startsWith(value))));
         if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);

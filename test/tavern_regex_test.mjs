@@ -366,6 +366,15 @@ test('open-ended quantifier bounds count as repetition, matching + and *', () =>
   }
 });
 
+test('the regex guard checks repeated alternatives under case insensitive matching', () => {
+  for (const findRegex of ['/^(?:a|AA)+$/i', '/^(?:a|AA){1,}$/i']) {
+    assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/, findRegex);
+    assert.throws(() => getRegexedString('aaa', [rule({ findRegex })], 2, { isMarkdown: true }, plain),
+      /tavern_unsafe_regex: r/, findRegex);
+  }
+  assert.doesNotThrow(() => assertWebRegexSourceSafe('/^(?:cat|DOG)+$/i', 'r'));
+});
+
 test('the execution guard rejects open-ended shapes before any RegExp runs', () => {
   // Short inputs are deliberate: the guard throws before execution, so a hang here
   // would mean the guard did not run and no long pathological string is needed.

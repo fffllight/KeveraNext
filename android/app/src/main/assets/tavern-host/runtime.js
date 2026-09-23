@@ -21732,7 +21732,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const maximum = match[2] === void 0 ? Number(match[1]) : match[2] === "" ? Infinity : Number(match[2]);
     return maximum > 1;
   }
-  function literalAlternatives(source) {
+  function literalAlternatives(source, ignoreCase) {
     const alternatives = [""];
     let depth = 0;
     let characterClass = false;
@@ -21761,7 +21761,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         alternatives[alternatives.length - 1] += character;
       }
     }
-    return alternatives.length > 1 ? alternatives : null;
+    return alternatives.length > 1 ? ignoreCase ? alternatives.map((value) => value.toLowerCase()) : alternatives : null;
   }
   function assertWebRegexSafe(regex, ruleId) {
     const source = regex.source;
@@ -21802,7 +21802,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       if ("*+?{".includes(character)) {
         const repeats = repeatedAt(source, index);
         if (repeats && lastAtom?.end !== void 0) {
-          const alternatives = literalAlternatives(source.slice(lastAtom.contentStart, lastAtom.end));
+          const alternatives = literalAlternatives(source.slice(lastAtom.contentStart, lastAtom.end), regex.ignoreCase);
           const ambiguous = alternatives?.some((value, left) => alternatives.some((other, right) => left !== right && (value.startsWith(other) || other.startsWith(value))));
           if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
         }
