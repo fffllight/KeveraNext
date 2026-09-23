@@ -1256,7 +1256,11 @@ test('message query rejects invalid filters instead of returning a different sha
   assert.throws(() => api.getChatMessages(0, { hide_state: 'unknown' }), /tavern_invalid_message_query/);
   assert.throws(() => api.getChatMessages(0, { role: 'character' }), /tavern_invalid_message_query/);
   assert.throws(() => api.getChatMessages(0, { include_swipes: 'false' }), /tavern_invalid_message_query/);
-  assert.equal(api.getChatMessages(0, { hide_state: 'unhidden', include_swipes: false })[0].message, 'answer');
+  const plain = api.getChatMessages(0, { hide_state: 'unhidden', include_swipes: false })[0];
+  assert.equal(plain.message, 'answer');
+  assert.deepEqual(Object.keys(plain).sort(), ['data', 'extra', 'is_hidden', 'message', 'message_id', 'name', 'role']);
+  const swiped = api.getChatMessages(0, { include_swipes: true })[0];
+  assert.deepEqual(Object.keys(swiped).sort(), ['is_hidden', 'message_id', 'name', 'role', 'swipe_id', 'swipes', 'swipes_data', 'swipes_info']);
   assert.equal(api.getChatMessages(0, { hide_state: 'hidden' }).length, 0);
 });
 

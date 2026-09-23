@@ -29745,23 +29745,31 @@ ${end.comment}` : end.comment;
         const message = messages[index];
         if (options.role && options.role !== "all" && options.role !== message.role) continue;
         if (options.hide_state && options.hide_state !== "all" && options.hide_state === "hidden" !== message.is_hidden) continue;
-        const data = variables.api.getVariables({ type: "message", message_id: index });
-        const swipes = [...message.swipes];
-        swipes[message.swipe_id] = message.text;
-        const swipes_data = message.swipe_ids.map((id) => variables.mutableMessageVariables(id) ?? {});
         const common = {
           message_id: index,
           name: message.name,
           role: message.role,
-          is_hidden: message.is_hidden,
-          swipe_id: message.swipe_id,
-          swipes,
-          swipes_data
+          is_hidden: message.is_hidden
         };
-        output.push(options.include_swipes ? {
-          ...common,
-          swipes_info: swipes.map(() => ({}))
-        } : { ...common, message: message.text, data, extra: message.extra });
+        if (options.include_swipes) {
+          const swipes = [...message.swipes];
+          swipes[message.swipe_id] = message.text;
+          const swipes_data = message.swipe_ids.map((id) => variables.mutableMessageVariables(id) ?? {});
+          output.push({
+            ...common,
+            swipe_id: message.swipe_id,
+            swipes,
+            swipes_data,
+            swipes_info: swipes.map(() => ({}))
+          });
+        } else {
+          output.push({
+            ...common,
+            message: message.text,
+            data: variables.api.getVariables({ type: "message", message_id: index }),
+            extra: message.extra
+          });
+        }
       }
       return lodash2.cloneDeep(output);
     }
