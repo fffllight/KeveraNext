@@ -1016,6 +1016,26 @@ mod tests {
             .variables["chat"]["count"],
             1
         );
+
+        snapshot["depth_prompt"] = json!({"prompt":"LONG ".repeat(30),"depth":0,"role":"system"});
+        let history_only =
+            serde_json::from_value::<Vec<RawPrompt>>(json!(["chat_history"])).unwrap();
+        let prepared = prepare_history(
+            &config,
+            Some(&history_only),
+            "NOW",
+            &snapshot,
+            history(["a", "b", "c"]),
+            budget,
+            &cancellation,
+            true,
+            &test_stamp(),
+        )
+        .unwrap();
+        assert_eq!(
+            prepared.ensure_valid().unwrap_err().code,
+            "prompt_budget_exceeded"
+        );
     }
 
     #[test]

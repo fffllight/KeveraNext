@@ -228,6 +228,17 @@ test('raw history keeps the newest messages within the cumulative budget and cou
     history_budget: previewTextTokens('OLD') }).messages.map(message => message.content), ['NEW', 'INPUT']);
 });
 
+test('raw history reports a budget error instead of dropping its only current input', async () => {
+  const { prepareHistoryPreview, previewTextTokens } = await import('../tavern/input.js');
+  const snapshot = { messages: [], macro_environment: { char: 'Character', user: 'User' }, regexes: {},
+    variables: { global: { variables_json: '{}' }, chat: { variables_json: '{}' } },
+    depth_prompt: { prompt: 'LONG '.repeat(30), depth: 0, role: 'system' }, worldbooks: { entries: [] } };
+  const result = JSON.parse(prepareHistoryPreview(JSON.stringify({ snapshot, history: [], settings: {},
+    user_input: 'NOW', input_inside_history: true, include_history: true,
+    history_budget: previewTextTokens('NOW'), worldbook_context: 4096 })));
+  assert.equal(result.error, 'prompt_budget_exceeded');
+});
+
 test('preset worldbook effects are visible before dispatch and survive a stop during the Core receipt', async () => {
   let submitted,release;
   const reached=new Promise(resolve=>{submitted=resolve;});

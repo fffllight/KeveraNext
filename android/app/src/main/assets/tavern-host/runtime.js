@@ -22514,14 +22514,17 @@ ${block.trim()}
       if (tokens(empty_input) > capacity) empty_input = "";
       capacity -= tokens(empty_input);
       const messages = [];
+      let inputIncluded = !inputMessage;
       for (const message of [...candidates].reverse()) {
         const content = substitute(message.content);
         const cost = tokens(content) - (message === inputMessage ? tokens(user_input) : 0);
         if (cost > capacity) break;
         capacity -= cost;
+        if (message === inputMessage) inputIncluded = true;
         const { scan, ...prepared } = message;
         messages.unshift({ ...prepared, content });
       }
+      if (!inputIncluded) return result({ error: "prompt_budget_exceeded" });
       return result({ separator, messages, empty_input, worldbook, outlets: worldbookOutlets, fields, examples });
     } catch (error51) {
       for (const scope of Object.keys(variables)) {
