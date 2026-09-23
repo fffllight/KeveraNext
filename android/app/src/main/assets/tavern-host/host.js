@@ -291,7 +291,8 @@ try {
   const api = { ...stHost.api, ...slash.api, ...variables.api, ...generations.api, ...macroRuntime.api, ...regexRuntime.api, ...worldbooks.api, builtin_prompt_default_order: KeveraRuntime.builtin_prompt_default_order, getChatMessages: messagesApi.getChatMessages, setChatMessages: messagesApi.setChatMessages, createChatMessages: messagesApi.createChatMessages };
   const scriptFrames = new Map();
   let scripts;
-  const refreshScripts = () => { queueMicrotask(() => { try { renderScripts(); } catch (error) { fail(error); } }); };
+  let scriptTeardown = Promise.resolve();
+  const refreshScripts = () => { queueMicrotask(() => { void renderScripts().catch(fail); }); };
   scripts = KeveraRuntime.initializeScripts(bootstrap.scripts, variables, send, refreshScripts, window._);
   variables.attachScripts(scripts);
   KeveraRuntime.bindGlobalMessages(() => bootstrap.messages.map((_message, index) =>
@@ -352,7 +353,7 @@ try {
       } catch (error) { fail(error); throw error; }
     };
   };
-  function renderScripts() {
+  async function renderScripts() {
     if (closing) return;
     const active = scripts.enabledScripts();
     const identities = new Set();
@@ -370,9 +371,14 @@ try {
     if (removed.length) {
       const pending = beginUnload(removed);
       for (const frame of removed) frame.remove();
-      trackUnload(removed, pending);
+      const teardown = trackUnload(removed, pending);
+      if (teardown) scriptTeardown = Promise.all([scriptTeardown, teardown]).then(() => variables.flush());
     }
-    for (const script of active) {
+    let waiting;
+    do { waiting = scriptTeardown; await waiting; } while (waiting !== scriptTeardown);
+    if (closing) return;
+    const current = scripts.enabledScripts();
+    for (const script of current) {
       if (scriptFrames.has(script.id)) continue;
       const frame = document.createElement('iframe');
       frame.name = frame.id = `TH-script--${script.name}--${script.id}`;
@@ -630,7 +636,7 @@ try {
       }
       renderRegexPanel();
       await publishDisplayEnabled();
-      renderScripts();
+      await renderScripts();
       // Measured heights belong to the previous snapshot: a regex change moves
       // every height, and a changed message moves its own.
       if (regexChanged) planner.invalidate();
@@ -1173,7 +1179,7 @@ try {
     }
     scheduleLayoutSync();
   }, { passive: true });
-  renderScripts();
+  await renderScripts();
   renderRegexPanel();
   await publishDisplayEnabled();
   await renderWorldbooks();

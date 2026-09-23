@@ -1807,25 +1807,27 @@ test('a script save keeps edits typed while its persistence is pending', async (
 test('script iframe removal stays in the save barrier until pagehide', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const helpers = source.slice(source.indexOf('const unloading = new Map();'), source.indexOf("window.addEventListener('message'"));
-  const render = source.slice(source.indexOf('  function renderScripts() {'), source.indexOf('\n  function renderScriptPanel()'));
+  const render = source.slice(source.indexOf('  async function renderScripts() {'), source.indexOf('\n  function renderScriptPanel()'));
   const frameWindow = new EventTarget(); const writes = [];
   frameWindow.addEventListener('pagehide', () => writes.push('queued'));
   const frame = { contentDocument: {}, contentWindow: frameWindow, remove() {} };
   const scriptFrames = new Map([['script', { frame, content: 'old', name: 'Old', scopeOwner: 'character' }]]);
   const context = {
-    Map, Set, Promise, setTimeout, clearTimeout, closing: false, scriptFrames,
+    Map, Set, Promise, setTimeout, clearTimeout, closing: false, scriptFrames, scriptTeardown: Promise.resolve(),
     scripts: { enabledScripts: () => [] }, fail: assert.fail,
+    variables: { flush: async () => {} },
     window: { TavernHelper: { getAllEnabledScriptButtons: () => ({}) } },
     document: { querySelector: () => ({ replaceChildren() {} }) }, renderScriptPanel() {},
   };
   runInNewContext(`${helpers}\n${render}\nglobalThis.renderScripts = renderScripts; globalThis.awaitReclaims = awaitReclaims;`, context);
-  context.renderScripts();
+  const rendering = context.renderScripts();
   let settled = false;
   const barrier = context.awaitReclaims().then(() => { settled = true; });
   await new Promise(resolve => setImmediate(resolve));
   const early = settled;
   frameWindow.dispatchEvent(new Event('pagehide'));
   await barrier;
+  await rendering;
   assert.equal(early, false);
   assert.deepEqual(writes, ['queued']);
   assert.equal(scriptFrames.size, 0);
@@ -1836,7 +1838,41 @@ test('script iframe removal stays in the save barrier until pagehide', async () 
   context.clearTimeout = () => {};
   scriptFrames.set('expired', { frame: { contentDocument: {}, contentWindow: new EventTarget(), remove() {} },
     content: 'old', name: 'Expired', scopeOwner: 'character' });
-  context.renderScripts();
+  const expiredRender = context.renderScripts();
   await assert.rejects(context.awaitReclaims(), /tavern_iframe_unload_timeout/);
+  await expiredRender;
   assert.equal(errors[0].message, 'tavern_iframe_unload_timeout');
+});
+
+test('replacement script iframe mounts after the old pagehide writes flush', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const helpers = source.slice(source.indexOf('const unloading = new Map();'), source.indexOf("window.addEventListener('message'"));
+  const render = source.slice(source.indexOf('  async function renderScripts() {'), source.indexOf('\n  function renderScriptPanel()'));
+  const order = []; const frameWindow = new EventTarget();
+  frameWindow.addEventListener('pagehide', () => order.push('pagehide write'));
+  const oldFrame = { contentDocument: {}, contentWindow: frameWindow, remove() {} };
+  const scriptFrames = new Map([['script', { frame: oldFrame, content: 'old', name: 'Old', scopeOwner: 'character' }]]);
+  const context = {
+    Map, Set, Promise, setTimeout, clearTimeout, closing: false, scriptFrames, scriptTeardown: Promise.resolve(),
+    scripts: { enabledScripts: () => [{ id: 'script', content: 'new', name: 'New', scopeOwner: 'character' }] },
+    variables: { flush: async () => { order.push('flush'); } }, fail: assert.fail,
+    KeveraRuntime: { createScriptDocument: () => 'document' }, location: { href: 'https://host/' },
+    window: { TavernHelper: { getAllEnabledScriptButtons: () => ({}) } },
+    document: {
+      createElement: () => ({ dataset: {} }),
+      querySelector: selector => selector === '#script-runtimes'
+        ? { append() { order.push('append'); } } : { replaceChildren() {} },
+    },
+    renderScriptPanel() {},
+  };
+  runInNewContext(`${helpers}\n${render}\nglobalThis.renderScripts = renderScripts; globalThis.awaitReclaims = awaitReclaims;`, context);
+  const rendering = Promise.resolve(context.renderScripts());
+  const competing = Promise.resolve(context.renderScripts());
+  await new Promise(resolve => setImmediate(resolve));
+  const mountedBeforePagehide = order.includes('append');
+  frameWindow.dispatchEvent(new Event('pagehide'));
+  await Promise.all([rendering, competing]);
+  await context.awaitReclaims();
+  assert.equal(mountedBeforePagehide, false);
+  assert.deepEqual(order, ['pagehide write', 'flush', 'append']);
 });
