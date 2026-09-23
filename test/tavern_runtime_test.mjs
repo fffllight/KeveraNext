@@ -1491,6 +1491,7 @@ test('a generation that fails while its preparation hangs leaves no gate for a r
     });
     const failed = engine.api.generate({ generation_id: 'reused', user_input: 'x' });
     await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(engine.api.stopGenerationById('reused'), true);
     engine.onEvent({ type: 'failed', generation_id: 'reused', code: 'cancelled', message: 'cancelled' });
     await assert.rejects(failed, /cancelled/);
     // The id is free again, so the gate it used must be too: the next
@@ -1504,6 +1505,7 @@ test('a generation that fails while its preparation hangs leaves no gate for a r
     first.resolve();
     await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);
+    assert.equal(calls.filter(call => call.method === 'stopGeneration').length, 0);
     second.resolve();
     await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal(calls.filter(call => call.method === 'completePrompt').length, 1);

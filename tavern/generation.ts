@@ -134,7 +134,7 @@ export function createGenerations(
             // WORLD_INFO_ACTIVATED listeners of this preparation are all done.
             closeHistoryGate(entry.gate);
           }
-          if (!entry.coreAccepted) {
+          if (active.get(id) === entry && !entry.coreAccepted) {
             entry.coreAccepted = true;
             if (entry.stopped) cancel(entry);
           }

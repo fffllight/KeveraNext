@@ -21283,7 +21283,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             } finally {
               closeHistoryGate(entry.gate);
             }
-            if (!entry.coreAccepted) {
+            if (active.get(id) === entry && !entry.coreAccepted) {
               entry.coreAccepted = true;
               if (entry.stopped) cancel(entry);
             }
