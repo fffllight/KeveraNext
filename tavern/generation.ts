@@ -20,6 +20,7 @@ export function createGenerations(
   prepareOutput: (text: string, delta: string, final: boolean) => any,
 ) {
   const active = new Map<string, Entry>();
+  let disconnectedError: Error | undefined;
   const completePrompt = createPromptHook(send, flush, epoch);
   // A generation ends when its terminal event arrives, which can happen while
   // its history preparation is still suspended in an awaited listener. The gate
@@ -63,6 +64,7 @@ export function createGenerations(
     return result.committed;
   }
   async function generate(options: any = {}, raw = false): Promise<string> {
+    if (disconnectedError) throw disconnectedError;
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
       throw new Error('tavern_unsupported: generate options');
     }
@@ -115,17 +117,24 @@ export function createGenerations(
       (async () => {
         try {
           const prepared = await prepareInput(input);
+          if (disconnectedError) throw disconnectedError;
           await flush();
+          if (disconnectedError) throw disconnectedError;
           if (entry.stopped) throw new Error('generation_cancelled');
           await eventSource.emit('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+          if (disconnectedError) throw disconnectedError;
           await flush();
+          if (disconnectedError) throw disconnectedError;
           if (entry.stopped) throw new Error('generation_cancelled');
-          const dispatch = (history_plan?: any) => send('generate', {
-            epoch, generation_id: id, user_input: prepared, should_silence: entry.silence, prompt_hook: true, input_prepared: true, preparation,
-            output_hook: entry.stream,
-            ...(raw ? { ordered_prompts: order } : {}),
-            ...(history_plan ? { history_plan } : {}),
-          });
+          const dispatch = (history_plan?: any) => {
+            if (disconnectedError) return Promise.reject(disconnectedError);
+            return send('generate', {
+              epoch, generation_id: id, user_input: prepared, should_silence: entry.silence, prompt_hook: true, input_prepared: true, preparation,
+              output_hook: entry.stream,
+              ...(raw ? { ordered_prompts: order } : {}),
+              ...(history_plan ? { history_plan } : {}),
+            });
+          };
           entry.gate = openHistoryGate();
           try {
             await prepareHistory(prepared, order, () => entry.stopped, dispatch, preparation);
@@ -220,6 +229,7 @@ export function createGenerations(
     api: { generate: (options?: any) => generate(options), generateRaw: (options?: any) => generate(options, true),
       stopGenerationById, stopAllGeneration }, onEvent,
     disconnect(error: Error) {
+      disconnectedError = error;
       for (const entry of active.values()) {
         closeHistoryGate(entry.gate);
         entry.reject(error);

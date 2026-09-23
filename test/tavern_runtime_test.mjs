@@ -1659,6 +1659,35 @@ test('a generation that ends while its activation listener hangs drops its parke
   }
 });
 
+test('a disconnected generation does not resume preparation or start a new one', async () => {
+  const { createGenerations, eventSource } = runtime();
+  const prepared = deferred(); const calls = [];
+  const listener = () => calls.push('generation stage');
+  eventSource.on('GENERATION_AFTER_COMMANDS', listener);
+  try {
+    const engine = createGenerations(async method => { calls.push(method); return {}; },
+      async () => { calls.push('flush'); }, 'epoch', assert.fail,
+      async () => { calls.push('prepare input'); return prepared.promise; },
+      async (_input, _order, _stopped, dispatch) => { await dispatch(); });
+    const pending = engine.api.generate({ generation_id: 'before-disconnect' });
+    assert.deepEqual(calls, ['prepare input']);
+    engine.disconnect(new Error('tavern_disconnected'));
+    await assert.rejects(pending, /tavern_disconnected/);
+    const after = engine.api.generate({ generation_id: 'after-disconnect' });
+    const outcome = await Promise.race([
+      after.then(() => 'resolved', error => error.message),
+      new Promise(resolve => setTimeout(() => resolve('still waiting'), 30)),
+    ]);
+    prepared.resolve('text');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.match(outcome, /tavern_disconnected/);
+    assert.deepEqual(calls, ['prepare input']);
+  } finally {
+    prepared.resolve('text');
+    eventSource.removeListener('GENERATION_AFTER_COMMANDS', listener);
+  }
+});
+
 test('world book drafts protect only the entries a user actually edited', async () => {
   await import('../android/app/src/main/assets/tavern-host/worldbook_drafts.js');
   const drafts = globalThis.createWorldbookDrafts();
