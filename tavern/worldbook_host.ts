@@ -76,6 +76,16 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
   let metadata = _.cloneDeep(bootstrap.worldbooks);
   let pendingSettings = 0, pendingGlobals = 0;
   const snapshotBindingVersions: Record<string, number> = {};
+  function trackBindingChanges(incoming: any, localScope?: string) {
+    const scopes = new Set([...Object.keys(metadata.bindings ?? {}), ...Object.keys(incoming.bindings ?? {})]);
+    for (const scope of scopes) {
+      if (scope === localScope) continue;
+      const previous = metadata.bindings?.[scope], next = incoming.bindings?.[scope];
+      if (previous?.owner !== next?.owner || previous?.revision !== next?.revision) {
+        snapshotBindingVersions[scope] = (snapshotBindingVersions[scope] ?? 0) + 1;
+      }
+    }
+  }
   function acceptMetadata(incoming: any, settingsAck = false, globalAck = false) {
     if (pendingSettings) incoming.settings = {
       ...incoming.settings, data:metadata.settings.data,
@@ -95,6 +105,11 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
   }
   async function command(value: any) {
     const response = await send('worldbook', {epoch:bootstrap.epoch, command:value});
+    // A read can observe an external rebind while another local rebind waits
+    // behind it. Do not let that queued write borrow the foreign revision.
+    const localScope = value.type === 'bind' ? value.scope :
+      value.type === 'settings' && value.global_revision != null ? 'global' : undefined;
+    trackBindingChanges(response.metadata, localScope);
     acceptMetadata(response.metadata, false, value.type === 'bind' && value.scope === 'global');
     return response.result;
   }
@@ -277,12 +292,7 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     },
     replaceSnapshot: (incoming: any) => {
       queue.ensureReady();
-      for (const scope of Object.keys(metadata.bindings)) {
-        const previous = metadata.bindings[scope], next = incoming.bindings[scope];
-        if (previous?.owner !== next?.owner || previous?.revision !== next?.revision) {
-          snapshotBindingVersions[scope] = (snapshotBindingVersions[scope] ?? 0) + 1;
-        }
-      }
+      trackBindingChanges(incoming);
       acceptMetadata(_.cloneDeep(incoming));
     },
   };

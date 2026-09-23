@@ -29937,6 +29937,16 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     let metadata = _3.cloneDeep(bootstrap.worldbooks);
     let pendingSettings = 0, pendingGlobals = 0;
     const snapshotBindingVersions = {};
+    function trackBindingChanges(incoming, localScope) {
+      const scopes = /* @__PURE__ */ new Set([...Object.keys(metadata.bindings ?? {}), ...Object.keys(incoming.bindings ?? {})]);
+      for (const scope of scopes) {
+        if (scope === localScope) continue;
+        const previous = metadata.bindings?.[scope], next = incoming.bindings?.[scope];
+        if (previous?.owner !== next?.owner || previous?.revision !== next?.revision) {
+          snapshotBindingVersions[scope] = (snapshotBindingVersions[scope] ?? 0) + 1;
+        }
+      }
+    }
     function acceptMetadata(incoming, settingsAck = false, globalAck = false) {
       if (pendingSettings) incoming.settings = {
         ...incoming.settings,
@@ -29960,6 +29970,8 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     }
     async function command(value) {
       const response = await send("worldbook", { epoch: bootstrap.epoch, command: value });
+      const localScope = value.type === "bind" ? value.scope : value.type === "settings" && value.global_revision != null ? "global" : void 0;
+      trackBindingChanges(response.metadata, localScope);
       acceptMetadata(response.metadata, false, value.type === "bind" && value.scope === "global");
       return response.result;
     }
@@ -30182,12 +30194,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       },
       replaceSnapshot: (incoming) => {
         queue2.ensureReady();
-        for (const scope of Object.keys(metadata.bindings)) {
-          const previous = metadata.bindings[scope], next = incoming.bindings[scope];
-          if (previous?.owner !== next?.owner || previous?.revision !== next?.revision) {
-            snapshotBindingVersions[scope] = (snapshotBindingVersions[scope] ?? 0) + 1;
-          }
-        }
+        trackBindingChanges(incoming);
         acceptMetadata(_3.cloneDeep(incoming));
       }
     };
