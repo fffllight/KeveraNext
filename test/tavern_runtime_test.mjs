@@ -2052,6 +2052,33 @@ test('a render event waits for its panel to show the same message UUID', async (
   assert.equal(mounted.length, 1);
 });
 
+test('a removed message iframe cannot write to a replacement at the same floor', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  window.bindTavernFrame = frame => {');
+  const end = source.indexOf('  async function renderScripts() {', start);
+  assert.ok(start >= 0 && end > start);
+  const bootstrap = { messages: [{ id: 'old' }] }, writes = [];
+  const window = { $: {} };
+  const context = { window, bootstrap, applyPresentation() {}, wrapApi: value => value,
+    variables: { bindFrame: () => ({}) }, api: { setChatMessages: async changes => writes.push(changes) },
+    KeveraRuntime: { bind: () => ({}), bindScripts: () => ({}), bindMacroLike: () => ({}),
+      iframe_events: {}, tavern_events: {}, z: {}, YAML: {} },
+    stHost: { context: {} }, panels: new Map(), fail: assert.fail };
+  runInNewContext(source.slice(start, end), context);
+  const frame = { name: 'TH-message--0--0', document: {}, frameElement: { dataset: {} }, addEventListener() {} };
+  window.bindTavernFrame(frame);
+  await frame.setChatMessages([{ message_id: 0, message: 'allowed' }]);
+  bootstrap.messages[0] = { id: 'replacement' };
+  await assert.rejects(async () => frame.setChatMessages([{ message_id: 0, message: 'stale' }]), /tavern_conflict/);
+  await assert.rejects(async () => frame.TavernHelper.setChatMessages([{ message_id: 0, message: 'stale' }]), /tavern_conflict/);
+  assert.throws(() => frame.getCurrentMessageId(), /tavern_conflict/);
+  assert.equal(writes.length, 1);
+  const replacement = { name: 'TH-message--0--0', document: {}, frameElement: { dataset: {} }, addEventListener() {} };
+  window.bindTavernFrame(replacement);
+  await replacement.setChatMessages([{ message_id: 0, message: 'current' }]);
+  assert.equal(writes.length, 2);
+});
+
 test('script panel toggle keeps its node identity across reorder and owner changes', () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function renderScriptPanel() {');

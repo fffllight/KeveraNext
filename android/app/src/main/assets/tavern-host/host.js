@@ -322,16 +322,25 @@ try {
   window.bindTavernFrame = frame => {
     applyPresentation(frame.document);
     const scriptId = frame.frameElement?.dataset.scriptId;
+    const messageIndex = scriptId ? null : Number(frame.name.split('--')[1]);
+    const messageId = scriptId ? null : bootstrap.messages[messageIndex]?.id;
+    const assertMessageCurrent = () => {
+      if (!scriptId && (!messageId || bootstrap.messages[messageIndex]?.id !== messageId)) {
+        throw new Error('tavern_conflict: message iframe is no longer current');
+      }
+    };
     const frameApi = { ...api, ...variables.bindFrame(scriptId, Number(frame.name.split('--')[1]),
       () => KeveraRuntime.isBoundScriptCurrent(frame)),
       ...KeveraRuntime.bind(frame), ...KeveraRuntime.bindScripts(frame, scriptId), ...KeveraRuntime.bindMacroLike(frame) };
+    const boundApi = scriptId ? frameApi : Object.fromEntries(Object.entries(frameApi).map(([name, value]) =>
+      [name, typeof value === 'function' ? (...args) => { assertMessageCurrent(); return value(...args); } : value]));
     if (scriptId) {
       // Upstream scripts use the parent's jQuery realm; message iframes use their own.
       frame.$ = frame.jQuery = window.$;
       frameApi.getScriptId = () => scriptId;
     }
-    for (const [name, fn] of Object.entries(frameApi)) frame[name] = fn;
-    frame.TavernHelper = wrapApi(frameApi);
+    for (const [name, fn] of Object.entries(boundApi)) frame[name] = fn;
+    frame.TavernHelper = wrapApi(boundApi);
     frame.addEventListener('error', event => fail(event.error ?? new Error(event.message)));
     frame.addEventListener('unhandledrejection', event => fail(event.reason));
     frame.SillyTavern = stHost.context;
@@ -346,7 +355,8 @@ try {
     frame.__VUE_PROD_HYDRATION_MISMATCH_DETAILS__ = false;
     frame.getCurrentMessageId = () => {
       if (scriptId) throw new Error('tavern_unsupported: script iframe has no message floor');
-      return Number(frame.name.split('--')[1]);
+      assertMessageCurrent();
+      return messageIndex;
     };
     frame.getIframeName = () => frame.name;
     frame.getLastMessageId = () => bootstrap.messages.length - 1;
@@ -356,7 +366,8 @@ try {
     // instead of the host guessing or disabling the window for every message.
     frame.keepMessageAlive = () => {
       if (scriptId) throw new Error('tavern_unsupported: script iframe has no message floor');
-      const panel = panels.get(Number(frame.name.split('--')[1]));
+      assertMessageCurrent();
+      const panel = panels.get(messageIndex);
       if (panel) panel.dataset.keKeepAlive = '';
     };
     frame.errorCatched = fn => (...args) => {
