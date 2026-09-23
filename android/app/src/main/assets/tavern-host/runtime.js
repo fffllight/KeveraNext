@@ -29385,7 +29385,7 @@ ${end.comment}` : end.comment;
           const result = await updater(_2.cloneDeep(original));
           if (!_2.isEqual(getTavernRegexes(selected), original)) throw new Error("tavern_conflict: regex rules changed during update");
           await replaceTavernRegexes(result, selected);
-          return result;
+          return getTavernRegexes(selected);
         },
         isCharacterTavernRegexesEnabled: () => {
           queue.ensureReady();

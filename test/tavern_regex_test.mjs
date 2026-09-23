@@ -213,6 +213,23 @@ test('saving an unnamed regex does not mutate the caller rule', async () => {
   assert.equal(saved.scriptName, 'Unnamed-new');
 });
 
+test('regex updater returns the normalized rules that were saved', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const queue = { ensureReady() {}, enqueue: work => work() };
+  const bootstrap = { epoch: 'e', messages: [], labels: { unnamedRegex: 'Unnamed' }, regexes: { global: {
+    owner: 'global', revision: 'r0', enabled: true, rules: [],
+  } } };
+  const regexes = runtime.initializeRegexes(bootstrap, queue, async () => ({ global: { revision: 'r1' } }),
+    plain, () => {}, lodash, () => {});
+  const added = { id: 'new', script_name: '', enabled: true, find_regex: '/a/g', replace_string: 'b',
+    source: { ai_output: true }, destination: { display: true }, trim_strings: [] };
+  const result = await regexes.api.updateTavernRegexesWith(rules => [...rules, added], { type: 'global' });
+  assert.equal(result[0].script_name, 'Unnamed-new');
+  assert.equal(regexes.api.getTavernRegexes({ type: 'global' })[0].script_name, result[0].script_name);
+  assert.equal(added.script_name, '');
+});
+
 test('a duplicate macro registration cannot remove another frame\'s macro', () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime();
