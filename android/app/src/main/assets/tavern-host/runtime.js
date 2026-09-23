@@ -20493,6 +20493,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       let enabled = snapshot2.enabled;
       stores[scope] = {
         owner: snapshot2.owner,
+        get revision() {
+          return snapshot2.revision;
+        },
         get script_trees() {
           queue2.ensureReady();
           return observe(trees);
@@ -20873,10 +20876,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function updateScriptTreesWith(updater, option) {
     const selected = { ...option };
+    const store = getScriptsStoreByType(selected.type);
+    const binding = { owner: store.owner, revision: store.revision, enabled: store.enabled };
     const original = getScriptTrees(selected);
     const result = updater(klona(original));
     const commit = (trees) => {
-      if (!_.isEqual(getScriptTrees(selected), original)) throw new Error("tavern_conflict: script trees changed during update");
+      const current = getScriptsStoreByType(selected.type);
+      if (current.owner !== binding.owner || current.revision !== binding.revision || current.enabled !== binding.enabled || !_.isEqual(getScriptTrees(selected), original)) throw new Error("tavern_conflict: script trees changed during update");
       replaceScriptTrees(trees, selected);
       return getScriptTrees(selected);
     };

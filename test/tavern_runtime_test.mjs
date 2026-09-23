@@ -196,6 +196,31 @@ test('an async script tree updater cannot overwrite a later edit', async () => {
   assert.equal(writes.length, 1);
 });
 
+test('an async script tree updater cannot write into a newly selected character with identical trees', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const trees = [{ type: 'script', id: 's', enabled: true, name: 'Shared', content: '' }];
+  const snapshot = owner => ({ character: { scope: 'character', owner, revision: 'r0', epoch: 'e', enabled: true, trees } });
+  const send = async (_method, args) => { writes.push(structuredClone(args)); return { revision: 'r1' }; };
+  host.initializeScripts(snapshot('character:old'), queue, send, () => {}, lodash);
+  const api = host.bindScripts(frame('TH-script--Shared--s'), 's');
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const stale = api.updateScriptTreesWith(async current => {
+    current[0].name = 'Stale';
+    await gate;
+    return current;
+  }, { type: 'character' });
+  host.initializeScripts(snapshot('character:new'), queue, send, () => {}, lodash);
+  release();
+  await assert.rejects(stale, /tavern_conflict/);
+  assert.equal(api.getScriptTrees({ type: 'character' })[0].name, 'Shared');
+  await queue.flush();
+  assert.equal(writes.length, 0);
+});
+
 test('an async script button updater cannot overwrite a later button edit', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

@@ -111,6 +111,7 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
     }
     stores[scope] = {
       owner: snapshot.owner,
+      get revision() { return snapshot.revision; },
       get script_trees() { queue.ensureReady(); return observe(trees); },
       set script_trees(value: ScriptTree[]) { queue.ensureReady(); trees = jsonValue(value); persist(); },
       get enabled() { return enabled; },
