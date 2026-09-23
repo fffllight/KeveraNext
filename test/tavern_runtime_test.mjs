@@ -194,6 +194,43 @@ test('script tree splice sends one valid state to Core', async () => {
   assert.deepEqual(writes, [['b', 'c']]);
 });
 
+test('duplicate script tree identities reject before poisoning the shared queue', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const calls = []; const errors = [];
+  const queue = createTavernVariables({}, [], assert.fail, error => errors.push(error), lodash);
+  const host = runtime();
+  const scripts = host.initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: [{ type: 'script', id: 'original', enabled: true, name: 'Original', content: '' }],
+  }, character: {
+    scope: 'character', owner: 'character:c', revision: 'r0', epoch: 'e', enabled: true,
+    trees: [{ type: 'script', id: 'other', enabled: true, name: 'Other', content: '' }],
+  } }, queue, async (_method, args) => {
+    calls.push(args);
+    const ids = args.change.trees.flatMap(tree => tree.type === 'folder'
+      ? [tree.id, ...tree.scripts.map(script => script.id)] : [tree.id]);
+    if (new Set(ids).size !== ids.length) throw new Error('invalid_input: duplicate script identity');
+    return { revision: 'r1' };
+  }, () => {}, lodash);
+  const api = host.bindScripts(frame('TH-script--Original--original'), 'original');
+  const tree = scripts.stores.global.script_trees[0];
+  assert.throws(() => api.replaceScriptTrees([tree, { ...tree }], { type: 'global' }),
+    /tavern_invalid_script_tree_identity/);
+  assert.throws(() => api.replaceScriptTrees([{ type: 'folder', id: 'same', scripts: [
+    { type: 'script', id: 'same', enabled: true, name: 'Child', content: '' },
+  ] }], { type: 'global' }), /tavern_invalid_script_tree_identity/);
+  assert.throws(() => api.replaceScriptTrees([{ ...tree, id: 'other' }], { type: 'global' }),
+    /tavern_invalid_script_tree_identity/);
+  assert.equal(scripts.stores.global.script_trees.length, 1);
+  assert.equal(calls.length, 0);
+  assert.equal(errors.length, 0);
+  api.replaceScriptTrees([{ ...tree, name: 'Updated' }], { type: 'global' });
+  await queue.flush();
+  assert.equal(calls.length, 1);
+});
+
 test('a detached script tree reference cannot report a successful write', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

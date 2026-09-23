@@ -20466,6 +20466,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   function initializeScripts(snapshots, queue2, send, onChanged, lodash2) {
     _ = lodash2;
     stores = {};
+    function treeIds(items) {
+      return items.flatMap((item) => item.type === "folder" ? [item.id, ...(item.scripts ?? []).map((script) => script.id)] : [item.id]);
+    }
     for (const [scope, original] of Object.entries(snapshots)) {
       let persist = function() {
         queue2.ensureReady();
@@ -20565,7 +20568,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         },
         set script_trees(value) {
           queue2.ensureReady();
-          trees = jsonValue(value);
+          const next = jsonValue(value);
+          if (!Array.isArray(next)) throw new TypeError("tavern_invalid_script_tree_identity");
+          const ids = treeIds(next);
+          const otherIds = Object.entries(stores).filter(([other]) => other !== scope).flatMap(([, store]) => treeIds(store.script_trees));
+          if (ids.some((id) => typeof id !== "string" || !id) || (/* @__PURE__ */ new Set([...ids, ...otherIds])).size !== ids.length + otherIds.length) {
+            throw new Error("tavern_invalid_script_tree_identity");
+          }
+          trees = next;
           persist();
         },
         get enabled() {

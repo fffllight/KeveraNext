@@ -102,6 +102,10 @@ export function useScriptIframeRuntimesStore() {
 export function initializeScripts(snapshots: Record<string, Snapshot>, queue: any, send: Function, onChanged: Function, lodash: any) {
   _ = lodash;
   stores = {};
+  function treeIds(items: any[]): any[] {
+    return items.flatMap(item => item.type === 'folder' ?
+      [item.id, ...(item.scripts ?? []).map((script: any) => script.id)] : [item.id]);
+  }
   for (const [scope, original] of Object.entries(snapshots)) {
     const snapshot = klona(original);
     snapshot.trees = snapshot.trees.map((tree: any) => ScriptTree.parse(tree));
@@ -196,7 +200,20 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
         const current = trees;
         return observe(current, () => trees === current);
       },
-      set script_trees(value: ScriptTree[]) { queue.ensureReady(); trees = jsonValue(value); persist(); },
+      set script_trees(value: ScriptTree[]) {
+        queue.ensureReady();
+        const next = jsonValue(value);
+        if (!Array.isArray(next)) throw new TypeError('tavern_invalid_script_tree_identity');
+        const ids = treeIds(next);
+        const otherIds = Object.entries(stores).filter(([other]) => other !== scope)
+          .flatMap(([, store]) => treeIds(store.script_trees));
+        if (ids.some(id => typeof id !== 'string' || !id) ||
+            new Set([...ids, ...otherIds]).size !== ids.length + otherIds.length) {
+          throw new Error('tavern_invalid_script_tree_identity');
+        }
+        trees = next;
+        persist();
+      },
       get enabled() { return enabled; },
       set enabled(value: boolean) { queue.ensureReady(); enabled = value; persist(); },
     };
