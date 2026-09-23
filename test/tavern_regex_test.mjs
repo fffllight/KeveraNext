@@ -76,6 +76,10 @@ test('public regex APIs share versioned rules, ordered scopes and actual variabl
   await saving;
   assert.equal(writes[0].changes[0].rules[0].replaceString, 'e');
   assert.equal(writes[0].changes[0].revision, 'r0');
+  await assert.rejects(regexes.api.replaceTavernRegexes([
+    { ...regexes.api.getTavernRegexes({ type: 'preset' })[0], scope: 'preset' },
+  ]), /tavern_invalid_regex_options/);
+  assert.equal(writes.length, 1);
   await assert.rejects(regexes.api.replaceTavernRegexes([{
     ...regexes.api.getTavernRegexes({ type: 'global' })[0],
     find_regex: '/^(?:A|AA)+$/',
