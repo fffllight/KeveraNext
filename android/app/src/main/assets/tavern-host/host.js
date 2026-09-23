@@ -565,7 +565,9 @@ try {
           }
           for (const field of dirty) current[field] = captured.values[field];
           return values;
-        }, {render:'immediate'}).then(() => worldbookDrafts.saved(selected, entry.uid, captured), fail);
+        }, {render:'immediate'}).then(async () => {
+          if (worldbookDrafts.saved(selected, entry.uid, captured)) await renderWorldbooks();
+        }).catch(fail);
       };
       const remove = document.createElement('button'); remove.textContent = bootstrap.labels.delete;
       remove.onclick = () => worldbooks.api.deleteWorldbookEntries(selected,value => value.uid === entry.uid,{render:'immediate'})

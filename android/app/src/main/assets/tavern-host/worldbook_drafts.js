@@ -25,7 +25,7 @@ function createWorldbookDrafts() {
     /// Records an edit and returns the version it captured. A save writes that
     /// version, so an edit made while it was in flight is not lost to it.
     edit(world, uid, changed, entry) {
-      const draft = { values: values(changed), base: drafts.get(key(world, uid))?.base ?? values(entry) };
+      const draft = { values: values(changed), base: { ...(drafts.get(key(world, uid))?.base ?? values(entry)) } };
       drafts.set(key(world, uid), draft);
       return draft;
     },
@@ -34,7 +34,17 @@ function createWorldbookDrafts() {
     },
     /// A save clears only the draft it captured; anything typed after it stays.
     saved(world, uid, draft) {
-      if (drafts.get(key(world, uid)) === draft) drafts.delete(key(world, uid));
+      const latest = drafts.get(key(world, uid));
+      if (latest === draft) { drafts.delete(key(world, uid)); return false; }
+      if (!latest) return false;
+      // The earlier save is now stored. Later typing must compare against that
+      // result, including when the user changed a field back to its old value.
+      for (const field of fields) {
+        if (draft.values[field] !== draft.base[field] && latest.base[field] === draft.base[field]) {
+          latest.base[field] = draft.values[field];
+        }
+      }
+      return true;
     },
     drop(world, uid) {
       drafts.delete(key(world, uid));

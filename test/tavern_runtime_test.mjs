@@ -1853,6 +1853,18 @@ test('world book draft follows external updates to fields the user did not edit'
   assert.deepEqual(drafts.view('Book', external), { name: 'Mine', content: 'new body', enabled: false });
 });
 
+test('world book draft rebases an edit made while its previous save was pending', async () => {
+  await import('../android/app/src/main/assets/tavern-host/worldbook_drafts.js');
+  const drafts = globalThis.createWorldbookDrafts();
+  const original = { uid: 1, name: 'A', content: 'body', enabled: false };
+  const first = drafts.edit('Book', 1, { name: 'B', content: 'body', enabled: false }, original);
+  drafts.edit('Book', 1, { name: 'A', content: 'body', enabled: false }, original);
+  assert.equal(drafts.saved('Book', 1, first), true);
+  const persisted = { ...original, name: 'B' };
+  assert.equal(drafts.view('Book', persisted).name, 'A');
+  assert.deepEqual(drafts.pending('Book', 1).base, { name: 'B', content: 'body', enabled: false });
+});
+
 test('world book editor saves only edited fields and rejects a conflicting field', async () => {
   await import('../android/app/src/main/assets/tavern-host/worldbook_drafts.js');
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
@@ -1895,6 +1907,47 @@ test('world book editor saves only edited fields and rejects a conflicting field
   await save.onclick();
   assert.match(errors[0].message, /tavern_conflict/);
   assert.equal(stored.name, 'Someone else');
+});
+
+test('world book editor keeps a later edit visible and savable after an earlier save', async () => {
+  await import('../android/app/src/main/assets/tavern-host/worldbook_drafts.js');
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  async function renderWorldbooks() {');
+  const end = source.indexOf('\n  function renderRegexPanel()', start);
+  assert.ok(start >= 0 && end > start);
+  const gate = deferred(), elements = [], errors = [];
+  let stored = { uid: 1, name: 'A', content: 'body', enabled: false }, saves = 0;
+  const container = { replaceChildren() {}, append() {} };
+  const panel = { querySelector: selector => selector === 'summary' ? {} : container };
+  const document = { querySelector: () => panel, createElement: tag => {
+    const element = { tag, value: '', attributes: {}, setAttribute(key, value) { this.attributes[key] = value; },
+      append() {}, add() {}, listeners: {}, addEventListener(type, listener) { this.listeners[type] = listener; } };
+    elements.push(element); return element;
+  } };
+  const context = { document, Option: class {}, selectedWorldbook: 'Book', worldbookRenderSequence: 0,
+    bootstrap: { labels: { worldbooks: 'Worldbooks', worldbookName: 'Book', newWorldbook: 'New',
+      bindChatWorldbook: 'Bind', worldbookEntryName: 'Entry name', worldbookContent: 'Body',
+      newWorldbookEntry: 'New entry', save: 'Save', delete: 'Delete', enabled: 'Enabled' } },
+    worldbookDrafts: globalThis.createWorldbookDrafts(), fail: error => errors.push(error),
+    worldbooks: { api: { getWorldbookNames: () => ['Book'], getWorldbook: async () => [{ ...stored }],
+      getChatWorldbookName: () => '', updateWorldbookWith: async (_name, updater) => {
+        if (++saves === 1) await gate.promise;
+        [stored] = await updater([{ ...stored }]);
+      } } },
+  };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.renderWorldbooks = renderWorldbooks;`, context);
+  await context.renderWorldbooks();
+  const label = () => elements.filter(element => element.attributes['aria-label'] === 'Entry name').at(-1);
+  const save = () => elements.filter(element => element.textContent === 'Save').at(-1);
+  label().value = 'B'; label().listeners.input();
+  const first = save().onclick();
+  label().value = 'A'; label().listeners.input();
+  gate.resolve(); await first;
+  assert.equal(stored.name, 'B');
+  assert.equal(label().value, 'A');
+  await save().onclick();
+  assert.equal(stored.name, 'A');
+  assert.deepEqual(errors, []);
 });
 
 test('creating a world book selects the submitted name after the input changes', async () => {
