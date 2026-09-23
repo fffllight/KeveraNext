@@ -30172,7 +30172,14 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     if (isPlainObject2(target) && isPlainObject2(source)) {
       for (const key of Object.keys(target)) if (!Object.hasOwn(source, key)) delete target[key];
       for (const [key, value] of Object.entries(source)) {
-        target[key] = Object.hasOwn(target, key) ? adopt(target[key], value) : adopt(void 0, value);
+        const adopted = Object.hasOwn(target, key) ? adopt(target[key], value) : adopt(void 0, value);
+        if (key === "__proto__") Object.defineProperty(target, key, {
+          value: adopted,
+          enumerable: true,
+          configurable: true,
+          writable: true
+        });
+        else target[key] = adopted;
       }
       return target;
     }

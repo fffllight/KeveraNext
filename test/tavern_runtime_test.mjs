@@ -1034,6 +1034,19 @@ test('an external settings update keeps the identity of unchanged array elements
   assert.equal(config.rules.length, 0);
 });
 
+test('a settings snapshot keeps JSON keys named __proto__ as data', async () => {
+  const queue = { flush: async () => {}, ensureReady() {}, enqueue: assert.fail };
+  const host = runtime().createStHost({ epoch: 'e', host_settings: {
+    revision: 'r0', settings: { mvu_settings: {} },
+  } }, queue, assert.fail, assert.fail);
+  const incoming = JSON.parse('{"mvu_settings":{"__proto__":{"value":7}}}');
+  host.replaceSnapshot({ revision: 'r1', settings: incoming });
+  const settings = host.context.extensionSettings.mvu_settings;
+  assert.equal(Object.hasOwn(settings, '__proto__'), true);
+  assert.equal(Object.getPrototypeOf(settings), Object.prototype);
+  assert.equal(JSON.stringify(settings), '{"__proto__":{"value":7}}');
+});
+
 test('setChatMessages initializes all existing swipes and preserves later variable edits', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
