@@ -3372,6 +3372,53 @@ test('an async worldbook updater cannot save after its message iframe unloads', 
   assert.equal(saves, 0);
 });
 
+test('an async regex updater cannot save after its iframe becomes stale', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  window.bindTavernFrame = frame => {');
+  const end = source.indexOf('  async function renderScripts() {', start);
+  assert.ok(start >= 0 && end > start);
+  const entered = deferred(), release = deferred(), writes = [];
+  const queue = { ensureReady() {}, enqueue: operation => operation() };
+  const regexRuntime = runtime().initializeRegexes({ epoch: 'e', messages: [], regexes: {
+    global: { owner: 'global', revision: 'r0', enabled: true, rules: [] },
+  } }, queue, async (_method, args) => { writes.push(args); return { global: { revision: 'r1' } }; },
+  value => value, () => {}, lodash, () => ({}));
+  const messages = [{ id: 'same' }], window = { $: {} };
+  let scriptCurrent = true;
+  const context = { window, unloading: new Map(), bootstrap: { messages }, applyPresentation() {},
+    wrapApi: value => value, variables: { bindFrame: () => ({}) }, api: regexRuntime.api, regexRuntime,
+    KeveraRuntime: { bind: () => ({}), bindScripts: () => ({}), bindMacroLike: () => ({}),
+      isBoundScriptCurrent: () => scriptCurrent, iframe_events: {}, tavern_events: {}, z: {}, YAML: {} },
+    stHost: { context: {} }, panels: new Map(), fail: assert.fail };
+  runInNewContext(source.slice(start, end), context);
+  const element = { dataset: {}, isConnected: true };
+  const frame = { name: 'TH-message--0--0', document: {}, frameElement: element, addEventListener() {} };
+  window.bindTavernFrame(frame);
+  const updating = frame.updateTavernRegexesWith(async rules => {
+    entered.resolve(); await release.promise; return rules;
+  }, { type: 'global' });
+  await entered.promise;
+  element.isConnected = false;
+  release.resolve();
+  await assert.rejects(updating, /tavern_conflict/);
+  assert.equal(writes.length, 0);
+  assert.equal(regexRuntime.stores().global.revision, 'r0');
+  const script = { name: 'TH-script--Name--s', document: {},
+    frameElement: { dataset: { scriptId: 's' }, isConnected: true }, addEventListener() {} };
+  window.bindTavernFrame(script);
+  const scriptEntered = deferred(), scriptRelease = deferred();
+  const scriptUpdate = script.updateTavernRegexesWith(async rules => {
+    scriptEntered.resolve(); await scriptRelease.promise; return rules;
+  }, { type: 'global' });
+  await scriptEntered.promise;
+  scriptCurrent = false;
+  scriptRelease.resolve();
+  await assert.rejects(scriptUpdate, /tavern_conflict/);
+  assert.equal(writes.length, 0);
+});
+
 test('an old script iframe cannot write shared variables after its binding changes', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  window.bindTavernFrame = frame => {');

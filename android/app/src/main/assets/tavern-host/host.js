@@ -349,6 +349,7 @@ try {
       assertMessageCurrent(); return true;
     }),
       updateWorldbookWith: (name, updater, option) => worldbooks.api.updateWorldbookWith(name, updater, option, assertFrameCurrent),
+      updateTavernRegexesWith: (updater, option) => regexRuntime.api.updateTavernRegexesWith(updater, option, assertFrameCurrent),
       ...KeveraRuntime.bind(frame), ...KeveraRuntime.bindScripts(frame, scriptId), ...KeveraRuntime.bindMacroLike(frame) };
     if (scriptId) {
       // Upstream scripts use the parent's jQuery realm; message iframes use their own.

@@ -149,7 +149,7 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
   return {
     api: {
       getTavernRegexes, replaceTavernRegexes,
-      updateTavernRegexesWith: async (updater: Function, option?: any) => {
+      updateTavernRegexesWith: async (updater: Function, option?: any, validate: () => void = () => {}) => {
         const selected = _.cloneDeep(option);
         const original = getTavernRegexes(selected);
         const scopes = selected?.type !== undefined ? [selected.type] :
@@ -157,6 +157,7 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
         const bindings = scopes.map(scope => ({ scope, owner: stores[scope]?.owner,
           revision: stores[scope]?.revision, enabled: stores[scope]?.enabled }));
         const result = await updater(_.cloneDeep(original));
+        validate();
         if (bindings.some(binding => stores[binding.scope]?.owner !== binding.owner ||
           stores[binding.scope]?.revision !== binding.revision || stores[binding.scope]?.enabled !== binding.enabled) ||
           !_.isEqual(getTavernRegexes(selected), original)) throw new Error('tavern_conflict: regex state changed during update');
