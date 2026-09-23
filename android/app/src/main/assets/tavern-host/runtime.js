@@ -30065,9 +30065,13 @@ ${end.comment}` : end.comment;
           if (!["role", "message", "data", "is_hidden"].includes(key)) throw new Error(`tavern_unsupported: createChatMessages.${key}`);
         }
         if (item.is_hidden !== void 0 && item.is_hidden !== false) throw new Error("tavern_unsupported: hidden messages");
-        if (item.data !== void 0 && !lodash2.isPlainObject(item.data)) throw new TypeError("tavern_variables_must_be_object");
-        const projected = JSON.parse(JSON.stringify({ role: item.role, message: item.message, data: item.data }));
-        if (item.data !== void 0 && !lodash2.isPlainObject(projected.data)) throw new TypeError("tavern_variables_must_be_object");
+        const data = item.data;
+        if (data !== void 0 && !lodash2.isPlainObject(data)) throw new TypeError("tavern_variables_must_be_object");
+        const projected = JSON.parse(JSON.stringify({ role: item.role, message: item.message, data }));
+        if (!["user", "assistant", "system"].includes(projected.role) || typeof projected.message !== "string") {
+          throw new TypeError("tavern_invalid_message_creation");
+        }
+        if (data !== void 0 && !lodash2.isPlainObject(projected.data)) throw new TypeError("tavern_variables_must_be_object");
         return projected;
       });
       let first = 0;

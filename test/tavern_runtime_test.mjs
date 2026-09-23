@@ -1530,7 +1530,7 @@ test('created floors merge after persistence without overwriting later writes an
   assert.equal(api.getChatMessages(0)[0].data.score, 9);
 });
 
-test('createChatMessages validates serialized data before using the shared queue', async () => {
+test('createChatMessages validates serialized fields before using the shared queue', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   await import('../android/app/src/main/assets/tavern-host/variables.js');
@@ -1538,7 +1538,7 @@ test('createChatMessages validates serialized data before using the shared queue
   const send = async (_method, args) => {
     calls.push(args);
     if (Array.isArray(args.messages[0].data)) throw new Error('tavern_unsupported: message data must be an object');
-    return { transcript: 'next', messages: [{ id: 'new', role: 'user', text: 'valid' }], variables: {} };
+    return { transcript: 'next', messages: [{ id: `new-${calls.length}`, role: 'user', text: 'valid' }], variables: {} };
   };
   const variables = createTavernVariables({}, [], send, error => errors.push(error), lodash);
   const messages = host.createMessages({ epoch: 'e', transcript: 'before', messages: [] }, variables,
@@ -1550,12 +1550,34 @@ test('createChatMessages validates serialized data before using the shared queue
     await assert.rejects(messages.createChatMessages([{ role: 'user', message: 'invalid', data: transformed }],
       { refresh: 'none' }), /tavern_variables_must_be_object/);
   }
+  let messageReads = 0;
+  const changingMessage = { role: 'user' };
+  Object.defineProperty(changingMessage, 'message', {
+    enumerable: true, get: () => ++messageReads === 1 ? 'valid' : 42,
+  });
+  await assert.rejects(messages.createChatMessages([changingMessage], { refresh: 'none' }),
+    /tavern_invalid_message_creation/);
+  let roleReads = 0;
+  const changingRole = { message: 'valid' };
+  Object.defineProperty(changingRole, 'role', {
+    enumerable: true, get: () => ++roleReads === 1 ? 'user' : 'tool',
+  });
+  await assert.rejects(messages.createChatMessages([changingRole], { refresh: 'none' }),
+    /tavern_invalid_message_creation/);
   assert.equal(calls.length, 0);
   assert.equal(errors.length, 0);
+  let dataReads = 0;
+  const changingData = { role: 'user', message: 'valid' };
+  Object.defineProperty(changingData, 'data', {
+    enumerable: true, get: () => ++dataReads === 1 ? { score: 2 } : [],
+  });
+  await messages.createChatMessages([changingData], { refresh: 'none' });
+  assert.equal(dataReads, 1);
+  assert.equal(calls[0].messages[0].data.score, 2);
   await messages.createChatMessages([{ role: 'user', message: 'valid', data: { score: 1 } }],
     { refresh: 'none' });
   await variables.flush();
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 
 test('createChatMessages rejects a conflicting insertion position instead of appending', async () => {
