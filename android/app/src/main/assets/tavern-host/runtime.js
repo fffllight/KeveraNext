@@ -29487,10 +29487,10 @@ ${end.comment}` : end.comment;
       });
       const indices = captured.map((_4, index) => first + index);
       if (mode === "affected") {
-        await Promise.all(indices.map(async (index) => {
+        for (const index of indices) {
           await eventSource.emit(messages[index].role === "user" ? "message_sent" : "message_received", index, "extension");
           await refresh([index], "affected");
-        }));
+        }
       } else {
         await refresh(indices, mode);
       }

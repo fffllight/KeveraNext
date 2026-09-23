@@ -563,6 +563,25 @@ test('created floors merge after persistence without overwriting later writes an
   assert.equal(api.getChatMessages(0)[0].data.score, 9);
 });
 
+test('created messages finish each event and render before dispatching the next', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const gate = deferred(); const order = [];
+  const snapshot = { epoch: 'e', transcript: 't0', messages: [], variables: {} };
+  const vars = createTavernVariables({}, snapshot.messages, assert.fail, assert.fail, lodash);
+  const api = host.createMessages(snapshot, vars, async () => ({ transcript: 't1', variables: {}, messages: [
+    { id: 'user', role: 'user', text: 'U' }, { id: 'assistant', role: 'assistant', text: 'A' },
+  ] }), async ([index]) => { order.push(`render:${index}`); }, lodash);
+  host.eventSource.on('message_sent', async () => { order.push('sent'); await gate.promise; order.push('sent:done'); });
+  host.eventSource.on('message_received', () => order.push('received'));
+  const created = api.createChatMessages([{ role: 'user', message: 'U' }, { role: 'assistant', message: 'A' }]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(order, ['sent']);
+  gate.resolve(); await created;
+  assert.deepEqual(order, ['sent', 'sent:done', 'render:0', 'received', 'render:1']);
+});
+
 
 test('trigger prepares variables before awaiting native terminal and distinguishes await from immediate return', async () => {
   const { createSlash, eventSource } = runtime();
