@@ -157,6 +157,15 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
         else target[key] = value;
       }
     }
+    function assertChangeSize(nextEnabled: boolean) {
+      const json = JSON.stringify({ scope, owner: snapshot.owner, revision: snapshot.revision,
+        enabled: nextEnabled, trees });
+      // Core caps the serialized change at 10 MiB. A rejected queued write
+      // would stop all later variable and script writes.
+      if (new TextEncoder().encode(json).length > 10 * 1024 * 1024) {
+        throw new Error('tavern_invalid_script_tree');
+      }
+    }
     function assertValidIdentities() {
       const defaults = trees.map((tree: any) => assertValidShape(tree, true));
       const ids = treeIds(trees);
@@ -169,6 +178,7 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
       trees.forEach((tree: any, index: number) => {
         if (defaults[index]) fillMissing(tree, ScriptTree.parse(tree));
       });
+      assertChangeSize(enabled);
     }
     function restoreArray(target: any[], previous: any[]) {
       target.length = 0;
@@ -299,7 +309,13 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
         persist();
       },
       get enabled() { return enabled; },
-      set enabled(value: boolean) { queue.ensureReady(); enabled = value; persist(); },
+      set enabled(value: boolean) {
+        queue.ensureReady();
+        if (typeof value !== 'boolean') throw new Error('tavern_invalid_script_tree');
+        assertChangeSize(value);
+        enabled = value;
+        persist();
+      },
     };
   }
   const activeScript = (id: string, allowDisabled = false) => {

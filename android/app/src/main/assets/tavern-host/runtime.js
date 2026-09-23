@@ -20502,6 +20502,17 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           });
           else target[key] = value;
         }
+      }, assertChangeSize = function(nextEnabled) {
+        const json2 = JSON.stringify({
+          scope,
+          owner: snapshot2.owner,
+          revision: snapshot2.revision,
+          enabled: nextEnabled,
+          trees
+        });
+        if (new TextEncoder().encode(json2).length > 10 * 1024 * 1024) {
+          throw new Error("tavern_invalid_script_tree");
+        }
       }, assertValidIdentities = function() {
         const defaults = trees.map((tree) => assertValidShape(tree, true));
         const ids = treeIds(trees);
@@ -20512,6 +20523,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         trees.forEach((tree, index) => {
           if (defaults[index]) fillMissing(tree, ScriptTree.parse(tree));
         });
+        assertChangeSize(enabled);
       }, restoreArray = function(target, previous) {
         target.length = 0;
         for (let index = 0; index < previous.length; index++) {
@@ -20658,6 +20670,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         },
         set enabled(value) {
           queue2.ensureReady();
+          if (typeof value !== "boolean") throw new Error("tavern_invalid_script_tree");
+          assertChangeSize(value);
           enabled = value;
           persist();
         }

@@ -8,7 +8,7 @@ function runtime() {
   const window = new EventTarget();
   // Gecko has ErrorEvent; the host reports swallowed listener errors through it.
   class ErrorEvent extends Event { constructor(type, init = {}) { super(type); this.error = init.error; this.message = init.message ?? ''; } }
-  const context = { window, console, Event, EventTarget, ErrorEvent, URL, setTimeout, clearTimeout, crypto, structuredClone };
+  const context = { window, console, Event, EventTarget, ErrorEvent, URL, TextEncoder, setTimeout, clearTimeout, crypto, structuredClone };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
   // Host-level listeners (window error / unhandled rejection) live on this page.
   context.KeveraRuntime.testWindow = window;
@@ -377,6 +377,43 @@ test('direct script tree edits reject invalid fields before queuing a write', as
   await queue.flush();
   assert.equal(writes.length, 1);
   assert.equal(writes[0].enabled, false);
+  assert.deepEqual(errors, []);
+});
+
+test('oversized script edits reject before poisoning the shared queue', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  let calls = 0;
+  const errors = [];
+  const queue = createTavernVariables({}, [], assert.fail, error => errors.push(error), lodash);
+  const scripts = runtime().initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: [{ type: 'script', id: 's', enabled: true, name: 'Script', content: '' }],
+  } }, queue, async (_method, args) => {
+    calls++;
+    if (Buffer.byteLength(JSON.stringify(args.change)) > 10 * 1024 * 1024) {
+      throw new Error('prompt_expansion_limit');
+    }
+    return { revision: 'r1' };
+  }, () => {}, lodash);
+  const oversized = '界'.repeat(4 * 1024 * 1024);
+  const tree = scripts.stores.global.script_trees[0];
+  assert.throws(() => { tree.content = oversized; }, /tavern_invalid_script_tree/);
+  assert.equal(tree.content, '');
+  assert.throws(() => { scripts.stores.global.script_trees = [{ ...tree, content: oversized }]; },
+    /tavern_invalid_script_tree/);
+  assert.equal(scripts.stores.global.script_trees[0].content, '');
+  const trees = scripts.stores.global.script_trees;
+  assert.throws(() => trees.push({ type: 'script', id: 'extra', enabled: true, name: 'Extra', content: oversized }),
+    /tavern_invalid_script_tree/);
+  assert.equal(trees.length, 1);
+  assert.throws(() => { scripts.stores.global.enabled = 'yes'; }, /tavern_invalid_script_tree/);
+  assert.equal(scripts.stores.global.enabled, true);
+  assert.equal(calls, 0);
+  scripts.stores.global.script_trees[0].content = 'valid';
+  await queue.flush();
+  assert.equal(calls, 1);
   assert.deepEqual(errors, []);
 });
 
