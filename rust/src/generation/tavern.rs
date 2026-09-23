@@ -22,6 +22,7 @@ pub(crate) use prompt_hook::{PromptSettings, TavernPromptHook, TavernPromptHooks
 #[serde(deny_unknown_fields)]
 pub(crate) struct TavernGenerateOptions {
     pub generation_id: String,
+    pub run_id: String,
     #[serde(default)]
     pub user_input: String,
     pub ordered_prompts: Option<Vec<crate::prompt::tavern_raw::RawPrompt>>,
@@ -42,6 +43,7 @@ pub(crate) trait TavernGenerationSink: Send + Sync {
 
 pub(super) struct TavernSessionControl {
     conversation_id: String,
+    run_id: String,
     cancellation: CancellationToken,
     pending_output: Option<output_hook::PendingOutput>,
     output_failure: Option<CoreError>,
@@ -579,6 +581,9 @@ impl CoreInner {
         if options.generation_id.is_empty() || options.generation_id.len() > 256 {
             return Err(CoreError::invalid_input("Invalid assistant generation ID"));
         }
+        if options.run_id.is_empty() || options.run_id.len() > 256 {
+            return Err(CoreError::invalid_input("Invalid assistant run ID"));
+        }
         let lease = self
             .reserve_background_operation()?
             .ok_or_else(CoreError::conversation_busy)?;
@@ -613,6 +618,7 @@ impl CoreInner {
                 options.generation_id.clone(),
                 TavernSessionControl {
                     conversation_id: conversation_id.clone(),
+                    run_id: options.run_id.clone(),
                     cancellation: cancellation.clone(),
                     pending_output: None,
                     output_failure: None,

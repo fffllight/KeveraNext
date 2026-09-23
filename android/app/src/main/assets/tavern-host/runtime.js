@@ -21246,6 +21246,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     "chat_history",
     "user_input"
   ];
+  var nextRunId = 0;
   function createGenerations(send, flush, epoch, report2, prepareInput, prepareHistory2, prepareOutput2) {
     const active = /* @__PURE__ */ new Map();
     let disconnectedError;
@@ -21279,6 +21280,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       if (!entry.stopped) send("output", { epoch, command: {
         operation: "fail",
         generation_id: entry.id,
+        run_id: entry.runId,
         unsupported: error51.message.startsWith("tavern_unsupported")
       } }).catch(report2);
       entry.reject(entry.stopped ? new Error("generation_cancelled") : error51);
@@ -21338,6 +21340,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       return new Promise((resolve, reject) => {
         const entry = {
           id,
+          runId: `${epoch}:${++nextRunId}:${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`,
           text: "",
           stream: options.should_stream ?? false,
           silence: options.should_silence ?? false,
@@ -21368,6 +21371,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
               return send("generate", {
                 epoch,
                 generation_id: id,
+                run_id: entry.runId,
                 user_input: prepared,
                 should_silence: entry.silence,
                 prompt_hook: true,

@@ -14,6 +14,7 @@ impl TavernGenerationSink for Sink {
 fn options(id: &str, input: &str) -> TavernGenerateOptions {
     TavernGenerateOptions {
         generation_id: id.into(),
+        run_id: format!("test-run-{id}"),
         user_input: input.into(),
         ordered_prompts: None,
         input_prepared: false,
@@ -2103,7 +2104,7 @@ async fn stream_output_waits_for_receipt_and_keeps_cleanup_effects_after_cancell
             core.tavern_output_command(
                 &conv,
                 &epoch,
-                &json!({"operation":"fail","generation_id":"stream","unsupported":true})
+                &json!({"operation":"fail","generation_id":"stream","run_id":"test-run-stream","unsupported":true})
                     .to_string(),
             )
             .unwrap();
@@ -2134,7 +2135,7 @@ async fn stream_output_waits_for_receipt_and_keeps_cleanup_effects_after_cancell
         assert!(receiver.recv().await.is_none());
         for repeated in [
             json!({"operation":"finish","generation_id":"stream","request_id":final_event["request_id"]}),
-            json!({"operation":"fail","generation_id":"stream","unsupported":false}),
+            json!({"operation":"fail","generation_id":"stream","run_id":"test-run-stream","unsupported":false}),
         ] {
             assert_eq!(
                 core.tavern_output_command(&conv, &epoch, &repeated.to_string())
@@ -2181,6 +2182,69 @@ async fn stream_output_waits_for_receipt_and_keeps_cleanup_effects_after_cancell
             2
         );
     }
+}
+
+#[tokio::test]
+async fn stale_output_failure_cannot_cancel_a_new_run_with_the_same_generation_id() {
+    let (_dir, core, conv) = core();
+    let epoch = core.tavern_epoch().unwrap();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let start = |sender: mpsc::UnboundedSender<Value>, run_id: &'static str| {
+        let core = core.clone();
+        let conv = conv.clone();
+        let epoch = epoch.clone();
+        tokio::spawn(async move {
+            let mut config = options("reused", "test");
+            config.output_hook = true;
+            config.run_id = run_id.into();
+            core.run_tavern_generation(conv, epoch, config, Arc::new(Sink(sender)))
+                .await
+        })
+    };
+    let first = start(sender.clone(), "old-run");
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            if receiver.recv().await.unwrap()["type"] == "output_finished" {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(core.stop_tavern_generation(&conv, "reused").unwrap());
+    assert_eq!(
+        first.await.unwrap().unwrap_err().kind,
+        crate::error::CoreErrorKind::Cancelled
+    );
+
+    let second = start(sender, "new-run");
+    let pending = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            let event = receiver.recv().await.unwrap();
+            if event["type"] == "output_finished" {
+                break event;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let old_failure =
+        json!({"operation":"fail","generation_id":"reused","run_id":"old-run","unsupported":false});
+    assert_eq!(
+        core.tavern_output_command(&conv, &epoch, &old_failure.to_string())
+            .unwrap_err()
+            .code,
+        "tavern_conflict"
+    );
+    assert!(!second.is_finished());
+    core.tavern_output_command(
+        &conv,
+        &epoch,
+        &json!({"operation":"finish","generation_id":"reused","request_id":pending["request_id"]})
+            .to_string(),
+    )
+    .unwrap();
+    second.await.unwrap().unwrap();
 }
 
 #[test]

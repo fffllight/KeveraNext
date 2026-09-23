@@ -5,8 +5,9 @@ export const builtin_prompt_default_order = [
   'world_info_before', 'persona_description', 'char_description', 'char_personality',
   'scenario', 'world_info_after', 'dialogue_examples', 'chat_history', 'user_input',
 ];
+let nextRunId = 0;
 type Entry = {
-  id: string; text: string; stream: boolean; silence: boolean; stopped: boolean;
+  id: string; runId: string; text: string; stream: boolean; silence: boolean; stopped: boolean;
   coreRequested: boolean; coreAccepted: boolean; cancelSent: boolean; gate?: HistoryGate;
   resolve: (text: string) => void; reject: (error: Error) => void;
   finalText?: string;
@@ -55,7 +56,7 @@ export function createGenerations(
     if (active.get(entry.id) !== entry) return;
     end(entry);
     if (!entry.stopped) send('output', {epoch, command:{operation:'fail', generation_id:entry.id,
-      unsupported:error.message.startsWith('tavern_unsupported')}}).catch(report);
+      run_id:entry.runId, unsupported:error.message.startsWith('tavern_unsupported')}}).catch(report);
     entry.reject(entry.stopped ? new Error('generation_cancelled') : error);
   }
   function publishOutput(entry: Entry, delta: string, final: boolean) {
@@ -116,7 +117,8 @@ export function createGenerations(
     if (typeof id !== 'string' || !id || active.has(id)) throw new Error('tavern_generation_id_conflict');
     return new Promise((resolve, reject) => {
       const entry: Entry = {
-        id, text: '', stream: options.should_stream ?? false,
+        id, runId: `${epoch}:${++nextRunId}:${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`,
+        text: '', stream: options.should_stream ?? false,
         silence: options.should_silence ?? false, stopped: false, coreRequested: false, coreAccepted: false, cancelSent: false, resolve, reject,
       };
       active.set(id, entry);
@@ -137,7 +139,7 @@ export function createGenerations(
             if (entry.stopped || active.get(id) !== entry) return Promise.reject(new Error('generation_cancelled'));
             entry.coreRequested = true;
             return send('generate', {
-              epoch, generation_id: id, user_input: prepared, should_silence: entry.silence, prompt_hook: true, input_prepared: true, preparation,
+              epoch, generation_id: id, run_id: entry.runId, user_input: prepared, should_silence: entry.silence, prompt_hook: true, input_prepared: true, preparation,
               output_hook: entry.stream,
               ...(raw ? { ordered_prompts: order } : {}),
               ...(history_plan ? { history_plan } : {}),

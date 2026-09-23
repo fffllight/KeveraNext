@@ -363,18 +363,19 @@ test('already-visible stream regex effects persist across cancellation and prese
 });
 
 test('output cleanup failure keeps prior regex writes without emitting a successful token', async () => {
-  let snapshot,engine;const operations=[];
+  let snapshot,engine,runId;const operations=[];
   const built=setup(async(method,args)=>{
     if(method==='prepareInput')return {user_input:'',variables:{}};
     if(method==='historyContext')return {snapshot:structuredClone(snapshot),transcript:'t',settings:{},history:[],history_budget:null,user_input:'',preset:true};
-    if(method==='generate')return {variables:{}};
+    if(method==='generate'){runId=args.run_id;return {variables:{}};}
     assert.equal(method,'output');operations.push(args.command.operation);
     if(args.command.operation==='prepare') {
       assert.equal(args.command.plan.result.error,'invalid_input');
       assert.equal(args.command.plan.result.variables.chat.count,1);
       return {variables:{chat:{version:{...args.command.plan.expected[1],revision:'1'}}}};
     }
-    assert.equal(args.command.operation,'fail');assert.equal(args.command.unsupported,false);return {};
+    assert.equal(args.command.operation,'fail');assert.equal(args.command.unsupported,false);
+    assert.equal(args.command.run_id,runId);return {};
   });
   ({snapshot,engine}=built);
   const rule={id:'out',findRegex:'/TOKEN/g',replaceString:'{{incvar::count}}',placement:[2],promptOnly:false,markdownOnly:false,trimStrings:[],substituteRegex:0};

@@ -2067,6 +2067,9 @@ test('a generation that fails while its preparation hangs leaves no gate for a r
     // generation waits on its own preparation, not on the suspended one.
     const live = engine.api.generate({ generation_id: 'reused', user_input: 'y' });
     await new Promise(resolve => setTimeout(resolve, 5));
+    const runs = calls.filter(call => call.method === 'generate').map(call => call.args.run_id);
+    assert.equal(runs.length, 2);
+    assert.ok(runs[0] && runs[1] && runs[0] !== runs[1]);
     engine.onEvent({ type: 'prompt', generation_id: 'reused', request_id: 'rq', data: { prompt: [{ role: 'user', content: 'U' }] } });
     await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal(calls.filter(call => call.method === 'completePrompt').length, 0);

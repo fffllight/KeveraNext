@@ -41,6 +41,7 @@ enum OutputCommand {
     },
     Fail {
         generation_id: String,
+        run_id: String,
         unsupported: bool,
     },
 }
@@ -135,6 +136,7 @@ impl CoreInner {
             }
             OutputCommand::Fail {
                 generation_id,
+                run_id,
                 unsupported,
             } => {
                 let mut sessions = self
@@ -144,7 +146,7 @@ impl CoreInner {
                 let control = sessions.get_mut(&generation_id).ok_or_else(|| {
                     CoreError::tavern_conflict("Output generation is no longer active")
                 })?;
-                if control.conversation_id != conversation_id {
+                if control.conversation_id != conversation_id || control.run_id != run_id {
                     return Err(CoreError::tavern_conflict(
                         "Output generation identity changed",
                     ));

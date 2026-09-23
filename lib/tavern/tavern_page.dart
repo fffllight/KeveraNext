@@ -457,6 +457,7 @@ class TavernPageState extends State<TavernPage> {
             epoch: args['epoch'] as String,
             optionsJson: jsonEncode({
               'generation_id': id,
+              'run_id': args['run_id'] as String,
               'user_input': args['user_input'] as String,
               if (args.containsKey('ordered_prompts'))
                 'ordered_prompts': args['ordered_prompts'],
