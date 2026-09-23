@@ -478,6 +478,36 @@ test('a queued lorebook rebind cannot borrow an external revision from a precedi
   assert.deepEqual(calls, ['get']);
 });
 
+test('a queued lorebook rebind cannot borrow a foreign revision from a settings receipt', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata = (revision, settingRevision = 's0', recursive = false) => ({
+    settings: { revision: settingRevision, data: { ...defaultSettings, recursive } }, names: ['Book'], bindings: {
+      global: { owner: 'global', revision: 'g0', data: { names: [] } },
+      character: { owner: 'character:c', revision, data: { primary: null, additional: [] } },
+    },
+  });
+  const calls = [];
+  let releaseSettings;
+  const settingsGate = new Promise(resolve => { releaseSettings = resolve; });
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata('r0') }, queue,
+    async (_method, args) => {
+      calls.push(args.command.type);
+      if (args.command.type === 'settings') {
+        await settingsGate;
+        return { result: {}, metadata: metadata('foreign', 's1', true) };
+      }
+      return { result: {}, metadata: metadata('r2', 's1', true) };
+    }, () => {}, lodash);
+  host.api.setLorebookSettings({ recursive: true });
+  const stale = host.api.rebindCharWorldbooks('current', { primary: 'Book', additional: [] });
+  releaseSettings();
+  await assert.rejects(stale, /tavern_conflict/);
+  assert.deepEqual(calls, ['settings']);
+});
+
 test('queued local lorebook rebinds use their own preceding receipt', async () => {
   const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);

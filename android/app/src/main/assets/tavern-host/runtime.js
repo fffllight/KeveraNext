@@ -30083,6 +30083,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         } });
         pendingSettings--;
         if (setGlobals) pendingGlobals--;
+        trackBindingChanges(response.metadata, setGlobals ? "global" : void 0);
         acceptMetadata(response.metadata, true, setGlobals);
         refresh(null, "immediate");
       });

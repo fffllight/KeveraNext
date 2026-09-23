@@ -211,6 +211,7 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
       }});
       pendingSettings--;
       if (setGlobals) pendingGlobals--;
+      trackBindingChanges(response.metadata, setGlobals ? 'global' : undefined);
       acceptMetadata(response.metadata, true, setGlobals);
       refresh(null,'immediate');
     });
