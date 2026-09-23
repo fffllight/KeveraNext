@@ -265,6 +265,34 @@ test('worldbook entry creation reports only entries saved by its own request', a
   assert.deepEqual((await api.getWorldbook('Book')).map(value => value.content), ['requested', 'listener']);
 });
 
+test('concurrent entry additions to one worldbook retain both updates', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  let book = { name: 'Book', revision: 'r0', data: { entries: {} } };
+  let revision = 0;
+  const metadata = () => ({ settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {} });
+  const send = async (_method, { command }) => {
+    if (command.type === 'get') return { result: structuredClone(book), metadata: metadata() };
+    assert.equal(command.type, 'save');
+    if (command.expected !== book.revision) throw new Error('tavern_conflict: stale worldbook revision');
+    book = { name: 'Book', revision: `r${++revision}`, data: command.data };
+    return { result: { book: structuredClone(book), created: false }, metadata: metadata() };
+  };
+  const queue = createTavernVariables({}, [], send, assert.fail, lodash);
+  const api = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata() }, queue, send, () => {}, lodash).api;
+  const results = await Promise.all([
+    api.createWorldbookEntries('Book', [{ content: 'first' }]),
+    api.createWorldbookEntries('Book', [{ content: 'second' }]),
+  ]);
+  assert.deepEqual(results.map(result => result.new_entries[0].content), ['first', 'second']);
+  assert.deepEqual((await api.getWorldbook('Book')).map(value => value.content), ['first', 'second']);
+  const rejected = api.updateWorldbookWith('Book', () => { throw new Error('updater failed'); });
+  const resumed = api.createWorldbookEntries('Book', [{ content: 'third' }]);
+  await assert.rejects(rejected, /updater failed/);
+  assert.deepEqual(Array.from((await resumed).new_entries, value => value.content), ['third']);
+});
+
 test('legacy lorebook read uses the filter supplied before its pending read', async () => {
   const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);

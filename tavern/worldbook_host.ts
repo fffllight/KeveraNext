@@ -75,6 +75,7 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
   _ = lodash;
   let metadata = _.cloneDeep(bootstrap.worldbooks);
   let pendingSettings = 0, pendingGlobals = 0;
+  const pendingUpdates = new Map<string, Promise<void>>();
   const snapshotBindingVersions: Record<string, number> = {};
   function trackBindingChanges(incoming: any, localScope?: string) {
     const scopes = new Set([...Object.keys(metadata.bindings ?? {}), ...Object.keys(incoming.bindings ?? {})]);
@@ -138,11 +139,17 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     });
     return result;
   }
-  async function save(name: string, values: any[], previous: any, render: string) {
+  async function persist(name: string, values: any[], previous: any) {
     const data = {...previous?.data, entries:convert(values)};
-    const result = await ordered(() => command({type:'save', name, expected:previous?.revision ?? null, data}));
+    return ordered(() => command({type:'save', name, expected:previous?.revision ?? null, data}));
+  }
+  async function publish(name: string, result: any, render: string) {
     await eventSource.emit('worldinfo_updated', name, _.cloneDeep(result.book.data));
     refresh(name, render);
+  }
+  async function save(name: string, values: any[], previous: any, render: string) {
+    const result = await persist(name, values, previous);
+    await publish(name, result, render);
     return result;
   }
   async function replace(name: string, values: any[], option?: any) {
@@ -161,9 +168,21 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
   }
   async function update(name: string, updater: Function, option?: any) {
     const render = options(option);
-    const previous = await read(name);
-    const values = await updater(entries(previous));
-    const saved = await save(name, values, previous, render);
+    const preceding = pendingUpdates.get(name);
+    let release!: () => void;
+    const completed = new Promise<void>(resolve => { release = resolve; });
+    pendingUpdates.set(name, completed);
+    let saved: any;
+    try {
+      if (preceding) await preceding;
+      const previous = await read(name);
+      const values = await updater(entries(previous));
+      saved = await persist(name, values, previous);
+    } finally {
+      if (pendingUpdates.get(name) === completed) pendingUpdates.delete(name);
+      release();
+    }
+    await publish(name, saved, render);
     return entries(saved.book);
   }
   async function rebind(scope: string, data: any) {
