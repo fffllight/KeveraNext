@@ -655,9 +655,10 @@ Provider 不负责这个决策。
 * response format
 * reasoning policy
 
-但当前不要提前实现：
+World Book 已由 Core 拥有（见 `docs/architecture.md`）。
 
-* World Book
+当前不要提前实现：
+
 * Memory
 * Vector DB
 * Embedding
@@ -770,9 +771,9 @@ Flutter 不直接控制业务数据库。
 
 SQLite schema 从新项目需求设计。
 
-不要兼容旧 Kevera schema。
+不要兼容旧 Kevera schema，也不做旧 Kevera 数据导入。
 
-暂时不做旧数据库迁移。
+新项目自身的 schema 演进走 `rust/src/storage/schema.rs` 的迁移，这不是 legacy layer。
 
 ---
 
@@ -1115,7 +1116,18 @@ flutter test <relevant>
 
 不要每改两行代码就无脑运行全部测试。
 
-但提交前必须满足项目规定 gate。
+但提交前必须按改动范围通过 gate（在仓库根目录运行）：
+
+```bash
+(cd rust && cargo fmt --all -- --check)
+(cd rust && cargo test -p kevera_core)
+(cd rust && cargo clippy -p kevera_core --all-targets --all-features -- -D warnings)
+dart format --output=none --set-exit-if-changed lib/ test/
+flutter analyze lib test
+flutter test
+```
+
+Android / Kotlin 改动另需相关 Kotlin 测试和 APK 构建；Tavern Web 改动运行 `node --test test/tavern_*test.mjs`。
 
 ---
 
@@ -1259,6 +1271,8 @@ v1_adapter/
 
 除非未来有一个真实、明确、一次性的迁移需求。
 
+这里禁止的是兼容旧 Kevera 或旧实现的层；本项目自身的 SQLite schema 迁移（§25）不受限制。
+
 旧 Kevera 不需要被新 Core 兼容。
 
 ---
@@ -1286,7 +1300,6 @@ Flutter 与 Rust 在同一 App 进程内。
 * iOS
 * Desktop
 * Web
-* World Book
 * Long-term Memory
 * Embedding
 * Vector DB
@@ -1512,13 +1525,7 @@ conversation
 → restart restore
 ```
 
-完整打通后，再加：
-
-* Gemini
-* Reasoning
-* Tool
-* MCP
-* HyperOS presentation
+新功能先完整打通这条链路，再横向扩展。
 
 不要同时铺十个半成品模块。
 
@@ -1612,4 +1619,4 @@ conversation
 * Rust Core 只返回稳定结构化 code 和诊断上下文，不返回最终展示文案；由 Flutter 根据 code 本地化。
 * 用户内容、角色名、Prompt、日志正文和模型返回内容保持原文，不得翻译或改写。
 
-提交前运行国际化硬编码检查和 `flutter gen-l10n`。
+提交前运行 `flutter gen-l10n` 和国际化硬编码检查 `flutter test test/localization_contract_test.dart`。

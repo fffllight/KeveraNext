@@ -1182,7 +1182,7 @@ Key invariants:
 - **Strategy B (Restricted) Merge Model**: Canonical domain (Rust `Character`) is authoritative for name, definition, first message, alternate greetings, and avatar image. Updates merge into the raw payload while unknown fields, custom extensions, creator info, and tags pass through untouched. SillyTavern private runtime fields (`chat`, `avatar`, `fav`) are stripped on export.
 - **Dual-Chunk PNG Export**: Aligns with SillyTavern specifications by writing both `chara` (v2 spec envelope) and `ccv3` (v3 spec envelope) `tEXt` chunks. On import, `ccv3` is preferred over `chara`.
 - **Definition Boundary Management**: Description, personality, and scenario are assembled into `definition` upon import with a delimiter (`\n\n---\n\n`). Upon export, cards with existing raw preserve their original sub-fields; native characters export full `definition` to `description`.
-- **Zero Heavy Runtime Bloat**: World Book, lorebook, CHARX/BYAF/YAML archives, macro engines, and runtime evaluation of `system_prompt` / `post_history_instructions` are strictly out-of-scope; raw data is stored safely without polluting prompt assembly or generation runtime.
+- **Codec-Only Scope**: The card codec does not evaluate lorebooks, macros, or `system_prompt` / `post_history_instructions`; those run in the Tavern runtime and the Core-owned worldbook library described below. CHARX/BYAF/YAML archives remain out of scope.
 
 ## Character-Based Album (Phase 18)
 
