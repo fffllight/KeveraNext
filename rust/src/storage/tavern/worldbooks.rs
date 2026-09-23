@@ -160,10 +160,19 @@ pub(super) fn snapshot(connection: &Connection, conversation: &str) -> Result<Va
         let target = owner(connection, conversation, scope)?;
         bindings.insert(scope.into(), binding(connection, &target, scope)?);
     }
-    let mut statement = connection.prepare("SELECT name FROM tavern_worldbooks ORDER BY name")?;
-    let names = statement
-        .query_map([], |row| row.get::<_, String>(0))?
+    // The editor can display an unbound book, so its refresh token must include
+    // every book revision even though only bound books contribute scan entries.
+    let mut statement =
+        connection.prepare("SELECT name,revision FROM tavern_worldbooks ORDER BY name")?;
+    let catalog_versions = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
         .collect::<Result<Vec<_>, _>>()?;
+    let names = catalog_versions
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect::<Vec<_>>();
     let global = data::binding_names("global", &bindings["global"]["data"])?;
     let chat = data::binding_names("chat", &bindings["chat"]["data"])?;
     let character = if has_character {
@@ -247,7 +256,7 @@ pub(super) fn snapshot(connection: &Connection, conversation: &str) -> Result<Va
         _ => return Err(CoreError::storage("Invalid worldbook insertion strategy")),
     }
     Ok(
-        json!({"names":names,"bindings":bindings,"entries":entries,"missing":missing,"versions":versions,"settings":settings}),
+        json!({"names":names,"catalog_versions":catalog_versions,"bindings":bindings,"entries":entries,"missing":missing,"versions":versions,"settings":settings}),
     )
 }
 

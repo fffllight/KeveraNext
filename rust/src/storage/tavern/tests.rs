@@ -2,6 +2,63 @@ use super::*;
 use crate::{api::core::KeveraCore, domain::GenerationStatus};
 
 #[test]
+fn unbound_worldbook_edits_change_the_editor_snapshot_projection() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let chat = core
+        .create_conversation("Worldbook editor".into(), Some(false))
+        .unwrap();
+    let before: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    let save = |expected: Option<&str>, content: &str| -> Value {
+        serde_json::from_str(
+            &core
+                .tavern_worldbook_command(
+                    chat.id.clone(),
+                    before["epoch"].as_str().unwrap().into(),
+                    json!({"type":"save","name":"Unbound","expected":expected,
+                        "data":{"entries":{"1":{"uid":1,"content":content}}}})
+                    .to_string(),
+                )
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let first = save(None, "first");
+    let initial: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    assert!(
+        initial["worldbooks"]["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let revision = first["result"]["book"]["revision"].as_str().unwrap();
+    assert!(
+        initial["worldbooks"]["versions"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        initial["worldbooks"]["catalog_versions"],
+        json!([["Unbound", revision]])
+    );
+    save(Some(revision), "second");
+    let changed: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+    assert_eq!(
+        initial["worldbooks"]["names"],
+        changed["worldbooks"]["names"]
+    );
+    assert_ne!(
+        initial["worldbooks"]["catalog_versions"],
+        changed["worldbooks"]["catalog_versions"]
+    );
+}
+
+#[test]
 fn colliding_embedded_worldbook_names_keep_the_suffix_within_the_name_limit() {
     use serde_json::{Value, json};
     let directory = tempfile::tempdir().unwrap();
