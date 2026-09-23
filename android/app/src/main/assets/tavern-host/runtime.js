@@ -29311,7 +29311,7 @@ ${end.comment}` : end.comment;
       queue.ensureReady();
       if (!Array.isArray(rules)) throw new TypeError("tavern_regexes_must_be_array");
       if (option.type === void 0 && rules.some((rule) => rule?.scope !== void 0 && !["global", "character"].includes(rule.scope))) throw new Error("tavern_invalid_regex_options");
-      for (const rule of rules) if (rule.script_name === "") rule.script_name = `${bootstrap.labels.unnamedRegex}-${rule.id}`;
+      rules = rules.map((rule) => rule.script_name === "" ? { ...rule, script_name: `${bootstrap.labels.unnamedRegex}-${rule.id}` } : rule);
       const convert = (items, scope2) => {
         const modes = new Map(store(scope2).rules.map((rule) => [rule.id, rule.substituteRegex]));
         return items.map((item) => ({ ...from_tavern_regex(item), substituteRegex: modes.get(item.id) ?? 0 }));

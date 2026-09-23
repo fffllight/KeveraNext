@@ -76,7 +76,8 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
     if (!Array.isArray(rules)) throw new TypeError('tavern_regexes_must_be_array');
     if (option.type === undefined && rules.some(rule => rule?.scope !== undefined &&
         !['global', 'character'].includes(rule.scope))) throw new Error('tavern_invalid_regex_options');
-    for (const rule of rules) if (rule.script_name === '') rule.script_name = `${bootstrap.labels.unnamedRegex}-${rule.id}`;
+    rules = rules.map(rule => rule.script_name === ''
+      ? { ...rule, script_name: `${bootstrap.labels.unnamedRegex}-${rule.id}` } : rule);
     const convert = (items: any[], scope: string) => {
       // The public regex shape omits this supported stored mode; editing a rule must not reset it.
       const modes = new Map(store(scope).rules.map((rule: any) => [rule.id, rule.substituteRegex]));

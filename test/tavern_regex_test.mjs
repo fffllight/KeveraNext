@@ -171,6 +171,23 @@ test('editing a regex through the public API preserves its imported substitution
   assert.equal(format(), 'Z axb');
 });
 
+test('saving an unnamed regex does not mutate the caller rule', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime(); let saved;
+  const queue = { ensureReady() {}, enqueue: work => work() };
+  const bootstrap = { epoch: 'e', messages: [], labels: { unnamedRegex: 'Unnamed' }, regexes: { global: {
+    owner: 'global', revision: 'r0', enabled: true, rules: [],
+  } } };
+  const regexes = runtime.initializeRegexes(bootstrap, queue, async (_method, args) => {
+    saved = args.changes[0].rules[0]; return { global: { revision: 'r1' } };
+  }, plain, () => {}, lodash, () => {});
+  const unnamed = Object.freeze({ id: 'new', script_name: '', enabled: true, find_regex: '/a/g', replace_string: 'b',
+    source: { ai_output: true }, destination: { display: true }, trim_strings: [] });
+  await regexes.api.replaceTavernRegexes([unnamed], { type: 'global' });
+  assert.equal(unnamed.script_name, '');
+  assert.equal(saved.scriptName, 'Unnamed-new');
+});
+
 test('open-ended quantifier bounds count as repetition, matching + and *', () => {
   for (const shape of openRepeatedUnsafe) {
     assert.throws(() => assertWebRegexSourceSafe(shape, 'r'), /tavern_unsafe_regex: r/, shape);
