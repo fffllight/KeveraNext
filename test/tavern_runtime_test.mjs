@@ -195,6 +195,19 @@ test('an expired event handle cannot stop a later registration of the same liste
   current.stop();
 });
 
+test('a throwing one-shot listener still releases its registration', async () => {
+  const host = runtime(); const api = host.bind(frame('throwing-once'));
+  let calls = 0;
+  const listener = () => { if (++calls === 1) throw new Error('first call'); };
+  const expired = api.eventOnce('throwing-once', listener);
+  await api.eventEmit('throwing-once');
+  const current = api.eventOn('throwing-once', listener);
+  expired.stop();
+  await api.eventEmit('throwing-once');
+  assert.equal(calls, 2);
+  current.stop();
+});
+
 test('global initialization shares the actual library and exposes a live iframe getter', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

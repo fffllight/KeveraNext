@@ -20664,11 +20664,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             return;
           }
         }
-        const result = listener(...args);
-        if (options.once) {
-          _eventRemoveListener.call(this, event_type, listener);
+        try {
+          return listener(...args);
+        } finally {
+          if (options.once) _eventRemoveListener.call(this, event_type, listener);
         }
-        return result;
       };
       return wrapper;
     });

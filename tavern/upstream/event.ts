@@ -51,13 +51,11 @@ function register_listener_wrapper(
         }
       }
 
-      const result = listener(...args);
-
-      if (options.once) {
-        _eventRemoveListener.call(this, event_type, listener as any);
+      try {
+        return listener(...args);
+      } finally {
+        if (options.once) _eventRemoveListener.call(this, event_type, listener as any);
       }
-
-      return result;
     };
     return wrapper;
   });
