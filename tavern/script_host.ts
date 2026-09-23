@@ -185,26 +185,31 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
       set enabled(value: boolean) { queue.ensureReady(); enabled = value; persist(); },
     };
   }
-  const activeScript = (id: string) => {
-    const script = useScriptIframeRuntimesStore().get(id);
+  const activeScript = (id: string, allowDisabled = false) => {
+    const script = useScriptIframeRuntimesStore().get(id) ??
+      (allowDisabled ? Object.values(stores).flatMap(store => store.script_trees.flatMap(flattenScriptTree))
+        .find((candidate: any) => candidate.id === id) : undefined);
     if (!script) throw new Error('tavern_conflict: script is no longer active');
     return script;
   };
   return {
     stores,
-    scriptIdentity: (id: string) => {
-      const active = activeScripts().find(({ script }) => script.id === id);
+    scriptIdentity: (id: string, allowDisabled = false) => {
+      const active = activeScripts().find(({ script }) => script.id === id) ??
+        (allowDisabled ? Object.values(stores).flatMap(store => store.script_trees.flatMap(flattenScriptTree)
+          .map((script: any) => ({ script, owner: store.owner, revision: store.revision })))
+          .find(({ script }) => script.id === id) : undefined);
       if (!active) throw new Error('tavern_conflict: script is no longer active');
       return { owner: active.owner, revision: active.revision, name: active.script.name, content: active.script.content };
     },
     enabledScripts: () => activeScripts().map(({ script, owner }) => ({ ...script, scopeOwner: owner }))
       .sort((left: any, right: any) => left.id.localeCompare(right.id)),
-    getScriptData: (id: string) => klona(activeScript(id).data ?? {}),
-    replaceScriptData: (id: string, value: any) => {
+    getScriptData: (id: string, allowDisabled = false) => klona(activeScript(id, allowDisabled).data ?? {}),
+    replaceScriptData: (id: string, value: any, allowDisabled = false) => {
       if (!_.isPlainObject(value)) throw new TypeError('tavern_variables_must_be_object');
       const data = jsonValue(value);
       if (!_.isPlainObject(data)) throw new TypeError('tavern_variables_must_be_object');
-      activeScript(id).data = data;
+      activeScript(id, allowDisabled).data = data;
     },
     allScripts: () => Object.values(stores).flatMap(store => store.script_trees.flatMap(flattenScriptTree)),
   };

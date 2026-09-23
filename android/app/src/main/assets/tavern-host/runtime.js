@@ -20568,25 +20568,25 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         }
       };
     }
-    const activeScript = (id) => {
-      const script = useScriptIframeRuntimesStore().get(id);
+    const activeScript = (id, allowDisabled = false) => {
+      const script = useScriptIframeRuntimesStore().get(id) ?? (allowDisabled ? Object.values(stores).flatMap((store) => store.script_trees.flatMap(flattenScriptTree)).find((candidate) => candidate.id === id) : void 0);
       if (!script) throw new Error("tavern_conflict: script is no longer active");
       return script;
     };
     return {
       stores,
-      scriptIdentity: (id) => {
-        const active = activeScripts().find(({ script }) => script.id === id);
+      scriptIdentity: (id, allowDisabled = false) => {
+        const active = activeScripts().find(({ script }) => script.id === id) ?? (allowDisabled ? Object.values(stores).flatMap((store) => store.script_trees.flatMap(flattenScriptTree).map((script) => ({ script, owner: store.owner, revision: store.revision }))).find(({ script }) => script.id === id) : void 0);
         if (!active) throw new Error("tavern_conflict: script is no longer active");
         return { owner: active.owner, revision: active.revision, name: active.script.name, content: active.script.content };
       },
       enabledScripts: () => activeScripts().map(({ script, owner }) => ({ ...script, scopeOwner: owner })).sort((left, right) => left.id.localeCompare(right.id)),
-      getScriptData: (id) => klona(activeScript(id).data ?? {}),
-      replaceScriptData: (id, value) => {
+      getScriptData: (id, allowDisabled = false) => klona(activeScript(id, allowDisabled).data ?? {}),
+      replaceScriptData: (id, value, allowDisabled = false) => {
         if (!_.isPlainObject(value)) throw new TypeError("tavern_variables_must_be_object");
         const data = jsonValue(value);
         if (!_.isPlainObject(data)) throw new TypeError("tavern_variables_must_be_object");
-        activeScript(id).data = data;
+        activeScript(id, allowDisabled).data = data;
       },
       allScripts: () => Object.values(stores).flatMap((store) => store.script_trees.flatMap(flattenScriptTree))
     };

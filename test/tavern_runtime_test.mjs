@@ -396,6 +396,46 @@ test('a disabled script iframe cannot edit trees after its frame is removed', as
   assert.equal(writes.length, 0);
 });
 
+test('a disabled script can save its script variables during pagehide', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const tree = { type: 'script', id: 's', enabled: true, name: 'Shared', content: '', data: { count: 0 } };
+  const snapshot = enabled => ({ character: {
+    scope: 'character', owner: 'character:same', revision: 'r0', epoch: 'e', enabled, trees: [tree],
+  } });
+  let scripts = host.initializeScripts(snapshot(true), queue, async (_method, args) => {
+    writes.push(structuredClone(args.change.trees));
+    return { revision: `r${writes.length}` };
+  }, () => {}, lodash);
+  queue.attachScripts(scripts);
+  const iframe = frame('TH-script--Shared--s');
+  host.bindScripts(iframe, 's');
+  const bound = queue.bindFrame('s', null, () => host.isBoundScriptCurrent(iframe));
+  scripts = host.initializeScripts(snapshot(false), queue, async (_method, args) => {
+    writes.push(structuredClone(args.change.trees));
+    return { revision: `r${writes.length}` };
+  }, () => {}, lodash);
+  queue.attachScripts(scripts);
+  let pagehideError;
+  iframe.addEventListener('pagehide', () => {
+    try {
+      bound.replaceVariables({ count: 1 }, { type: 'script' });
+      bound.insertOrAssignVariables({ count: 2 }, { type: 'script' });
+    }
+    catch (error) { pagehideError = error; }
+  });
+  iframe.dispatchEvent(new Event('pagehide'));
+  assert.ifError(pagehideError);
+  await queue.flush();
+  assert.equal(writes.length, 2);
+  assert.equal(writes.at(-1)[0].data.count, 2);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.throws(() => bound.replaceVariables({ count: 2 }, { type: 'script' }), /tavern_conflict/);
+});
+
 test('a script iframe stays stale after pagehide even when the same script is reenabled', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

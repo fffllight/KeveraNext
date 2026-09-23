@@ -12,6 +12,7 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
   let failure;
   let scriptRuntime;
   let sequence = 0;
+  const allowDisabledScript = Symbol('bound pagehide script');
   function scriptId(option) {
     if (!scriptRuntime || !option.script_id) throw new Error('tavern_script_id_required');
     return option.script_id;
@@ -36,7 +37,7 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
 
   function getVariables(option) {
     if (failure) throw failure;
-    if (option?.type === 'script') { const id = scriptId(option); return scriptRuntime.getScriptData(id); }
+    if (option?.type === 'script') { const id = scriptId(option); return scriptRuntime.getScriptData(id, option[allowDisabledScript] === true); }
     return lodash.cloneDeep(slot(option).value);
   }
 
@@ -71,7 +72,7 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
 
   function replaceVariables(value, option) {
     if (failure) throw failure;
-    if (option?.type === 'script') { const id = scriptId(option); scriptRuntime.replaceScriptData(id, value); return; }
+    if (option?.type === 'script') { const id = scriptId(option); scriptRuntime.replaceScriptData(id, value, option[allowDisabledScript] === true); return; }
     const write = prepareWrite(value, option);
     write.apply();
     enqueue(async () => write.accept(await send('replaceVariables', write.command())));
@@ -81,7 +82,7 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
     const selected = lodash.cloneDeep(option);
     const current = getVariables(selected);
     const original = lodash.cloneDeep(current);
-    const identity = () => selected?.type === 'script' ? scriptRuntime.scriptIdentity(scriptId(selected)) : slot(selected).version;
+    const identity = () => selected?.type === 'script' ? scriptRuntime.scriptIdentity(scriptId(selected), selected[allowDisabledScript] === true) : slot(selected).version;
     const expectedIdentity = lodash.cloneDeep(identity());
     const result = updater(current);
     const replaceAndRead = value => {
@@ -120,10 +121,10 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
 
   return {
     api,
-    bindFrame: (scriptId, messageId, isScriptCurrent = () => true) => {
+    bindFrame: (scriptId, messageId, isScriptCurrent) => {
       const bound = { ...api };
       const assertScriptCurrent = () => {
-        if (!isScriptCurrent()) throw new Error('tavern_conflict: script is no longer active');
+        if (isScriptCurrent && !isScriptCurrent()) throw new Error('tavern_conflict: script is no longer active');
       };
       if (scriptId) {
         for (const name of Object.keys(api)) {
@@ -131,7 +132,7 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
           bound[name] = (...args) => {
             if (args[optionIndex]?.type === 'script') {
               assertScriptCurrent();
-              args[optionIndex] = { type: 'script', script_id: scriptId };
+              args[optionIndex] = { type: 'script', script_id: scriptId, [allowDisabledScript]: !!isScriptCurrent };
               if (name === 'updateVariablesWith') return updateVariablesWith(args[0], args[1], assertScriptCurrent);
             }
             return api[name](...args);
