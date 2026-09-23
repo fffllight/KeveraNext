@@ -20415,7 +20415,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function bindScriptIdentity(frame, id) {
     frameIds.set(frame, id);
-    frameBindings.set(frame, activeScriptBinding(id));
+    const bound = activeScriptBinding(id);
+    frameBindings.set(frame, bound);
+    frame.addEventListener("pagehide", () => {
+      setTimeout(() => {
+        if (frameBindings.get(frame) === bound) frameBindings.set(frame, null);
+      }, 0);
+    }, { once: true });
   }
   function isBoundScriptCurrent(frame) {
     const bound = frameBindings.get(frame);

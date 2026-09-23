@@ -42,7 +42,13 @@ export function _getScriptId(this: Window) {
 }
 export function bindScriptIdentity(frame: Window, id: string) {
   frameIds.set(frame, id);
-  frameBindings.set(frame, activeScriptBinding(id));
+  const bound = activeScriptBinding(id);
+  frameBindings.set(frame, bound);
+  frame.addEventListener('pagehide', () => {
+    // Synchronous pagehide handlers may save state; after they return, this
+    // detached realm must not regain authority if the same script is enabled.
+    setTimeout(() => { if (frameBindings.get(frame) === bound) frameBindings.set(frame, null); }, 0);
+  }, { once: true });
 }
 
 export function isBoundScriptCurrent(frame: Window): boolean {
