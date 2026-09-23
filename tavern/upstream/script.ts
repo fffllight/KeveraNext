@@ -162,5 +162,6 @@ export function _replaceScriptInfo(this: Window, info: string): void {
   if (!script || !isBoundScriptCurrent(this)) {
     return;
   }
+  if (typeof info !== 'string') throw new TypeError('tavern_invalid_script_info');
   script.info = info;
 }

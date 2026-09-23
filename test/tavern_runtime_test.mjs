@@ -111,7 +111,7 @@ test('explicit script button targets change the named script', async () => {
   assert.deepEqual(writes.at(-1).change.trees[1].button.buttons.map(button => button.name), ['remote', 'another']);
 });
 
-test('invalid script buttons reject before poisoning the shared queue', async () => {
+test('invalid script buttons and info reject before poisoning the shared queue', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   await import('../android/app/src/main/assets/tavern-host/variables.js');
@@ -122,7 +122,9 @@ test('invalid script buttons reject before poisoning the shared queue', async ()
     trees: [{ type: 'script', id: 's', enabled: true, name: 'Script', content: '' }],
   } }, queue, async (_method, args) => {
     calls.push(args);
-    const buttons = args.change.trees[0].button.buttons;
+    const tree = args.change.trees[0];
+    const buttons = tree.button.buttons;
+    if (typeof tree.info !== 'string') throw new Error('invalid_input: script info must be text');
     if (buttons.some(button => typeof button.name !== 'string' || typeof button.visible !== 'boolean')) {
       throw new Error('invalid_input: invalid script button');
     }
@@ -131,7 +133,9 @@ test('invalid script buttons reject before poisoning the shared queue', async ()
   const api = host.bindScripts(frame('TH-script--Script--s'), 's');
   assert.throws(() => api.replaceScriptButtons([{ name: 'Bad', visible: 'yes' }]), /invalid/i);
   assert.throws(() => api.appendInexistentScriptButtons([{ name: 'Bad', visible: 'yes' }]), /invalid/i);
+  assert.throws(() => api.replaceScriptInfo(123), /tavern_invalid_script_info/);
   assert.equal(api.getScriptButtons().length, 0);
+  assert.equal(api.getScriptInfo(), '');
   assert.equal(calls.length, 0);
   assert.equal(errors.length, 0);
   api.replaceScriptButtons([{ name: 'Good', visible: true }]);

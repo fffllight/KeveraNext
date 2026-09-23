@@ -21043,6 +21043,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     if (!script || !isBoundScriptCurrent(this)) {
       return;
     }
+    if (typeof info !== "string") throw new TypeError("tavern_invalid_script_info");
     script.info = info;
   }
 
