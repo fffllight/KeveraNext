@@ -807,9 +807,13 @@ try {
     details.textContent = '⋯';
     details.title = bootstrap.labels.messageDetails;
     details.setAttribute('aria-label', bootstrap.labels.messageDetails);
-    // The index, not the id, is captured: deleting a message shifts what this
-    // panel shows while the panel itself is reused.
-    details.onclick = () => send('messageDetails', { id: bootstrap.messages[index]?.id }).catch(fail);
+    // A snapshot can change the index before this panel is repainted. Follow
+    // the message it currently shows, then let refreshPanel update that id.
+    details.onclick = () => {
+      const id = panel.dataset.messageId;
+      if (!bootstrap.messages.some(message => message.id === id)) return;
+      return send('messageDetails', { id }).catch(fail);
+    };
     heading.append(name, details);
     const content = document.createElement('div');
     content.className = 'message-content';

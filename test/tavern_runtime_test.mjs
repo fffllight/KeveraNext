@@ -1876,6 +1876,30 @@ test('regex panel toggles the displayed rule identity', () => {
   assert.deepEqual(calls[1], ['character', false, 'character:c']);
 });
 
+test('message details button never borrows another message id before its panel refreshes', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  function ensurePanel(index) {');
+  const end = source.indexOf('\n  function refreshPanel(index) {', start);
+  assert.ok(start >= 0 && end > start);
+  const calls = [], elements = [];
+  const bootstrap = { messages: [{ id: 'old', role: 'assistant', name: 'Old' }], labels: { messageDetails: 'Details' } };
+  const context = { bootstrap, panels: new Map(), frontends: { append() {} },
+    document: { createElement: tag => {
+      const element = { tag, dataset: {}, style: {}, append() {}, setAttribute() {} };
+      elements.push(element); return element;
+    } }, estimateContent: () => 10, measureChrome() {},
+    send: async (_method, args) => { calls.push(args.id); }, fail: assert.fail };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.ensurePanel = ensurePanel;`, context);
+  const panel = context.ensurePanel(0);
+  const details = elements.find(element => element.tag === 'button');
+  bootstrap.messages[0] = { id: 'new', role: 'assistant', name: 'New' };
+  await details.onclick();
+  assert.deepEqual(calls, []);
+  panel.dataset.messageId = 'new';
+  await details.onclick();
+  assert.deepEqual(calls, ['new']);
+});
+
 test('script panel toggle keeps its node identity across reorder and owner changes', () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function renderScriptPanel() {');
