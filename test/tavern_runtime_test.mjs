@@ -338,6 +338,37 @@ test('script tree sort comparator cannot mutate raw entries past validation', as
   assert.deepEqual(writes, [['a', 'b']]);
 });
 
+test('removed script data array elements cannot mutate a surviving alias without saving', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const writes = [];
+  const scripts = runtime().initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: [{ type: 'script', id: 's', enabled: true, name: 'Script', content: '',
+      data: { items: Object.fromEntries(['pop', 'shift', 'splice'].map(method =>
+        [method, [{ count: 0 }, { count: 1 }]])) } }],
+  } }, queue, async (_method, args) => {
+    writes.push(structuredClone(args.change.trees[0].data.items));
+    return { revision: `r${writes.length}` };
+  }, () => {}, lodash);
+  const items = scripts.stores.global.script_trees[0].data.items;
+  const removed = [];
+  for (const method of ['pop', 'shift', 'splice']) {
+    const array = items[method];
+    array.copyWithin(1, 0, 1);
+    removed.push(method === 'splice' ? array.splice(1, 1)[0] : array[method]());
+  }
+  await queue.flush();
+  assert.deepEqual(writes.at(-1), { pop: [{ count: 0 }], shift: [{ count: 0 }], splice: [{ count: 0 }] });
+  const saved = writes.length;
+  for (const value of removed) value.count = 7;
+  for (const method of ['pop', 'shift', 'splice']) assert.equal(items[method][0].count, 0);
+  await queue.flush();
+  assert.equal(writes.length, saved);
+});
+
 test('duplicate script tree identities reject before poisoning the shared queue', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

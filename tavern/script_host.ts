@@ -233,7 +233,10 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
                 throw error;
               }
               persist();
-              return result === target ? receiver : result;
+              // A removed element may still be aliased by another array slot.
+              // Returning the raw value would let callers edit that slot without a save.
+              return result === target ? receiver :
+                ['pop', 'shift', 'splice'].includes(key) && result !== undefined ? jsonValue(result) : result;
             };
           }
           return observe(child, () => attached() && Reflect.get(target, key) === child);

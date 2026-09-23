@@ -20556,6 +20556,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                 queue2.ensureReady();
                 if (!attached()) throw new Error("tavern_conflict: script tree changed");
                 const values = key === "push" || key === "unshift" ? args.map((value2) => value2 === void 0 ? null : jsonValue(value2)) : key === "splice" ? [...args.slice(0, 2), ...args.slice(2).map((value2) => value2 === void 0 ? null : jsonValue(value2))] : key === "fill" ? [args[0] === void 0 ? null : jsonValue(args[0]), ...args.slice(1)] : key === "sort" && typeof args[0] === "function" ? [
+                  // Native sort reads the raw target; keep comparator entries behind the same validation proxy.
                   (left, right) => args[0](
                     observe(left, () => attached() && target.includes(left)),
                     observe(right, () => attached() && target.includes(right))
@@ -20571,7 +20572,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                   throw error51;
                 }
                 persist();
-                return result === target ? receiver : result;
+                return result === target ? receiver : ["pop", "shift", "splice"].includes(key) && result !== void 0 ? jsonValue(result) : result;
               };
             }
             return observe(child, () => attached() && Reflect.get(target, key) === child);
