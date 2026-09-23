@@ -115,7 +115,9 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
     getScriptData: (id: string) => klona(activeScript(id).data ?? {}),
     replaceScriptData: (id: string, value: any) => {
       if (!_.isPlainObject(value)) throw new TypeError('tavern_variables_must_be_object');
-      activeScript(id).data = klona(value);
+      const data = JSON.parse(JSON.stringify(value));
+      if (!_.isPlainObject(data)) throw new TypeError('tavern_variables_must_be_object');
+      activeScript(id).data = data;
     },
     allScripts: () => Object.values(stores).flatMap(store => store.script_trees.flatMap(flattenScriptTree)),
   };

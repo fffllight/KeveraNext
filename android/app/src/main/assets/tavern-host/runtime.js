@@ -20504,7 +20504,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       getScriptData: (id) => klona(activeScript(id).data ?? {}),
       replaceScriptData: (id, value) => {
         if (!_.isPlainObject(value)) throw new TypeError("tavern_variables_must_be_object");
-        activeScript(id).data = klona(value);
+        const data = JSON.parse(JSON.stringify(value));
+        if (!_.isPlainObject(data)) throw new TypeError("tavern_variables_must_be_object");
+        activeScript(id).data = data;
       },
       allScripts: () => Object.values(stores).flatMap((store) => store.script_trees.flatMap(flattenScriptTree))
     };

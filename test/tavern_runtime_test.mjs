@@ -111,6 +111,25 @@ test('explicit script button targets change the named script', async () => {
   assert.deepEqual(writes.at(-1).change.trees[1].button.buttons.map(button => button.name), ['remote', 'another']);
 });
 
+test('script variable writes read back the JSON value sent to Core', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); let submitted;
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const scripts = host.initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: [{ type: 'script', id: 's', enabled: true, name: 'Script', content: '' }],
+  } }, queue, async (_method, args) => { submitted = JSON.parse(JSON.stringify(args)); return { revision: 'r1' }; }, () => {}, lodash);
+  queue.attachScripts(scripts);
+  queue.api.replaceVariables({ hp: NaN, optional: undefined }, { type: 'script', script_id: 's' });
+  const read = queue.api.getVariables({ type: 'script', script_id: 's' });
+  assert.equal(read.hp, null);
+  assert.equal(Object.hasOwn(read, 'optional'), false);
+  await queue.flush();
+  assert.equal(submitted.change.trees[0].data.hp, read.hp);
+});
+
 // These tests exercise the actual adapted event API, not a DOM compatibility shim.
 test('upstream events preserve awaited/synchronous dispatch and frame cleanup', async () => {
   const host = runtime(); const a = frame('a'); const b = frame('b');
