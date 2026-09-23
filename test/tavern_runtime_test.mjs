@@ -2749,6 +2749,34 @@ test('regex panel toggles the displayed rule identity', async () => {
   assert.deepEqual(calls[2], ['character', false, 'character:c', 'r1']);
 });
 
+test('regex panel restores switches when a change is rejected', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  function renderRegexPanel() {');
+  const end = source.indexOf('\n  async function refreshRegexes()', start);
+  const elements = [], errors = [];
+  const container = { replaceChildren() {}, append() {} };
+  const panel = { querySelector: selector => selector === 'summary' ? {} : container };
+  const context = { document: {
+    querySelector: () => panel,
+    createElement: tag => { const element = { tag, append() {} }; elements.push(element); return element; },
+    createTextNode: value => value,
+  }, bootstrap: { labels: { regexes: 'Regexes', character: 'Character' } },
+  regexRuntime: { stores: () => ({ character: { owner: 'character:c', revision: 'r0', enabled: true,
+    rules: [{ id: 'rule', scriptName: 'Rule', disabled: false }] } }),
+    setEnabled: async () => { throw new Error('scope rejected'); },
+    setRuleEnabled: async () => { throw new Error('rule rejected'); } },
+  fail: error => errors.push(error.message) };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.renderRegexPanel = renderRegexPanel;`, context);
+  context.renderRegexPanel();
+  const [scope, rule] = elements.filter(element => element.tag === 'input');
+  scope.checked = false; scope.onchange();
+  rule.checked = false; rule.onchange();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(scope.checked, true);
+  assert.equal(rule.checked, true);
+  assert.deepEqual(errors, ['scope rejected', 'rule rejected']);
+});
+
 test('message details button never borrows another message id before its panel refreshes', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function ensurePanel(index) {');

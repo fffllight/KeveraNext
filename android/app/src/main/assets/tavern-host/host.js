@@ -600,14 +600,26 @@ try {
       const section = document.createElement('section');
       const label = document.createElement('label');
       const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = store.enabled;
-      enabled.onchange = () => { void regexRuntime.setEnabled(scope, enabled.checked, store.owner, store.revision)
-        .then(revision => { store.revision = revision; }, fail); };
+      enabled.onchange = () => {
+        const wanted = enabled.checked;
+        void regexRuntime.setEnabled(scope, wanted, store.owner, store.revision)
+          .then(revision => { store.enabled = wanted; store.revision = revision; }, error => {
+            if (enabled.checked === wanted) enabled.checked = store.enabled;
+            fail(error);
+          });
+      };
       label.append(enabled, document.createTextNode(bootstrap.labels[scope === 'global' ? 'globalRegexes' : scope])); section.append(label);
       store.rules.forEach(rule => {
         const row = document.createElement('label');
         const toggle = document.createElement('input'); toggle.type = 'checkbox'; toggle.checked = !rule.disabled;
-        toggle.onchange = () => { void regexRuntime.setRuleEnabled(scope, rule.id, toggle.checked, store.owner, store.revision)
-          .then(revision => { store.revision = revision; }, fail); };
+        toggle.onchange = () => {
+          const wanted = toggle.checked;
+          void regexRuntime.setRuleEnabled(scope, rule.id, wanted, store.owner, store.revision)
+            .then(revision => { rule.disabled = !wanted; store.revision = revision; }, error => {
+              if (toggle.checked === wanted) toggle.checked = !rule.disabled;
+              fail(error);
+            });
+        };
         row.append(toggle, document.createTextNode(rule.scriptName)); section.append(row);
       });
       container.append(section);
