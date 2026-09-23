@@ -30732,11 +30732,7 @@ ${module}
   function createSlash(send, flush, epoch, refresh, report2, prepareHistory2) {
     const active = /* @__PURE__ */ new Map();
     let disconnectedError;
-    let notifyDisconnect = () => {
-    };
-    const disconnected = new Promise((resolve) => {
-      notifyDisconnect = resolve;
-    });
+    const disconnectWaiters = /* @__PURE__ */ new Set();
     const ensureConnected = () => {
       if (disconnectedError) throw disconnectedError;
     };
@@ -30839,9 +30835,13 @@ ${module}
           if (accepted && !ended && !pending.disconnected && !skipRefresh) await refresh();
         }
       };
-      const running = Promise.race([execute(), disconnected.then((error51) => {
-        throw error51;
-      })]);
+      let rejectOnDisconnect;
+      const disconnected = new Promise((_4, reject) => {
+        rejectOnDisconnect = reject;
+        if (disconnectedError) reject(disconnectedError);
+        else disconnectWaiters.add(reject);
+      });
+      const running = Promise.race([execute(), disconnected]).finally(() => disconnectWaiters.delete(rejectOnDisconnect));
       if (["true", "on", "yes", "1"].includes(match[1]?.toLowerCase())) return running;
       void running.catch(report2);
       return "";
@@ -30888,7 +30888,8 @@ ${module}
       disconnect(error51) {
         if (!disconnectedError) {
           disconnectedError = new Error("tavern_disconnected");
-          notifyDisconnect(disconnectedError);
+          for (const reject of disconnectWaiters) reject(disconnectedError);
+          disconnectWaiters.clear();
         }
         for (const [trigger_id, pending] of active) {
           pending.settled = true;

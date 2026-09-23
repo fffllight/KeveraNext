@@ -10,8 +10,8 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
   // the real cause of the cancellation it forced on the native generation.
   const active = new Map<string, { resolve: (receipt: any) => void; settled: boolean; disconnected?: boolean; gate?: HistoryGate; failure?: Error }>();
   let disconnectedError: Error | undefined;
-  let notifyDisconnect: (error: Error) => void = () => {};
-  const disconnected = new Promise<Error>(resolve => { notifyDisconnect = resolve; });
+  // A shared pending promise would retain each completed trigger's race reaction until disconnect.
+  const disconnectWaiters = new Set<(error: Error) => void>();
   const ensureConnected = () => { if (disconnectedError) throw disconnectedError; };
   // Logical `/trigger` tasks. A task holds the variable queue from the moment
   // its history preparation starts until its final refresh has read the Core
@@ -150,7 +150,13 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
         if (accepted && !ended && !pending.disconnected && !skipRefresh) await refresh();
       }
     };
-    const running = Promise.race([execute(), disconnected.then(error => { throw error; })]);
+    let rejectOnDisconnect!: (error: Error) => void;
+    const disconnected = new Promise<never>((_, reject) => {
+      rejectOnDisconnect = reject;
+      if (disconnectedError) reject(disconnectedError);
+      else disconnectWaiters.add(reject);
+    });
+    const running = Promise.race([execute(), disconnected]).finally(() => disconnectWaiters.delete(rejectOnDisconnect));
     if (['true', 'on', 'yes', '1'].includes(match[1]?.toLowerCase())) return running;
     void running.catch(report);
     return '';
@@ -201,7 +207,8 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
     disconnect(error: Error) {
       if (!disconnectedError) {
         disconnectedError = new Error('tavern_disconnected');
-        notifyDisconnect(disconnectedError);
+        for (const reject of disconnectWaiters) reject(disconnectedError);
+        disconnectWaiters.clear();
       }
       for (const [trigger_id, pending] of active) {
         pending.settled = true;
