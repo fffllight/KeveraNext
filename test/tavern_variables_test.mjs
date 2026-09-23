@@ -63,6 +63,32 @@ test('variable updater returns the same JSON projection that subsequent reads se
   await variables.flush();
 });
 
+test('an async variable updater cannot overwrite a write made while it waited', async () => {
+  const writes = [];
+  const variables = createTavernVariables({ chat: snapshot }, [], async (_method, args) => {
+    writes.push(JSON.parse(args.variables_json));
+    return { version: { ...args.expected, revision: `r${writes.length}` } };
+  }, assert.fail, lodash);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const pending = variables.api.updateVariablesWith(async value => {
+    await gate; value.hp = 2; return value;
+  });
+  variables.api.replaceVariables({ hp: 10 });
+  release();
+  await assert.rejects(pending, /tavern_conflict/);
+  assert.deepEqual(variables.api.getVariables(), { hp: 10 });
+  await variables.flush();
+  assert.deepEqual(writes, [{ hp: 10 }]);
+  assert.throws(() => variables.api.updateVariablesWith(value => {
+    variables.api.replaceVariables({ hp: 20 });
+    return value;
+  }), /tavern_conflict/);
+  assert.deepEqual(variables.api.getVariables(), { hp: 20 });
+  await variables.flush();
+  assert.deepEqual(writes, [{ hp: 10 }, { hp: 20 }]);
+});
+
 test('mutable message variables match their captured saveChat JSON', () => {
   const message = { id: 'm', swipe_ids: ['m'] };
   const variables = createTavernVariables({ 'message:m': {
