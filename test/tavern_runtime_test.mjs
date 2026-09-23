@@ -1893,7 +1893,9 @@ test('a script save keeps edits typed while its persistence is pending', async (
   const start = source.indexOf('  function openScriptEditor(scope, id) {');
   const end = source.indexOf('\n  const panels = new Map();', start);
   assert.ok(start >= 0 && end > start);
-  const saved = deferred(); const children = []; const writes = []; let renders = 0;
+  const saved = deferred(); const children = []; const writes = []; const errors = []; let renders = 0;
+  const scripts = { stores: { character: { owner: 'character:first' } } };
+  let currentTree = [{ type: 'script', id: 'script', name: 'Original', content: 'source' }];
   const container = {
     replaceChildren() { children.length = 0; },
     append(...elements) { children.push(...elements); },
@@ -1905,11 +1907,11 @@ test('a script save keeps edits typed while its persistence is pending', async (
       createElement: tag => ({ tag, value: '', setAttribute() {} }),
     },
     window: { TavernHelper: {
-      getScriptTrees: () => [{ type: 'script', id: 'script', name: 'Original', content: 'source' }],
-      updateScriptTreesWith: updater => { writes.push(updater([{ type: 'script', id: 'script', name: 'Original', content: 'source' }])); },
+      getScriptTrees: () => structuredClone(currentTree),
+      updateScriptTreesWith: updater => { currentTree = updater(structuredClone(currentTree)); writes.push(structuredClone(currentTree)); },
     } },
     bootstrap: { labels: { scriptName: 'Name', scriptSource: 'Source', save: 'Save', cancel: 'Cancel' } },
-    variables: { flush: () => saved.promise }, renderScriptPanel: () => renders++, fail: assert.fail,
+    scripts, variables: { flush: () => saved.promise }, renderScriptPanel: () => renders++, fail: error => errors.push(error),
   };
   runInNewContext(`${source.slice(start, end)}\nglobalThis.openScriptEditor = openScriptEditor;`, context);
   context.openScriptEditor('character', 'script');
@@ -1927,6 +1929,18 @@ test('a script save keeps edits typed while its persistence is pending', async (
   assert.equal(writes[1][0].name, 'Later edit');
   assert.equal(children.length, 0);
   assert.equal(renders, 1);
+  context.openScriptEditor('character', 'script');
+  children[0].value = 'Old editor';
+  scripts.stores.character = { owner: 'character:second' };
+  await children[2].onclick();
+  assert.equal(writes.length, 2);
+  assert.match(errors[0].message, /tavern_conflict/);
+  context.openScriptEditor('character', 'script');
+  currentTree[0].content = 'external edit';
+  children[0].value = 'Stale edit';
+  await children[2].onclick();
+  assert.equal(writes.length, 2);
+  assert.match(errors[1].message, /tavern_conflict/);
 });
 
 test('script iframe removal stays in the save barrier until pagehide', async () => {

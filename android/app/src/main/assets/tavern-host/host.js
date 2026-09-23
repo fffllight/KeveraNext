@@ -468,19 +468,26 @@ try {
     }
   }
   function openScriptEditor(scope, id) {
+    const owner = scripts.stores[scope]?.owner;
     const tree = window.TavernHelper.getScriptTrees({ type: scope });
     const script = tree.flatMap(item => item.type === 'folder' ? item.scripts : [item]).find(item => item.id === id);
+    let baselineName = script.name, baselineContent = script.content;
     const container = document.querySelector('#script-editor'); container.replaceChildren();
     const name = document.createElement('input'); name.type = 'text'; name.value = script.name; name.setAttribute('aria-label', bootstrap.labels.scriptName);
     const source = document.createElement('textarea'); source.value = script.content; source.setAttribute('aria-label', bootstrap.labels.scriptSource);
     const save = document.createElement('button'); save.textContent = bootstrap.labels.save;
     save.onclick = async () => { try {
       const savedName = name.value, savedSource = source.value;
+      if (scripts.stores[scope]?.owner !== owner) throw new Error('tavern_conflict: script binding changed');
       window.TavernHelper.updateScriptTreesWith(trees => {
         const current = trees.flatMap(item => item.type === 'folder' ? item.scripts : [item]).find(item => item.id === id);
         if (!current) throw new Error('tavern_script_removed');
+        if (current.name !== baselineName || current.content !== baselineContent) {
+          throw new Error('tavern_conflict: script changed during edit');
+        }
         current.name = savedName; current.content = savedSource; return trees;
       }, { type: scope });
+      baselineName = savedName; baselineContent = savedSource;
       await variables.flush();
       if (!container.contains(save) || name.value !== savedName || source.value !== savedSource) return;
       container.replaceChildren(); renderScriptPanel();
