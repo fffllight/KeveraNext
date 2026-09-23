@@ -101,17 +101,21 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
     ? store.script_trees.filter((tree: any) => tree.enabled).flatMap((tree: any) =>
       tree.type === 'script' ? [tree] : tree.scripts.filter((script: any) => script.enabled))
     : []);
+  const activeScript = (id: string) => {
+    const script = useScriptIframeRuntimesStore().get(id);
+    if (!script) throw new Error('tavern_conflict: script is no longer active');
+    return script;
+  };
   return {
     stores,
     enabledScripts: () => Object.values(stores).flatMap(store => store.enabled
       ? store.script_trees.filter((tree: any) => tree.enabled).flatMap((tree: any) => tree.type === 'script' ? [tree] : tree.scripts.filter((script: any) => script.enabled))
         .map((script: any) => ({ ...script, scopeOwner: store.owner })) : [])
       .sort((left: any, right: any) => left.id.localeCompare(right.id)),
-    getScriptData: (id: string) => klona(useScriptIframeRuntimesStore().get(id)?.data ?? {}),
+    getScriptData: (id: string) => klona(activeScript(id).data ?? {}),
     replaceScriptData: (id: string, value: any) => {
       if (!_.isPlainObject(value)) throw new TypeError('tavern_variables_must_be_object');
-      const script = useScriptIframeRuntimesStore().get(id);
-      if (script) script.data = klona(value);
+      activeScript(id).data = klona(value);
     },
     allScripts: () => Object.values(stores).flatMap(store => store.script_trees.flatMap(flattenScriptTree)),
   };

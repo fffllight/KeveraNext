@@ -40,7 +40,7 @@ export const eventSource = {
   once(event: string, listener: Listener) {
     const once = (...args: any[]) => {
       this.removeListener(event, once);
-      listener(...args);
+      return listener(...args);
     };
     once.original = listener;
     this.on(event, once);

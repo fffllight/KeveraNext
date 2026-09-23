@@ -81,6 +81,8 @@ test('upstream script API shares persisted trees, scoped buttons and script data
   scripts.stores.character.enabled = false; await queue.flush();
   assert.equal(scripts.enabledScripts().length, 0);
   assert.equal(api.getScriptButtons().length, 0);
+  assert.throws(() => queue.bindFrame('s').getVariables({ type: 'script' }), /tavern_conflict/);
+  assert.throws(() => queue.bindFrame('s').replaceVariables({ count: 2 }, { type: 'script' }), /tavern_conflict/);
   assert.equal(notifications.length, 4);
 });
 
@@ -110,6 +112,19 @@ test('upstream events preserve awaited/synchronous dispatch and frame cleanup', 
   once.stop(); await other.eventEmit('one'); assert.equal(calls, 0);
   other.eventOnce('one', () => calls++);
   await other.eventEmit('one'); await other.eventEmit('one'); assert.equal(calls, 1);
+});
+
+test('one-shot async listeners finish before the next listener and emit resolves', async () => {
+  const host = runtime(); const api = host.bind(frame('once-order')); const gate = deferred(); const order = [];
+  api.eventOnce('once-order', async () => { order.push('once'); await gate.promise; order.push('finished'); });
+  api.eventOn('once-order', () => order.push('next'));
+  const emitted = api.eventEmit('once-order');
+  await Promise.resolve();
+  assert.deepEqual(order, ['once']);
+  gate.resolve(); await emitted;
+  assert.deepEqual(order, ['once', 'finished', 'next']);
+  await api.eventEmit('once-order');
+  assert.deepEqual(order, ['once', 'finished', 'next', 'next']);
 });
 
 test('global initialization shares the actual library and exposes a live iframe getter', async () => {

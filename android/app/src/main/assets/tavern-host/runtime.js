@@ -20493,14 +20493,18 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       };
     }
     currentScripts = () => Object.values(stores).flatMap((store) => store.enabled ? store.script_trees.filter((tree) => tree.enabled).flatMap((tree) => tree.type === "script" ? [tree] : tree.scripts.filter((script) => script.enabled)) : []);
+    const activeScript = (id) => {
+      const script = useScriptIframeRuntimesStore().get(id);
+      if (!script) throw new Error("tavern_conflict: script is no longer active");
+      return script;
+    };
     return {
       stores,
       enabledScripts: () => Object.values(stores).flatMap((store) => store.enabled ? store.script_trees.filter((tree) => tree.enabled).flatMap((tree) => tree.type === "script" ? [tree] : tree.scripts.filter((script) => script.enabled)).map((script) => ({ ...script, scopeOwner: store.owner })) : []).sort((left, right) => left.id.localeCompare(right.id)),
-      getScriptData: (id) => klona(useScriptIframeRuntimesStore().get(id)?.data ?? {}),
+      getScriptData: (id) => klona(activeScript(id).data ?? {}),
       replaceScriptData: (id, value) => {
         if (!_.isPlainObject(value)) throw new TypeError("tavern_variables_must_be_object");
-        const script = useScriptIframeRuntimesStore().get(id);
-        if (script) script.data = klona(value);
+        activeScript(id).data = klona(value);
       },
       allScripts: () => Object.values(stores).flatMap((store) => store.script_trees.flatMap(flattenScriptTree))
     };
@@ -20564,7 +20568,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     once(event, listener) {
       const once = (...args) => {
         this.removeListener(event, once);
-        listener(...args);
+        return listener(...args);
       };
       once.original = listener;
       this.on(event, once);
