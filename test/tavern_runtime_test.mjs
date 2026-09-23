@@ -314,6 +314,30 @@ test('script tree splice sends one valid state to Core', async () => {
   assert.deepEqual(writes, [['b', 'c']]);
 });
 
+test('script tree sort comparator cannot mutate raw entries past validation', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const writes = [];
+  const scripts = runtime().initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: ['a', 'b'].map(id => ({ type: 'script', id, enabled: true, name: id, content: '' })),
+  } }, queue, async (_method, args) => {
+    writes.push(args.change.trees.map(tree => tree.id));
+    return { revision: `r${writes.length}` };
+  }, () => {}, lodash);
+  const trees = scripts.stores.global.script_trees;
+  assert.throws(() => trees.sort((left, right) => { right.id = left.id; return 0; }),
+    /tavern_invalid_script_tree_identity/);
+  assert.deepEqual(Array.from(trees, tree => tree.id), ['a', 'b']);
+  await queue.flush();
+  assert.equal(writes.length, 0);
+  trees[0].name = 'updated';
+  await queue.flush();
+  assert.deepEqual(writes, [['a', 'b']]);
+});
+
 test('duplicate script tree identities reject before poisoning the shared queue', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

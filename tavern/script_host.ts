@@ -214,7 +214,13 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
               if (!attached()) throw new Error('tavern_conflict: script tree changed');
               const values = key === 'push' || key === 'unshift' ? args.map(value => value === undefined ? null : jsonValue(value)) :
                 key === 'splice' ? [...args.slice(0, 2), ...args.slice(2).map(value => value === undefined ? null : jsonValue(value))] :
-                key === 'fill' ? [args[0] === undefined ? null : jsonValue(args[0]), ...args.slice(1)] : args;
+                key === 'fill' ? [args[0] === undefined ? null : jsonValue(args[0]), ...args.slice(1)] :
+                key === 'sort' && typeof args[0] === 'function' ? [
+                  // Native sort reads the raw target; keep comparator entries behind the same validation proxy.
+                  (left: any, right: any) => args[0](
+                    observe(left, () => attached() && target.includes(left)),
+                    observe(right, () => attached() && target.includes(right))),
+                ] : args;
               // Native array methods move elements through intermediate states that may
               // violate Core's identity checks. Persist only their completed mutation.
               const previous = target.slice();
