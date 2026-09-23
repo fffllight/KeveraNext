@@ -5,7 +5,7 @@ import { getSmartThemeQuoteColor, uuidv4 } from '../script_host';
 export const ScriptButton = z.object({
   name: z.coerce.string(),
   visible: z.boolean(),
-});
+}).passthrough();
 export type ScriptButton = z.infer<typeof ScriptButton>;
 
 export const ScriptExportWith = z
@@ -13,6 +13,7 @@ export const ScriptExportWith = z
     data: z.boolean().prefault(true).catch(true),
     button: z.boolean().prefault(true).catch(true),
   })
+  .passthrough()
   .prefault({});
 export type ScriptExportWith = z.infer<typeof ScriptExportWith>;
 
@@ -28,10 +29,11 @@ export const Script = z.object({
       enabled: z.boolean().default(true),
       buttons: z.array(ScriptButton).default([]),
     })
+    .passthrough()
     .prefault({}),
   data: z.record(z.string(), z.any()).default({}).catch({}),
   export_with: ScriptExportWith,
-});
+}).passthrough();
 export type Script = z.infer<typeof Script>;
 
 export const ScriptFolder = z.object({
@@ -42,7 +44,7 @@ export const ScriptFolder = z.object({
   icon: z.string().default('fa-solid fa-folder'),
   color: z.string().default(getSmartThemeQuoteColor),
   scripts: z.array(Script).default([]),
-});
+}).passthrough();
 export type ScriptFolder = z.infer<typeof ScriptFolder>;
 
 export const ScriptTree = z.discriminatedUnion('type', [Script, ScriptFolder]);

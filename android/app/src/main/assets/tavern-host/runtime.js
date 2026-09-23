@@ -20351,11 +20351,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   var ScriptButton = external_exports.object({
     name: external_exports.coerce.string(),
     visible: external_exports.boolean()
-  });
+  }).passthrough();
   var ScriptExportWith = external_exports.object({
     data: external_exports.boolean().prefault(true).catch(true),
     button: external_exports.boolean().prefault(true).catch(true)
-  }).prefault({});
+  }).passthrough().prefault({});
   var Script = external_exports.object({
     type: external_exports.literal("script").default("script"),
     enabled: external_exports.boolean().default(false),
@@ -20366,10 +20366,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     button: external_exports.object({
       enabled: external_exports.boolean().default(true),
       buttons: external_exports.array(ScriptButton).default([])
-    }).prefault({}),
+    }).passthrough().prefault({}),
     data: external_exports.record(external_exports.string(), external_exports.any()).default({}).catch({}),
     export_with: ScriptExportWith
-  });
+  }).passthrough();
   var ScriptFolder = external_exports.object({
     type: external_exports.literal("folder").default("folder"),
     enabled: external_exports.boolean().default(false),
@@ -20378,7 +20378,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     icon: external_exports.string().default("fa-solid fa-folder"),
     color: external_exports.string().default(getSmartThemeQuoteColor),
     scripts: external_exports.array(Script).default([])
-  });
+  }).passthrough();
   var ScriptTree = external_exports.discriminatedUnion("type", [Script, ScriptFolder]);
   function flattenScriptTree(script_tree) {
     return script_tree.type === "folder" ? script_tree.scripts : [script_tree];

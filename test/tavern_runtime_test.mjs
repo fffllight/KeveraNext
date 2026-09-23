@@ -112,7 +112,9 @@ test('upstream script API shares persisted trees, scoped buttons and script data
   const queue = globalThis.createTavernVariables({}, [], () => { throw Error('wrong storage owner'); }, assert.fail, lodash);
   const scripts = host.initializeScripts({ character: {
     scope: 'character', owner: 'character:c', revision: 'r0', epoch: 'e', enabled: false,
-    trees: [{ type: 'script', id: 's', enabled: true, name: 'Counter', content: '// source', data: { count: 0 } }],
+    trees: [{ type: 'script', id: 's', enabled: true, name: 'Counter', content: '// source', data: { count: 0 },
+      futureField: { keep: true }, button: { enabled: true, buttons: [], futureButton: 7 },
+      export_with: { data: true, button: true, futureExport: 'kept' } }],
   } }, queue, async (method, args) => {
     assert.equal(method, 'replaceScripts');
     assert.equal(args.change.revision, `r${calls.length}`);
@@ -136,6 +138,9 @@ test('upstream script API shares persisted trees, scoped buttons and script data
   assert.equal(calls.length, 3);
   assert.equal(calls[2].change.trees[0].data.count, 1);
   assert.equal(calls[1].change.trees[0].button.buttons[0].name, 'Increment');
+  assert.deepEqual(calls[2].change.trees[0].futureField, { keep: true });
+  assert.equal(calls[2].change.trees[0].button.futureButton, 7);
+  assert.equal(calls[2].change.trees[0].export_with.futureExport, 'kept');
   assert.equal(api.getAllEnabledScriptButtons().s[0].button_id, event);
   iframe.dispatchEvent(new Event('pagehide'));
   await host.eventSource.emit(event); assert.equal(clicked, 1);
@@ -146,6 +151,26 @@ test('upstream script API shares persisted trees, scoped buttons and script data
   assert.throws(() => queue.bindFrame('s').getVariables({ type: 'script' }), /tavern_conflict/);
   assert.throws(() => queue.bindFrame('s').replaceVariables({ count: 2 }, { type: 'script' }), /tavern_conflict/);
   assert.equal(notifications.length, 4);
+});
+
+test('script folder and button extensions survive editing a known field', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const host = runtime(); let saved;
+  const scripts = host.initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: [{ type: 'folder', id: 'folder', name: 'Old', enabled: true,
+      futureFolder: { keep: true }, scripts: [{ type: 'script', id: 'child', name: 'Child',
+        button: { enabled: true, buttons: [{ name: 'Click', visible: true, futureButtonItem: 3 }] } }] }],
+  } }, { ensureReady() {}, enqueue: work => work() }, async (_method, args) => {
+    saved = structuredClone(args.change.trees);
+    return { revision: 'r1' };
+  }, () => {}, lodash);
+  scripts.stores.global.script_trees[0].name = 'Edited';
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(saved[0].name, 'Edited');
+  assert.deepEqual(saved[0].futureFolder, { keep: true });
+  assert.equal(saved[0].scripts[0].button.buttons[0].futureButtonItem, 3);
 });
 
 test('explicit script button targets change the named script', async () => {
