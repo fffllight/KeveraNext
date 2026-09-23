@@ -20419,8 +20419,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function isBoundScriptCurrent(frame) {
     const bound = frameBindings.get(frame);
-    const current = bound && activeScriptBinding(bound.id);
-    return !!current && current.owner === bound.owner && current.name === bound.name && current.content === bound.content;
+    const current = bound && activeScripts().find(({ script }) => script.id === bound.id);
+    return !!current && current.owner === bound.owner && current.script.name === bound.name && current.script.content === bound.content;
   }
   function getButtonId(id, name) {
     let first = 3735928559, second = 1103547991;

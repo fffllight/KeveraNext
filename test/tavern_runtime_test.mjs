@@ -304,6 +304,28 @@ test('an old script iframe cannot replace trees of a newly selected character', 
   assert.equal(writes.length, 0);
 });
 
+test('a disabled script iframe cannot edit trees after its frame is removed', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const tree = { type: 'script', id: 's', enabled: true, name: 'Shared', content: '' };
+  const snapshot = enabled => ({ character: {
+    scope: 'character', owner: 'character:same', revision: 'r0', epoch: 'e', enabled, trees: [tree],
+  } });
+  const send = async (_method, args) => { writes.push(structuredClone(args)); return { revision: 'r1' }; };
+  host.initializeScripts(snapshot(true), queue, send, () => {}, lodash);
+  const oldFrame = frame('TH-script--Shared--s');
+  const old = host.bindScripts(oldFrame, 's');
+  host.initializeScripts(snapshot(false), queue, send, () => {}, lodash);
+  assert.equal(host.isBoundScriptCurrent(oldFrame), false);
+  assert.throws(() => old.replaceScriptTrees([{ ...tree, name: 'Stale' }], { type: 'character' }), /tavern_conflict/);
+  await queue.flush();
+  assert.equal(host.bindScripts(frame('TH-script--Shared--s'), 's').getScriptTrees({ type: 'character' })[0].name, 'Shared');
+  assert.equal(writes.length, 0);
+});
+
 test('a script tree updater cannot finish after its iframe changes owner', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

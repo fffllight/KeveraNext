@@ -47,8 +47,8 @@ export function bindScriptIdentity(frame: Window, id: string) {
 
 export function isBoundScriptCurrent(frame: Window): boolean {
   const bound = frameBindings.get(frame);
-  const current = bound && activeScriptBinding(bound.id);
-  return !!current && current.owner === bound.owner && current.name === bound.name && current.content === bound.content;
+  const current = bound && activeScripts().find(({ script }) => script.id === bound.id);
+  return !!current && current.owner === bound.owner && current.script.name === bound.name && current.script.content === bound.content;
 }
 
 // cyrb53, bryc 2018, public domain. Same button identity algorithm used by ST.
