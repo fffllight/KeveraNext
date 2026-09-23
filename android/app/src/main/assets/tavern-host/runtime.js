@@ -20595,7 +20595,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       check2(event);
       for (const listener of [...listeners.get(event) ?? []]) {
         try {
-          listener(...args);
+          const result = listener(...args);
+          if (result && typeof result.then === "function") void Promise.resolve(result).catch(report);
         } catch (error51) {
           report(error51);
         }

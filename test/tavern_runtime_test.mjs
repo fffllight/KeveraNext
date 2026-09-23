@@ -171,6 +171,17 @@ test('one-shot async listeners finish before the next listener and emit resolves
   assert.deepEqual(order, ['once', 'finished', 'next', 'next']);
 });
 
+test('synchronous event dispatch reports a rejected async listener', async () => {
+  const host = runtime(); const api = host.bind(frame('sync-rejection'));
+  const reported = [];
+  host.testWindow.addEventListener('error', event => reported.push(event.error));
+  const failure = new Error('listener failed');
+  api.eventOn('sync-rejection', async () => { throw failure; });
+  assert.equal(api.eventEmitAndWait('sync-rejection'), undefined);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(reported, [failure]);
+});
+
 test('global initialization shares the actual library and exposes a live iframe getter', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
