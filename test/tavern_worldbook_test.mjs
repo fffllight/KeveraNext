@@ -305,6 +305,7 @@ test('loaded lore groups expose real bound entries and listener removals reach t
 test('loaded lore listeners cannot silently change entry data or ordering', async () => {
   for (const edit of [
     lores => { lores.globalLore[0].content = 'CHANGED'; },
+    lores => { lores.globalLore[0] = { ...lores.globalLore[0], content: 'CHANGED' }; },
     lores => { lores.globalLore.reverse(); },
     lores => { lores.globalLore.push({ ...lores.globalLore[0], uid: 3 }); },
   ]) {

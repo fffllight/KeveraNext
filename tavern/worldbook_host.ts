@@ -44,10 +44,10 @@ export async function notifyWorldbookEntriesLoaded(store: any) {
   const lores = loadedWorldbookLores(store);
   const originalEntries = JSON.stringify(store?.entries ?? []);
   const original = Object.fromEntries(Object.entries(lores).map(([name, group]: any) =>
-    [name, group.map((entry: any) => worldbookEntryKey(entry.world, entry.uid))]));
+    [name, [...group]]));
   const shown = new Set<string>();
   for (const group of Object.values(original) as any[][]) {
-    for (const key of group) shown.add(key);
+    for (const entry of group) shown.add(worldbookEntryKey(entry.world, entry.uid));
   }
   await eventSource.emit('worldinfo_entries_loaded', lores);
   if (JSON.stringify(store?.entries ?? []) !== originalEntries) throw new Error('tavern_unsupported: worldbook entry mutation');
@@ -57,11 +57,10 @@ export async function notifyWorldbookEntriesLoaded(store: any) {
     if (!Array.isArray(after)) throw new Error('tavern_unsupported: worldbook entry mutation');
     let index = 0;
     for (const entry of after) {
-      const key = worldbookEntryKey(entry.world, entry.uid);
-      while (index < before.length && before[index] !== key) index++;
+      while (index < before.length && before[index] !== entry) index++;
       if (index === before.length) throw new Error('tavern_unsupported: worldbook entry mutation');
       index++;
-      kept.add(key);
+      kept.add(worldbookEntryKey(entry.world, entry.uid));
     }
   }
   return (store?.entries ?? [])
