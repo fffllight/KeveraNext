@@ -50,6 +50,27 @@ test('optimistic variable reads match the JSON value sent to Core', async () => 
   assert.deepEqual(JSON.parse(submitted), variables.api.getVariables());
 });
 
+test('oversized variables reject before poisoning the shared queue', async () => {
+  let calls = 0;
+  const errors = [];
+  const variables = createTavernVariables({ chat: snapshot }, [], async (_method, args) => {
+    calls++;
+    if (Buffer.byteLength(args.variables_json) > 10 * 1024 * 1024) {
+      throw new Error('prompt_expansion_limit');
+    }
+    return { version: { ...args.expected, revision: 'r1' } };
+  }, error => errors.push(error), lodash);
+  const original = variables.api.getVariables();
+  assert.throws(() => variables.api.replaceVariables({ text: '界'.repeat(4 * 1024 * 1024) }),
+    /prompt_expansion_limit/);
+  assert.deepEqual(variables.api.getVariables(), original);
+  assert.equal(calls, 0);
+  variables.api.replaceVariables({ hp: 2 });
+  await variables.flush();
+  assert.equal(calls, 1);
+  assert.deepEqual(errors, []);
+});
+
 test('variable updater returns the same JSON projection that subsequent reads see', async () => {
   const variables = createTavernVariables({ chat: snapshot }, [], async (_method, args) => ({
     version: { ...args.expected, revision: 'r1' },

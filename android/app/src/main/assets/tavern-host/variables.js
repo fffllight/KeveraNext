@@ -70,6 +70,11 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
     if (!lodash.isPlainObject(value)) throw new TypeError('tavern_variables_must_be_object');
     // Capture each write now. Later caller mutation must not change an enqueued transaction.
     const variables_json = JSON.stringify(value);
+    // Core caps this JSON at 10 MiB. Reject before the optimistic value and
+    // queued write can block all later Tavern writes on a size error.
+    if (new TextEncoder().encode(variables_json).length > 10 * 1024 * 1024) {
+      throw new Error('prompt_expansion_limit');
+    }
     const projection = JSON.parse(variables_json);
     if (!lodash.isPlainObject(projection)) throw new TypeError('tavern_variables_must_be_object');
     return {
