@@ -182,6 +182,19 @@ test('synchronous event dispatch reports a rejected async listener', async () =>
   assert.deepEqual(reported, [failure]);
 });
 
+test('an expired event handle cannot stop a later registration of the same listener', async () => {
+  const host = runtime(); const api = host.bind(frame('stale-handle'));
+  let calls = 0;
+  const listener = () => { calls++; };
+  const expired = api.eventOnce('stale-handle', listener);
+  await api.eventEmit('stale-handle');
+  const current = api.eventOn('stale-handle', listener);
+  expired.stop();
+  await api.eventEmit('stale-handle');
+  assert.equal(calls, 2);
+  current.stop();
+});
+
 test('global initialization shares the actual library and exposes a live iframe getter', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

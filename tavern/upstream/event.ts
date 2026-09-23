@@ -68,8 +68,13 @@ type EventOnReturn = {
 };
 
 function make_event_on_return(this: Window, event_type: string, listener: Function) {
+  const wrapper = get_listener_wrapper_map.call(this, event_type).get(listener);
   return {
-    stop: () => _eventRemoveListener.call(this, event_type, listener as any),
+    stop: () => {
+      if (get_listener_wrapper_map.call(this, event_type).get(listener) === wrapper) {
+        _eventRemoveListener.call(this, event_type, listener as any);
+      }
+    },
   };
 }
 

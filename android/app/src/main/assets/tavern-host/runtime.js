@@ -20674,8 +20674,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     });
   }
   function make_event_on_return(event_type, listener) {
+    const wrapper = get_listener_wrapper_map.call(this, event_type).get(listener);
     return {
-      stop: () => _eventRemoveListener.call(this, event_type, listener)
+      stop: () => {
+        if (get_listener_wrapper_map.call(this, event_type).get(listener) === wrapper) {
+          _eventRemoveListener.call(this, event_type, listener);
+        }
+      }
     };
   }
   function _eventOn(event_type, listener) {
