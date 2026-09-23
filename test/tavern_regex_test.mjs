@@ -580,6 +580,20 @@ test('the regex guard compares negated ASCII classes under ignoreCase', () => {
   }
 });
 
+test('the regex guard compares escaped punctuation inside character classes', () => {
+  for (const findRegex of [String.raw`/^(?:-|[\-])+z$/`, String.raw`/^(?:\]|[\]])+z$/`,
+    String.raw`/^(?:\[|[\[])+z$/`, String.raw`/^(?:\.|[\.])+z$/`,
+    String.raw`/^(?:b|[a\]b])+z$/`, String.raw`/^(?:[^\]]|a)+z$/`]) {
+    assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/, findRegex);
+    assert.throws(() => getRegexedString('b!', [rule({ findRegex })], 2, { isMarkdown: true }, plain),
+      /tavern_unsafe_regex: r/, findRegex);
+  }
+  for (const safe of [String.raw`/^(?:-|[\]])+z$/`, String.raw`/^(?:\]|[\[])+z$/`,
+    String.raw`/^(?:[^\]]|\])+z$/`]) {
+    assert.doesNotThrow(() => assertWebRegexSourceSafe(safe, 'r'), safe);
+  }
+});
+
 test('the regex guard rejects adjacent repeats of the same simple atom before execution', () => {
   for (const findRegex of ['/^a*a*a*a*a*a*a*a*a*a*$/', '/^a{1,}a+$/', '/^a*A*$/i', '/^你*你*$/',
     '/^[a]*[a]*$/', String.raw`/^\x61*\x61*$/`, '/^😀*😀*$/u',
@@ -646,6 +660,9 @@ test('the regex save entry point rejects unsafe repeats without mutating state',
   }
   await assert.rejects(regexes.api.replaceTavernRegexes([{
     ...regexes.api.getTavernRegexes({ type: 'global' })[0], find_regex: '/^(?:[^a]|b)+z$/i',
+  }], { type: 'global' }), /tavern_unsafe_regex: g/);
+  await assert.rejects(regexes.api.replaceTavernRegexes([{
+    ...regexes.api.getTavernRegexes({ type: 'global' })[0], find_regex: String.raw`/^(?:-|[\-])+z$/`,
   }], { type: 'global' }), /tavern_unsafe_regex: g/);
   assert.equal(writes.length, 0);
   // The same entry point still accepts, persists and applies the safe neighbouring form.

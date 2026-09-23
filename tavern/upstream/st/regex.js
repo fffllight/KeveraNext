@@ -128,10 +128,14 @@ function literalAlternatives(source, ignoreCase, unicode, dotAll) {
       // Dot excludes the four ECMAScript line terminators unless the s flag is set.
       append(dotAll ? [[0, 0x10ffff]] : [[0, 9], [11, 12], [14, 0x2027], [0x202a, 0x10ffff]], false);
     } else if (character === '[') {
-      const closing = source.indexOf(']', index + 1);
+      let closing = index + 1;
+      for (; closing < source.length; closing++) {
+        if (source[closing] === '\\') closing++;
+        else if (source[closing] === ']') break;
+      }
       const body = source.slice(index + 1, closing);
       const negated = body.startsWith('^');
-      if (closing < 0 || !body || body.includes('[')) return null;
+      if (closing >= source.length || !body) return null;
       const characters = [...(negated ? body.slice(1) : body)];
       if (!characters.length) return null;
       const choices = [];
@@ -154,10 +158,12 @@ function literalAlternatives(source, ignoreCase, unicode, dotAll) {
             consumed++;
           } else if (escaped === '0' && !/^[0-9]/.test(rest)) choice = '\0';
           else choice = { b: '\b', n: '\n', r: '\r', t: '\t', v: '\v', f: '\f' }[escaped];
+          if (!choice && '\\^$.*+?()[]{}|/-'.includes(escaped)) choice = escaped;
           if (!choice || characters[position - 1] === '-' || characters[position + consumed + 1] === '-') return null;
           choices.push(choice);
           position += consumed;
-        } else if (characters[position + 1] === '-' && position + 2 < characters.length) {
+        } else if (characters[position] === '[') return null;
+        else if (characters[position + 1] === '-' && position + 2 < characters.length) {
           if (characters[position + 2] === '\\') return null;
           const start = characters[position].codePointAt(0);
           const end = characters[position + 2].codePointAt(0);

@@ -21914,10 +21914,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       } else if (character === ".") {
         append(dotAll ? [[0, 1114111]] : [[0, 9], [11, 12], [14, 8231], [8234, 1114111]], false);
       } else if (character === "[") {
-        const closing = source.indexOf("]", index + 1);
+        let closing = index + 1;
+        for (; closing < source.length; closing++) {
+          if (source[closing] === "\\") closing++;
+          else if (source[closing] === "]") break;
+        }
         const body = source.slice(index + 1, closing);
         const negated = body.startsWith("^");
-        if (closing < 0 || !body || body.includes("[")) return null;
+        if (closing >= source.length || !body) return null;
         const characters = [...negated ? body.slice(1) : body];
         if (!characters.length) return null;
         const choices = [];
@@ -21942,10 +21946,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
               consumed++;
             } else if (escaped === "0" && !/^[0-9]/.test(rest)) choice = "\0";
             else choice = { b: "\b", n: "\n", r: "\r", t: "	", v: "\v", f: "\f" }[escaped];
+            if (!choice && "\\^$.*+?()[]{}|/-".includes(escaped)) choice = escaped;
             if (!choice || characters[position - 1] === "-" || characters[position + consumed + 1] === "-") return null;
             choices.push(choice);
             position += consumed;
-          } else if (characters[position + 1] === "-" && position + 2 < characters.length) {
+          } else if (characters[position] === "[") return null;
+          else if (characters[position + 1] === "-" && position + 2 < characters.length) {
             if (characters[position + 2] === "\\") return null;
             const start = characters[position].codePointAt(0);
             const end = characters[position + 2].codePointAt(0);
