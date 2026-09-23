@@ -634,12 +634,15 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
                         "function call arguments did not match accumulated deltas at output_index {index}"
                     )));
                 }
-                let parsed_arguments: serde_json::Value =
+                let parsed_arguments: serde_json::Value = if arguments.trim().is_empty() {
+                    serde_json::json!({})
+                } else {
                     serde_json::from_str(arguments).map_err(|error| {
                         CoreError::protocol(format!(
                             "OpenAI tool call '{call_id}' has malformed arguments: {error}"
                         ))
-                    })?;
+                    })?
+                };
                 if !parsed_arguments.is_object() {
                     return Err(CoreError::protocol(format!(
                         "OpenAI tool call '{call_id}' arguments were not a JSON object"
@@ -1120,6 +1123,22 @@ mod tests {
             _ => panic!("expected ToolCallsRequested"),
         }
         assert!(matches!(events[1], ProviderEvent::Completed { .. }));
+    }
+
+    #[tokio::test]
+    async fn empty_function_arguments_are_an_empty_object() {
+        let body = concat!(
+            "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"call_id\":\"call\",\"name\":\"clock\",\"arguments\":\"\"}}\n\n",
+            "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"call_id\":\"call\",\"name\":\"clock\",\"arguments\":\"\"}}\n\n",
+            "data: {\"type\":\"response.completed\",\"response\":{}}\n\n",
+        );
+        let events: Vec<_> =
+            decode_stream(stream::iter(vec![Ok::<_, reqwest::Error>(body.as_bytes())]))
+                .collect()
+                .await;
+        assert!(
+            matches!(&events[0], ProviderEvent::ToolCallsRequested { calls, .. } if calls[0].arguments == serde_json::json!({}))
+        );
     }
 
     #[tokio::test]

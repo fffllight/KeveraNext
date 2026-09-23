@@ -930,7 +930,7 @@ fn decode_step_stop<S>(
         arguments_json,
     } = step
     {
-        let arguments = if arguments_json.is_empty() {
+        let arguments = if arguments_json.trim().is_empty() {
             initial_arguments
                 .take()
                 .unwrap_or_else(|| serde_json::json!({}))
@@ -1599,6 +1599,24 @@ mod tests {
             stored.steps[1],
             InteractionStep::FunctionCall { .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn whitespace_only_argument_delta_uses_initial_empty_object() {
+        let body = concat!(
+            "data: {\"interaction\":{\"status\":\"in_progress\"},\"event_type\":\"interaction.created\"}\n\n",
+            "data: {\"index\":0,\"step\":{\"type\":\"function_call\",\"id\":\"call\",\"name\":\"clock\",\"arguments\":{}},\"event_type\":\"step.start\"}\n\n",
+            "data: {\"index\":0,\"delta\":{\"type\":\"arguments_delta\",\"arguments\":\"  \"},\"event_type\":\"step.delta\"}\n\n",
+            "data: {\"index\":0,\"event_type\":\"step.stop\"}\n\n",
+            "data: {\"interaction\":{\"status\":\"requires_action\"},\"event_type\":\"interaction.requires_action\"}\n\n",
+        );
+        let events: Vec<_> = decode_stream(
+            stream::iter(vec![Ok::<_, reqwest::Error>(body.as_bytes())]),
+            Vec::new(),
+        )
+        .collect()
+        .await;
+        assert!(events.iter().any(|event| matches!(event, ProviderEvent::ToolCallsRequested { calls, .. } if calls[0].arguments == serde_json::json!({}))));
     }
 
     #[tokio::test]
