@@ -96,7 +96,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String? _characterName;
   String? _characterAssetId;
   String? _generationId;
-  final _announcedGenerationErrors = <String>{};
   String? _displayedGenerationId;
   String? _assistantMessageId;
   final _live = LiveMessageProjection();
@@ -646,10 +645,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 : coreErrorMessage(context.l10n, snapshot.error!);
             _handoffPersistedContent();
           });
-          if (snapshot.error != null &&
-              _announcedGenerationErrors.add(snapshot.generationId)) {
-            _showError(coreErrorMessage(context.l10n, snapshot.error!));
-          }
           if (snapshot.operation == 'impersonate') {
             if (snapshot.isActive) {
               _projectDraft(snapshot.text);
@@ -699,9 +694,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               cancelled: (id, _) => _finishDraft(id),
               failed: (id, _, error, _) {
                 _finishDraft(id);
-                if (_announcedGenerationErrors.add(id)) {
-                  _showError(coreErrorMessage(context.l10n, error));
-                }
+                _showError(coreErrorMessage(context.l10n, error));
               },
             );
           } else {
@@ -1438,9 +1431,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _assistantMessageId = assistantMessageId;
             _coreGenerating = false;
             _live.error = coreErrorMessage(context.l10n, error);
-            if (_announcedGenerationErrors.add(generationId)) {
-              _showError(coreErrorMessage(context.l10n, error));
-            }
+            _showError(coreErrorMessage(context.l10n, error));
             shouldReloadMessages = true;
           },
         );

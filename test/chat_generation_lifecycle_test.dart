@@ -628,7 +628,7 @@ void main() {
       );
 
   testWidgets(
-    'failed generation error is announced once across watch restarts',
+    'failed generation error is announced once across watch and route restarts',
     (tester) async {
       final core = LifecycleCore();
       await showChat(tester, core);
@@ -647,6 +647,19 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.idle();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(
+        toastCalls.where((call) => call.method == 'show').length,
+        firstCount,
+      );
+      expect(
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).live.error,
+        isNotNull,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await showChat(tester, core);
       await tester.pumpAndSettle();
       expect(
         toastCalls.where((call) => call.method == 'show').length,
