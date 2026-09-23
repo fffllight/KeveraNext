@@ -114,7 +114,13 @@ private class TavernPlatformView(
                 } else {
                     val id = UUID.randomUUID().toString()
                     flushes[id] = result
-                    current.postMessage(encodePayload(JSONObject().put("flush", id).put("operation", call.method)))
+                    try {
+                        current.postMessage(encodePayload(JSONObject().put("flush", id).put("operation", call.method)))
+                    } catch (_: RuntimeException) {
+                        flushes.remove(id)
+                        result.error("tavern_flush_failed", null, null)
+                        return
+                    }
                     view.postDelayed({
                         flushes.remove(id)?.error("tavern_flush_failed", null, null)
                     }, 10_000)
