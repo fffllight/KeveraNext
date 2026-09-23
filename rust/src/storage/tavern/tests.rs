@@ -2,6 +2,92 @@ use super::*;
 use crate::{api::core::KeveraCore, domain::GenerationStatus};
 
 #[test]
+fn flat_v1_card_imports_tavern_variables_scripts_and_regexes() {
+    use serde_json::{Value, json};
+
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let card = json!({
+        "name": "Flat Tavern card",
+        "description": "A flat V1 card",
+        "data": {"unrelated": "kept"},
+        "character_version": "1.0",
+        "character_book": {"name": "Flat Book", "entries": []},
+        "extensions": {
+            "tavern_helper": {
+                "variables": {"hp": 7},
+                "scripts": [{"type":"script","id":"flat-script","name":"Counter",
+                    "enabled":true,"content":"// source"}]
+            },
+            "regex_scripts": [{"id":"flat-regex","scriptName":"Display",
+                "findRegex":"/foo/g","replaceString":"bar","placement":[2]}]
+        }
+    });
+    let character = core
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = core
+        .create_character_chat(character.id.clone(), None)
+        .unwrap();
+    let snapshot: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+    let variables: Value = serde_json::from_str(
+        snapshot["variables"]["character"]["variables_json"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(variables["hp"], 7);
+    assert_eq!(
+        snapshot["scripts"]["character"]["trees"][0]["id"],
+        "flat-script"
+    );
+    assert_eq!(
+        snapshot["regexes"]["character"]["rules"][0]["id"],
+        "flat-regex"
+    );
+    assert_eq!(snapshot["character_version"], "1.0");
+    assert_eq!(
+        snapshot["worldbooks"]["bindings"]["character"]["data"]["primary"],
+        "Flat Book"
+    );
+    let destination = directory.path().join("flat-card.json");
+    crate::card::export::export_character_card(
+        &core.inner.storage,
+        &character.id,
+        crate::card::import::CardFileFormat::Json,
+        &destination,
+    )
+    .unwrap();
+    let exported: Value = serde_json::from_slice(&std::fs::read(destination).unwrap()).unwrap();
+    assert_eq!(exported["data"]["data"]["unrelated"], "kept");
+    assert_eq!(
+        exported["data"]["extensions"]["tavern_helper"]["scripts"][0]["id"],
+        "flat-script"
+    );
+    let mut fields = core
+        .get_character_card_fields(character.id.clone())
+        .unwrap();
+    fields.description = "Edited flat card".into();
+    core.update_character_card_fields(character.id.clone(), fields)
+        .unwrap();
+    let edited: Value = serde_json::from_slice(
+        &core
+            .inner
+            .storage
+            .get_character_card_raw(&character.id)
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(edited["data"]["description"], "Edited flat card");
+    assert_eq!(
+        edited["data"]["extensions"]["tavern_helper"]["scripts"][0]["id"],
+        "flat-script"
+    );
+}
+
+#[test]
 fn unbound_worldbook_edits_change_the_editor_snapshot_projection() {
     use serde_json::{Value, json};
     let directory = tempfile::tempdir().unwrap();

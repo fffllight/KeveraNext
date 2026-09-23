@@ -14,7 +14,7 @@ pub fn merge_card(raw: &Value, domain: &Character) -> Value {
     }
 
     // Snapshot the pre-merge field layout before any mutation.
-    // v1 cards keep their fields at the root level (no `data` object), so the
+    // v1 cards keep their fields at the root level (even with a `data` field), so the
     // import-time segments must be read from the root and promoted into the
     // data envelope below.
     let (had_data_envelope, raw_description, raw_personality, raw_scenario, root_mes_example) = {
@@ -23,7 +23,8 @@ pub fn merge_card(raw: &Value, domain: &Character) -> Value {
                 .and_then(|v| v.as_str())
         };
         let root_field = |key: &str| root.get(key).and_then(|v| v.as_str());
-        let had_envelope = root.get("data").is_some_and(|v| v.is_object());
+        let had_envelope =
+            root.get("spec").is_some() && root.get("data").is_some_and(|v| v.is_object());
         let (description, personality, scenario) = if had_envelope {
             (
                 data_field("description").unwrap_or(""),
@@ -51,7 +52,7 @@ pub fn merge_card(raw: &Value, domain: &Character) -> Value {
     root["spec_version"] = json!("3.0");
 
     // Ensure data object exists
-    if !root.get("data").is_some_and(|v| v.is_object()) {
+    if !had_data_envelope {
         let mut fields = raw.clone();
         if let Some(obj) = fields.as_object_mut() {
             obj.remove("spec");

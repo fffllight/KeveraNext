@@ -207,9 +207,7 @@ fn chat_snapshot(
         .map(|raw| {
             let raw: Value = serde_json::from_str(&raw)
                 .map_err(|_| CoreError::storage("Invalid stored character card"))?;
-            let data = raw.get("data")
-                    .filter(|data| data.is_object())
-                    .unwrap_or(&raw);
+            let data = crate::card::parse::card_fields(&raw);
             Ok::<_, CoreError>(json!({"depth_prompt":data.pointer("/extensions/depth_prompt"), "creator_notes":data.get("creator_notes"),
                 "character_version":data.get("character_version"),
                 "greetings":{"first_mes":data.get("first_mes"), "alternate_greetings":data.get("alternate_greetings")}}))

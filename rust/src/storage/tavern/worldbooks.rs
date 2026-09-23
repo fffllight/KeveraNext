@@ -93,10 +93,7 @@ fn binding(connection: &Connection, target: &Owner, scope: &str) -> Result<Value
             if let Some((character_name, raw)) = raw {
                 let raw: Value = serde_json::from_str(&raw)
                     .map_err(|_| CoreError::storage("Invalid character card"))?;
-                let fields = raw
-                    .get("data")
-                    .filter(|value| value.is_object())
-                    .unwrap_or(&raw);
+                let fields = crate::card::parse::card_fields(&raw);
                 if let Some(book) = fields
                     .get("character_book")
                     .filter(|value| !value.is_null())

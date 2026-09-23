@@ -163,7 +163,11 @@ fn load(connection: &Connection, owner: &Owner) -> Result<(String, bool, Value),
         if let Some(raw) = raw {
             let raw: Value = serde_json::from_str(&raw)
                 .map_err(|_| CoreError::storage("Invalid imported regex settings"))?;
-            let root = if character { &raw["data"] } else { &raw };
+            let root = if character {
+                crate::card::parse::card_fields(&raw)
+            } else {
+                &raw
+            };
             if let Some(imported) = root.pointer("/extensions/regex_scripts") {
                 rules = imported.clone();
             }

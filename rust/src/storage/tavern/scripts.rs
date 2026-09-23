@@ -203,7 +203,7 @@ fn load(connection: &Connection, owner: &Owner) -> Result<(String, bool, Value),
         let raw: Value = serde_json::from_str(&raw)
             .map_err(|_| CoreError::storage("Invalid imported script settings"))?;
         let root = if owner.character.is_some() {
-            &raw["data"]
+            crate::card::parse::card_fields(&raw)
         } else {
             &raw
         };
