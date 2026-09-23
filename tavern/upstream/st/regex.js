@@ -47,7 +47,7 @@ function literalAlternatives(source, ignoreCase, unicode) {
     const character = source[index];
     if (character === '\\') {
       const escaped = source[++index];
-      if (escaped === undefined || /[bBdDsSwWpPkK0-9]/.test(escaped)) return null;
+      if (escaped === undefined || /[bBdDsSwWpPkK1-9]/.test(escaped)) return null;
       const rest = source.slice(index + 1);
       const hex = escaped === 'x' ? /^[0-9a-f]{2}/i.exec(rest)?.[0]
         : escaped === 'u' ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
@@ -59,8 +59,16 @@ function literalAlternatives(source, ignoreCase, unicode) {
       } else if (codePoint) {
         append([String.fromCodePoint(parseInt(codePoint[1], 16))]);
         index += codePoint[0].length;
+      } else if (escaped === 'c') {
+        const letter = source[index + 1];
+        if (!letter || !/[a-z]/i.test(letter)) return null;
+        append([String.fromCharCode(letter.toUpperCase().charCodeAt(0) % 32)]);
+        index++;
+      } else if (escaped === '0') {
+        if (/^[0-9]/.test(rest)) return null;
+        append(['\0']);
       } else {
-        append([escaped]);
+        append([{n:'\n',r:'\r',t:'\t',v:'\v',f:'\f'}[escaped] ?? escaped]);
       }
     } else if (character === '[') {
       const closing = source.indexOf(']', index + 1);
@@ -132,7 +140,8 @@ export function assertWebRegexSafe(regex, ruleId) {
         : escaped === 'u' ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
       const codePoint = escaped === 'u' && (regex.unicode || regex.unicodeSets) && !hex
         ? /^\{[0-9a-f]{1,6}\}/i.exec(rest)?.[0] : null;
-      index += (hex ?? codePoint ?? '').length;
+      const controlLetter = escaped === 'c' ? /^[a-z]/i.exec(rest)?.[0] : null;
+      index += (hex ?? codePoint ?? controlLetter ?? '').length;
       previousAtom = lastAtom;
       const atom = source.slice(start, index + 1);
       lastAtom = { repeated: false, atom: regex.ignoreCase ? atom.toLowerCase() : atom };

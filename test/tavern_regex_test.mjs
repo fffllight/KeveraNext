@@ -437,6 +437,15 @@ test('the regex guard compares decoded literal escapes in repeated alternatives'
   assert.doesNotThrow(() => assertWebRegexSourceSafe(String.raw`/^(?:ab|a\x63)+$/`, 'r'));
 });
 
+test('the regex guard decodes control escapes in repeated alternatives and atoms', () => {
+  for (const findRegex of [String.raw`/^(?:\n|\x0a)+$/`, String.raw`/^(?:\0|\x00)+$/`,
+    String.raw`/^(?:\cJ|\x0a)+$/`, String.raw`/^\cJ*\x0a*\cJ*\x0a*b$/`,
+    String.raw`/^\t*\x09*\t*\x09*\t*\x09*b$/`]) {
+    assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/, findRegex);
+  }
+  assert.doesNotThrow(() => assertWebRegexSourceSafe(String.raw`/^(?:\n|n)+$/`, 'r'));
+});
+
 test('the regex guard compares single-character classes in repeated alternatives', () => {
   const findRegex = '/^(?:ab|a[b])+$/';
   assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/);
