@@ -234,6 +234,28 @@ test('editing a regex through the public API preserves imported fields it cannot
   assert.equal(format(), 'Z axb');
 });
 
+test('moving a regex between scopes preserves imported fields it cannot edit', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime(); const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const bootstrap = { epoch: 'e', messages: [], regexes: {
+    global: { owner: 'global', revision: 'r0', enabled: true,
+      rules: [rule({ substituteRegex: 2, placement: [2, 77], futureField: { keep: true } })] },
+    character: { owner: 'character:c', revision: 'r0', enabled: true, rules: [] },
+  } };
+  const regexes = runtime.initializeRegexes(bootstrap, queue, async (_method, args) => {
+    writes.push(structuredClone(args));
+    return { global: { revision: 'r1' }, character: { revision: 'r1' } };
+  }, plain, () => {}, lodash, () => {});
+  const moved = regexes.api.getTavernRegexes();
+  moved[0].scope = 'character';
+  await regexes.api.replaceTavernRegexes(moved);
+  const saved = writes[0].changes.find(change => change.scope === 'character').rules[0];
+  assert.equal(saved.substituteRegex, 2);
+  assert.deepEqual(saved.placement, [2, 77]);
+  assert.deepEqual(saved.futureField, { keep: true });
+});
+
 test('a scoped regex replacement keeps rules without per-rule scope', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime(); const writes = [];

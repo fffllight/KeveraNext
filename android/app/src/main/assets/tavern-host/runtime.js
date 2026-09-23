@@ -29884,11 +29884,12 @@ ${end.comment}` : end.comment;
       if (!Array.isArray(rules)) throw new TypeError("tavern_regexes_must_be_array");
       if (option.type === void 0 && rules.some((rule) => rule?.scope !== void 0 && !["global", "character"].includes(rule.scope))) throw new Error("tavern_invalid_regex_options");
       rules = rules.map((rule) => rule.script_name === "" ? { ...rule, script_name: `${bootstrap.labels.unnamedRegex}-${rule.id}` } : rule);
-      const convert = (items, scope2) => {
+      const convert = (items, scope2, allowMove = false) => {
         const stored = new Map(store(scope2).rules.map((rule) => [rule.id, rule]));
+        const other = allowMove ? new Map((stores2[scope2 === "global" ? "character" : "global"]?.rules ?? []).map((rule) => [rule.id, rule])) : void 0;
         const knownPlacements = new Set(Object.values(regex_placement));
         return items.map((item) => {
-          const previous = stored.get(item.id);
+          const previous = stored.get(item.id) ?? other?.get(item.id);
           const edited = from_tavern_regex(item);
           return {
             ...previous,
@@ -29909,7 +29910,7 @@ ${end.comment}` : end.comment;
       return save(scopes.map((key) => ({
         scope: key,
         enabled: stores2[key].enabled,
-        rules: convert(rules.filter((rule) => (rule.scope ?? (scope === "all" ? "character" : scope)) === key), key)
+        rules: convert(rules.filter((rule) => (rule.scope ?? (scope === "all" ? "character" : scope)) === key), key, scope === "all")
       })));
     }
     function apply(text, source, destination, options = {}) {

@@ -1201,3 +1201,7 @@ GEO-05 没有伪造关闭：DevTools 在嵌套 iframe 的同步 `confirm()` 未�
 `keepAlive=3` 变体 15/15 通过：被固定的消息离开窗口后仍物化。Chromium 对已拆卸 iframe 静默处理且仍向已拆卸 window 投递事件，与 Gecko 不同，因此 harness 主动合成 `pagehide`（并**异步**投递，模拟真实拆卸时序），并且不靠事件投递判断顺序，而是在拆卸瞬间统计该 window 上已注册的 `pagehide` 监听数（基线 2 个：fixture 自身的写入监听 + 宿主的 observer 清理）。
 
 **验证**：`dart format --output=none --set-exit-if-changed lib/ test/` 通过；`flutter analyze lib test` 无问题；`flutter test` 355 项全部通过（含新增 worker 4 项、容器退化形状 5 项与线性度 1 项）；Node 84 项通过；宿主浏览器 lifecycle harness 见上表。**未验证**：未重跑 APK，未在模拟器或真机采样；Gecko 的 `pagehide` 实际时序、回收/重建 iframe 的真实耗时、滚动与缩放的帧时间、HyperOS 表现均未取证，`keepMessageAlive()` 也未被任何真实前端卡调用过。已知残留风险：(a) 窗口外消息的高度仍是估算值，首次进入窗口时修正（依赖 Gecko 滚动锚定）；(b) 消息 iframe 的 DOM 状态（展开的 `details` 等）随回收丢失，除非该消息调用 `keepMessageAlive()`；脚本若在 `*_message_rendered` 之外访问窗口外消息的 DOM，只会看到占位面板，该事件在消息真正物化时触发，但纯滚动重挂载不再重复触发。
+
+### 2026-09-24：正则跨范围移动保留原始字段
+
+无指定类型的 `replaceTavernRegexes` 可以把规则从全局范围移到角色范围，或反向移动。旧转换只在目标范围按 ID 查原规则，导致移动后未暴露在公共 API 中的 `substituteRegex`、未知 placement 和导入扩展字段被默认值覆盖。现在目标范围无同 ID 规则时，从另一范围按 ID 继承这些原始字段；目标已有同 ID 规则时仍以目标记录为准。指定 `type` 的范围内替换不跨范围继承。
