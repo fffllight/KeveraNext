@@ -1219,8 +1219,10 @@ try {
     if (mode === 'all') {
       planner.reset(bootstrap.messages.map(message => message.id), index => estimatePanelHeight(index));
     }
-    const targets = mode === 'all' ? bootstrap.messages.map((_, index) => index) : indices;
-    for (const index of targets) {
+    const targets = (mode === 'all' ? bootstrap.messages.map((_, index) => index) : indices)
+      .map(index => ({ index, id: bootstrap.messages[index]?.id }));
+    for (const { index, id } of targets) {
+      if (!id || bootstrap.messages[index]?.id !== id) continue;
       refreshPanel(index);
       // Windowed out: only its placeholder and estimate are refreshed, and the
       // render happens when it comes back into view.

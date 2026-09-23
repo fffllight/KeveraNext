@@ -1921,6 +1921,31 @@ test('a reclaimed message never remounts after its floor changes during teardown
   assert.deepEqual(appended, []);
 });
 
+test('an older message refresh skips floors removed while a listener was pending', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  async function refreshMessages(indices, mode, awaitListeners = true, source) {');
+  const end = source.indexOf('\n  for (const event of', start);
+  assert.ok(start >= 0 && end > start);
+  let gate = deferred(); const seen = [];
+  const bootstrap = { messages: [{ id: 'first' }, { id: 'second' }] };
+  const context = { bootstrap, closing: false, materialized: new Set([0, 1]),
+    refreshPanel: index => seen.push(bootstrap.messages[index].id),
+    updateMessage: index => index === 0 ? gate.promise : Promise.resolve(),
+    updateStatus() {}, planner: { reset() {} }, estimatePanelHeight() {}, fail: assert.fail };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.refreshMessages = refreshMessages;`, context);
+  const refreshing = context.refreshMessages([0, 1], 'affected');
+  bootstrap.messages.pop();
+  gate.resolve();
+  await refreshing;
+  assert.deepEqual(seen, ['first']);
+  gate = deferred();
+  bootstrap.messages.push({ id: 'second' });
+  const replaced = context.refreshMessages([0, 1], 'affected');
+  bootstrap.messages[1] = { id: 'replacement' };
+  gate.resolve(); await replaced;
+  assert.deepEqual(seen, ['first', 'first']);
+});
+
 test('script panel toggle keeps its node identity across reorder and owner changes', () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function renderScriptPanel() {');
