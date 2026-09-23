@@ -116,6 +116,30 @@ const template = "<body>text</body>";
     expect(document.single['isDocument'], isTrue);
   });
 
+  test('longer closing fences still render HTML documents', () {
+    for (final marker in ['`', '~']) {
+      final blocks = tavernMessageHtml('''
+${List.filled(3, marker).join()}html
+<!doctype html><html><body>card</body></html>
+${List.filled(4, marker).join()}
+''');
+      expect(blocks, hasLength(1));
+      expect(blocks.single['isDocument'], isTrue, reason: marker);
+    }
+    final shortClose = tavernMessageHtml('''
+````html
+<!doctype html><html><body>card</body></html>
+```
+''');
+    expect(shortClose.single['isDocument'], isFalse);
+    final mixedClose = tavernMessageHtml('''
+```html
+<!doctype html><html><body>card</body></html>
+```~
+''');
+    expect(mixedClose.single['isDocument'], isFalse);
+  });
+
   // Frames the incremental scan against the per-line rescan it replaced. Each
   // shape exercises a boundary the retention rule can get wrong.
   const shapes = <String, String>{
