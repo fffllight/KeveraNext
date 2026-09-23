@@ -1606,6 +1606,22 @@ test('native trigger waits beyond the ordinary bridge request timeout', async()=
   assert.equal((await trigger).assistant_message_id,'persisted');assert.equal(posts.length,2);
 });
 
+test('a bridge postMessage failure releases its request and timeout', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const send = source.match(/function send\(method, args = \{\}\) \{[\s\S]*?\n\}/)[0];
+  const requests = new Map(); const timers = new Set(); let id = 0;
+  const context = { requests, disconnected: false, crypto: { randomUUID: () => String(++id) },
+    window: { postMessage: () => { throw new Error('clone_failed'); } },
+    setTimeout: () => { const timer = {}; timers.add(timer); return timer; },
+    clearTimeout: timer => timers.delete(timer) };
+  runInNewContext(`${send};globalThis.sendRequest=send;`, context);
+  await assert.rejects(context.sendRequest('trigger', { callback() {} }), /clone_failed/);
+  assert.equal(requests.size, 0);
+  await assert.rejects(context.sendRequest('bootstrap', { callback() {} }), /clone_failed/);
+  assert.equal(requests.size, 0);
+  assert.equal(timers.size, 0);
+});
+
 test('a disconnected host rejects later requests without sending them to the dead bridge', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const prefix = source.slice(0, source.indexOf('\ntry {\n  const bootstrap'));

@@ -28,7 +28,13 @@ function send(method, args = {}) {
       reject(new Error('tavern_request_timeout'));
     }, 15000);
     requests.set(id, { resolve, reject, timeout });
-    window.postMessage({ channel: 'kevera-request', payload: { id, method, args } }, '*');
+    try {
+      window.postMessage({ channel: 'kevera-request', payload: { id, method, args } }, '*');
+    } catch (error) {
+      clearTimeout(timeout);
+      requests.delete(id);
+      reject(error);
+    }
   });
 }
 
