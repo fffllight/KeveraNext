@@ -16,6 +16,7 @@ use crate::{
     },
     tool::{ToolResult, ToolRunStatus},
 };
+use futures_util::StreamExt;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -1376,6 +1377,73 @@ async fn phase17_core_continue_appends_mock_text_to_tail() {
         texts,
         vec!["Mock response: Hello", continuation_text.as_str()],
         "continuation is appended after the original text"
+    );
+}
+
+#[tokio::test]
+async fn phase17_cancelled_continue_keeps_streamed_text() {
+    struct StreamingUntilCancelled;
+    impl Provider for StreamingUntilCancelled {
+        fn generate(&self, _request: CanonicalGenerationRequest) -> ProviderFuture {
+            Box::pin(async {
+                Ok(Box::pin(
+                    futures_util::stream::iter(vec![ProviderEvent::TextDelta("PART_TWO".into())])
+                        .chain(futures_util::stream::pending()),
+                ) as ProviderStream)
+            })
+        }
+    }
+
+    let (_dir, core, conv_id) = test_core();
+    let (first_sender, mut first_receiver) = mpsc::unbounded_channel();
+    core.start_generation(
+        conv_id.clone(),
+        "Hello".into(),
+        vec![],
+        Arc::new(ChannelSink(first_sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut first_receiver).await;
+    let assistant_id = core.storage.load_messages(&conv_id).unwrap()[1].id.clone();
+    core.provider.lock().unwrap().instance = Arc::new(StreamingUntilCancelled);
+
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let generation_id = core
+        .continue_generation(
+            conv_id.clone(),
+            assistant_id.clone(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+    loop {
+        if matches!(
+            next_event(&mut receiver).await,
+            GenerationEvent::TextDelta { .. }
+        ) {
+            break;
+        }
+    }
+    assert!(core.cancel_generation(&generation_id).unwrap());
+    loop {
+        if matches!(
+            next_event(&mut receiver).await,
+            GenerationEvent::Cancelled { .. }
+        ) {
+            break;
+        }
+    }
+    let messages = core.storage.load_messages(&conv_id).unwrap();
+    assert_eq!(messages[1].status, MessageStatus::Complete);
+    assert_eq!(
+        messages[1].parts,
+        vec![
+            MessagePart::Text {
+                text: "Mock response: Hello".into()
+            },
+            MessagePart::Text {
+                text: "PART_TWO".into()
+            },
+        ]
     );
 }
 

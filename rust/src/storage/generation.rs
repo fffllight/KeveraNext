@@ -487,17 +487,30 @@ impl Storage {
                 )?;
             }
             "continue" => {
-                // The target message is already complete; a failed or
-                // interrupted continuation must leave the original text
-                // untouched (rollback semantics), while a completed one
-                // appends the continuation text as new parts.
-                if status == GenerationStatus::Completed {
+                // The target message stays complete. Cancellation retains
+                // streamed text; failure and interruption roll back.
+                if matches!(
+                    status,
+                    GenerationStatus::Completed | GenerationStatus::Cancelled
+                ) {
                     let conversation_id: String = transaction.query_row(
                         "SELECT conversation_id FROM messages WHERE id = ?1",
                         [assistant_message_id],
                         |row| row.get(0),
                     )?;
-                    append_parts(&transaction, assistant_message_id, parts)?;
+                    if status == GenerationStatus::Cancelled {
+                        let text_parts: Vec<_> = parts
+                            .iter()
+                            .filter(|part| matches!(part, MessagePart::Text { text } if !text.is_empty()))
+                            .cloned()
+                            .collect();
+                        append_parts(&transaction, assistant_message_id, &text_parts)?;
+                        if !text_parts.is_empty() {
+                            write_provider_continuation(&transaction, assistant_message_id, None)?;
+                        }
+                    } else {
+                        append_parts(&transaction, assistant_message_id, parts)?;
+                    }
                     transaction.execute(
                         "UPDATE messages SET status = ?2 WHERE id = ?1",
                         params![assistant_message_id, MessageStatus::Complete.as_str()],
@@ -515,16 +528,22 @@ impl Storage {
                         assistant_message_id,
                         &all_parts,
                     )?;
-                    write_provider_continuation(&transaction, assistant_message_id, continuation)?;
-                    if let Some((scene_state, parent_snap_id)) = scene_state_commit {
-                        super::scene_state::save_scene_snapshot_in_tx(
+                    if status == GenerationStatus::Completed {
+                        write_provider_continuation(
                             &transaction,
-                            &conversation_id,
-                            parent_snap_id,
                             assistant_message_id,
-                            scene_state,
-                            now,
+                            continuation,
                         )?;
+                        if let Some((scene_state, parent_snap_id)) = scene_state_commit {
+                            super::scene_state::save_scene_snapshot_in_tx(
+                                &transaction,
+                                &conversation_id,
+                                parent_snap_id,
+                                assistant_message_id,
+                                scene_state,
+                                now,
+                            )?;
+                        }
                     }
                 }
                 transaction.execute(

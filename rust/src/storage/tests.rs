@@ -3413,14 +3413,23 @@ fn phase17_continue_appends_text_and_rolls_back_on_failure() {
     };
     assert_eq!(message_count_before, 2, "continue adds no message rows");
 
+    let continuation = crate::provider::ProviderContinuation {
+        owner_message_id: started.assistant_message_id.clone(),
+        provider: "mock".to_owned(),
+        model: "test-model".to_owned(),
+        schema_version: 1,
+        payload: "replay-before-cancel".to_owned(),
+    };
     storage
-        .finish_generation(
+        .finish_generation_with_continuation(
             &cont.generation_id,
             &started.assistant_message_id,
             GenerationStatus::Completed,
             &[MessagePart::Text {
                 text: "PART_TWO".to_owned(),
             }],
+            None,
+            Some(&continuation),
             None,
         )
         .unwrap();
@@ -3446,6 +3455,69 @@ fn phase17_continue_appends_text_and_rolls_back_on_failure() {
     );
     assert_eq!(committed.last().unwrap().0.parts, parts);
 
+    let empty_cancelled = storage
+        .prepare_continue_assistant_stage_a(&conv.id, &started.assistant_message_id, "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &empty_cancelled.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Cancelled,
+            &[MessagePart::Text {
+                text: String::new(),
+            }],
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        storage
+            .load_provider_continuations(&conv.id, "mock")
+            .unwrap(),
+        vec![continuation.clone()],
+        "empty cancellation keeps the original replay payload"
+    );
+
+    let cancelled = storage
+        .prepare_continue_assistant_stage_a(&conv.id, &started.assistant_message_id, "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &cancelled.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Cancelled,
+            &[
+                MessagePart::Text {
+                    text: "PART_THREE".to_owned(),
+                },
+                MessagePart::Text {
+                    text: String::new(),
+                },
+                MessagePart::Error {
+                    kind: "cancelled".to_owned(),
+                    message: "cancelled".to_owned(),
+                },
+            ],
+            None,
+        )
+        .unwrap();
+    let parts = super::message::load_parts(&storage.lock().unwrap(), &started.assistant_message_id)
+        .unwrap();
+    assert_eq!(parts.len(), 3);
+    assert_eq!(
+        parts[2],
+        MessagePart::Text {
+            text: "PART_THREE".to_owned()
+        }
+    );
+    assert_eq!(storage.search("PART_THREE", None).unwrap().len(), 1);
+    assert!(
+        storage
+            .load_provider_continuations(&conv.id, "mock")
+            .unwrap()
+            .is_empty(),
+        "appended cancellation text invalidates the old replay payload"
+    );
+
     // A failed continuation rolls back: original text untouched.
     let cont2 = storage
         .prepare_continue_assistant_stage_a(&conv.id, &started.assistant_message_id, "mock")
@@ -3455,7 +3527,9 @@ fn phase17_continue_appends_text_and_rolls_back_on_failure() {
             &cont2.generation_id,
             &started.assistant_message_id,
             GenerationStatus::Failed,
-            &[],
+            &[MessagePart::Text {
+                text: "FAILED_PART".to_owned(),
+            }],
             None,
         )
         .unwrap();
@@ -3467,6 +3541,7 @@ fn phase17_continue_appends_text_and_rolls_back_on_failure() {
         parts_after_failure, parts,
         "failed continue leaves the original text intact"
     );
+    assert!(storage.search("FAILED_PART", None).unwrap().is_empty());
 
     let (message_status, generation_status): (String, String) = {
         let connection = storage.lock().unwrap();
