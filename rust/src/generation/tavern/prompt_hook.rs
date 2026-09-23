@@ -4,7 +4,7 @@ use crate::{
     provider::{CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
@@ -211,6 +211,9 @@ impl SamplingOverrides {
 #[serde(deny_unknown_fields)]
 struct PromptData {
     prompt: Vec<PromptMessage>,
+    /// Indices of the original message objects still present after Web listeners.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_indices: Option<Vec<Option<usize>>>,
     /// Sampling values the Web listeners changed, keyed like ST `generate_data`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sampling: Option<serde_json::Map<String, serde_json::Value>>,
@@ -251,6 +254,7 @@ enum PromptPart {
 
 fn project_prompt(messages: &[CanonicalMessage]) -> Result<PromptData, CoreError> {
     Ok(PromptData {
+        source_indices: None,
         sampling: None,
         tools: None,
         prompt: messages
@@ -288,8 +292,25 @@ fn project_prompt(messages: &[CanonicalMessage]) -> Result<PromptData, CoreError
     })
 }
 
-fn into_messages(data: PromptData, originals: &[CanonicalMessage]) -> Vec<CanonicalMessage> {
-    let messages: Vec<CanonicalMessage> = data
+fn into_messages(
+    data: PromptData,
+    originals: &[CanonicalMessage],
+) -> Result<Vec<CanonicalMessage>, CoreError> {
+    let indices = data
+        .source_indices
+        .unwrap_or_else(|| vec![None; data.prompt.len()]);
+    if indices.len() != data.prompt.len() {
+        return Err(CoreError::invalid_input(
+            "Prompt source identity count changed",
+        ));
+    }
+    let mut seen = HashSet::new();
+    for index in indices.iter().flatten() {
+        if *index >= originals.len() || !seen.insert(*index) {
+            return Err(CoreError::invalid_input("Invalid prompt source identity"));
+        }
+    }
+    let mut messages: Vec<CanonicalMessage> = data
         .prompt
         .into_iter()
         .map(|message| CanonicalMessage {
@@ -311,25 +332,15 @@ fn into_messages(data: PromptData, originals: &[CanonicalMessage]) -> Vec<Canoni
             },
         })
         .collect();
-    // The built-in demacro listener rewrites content in place. Preserve canonical
-    // identity only when the callback kept the same role/name sequence; a
-    // restructuring callback legitimately has no original message to point at.
-    let identity_preserved = messages.len() == originals.len()
-        && messages.iter().zip(originals).all(|(message, original)| {
-            message.role == original.role && message.name == original.name
-        });
-    if identity_preserved {
-        messages
-            .into_iter()
-            .zip(originals)
-            .map(|(mut message, original)| {
-                message.source_message_id = original.source_message_id.clone();
-                message
-            })
-            .collect()
-    } else {
-        messages
+    for (message, index) in messages.iter_mut().zip(indices) {
+        if let Some(original) = index.and_then(|index| originals.get(index))
+            && message.role == original.role
+            && message.name == original.name
+        {
+            message.source_message_id = original.source_message_id.clone();
+        }
     }
+    Ok(messages)
 }
 
 impl TavernPromptHooks {
@@ -400,7 +411,7 @@ impl TavernPromptHooks {
         let mut data = result?;
         let sampling = SamplingOverrides::parse(data.sampling.take())?;
         let tools = ToolOverrides::parse(data.tools.take(), &projected_tools)?;
-        Ok((into_messages(data, &messages), sampling, tools))
+        Ok((into_messages(data, &messages)?, sampling, tools))
     }
 
     pub(crate) fn complete(
@@ -461,5 +472,70 @@ impl CoreInner {
         }
         self.tavern_prompt_hooks
             .complete(conversation_id, generation_id, request_id, data_json)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_role_prompt_reorder_keeps_each_message_source_identity() {
+        let originals = [
+            CanonicalMessage {
+                role: CanonicalMessageRole::User,
+                name: None,
+                source_message_id: Some("first".into()),
+                parts: vec![CanonicalMessagePart::Text("A".into())],
+            },
+            CanonicalMessage {
+                role: CanonicalMessageRole::User,
+                name: None,
+                source_message_id: Some("second".into()),
+                parts: vec![CanonicalMessagePart::Text("B".into())],
+            },
+        ];
+        let reordered = PromptData {
+            prompt: vec![
+                PromptMessage {
+                    role: PromptRole::User,
+                    name: None,
+                    content: PromptContent::Text("B".into()),
+                },
+                PromptMessage {
+                    role: PromptRole::User,
+                    name: None,
+                    content: PromptContent::Text("A".into()),
+                },
+            ],
+            sampling: None,
+            tools: None,
+            source_indices: Some(vec![Some(1), Some(0)]),
+        };
+        let messages = into_messages(reordered, &originals).unwrap();
+        assert_eq!(messages[0].source_message_id.as_deref(), Some("second"));
+        assert_eq!(messages[1].source_message_id.as_deref(), Some("first"));
+
+        let duplicate = PromptData {
+            prompt: vec![
+                PromptMessage {
+                    role: PromptRole::User,
+                    name: None,
+                    content: PromptContent::Text("A".into()),
+                },
+                PromptMessage {
+                    role: PromptRole::User,
+                    name: None,
+                    content: PromptContent::Text("B".into()),
+                },
+            ],
+            sampling: None,
+            tools: None,
+            source_indices: Some(vec![Some(0), Some(0)]),
+        };
+        assert_eq!(
+            into_messages(duplicate, &originals).unwrap_err().code,
+            "invalid_input"
+        );
     }
 }

@@ -90,8 +90,11 @@ fn prompt_sink(
     })
 }
 
-/// Accepts the prompt unchanged, like a Web hook whose filter passes it through.
-fn identity_prompt(_data: &mut serde_json::Value, _settings: &serde_json::Value) {}
+/// Accepts the prompt unchanged, carrying the original Web message references.
+fn identity_prompt(data: &mut serde_json::Value, _settings: &serde_json::Value) {
+    let count = data["prompt"].as_array().unwrap().len();
+    data["source_indices"] = serde_json::json!((0..count).collect::<Vec<_>>());
+}
 
 impl EventSink for SafeChannelSink {
     fn add(&self, event: GenerationEvent) {

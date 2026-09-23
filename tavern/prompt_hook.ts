@@ -17,6 +17,10 @@ export function createPromptHook(send: (method: string, args?: any) => Promise<a
     // waiting for this answer. Checked before the listeners rather than only
     // before the reply, because the listeners are the side effect.
     if (stopped()) return;
+    const sources = new WeakMap<object, number>();
+    event.data.prompt.forEach((message: any, index: number) => {
+      if (message && typeof message === 'object') sources.set(message, index);
+    });
     await eventSource.emit('generate_after_data', event.data, false);
     // A listener of this stage can hold the callback past the end of its task:
     // the terminal or the disconnect that ends the task releases Core's wait
@@ -49,10 +53,18 @@ export function createPromptHook(send: (method: string, args?: any) => Promise<a
     if (!Array.isArray(generate_data.tools)) throw new Error('tavern_unsupported: chat completion tools must be an array');
     await flush();
     if (stopped()) return;
+    const seenSources = new Set<number>();
+    const source_indices = generate_data.messages.map((message: any) => {
+      const index = message && typeof message === 'object' ? sources.get(message) : undefined;
+      if (index === undefined || seenSources.has(index)) return null;
+      seenSources.add(index);
+      return index;
+    });
     await send('completePrompt', {
       epoch, generation_id: event.generation_id, request_id: event.request_id,
       data: {
         prompt: generate_data.messages,
+        source_indices,
         sampling: Object.fromEntries(sampling_keys.map(key => [key, generate_data[key] ?? null])),
         tools: generate_data.tools,
       },

@@ -21167,6 +21167,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   function createPromptHook(send, flush, epoch) {
     return async function completePrompt(event, stopped) {
       if (stopped()) return;
+      const sources = /* @__PURE__ */ new WeakMap();
+      event.data.prompt.forEach((message, index) => {
+        if (message && typeof message === "object") sources.set(message, index);
+      });
       await eventSource.emit("generate_after_data", event.data, false);
       if (stopped()) return;
       const settings = event.settings ?? {};
@@ -21192,12 +21196,20 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       if (!Array.isArray(generate_data.tools)) throw new Error("tavern_unsupported: chat completion tools must be an array");
       await flush();
       if (stopped()) return;
+      const seenSources = /* @__PURE__ */ new Set();
+      const source_indices = generate_data.messages.map((message) => {
+        const index = message && typeof message === "object" ? sources.get(message) : void 0;
+        if (index === void 0 || seenSources.has(index)) return null;
+        seenSources.add(index);
+        return index;
+      });
       await send("completePrompt", {
         epoch,
         generation_id: event.generation_id,
         request_id: event.request_id,
         data: {
           prompt: generate_data.messages,
+          source_indices,
           sampling: Object.fromEntries(sampling_keys.map((key) => [key, generate_data[key] ?? null])),
           tools: generate_data.tools
         }

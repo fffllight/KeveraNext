@@ -877,6 +877,24 @@ test('helper generation returns the prompt listener rewrite through the shared c
   assert.equal(await request, 'ok');
 });
 
+test('prompt callback keeps source identity with reordered same-role message objects', async () => {
+  const host = runtime(); const api = host.bind(frame('reorder')); const calls = [];
+  api.eventOn(host.tavern_events.GENERATE_AFTER_DATA, data => { data.prompt.reverse(); });
+  const engine = host.createGenerations(async (method, args) => { calls.push({ method, args }); return {}; },
+    async () => {}, 'e', assert.fail, async input => input,
+    async (_input, _order, _stopped, dispatch) => dispatch());
+  const request = engine.api.generate({ generation_id: 'reorder' });
+  await new Promise(resolve => setImmediate(resolve));
+  engine.onEvent({ type: 'prompt', generation_id: 'reorder', request_id: 'rq',
+    data: { prompt: [{ role: 'user', content: 'A' }, { role: 'user', content: 'B' }] } });
+  await new Promise(resolve => setImmediate(resolve));
+  const completion = calls.find(call => call.method === 'completePrompt');
+  assert.deepEqual(completion.args.data.prompt.map(message => message.content), ['B', 'A']);
+  assert.deepEqual(completion.args.data.source_indices, [1, 0]);
+  engine.onEvent({ type: 'completed', generation_id: 'reorder', text: 'ok' });
+  assert.equal(await request, 'ok');
+});
+
 test('the shared prompt callback exposes real request settings and returns listener changes', async () => {
   const host = runtime(); const api = host.bind(frame('settings')); const calls = []; const seen = [];
   api.eventOn(host.tavern_events.CHAT_COMPLETION_SETTINGS_READY, data => {
