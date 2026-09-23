@@ -21838,9 +21838,22 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     if (next <= 1114111) complement.push([next, 1114111]);
     return complement;
   }
+  function shorthandRanges(escaped, ignoreCase, unicode) {
+    if (escaped === "d") return [[48, 57]];
+    if (escaped === "D") return [[0, 47], [58, 1114111]];
+    if (escaped === "w" || escaped === "W") {
+      const word = ignoreCase && unicode ? [...wordRanges, [383, 383], [8490, 8490]] : wordRanges;
+      return escaped === "w" ? word : complementRanges(word);
+    }
+    if (escaped === "s" || escaped === "S") {
+      return escaped === "s" ? spaceRanges : complementRanges(spaceRanges);
+    }
+    return null;
+  }
   function literalAlternatives(source, ignoreCase, unicode, dotAll) {
     const alternatives = [[]];
     const append = (choices, fold = true) => alternatives.at(-1).push(choices.flatMap((choice) => {
+      if (choice.ranges) return choice.ranges;
       const [start, end] = typeof choice === "string" ? [choice.codePointAt(0), choice.codePointAt(0)] : choice;
       if (!ignoreCase || !fold) return [[start, end]];
       const foldedStart = String.fromCodePoint(start).toLowerCase().codePointAt(0);
@@ -21857,15 +21870,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         const rest = source.slice(index + 1);
         const hex3 = escaped === "x" ? /^[0-9a-f]{2}/i.exec(rest)?.[0] : escaped === "u" ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
         const codePoint = escaped === "u" && unicode && !hex3 ? /^\{([0-9a-f]{1,6})\}/i.exec(rest) : null;
-        if (escaped === "d") {
-          append([[48, 57]], false);
-        } else if (escaped === "D") {
-          append([[0, 47], [58, 1114111]], false);
-        } else if (escaped === "w" || escaped === "W") {
-          const word = ignoreCase && unicode ? [...wordRanges, [383, 383], [8490, 8490]] : wordRanges;
-          append(escaped === "w" ? word : complementRanges(word), false);
-        } else if (escaped === "s" || escaped === "S") {
-          append(escaped === "s" ? spaceRanges : complementRanges(spaceRanges), false);
+        const shorthand = shorthandRanges(escaped, ignoreCase, unicode);
+        if (shorthand) {
+          append(shorthand, false);
         } else if (hex3) {
           append([String.fromCharCode(parseInt(hex3, 16))]);
           index += hex3.length;
@@ -21888,11 +21895,17 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       } else if (character === "[") {
         const closing = source.indexOf("]", index + 1);
         const body = source.slice(index + 1, closing);
-        if (closing < 0 || !body || body.startsWith("^") || body.includes("\\") || body.includes("[")) return null;
+        if (closing < 0 || !body || body.startsWith("^") || body.includes("[")) return null;
         const characters = [...body];
         const choices = [];
         for (let position = 0; position < characters.length; position++) {
-          if (characters[position + 1] === "-" && position + 2 < characters.length) {
+          if (characters[position] === "\\") {
+            const shorthand = shorthandRanges(characters[position + 1], ignoreCase, unicode);
+            if (!shorthand || characters[position - 1] === "-" || characters[position + 2] === "-") return null;
+            choices.push({ ranges: shorthand });
+            position++;
+          } else if (characters[position + 1] === "-" && position + 2 < characters.length) {
+            if (characters[position + 2] === "\\") return null;
             const start = characters[position].codePointAt(0);
             const end = characters[position + 2].codePointAt(0);
             if (start > end) return null;

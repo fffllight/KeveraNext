@@ -46,9 +46,24 @@ function complementRanges(ranges) {
   return complement;
 }
 
+function shorthandRanges(escaped, ignoreCase, unicode) {
+  if (escaped === 'd') return [[48, 57]];
+  if (escaped === 'D') return [[0, 47], [58, 0x10ffff]];
+  if (escaped === 'w' || escaped === 'W') {
+    // With both Unicode and ignoreCase, these two code points fold to ASCII word characters.
+    const word = ignoreCase && unicode ? [...wordRanges, [383, 383], [8490, 8490]] : wordRanges;
+    return escaped === 'w' ? word : complementRanges(word);
+  }
+  if (escaped === 's' || escaped === 'S') {
+    return escaped === 's' ? spaceRanges : complementRanges(spaceRanges);
+  }
+  return null;
+}
+
 function literalAlternatives(source, ignoreCase, unicode, dotAll) {
   const alternatives = [[]];
   const append = (choices, fold = true) => alternatives.at(-1).push(choices.flatMap(choice => {
+    if (choice.ranges) return choice.ranges;
     const [start, end] = typeof choice === 'string'
       ? [choice.codePointAt(0), choice.codePointAt(0)] : choice;
     if (!ignoreCase || !fold) return [[start, end]];
@@ -69,16 +84,9 @@ function literalAlternatives(source, ignoreCase, unicode, dotAll) {
         : escaped === 'u' ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
       const codePoint = escaped === 'u' && unicode && !hex
         ? /^\{([0-9a-f]{1,6})\}/i.exec(rest) : null;
-      if (escaped === 'd') {
-        append([[48, 57]], false);
-      } else if (escaped === 'D') {
-        append([[0, 47], [58, 0x10ffff]], false);
-      } else if (escaped === 'w' || escaped === 'W') {
-        // With both Unicode and ignoreCase, these two code points fold to ASCII word characters.
-        const word = ignoreCase && unicode ? [...wordRanges, [383, 383], [8490, 8490]] : wordRanges;
-        append(escaped === 'w' ? word : complementRanges(word), false);
-      } else if (escaped === 's' || escaped === 'S') {
-        append(escaped === 's' ? spaceRanges : complementRanges(spaceRanges), false);
+      const shorthand = shorthandRanges(escaped, ignoreCase, unicode);
+      if (shorthand) {
+        append(shorthand, false);
       } else if (hex) {
         append([String.fromCharCode(parseInt(hex, 16))]);
         index += hex.length;
@@ -103,11 +111,17 @@ function literalAlternatives(source, ignoreCase, unicode, dotAll) {
       const closing = source.indexOf(']', index + 1);
       const body = source.slice(index + 1, closing);
       if (closing < 0 || !body || body.startsWith('^') ||
-          body.includes('\\') || body.includes('[')) return null;
+          body.includes('[')) return null;
       const characters = [...body];
       const choices = [];
       for (let position = 0; position < characters.length; position++) {
-        if (characters[position + 1] === '-' && position + 2 < characters.length) {
+        if (characters[position] === '\\') {
+          const shorthand = shorthandRanges(characters[position + 1], ignoreCase, unicode);
+          if (!shorthand || characters[position - 1] === '-' || characters[position + 2] === '-') return null;
+          choices.push({ ranges: shorthand });
+          position++;
+        } else if (characters[position + 1] === '-' && position + 2 < characters.length) {
+          if (characters[position + 2] === '\\') return null;
           const start = characters[position].codePointAt(0);
           const end = characters[position + 2].codePointAt(0);
           if (start > end) return null;
