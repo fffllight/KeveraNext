@@ -475,6 +475,14 @@ test('the regex guard rejects adjacent repeats of the same simple atom before ex
   }
 });
 
+test('the regex guard compares equivalent adjacent repeated atoms', () => {
+  for (const findRegex of ['/^a*[a]*a*[a]*a*[a]*a*[a]*a*[a]*b$/', '/^a*[a-z]*a*[a-z]*a*[a-z]*a*[a-z]*a*[a-z]*b$/',
+    String.raw`/^\x61*[a]*b$/`, '/^A*[a]*b$/i']) {
+    assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/, findRegex);
+  }
+  assert.doesNotThrow(() => assertWebRegexSourceSafe('/^a*[b-z]*b$/', 'r'));
+});
+
 test('the execution guard rejects open-ended shapes before any RegExp runs', () => {
   // Short inputs are deliberate: the guard throws before execution, so a hang here
   // would mean the guard did not run and no long pathological string is needed.

@@ -21882,6 +21882,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
     return true;
   }
+  function overlappingSimpleAtoms(left, right, ignoreCase, unicode) {
+    const alternatives = literalAlternatives(`${left}|${right}`, ignoreCase, unicode);
+    return alternatives?.length === 2 && alternatives.every((value) => value.length === 1) && overlappingPrefix(alternatives[0], alternatives[1]);
+  }
   function assertWebRegexSafe(regex, ruleId) {
     const source = regex.source;
     const stack = [{ start: 0, contentStart: 0, repeated: false }];
@@ -21934,7 +21938,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       if ("*+?{".includes(character)) {
         const repeats = repeatedAt(source, index);
         const unbounded = unboundedAt(source, index);
-        if (unbounded && lastAtom?.atom && previousAtom?.unbounded && lastAtom.atom === previousAtom.atom) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
+        if (unbounded && lastAtom?.atom && previousAtom?.unbounded && (lastAtom.atom === previousAtom.atom || overlappingSimpleAtoms(
+          lastAtom.atom,
+          previousAtom.atom,
+          regex.ignoreCase,
+          regex.unicode || regex.unicodeSets
+        ))) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
         if (repeats && lastAtom?.end !== void 0) {
           const alternatives = literalAlternatives(
             source.slice(lastAtom.contentStart, lastAtom.end),
