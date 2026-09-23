@@ -291,6 +291,29 @@ test('a queued legacy settings edit cannot borrow a foreign revision from a prec
   assert.equal(errors.length,1);
 });
 
+test('a queued character lorebook rebind cannot target a newly selected character', async () => {
+  const context={window:new EventTarget(),Event,EventTarget,console,setTimeout,clearTimeout};
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
+  const lodash=createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata=owner=>({settings:{revision:'s0',data:defaultSettings},names:['Book'],bindings:{
+    global:{owner:'global',revision:'g0',data:{names:[]}},
+    chat:{owner:'chat',revision:'c0',data:{name:null}},
+    character:{owner,revision:'r0',data:{primary:null,additional:[]}},
+  }});
+  const calls=[];let release;const gate=new Promise(resolve=>release=resolve);
+  const queue=createTavernVariables({},[],assert.fail,assert.fail,lodash);
+  const host=context.KeveraRuntime.initializeWorldbooks({epoch:'e',worldbooks:metadata('character:old')},queue,
+    async (_method,args)=>{calls.push(structuredClone(args.command));return {result:{},metadata:metadata('character:new')};},()=>{},lodash);
+  queue.enqueue(()=>gate);
+  const stale=host.api.rebindCharWorldbooks('current',{primary:'Book',additional:[]});
+  host.replaceSnapshot(metadata('character:new'));
+  release();
+  await assert.rejects(stale,/tavern_conflict/);
+  assert.equal(calls.length,0);
+  await host.api.rebindCharWorldbooks('current',{primary:'Book',additional:[]});
+  assert.equal(calls.length,1);
+});
+
 
 test('loaded lore groups expose real bound entries and listener removals reach the scan', async () => {
   const context = {window:new EventTarget(),Event,EventTarget,ErrorEvent:HostErrorEvent,console,setTimeout,clearTimeout};

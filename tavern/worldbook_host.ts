@@ -152,7 +152,12 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
   }
   async function rebind(scope: string, data: any) {
     const captured = _.cloneDeep(data);
-    await ordered(() => command({type:'bind',scope,revision:binding(scope).revision,data:captured}));
+    const owner = binding(scope).owner;
+    await ordered(() => {
+      const selected = binding(scope);
+      if (selected.owner !== owner) throw new Error('tavern_conflict: worldbook binding changed');
+      return command({type:'bind',scope,revision:selected.revision,data:captured});
+    });
     refresh(null, 'immediate');
   }
   function getLorebookSettings() {

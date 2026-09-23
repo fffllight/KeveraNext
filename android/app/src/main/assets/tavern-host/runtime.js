@@ -29897,7 +29897,12 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     }
     async function rebind(scope, data) {
       const captured = _3.cloneDeep(data);
-      await ordered(() => command({ type: "bind", scope, revision: binding(scope).revision, data: captured }));
+      const owner = binding(scope).owner;
+      await ordered(() => {
+        const selected = binding(scope);
+        if (selected.owner !== owner) throw new Error("tavern_conflict: worldbook binding changed");
+        return command({ type: "bind", scope, revision: selected.revision, data: captured });
+      });
       refresh(null, "immediate");
     }
     function getLorebookSettings() {
