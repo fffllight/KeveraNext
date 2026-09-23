@@ -1637,4 +1637,9 @@ test('world book drafts protect only the entries a user actually edited', async 
   assert.equal(drafts.view('another book', stored('a', 'stored')).name, 'other world');
   drafts.drop('another book', 'a');
   assert.equal(drafts.view('another book', stored('a', 'stored')).name, 'stored');
+  drafts.edit('book', 'a', { name: 'deleted book draft', content: 'old', enabled: true });
+  drafts.edit('another book', 'a', { name: 'still exists', content: 'new', enabled: true });
+  drafts.keepWorlds(['another book']);
+  assert.equal(drafts.view('book', stored('a', 'recreated')).name, 'recreated');
+  assert.equal(drafts.view('another book', stored('a', 'stored')).name, 'still exists');
 });

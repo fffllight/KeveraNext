@@ -434,6 +434,7 @@ try {
     const panel = document.querySelector('#worldbooks');
     panel.querySelector('summary').textContent = bootstrap.labels.worldbooks;
     const names = worldbooks.api.getWorldbookNames();
+    worldbookDrafts.keepWorlds(names);
     if (!names.includes(selectedWorldbook)) selectedWorldbook = names[0];
     const selected = selectedWorldbook;
     const entries = selected ? await worldbooks.api.getWorldbook(selected) : [];

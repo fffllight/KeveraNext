@@ -39,6 +39,12 @@ function createWorldbookDrafts() {
         if (existing.startsWith(prefix) && !uids.some(uid => existing === `${prefix}${uid}`)) drafts.delete(existing);
       }
     },
+    keepWorlds(names) {
+      const current = new Set(names);
+      for (const existing of drafts.keys()) {
+        if (!current.has(existing.slice(0, existing.indexOf('\u0000')))) drafts.delete(existing);
+      }
+    },
   };
 }
 globalThis.createWorldbookDrafts = createWorldbookDrafts;
