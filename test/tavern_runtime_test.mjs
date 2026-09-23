@@ -252,6 +252,21 @@ test('upstream events preserve awaited/synchronous dispatch and frame cleanup', 
   await other.eventEmit('one'); await other.eventEmit('one'); assert.equal(calls, 1);
 });
 
+test('unloading an old iframe does not clear a replacement with the same name', async () => {
+  const host = runtime(); const oldFrame = frame('TH-script--Same--s'); const newFrame = frame(oldFrame.name);
+  const oldApi = host.bind(oldFrame); const newApi = host.bind(newFrame);
+  const calls = [];
+  oldApi.eventOn('replacement', () => calls.push('old'));
+  newApi.eventOn('replacement', () => calls.push('new'));
+  oldFrame.dispatchEvent(new Event('pagehide'));
+  await newApi.eventEmit('replacement');
+  assert.deepEqual(calls, ['new']);
+  newFrame.dispatchEvent(new Event('pagehide'));
+  calls.length = 0;
+  await newApi.eventEmit('replacement');
+  assert.deepEqual(calls, []);
+});
+
 test('one-shot async listeners finish before the next listener and emit resolves', async () => {
   const host = runtime(); const api = host.bind(frame('once-order')); const gate = deferred(); const order = [];
   api.eventOnce('once-order', async () => { order.push('once'); await gate.promise; order.push('finished'); });

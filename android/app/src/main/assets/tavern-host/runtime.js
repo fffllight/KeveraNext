@@ -20641,21 +20641,19 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   async function awaitHistoryGate(gate) {
     if (gate) await gate.ready;
   }
-  function _getIframeName() {
-    return this.name || "kevera-host";
-  }
   function _getButtonEvent(name) {
     return getButtonId(_getScriptId.call(this), name);
   }
 
   // upstream/event.ts
-  var iframe_event_listener_wrapper_map = /* @__PURE__ */ new Map();
+  var iframe_event_listener_wrapper_map = /* @__PURE__ */ new WeakMap();
   function get_event_listener_wrapper_map() {
-    return getOrSet(
-      iframe_event_listener_wrapper_map,
-      _getIframeName.call(this),
-      () => /* @__PURE__ */ new Map()
-    );
+    let event_listener_wrapper_map = iframe_event_listener_wrapper_map.get(this);
+    if (!event_listener_wrapper_map) {
+      event_listener_wrapper_map = /* @__PURE__ */ new Map();
+      iframe_event_listener_wrapper_map.set(this, event_listener_wrapper_map);
+    }
+    return event_listener_wrapper_map;
   }
   function get_listener_wrapper_map(event_type) {
     const event_listener_wrapper_map = get_event_listener_wrapper_map.call(this);
@@ -20754,7 +20752,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         _eventRemoveListener.call(this, event_type, listener);
       });
     });
-    iframe_event_listener_wrapper_map.delete(_getIframeName.call(this));
+    iframe_event_listener_wrapper_map.delete(this);
   }
   var iframe_events = {
     MESSAGE_IFRAME_RENDER_STARTED: "message_iframe_render_started",

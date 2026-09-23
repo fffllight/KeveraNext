@@ -1,17 +1,18 @@
 // Adapted for KeveraNext on 2026-09-08: ST imports and stop-handle identity.
 // Upstream JS-Slash-Runner 8e0f4324e7d051025a333831411f03bd3145fac8; see LICENSE.
-import { _getButtonEvent, _getIframeName, getOrSet, eventSource } from "../host";
+import { _getButtonEvent, getOrSet, eventSource } from "../host";
 import type { LiteralUnion } from "type-fest";
 /* eslint-disable @typescript-eslint/no-unsafe-function-type */
 
-const iframe_event_listener_wrapper_map: Map<string, Map<string, Map<Function, Set<Function>>>> = new Map();
+const iframe_event_listener_wrapper_map: WeakMap<Window, Map<string, Map<Function, Set<Function>>>> = new WeakMap();
 
 function get_event_listener_wrapper_map(this: Window): Map<string, Map<Function, Set<Function>>> {
-  return getOrSet(
-    iframe_event_listener_wrapper_map,
-    _getIframeName.call(this),
-    () => new Map<string, Map<Function, Set<Function>>>(),
-  );
+  let event_listener_wrapper_map = iframe_event_listener_wrapper_map.get(this);
+  if (!event_listener_wrapper_map) {
+    event_listener_wrapper_map = new Map();
+    iframe_event_listener_wrapper_map.set(this, event_listener_wrapper_map);
+  }
+  return event_listener_wrapper_map;
 }
 
 function get_listener_wrapper_map(this: Window, event_type: string): Map<Function, Set<Function>> {
@@ -159,7 +160,7 @@ export function _eventClearAll(this: Window): void {
       _eventRemoveListener.call(this, event_type, listener as any);
     });
   });
-  iframe_event_listener_wrapper_map.delete(_getIframeName.call(this));
+  iframe_event_listener_wrapper_map.delete(this);
 }
 
 type EventType = IframeEventType | TavernEventType | string;
