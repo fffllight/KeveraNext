@@ -68,6 +68,9 @@ fn normalize_item(
     let item = value
         .as_object_mut()
         .ok_or_else(|| CoreError::invalid_input("Script must be an object"))?;
+    if item.get("type").is_some_and(|value| !value.is_string()) {
+        return Err(CoreError::invalid_input("Script type must be a string"));
+    }
     let kind = item
         .get("type")
         .and_then(Value::as_str)
@@ -346,5 +349,18 @@ impl Storage {
         let saved = snapshot(&transaction, conversation, &scope, epoch)?;
         transaction.commit()?;
         Ok(saved)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn present_script_type_must_be_text() {
+        for kind in [Value::Null, json!(1), json!(false)] {
+            let mut trees = json!([{"type":kind,"id":"script"}]);
+            assert_eq!(normalize(&mut trees).unwrap_err().code, "invalid_input");
+        }
     }
 }
