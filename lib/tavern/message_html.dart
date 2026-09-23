@@ -253,6 +253,7 @@ class _ContainerScanner {
       _rawTail = '';
       return index;
     }
+    if (_rawTail.isEmpty && unit != _lessThan) return index + 1;
     final next = '$_rawTail${String.fromCharCode(unit).toLowerCase()}';
     if (_rawTerminators.contains(next)) {
       _rawTail = '';
