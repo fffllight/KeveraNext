@@ -47,6 +47,49 @@ fn deleting_a_missing_worldbook_does_not_clear_an_unresolved_character_binding()
 }
 
 #[test]
+fn duplicate_global_worldbook_binding_is_rejected_without_changing_the_snapshot() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let chat = core
+        .create_conversation("Duplicate lore".into(), Some(false))
+        .unwrap();
+    let before: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    let epoch = before["epoch"].as_str().unwrap();
+    core.tavern_worldbook_command(
+        chat.id.clone(),
+        epoch.into(),
+        json!({"type":"save","name":"Book","expected":null,"data":{"entries":{
+            "1":{"uid":1,"content":"ONLY_ONCE","constant":true}
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let saved: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    assert_eq!(
+        core.tavern_worldbook_command(
+            chat.id.clone(), epoch.into(),
+            json!({"type":"bind","scope":"global","revision":saved["worldbooks"]["bindings"]["global"]["revision"],
+                "data":{"names":["Book","Book"]}}).to_string(),
+        ).unwrap_err().code,
+        "invalid_input"
+    );
+    let after: Value = serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+    assert_eq!(
+        after["worldbooks"]["bindings"],
+        saved["worldbooks"]["bindings"]
+    );
+    assert!(
+        after["worldbooks"]["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn tavern_regex_scopes_export_reopen_and_reject_partial_or_stale_updates() {
     use serde_json::{Value, json};
     let directory = tempfile::tempdir().unwrap();

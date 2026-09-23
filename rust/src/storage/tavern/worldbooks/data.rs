@@ -233,6 +233,10 @@ pub(super) fn binding_names(scope: &str, data: &Value) -> Result<Vec<String>, Co
             }
         }
     }
+    let mut unique = std::collections::HashSet::new();
+    if names.iter().any(|name| !unique.insert(name)) {
+        return Err(CoreError::invalid_input("Duplicate bound worldbook name"));
+    }
     Ok(names)
 }
 
