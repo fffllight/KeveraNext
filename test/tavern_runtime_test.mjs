@@ -130,6 +130,35 @@ test('script variable writes read back the JSON value sent to Core', async () =>
   assert.equal(submitted.change.trees[0].data.hp, read.hp);
 });
 
+test('direct script tree edits read back the JSON value sent to Core', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); let submitted;
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const scripts = host.initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: [{ type: 'script', id: 's', enabled: true, name: 'Script', content: '', data: { values: [1, 2] } }],
+  } }, queue, async (_method, args) => {
+    submitted = JSON.parse(JSON.stringify(args)); return { revision: 'r1' };
+  }, () => {}, lodash);
+  const data = scripts.stores.global.script_trees[0].data;
+  data.score = NaN;
+  data.optional = undefined;
+  delete data.values[0];
+  assert.equal(data.score, null);
+  assert.equal(Object.hasOwn(data, 'optional'), false);
+  assert.deepEqual(Array.from(data.values), [null, 2]);
+  await queue.flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(data)), submitted.change.trees[0].data);
+  const api = host.bindScripts(frame('TH-script--Script--s'), 's');
+  api.replaceScriptTrees([{ type: 'script', id: 's', enabled: true, name: 'Script', content: '',
+    data: { score: NaN } }], { type: 'global' });
+  assert.equal(api.getScriptTrees({ type: 'global' })[0].data.score, null);
+  await queue.flush();
+  assert.equal(submitted.change.trees[0].data.score, null);
+});
+
 // These tests exercise the actual adapted event API, not a DOM compatibility shim.
 test('upstream events preserve awaited/synchronous dispatch and frame cleanup', async () => {
   const host = runtime(); const a = frame('a'); const b = frame('b');

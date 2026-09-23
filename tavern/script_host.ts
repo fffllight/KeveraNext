@@ -5,6 +5,11 @@ export const klona = (value: any) => _.cloneDeep(value);
 export const uuidv4 = () => crypto.randomUUID();
 export const getSmartThemeQuoteColor = () => 'currentColor';
 export const isPromise = (value: any) => value != null && typeof value.then === 'function';
+function jsonValue(value: any) {
+  const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError('tavern_invalid_script_tree_value');
+  return JSON.parse(json);
+}
 
 type Scope = 'global' | 'preset' | 'character';
 type Snapshot = { scope: Scope; owner: string; revision: string; epoch: string; enabled: boolean; trees: ScriptTree[] };
@@ -77,13 +82,22 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
         get: (target, key) => observe(Reflect.get(target, key)),
         set(target, key, value) {
           queue.ensureReady();
-          Reflect.set(target, key, value);
+          if (typeof key === 'symbol') throw new TypeError('tavern_invalid_script_tree_value');
+          const arrayIndex = Array.isArray(target) && /^(0|[1-9][0-9]*)$/.test(key);
+          if (value === undefined) {
+            if (arrayIndex) Reflect.set(target, key, null);
+            else Reflect.deleteProperty(target, key);
+          } else {
+            Reflect.set(target, key, jsonValue(value));
+          }
           persist();
           return true;
         },
         deleteProperty(target, key) {
           queue.ensureReady();
-          Reflect.deleteProperty(target, key);
+          if (Array.isArray(target) && typeof key === 'string' && /^(0|[1-9][0-9]*)$/.test(key)) {
+            Reflect.set(target, key, null);
+          } else Reflect.deleteProperty(target, key);
           persist();
           return true;
         },
@@ -92,7 +106,7 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
     stores[scope] = {
       owner: snapshot.owner,
       get script_trees() { queue.ensureReady(); return observe(trees); },
-      set script_trees(value: ScriptTree[]) { queue.ensureReady(); trees = klona(value); persist(); },
+      set script_trees(value: ScriptTree[]) { queue.ensureReady(); trees = jsonValue(value); persist(); },
       get enabled() { return enabled; },
       set enabled(value: boolean) { queue.ensureReady(); enabled = value; persist(); },
     };
@@ -115,7 +129,7 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
     getScriptData: (id: string) => klona(activeScript(id).data ?? {}),
     replaceScriptData: (id: string, value: any) => {
       if (!_.isPlainObject(value)) throw new TypeError('tavern_variables_must_be_object');
-      const data = JSON.parse(JSON.stringify(value));
+      const data = jsonValue(value);
       if (!_.isPlainObject(data)) throw new TypeError('tavern_variables_must_be_object');
       activeScript(id).data = data;
     },

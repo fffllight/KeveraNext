@@ -20389,6 +20389,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   var uuidv42 = () => crypto.randomUUID();
   var getSmartThemeQuoteColor = () => "currentColor";
   var isPromise = (value) => value != null && typeof value.then === "function";
+  function jsonValue(value) {
+    const json2 = JSON.stringify(value);
+    if (json2 === void 0) throw new TypeError("tavern_invalid_script_tree_value");
+    return JSON.parse(json2);
+  }
   var stores = {};
   var currentScripts = () => [];
   var frameIds = /* @__PURE__ */ new WeakMap();
@@ -20455,13 +20460,22 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           get: (target, key) => observe(Reflect.get(target, key)),
           set(target, key, value2) {
             queue2.ensureReady();
-            Reflect.set(target, key, value2);
+            if (typeof key === "symbol") throw new TypeError("tavern_invalid_script_tree_value");
+            const arrayIndex = Array.isArray(target) && /^(0|[1-9][0-9]*)$/.test(key);
+            if (value2 === void 0) {
+              if (arrayIndex) Reflect.set(target, key, null);
+              else Reflect.deleteProperty(target, key);
+            } else {
+              Reflect.set(target, key, jsonValue(value2));
+            }
             persist();
             return true;
           },
           deleteProperty(target, key) {
             queue2.ensureReady();
-            Reflect.deleteProperty(target, key);
+            if (Array.isArray(target) && typeof key === "string" && /^(0|[1-9][0-9]*)$/.test(key)) {
+              Reflect.set(target, key, null);
+            } else Reflect.deleteProperty(target, key);
             persist();
             return true;
           }
@@ -20479,7 +20493,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         },
         set script_trees(value) {
           queue2.ensureReady();
-          trees = klona(value);
+          trees = jsonValue(value);
           persist();
         },
         get enabled() {
@@ -20504,7 +20518,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       getScriptData: (id) => klona(activeScript(id).data ?? {}),
       replaceScriptData: (id, value) => {
         if (!_.isPlainObject(value)) throw new TypeError("tavern_variables_must_be_object");
-        const data = JSON.parse(JSON.stringify(value));
+        const data = jsonValue(value);
         if (!_.isPlainObject(data)) throw new TypeError("tavern_variables_must_be_object");
         activeScript(id).data = data;
       },
