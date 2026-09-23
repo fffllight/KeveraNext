@@ -10,7 +10,7 @@ List<Map<String, Object>> tavernMessageHtml(String text) {
     multiLine: true,
   );
   final document = RegExp(
-    r'<(?:!doctype\s+html|html\b|head\b|body\b)',
+    r'^\s*(?:<!--[\s\S]*?-->\s*)*<(?:!doctype\s+html|html\b|head\b|body\b)',
     caseSensitive: false,
   );
   void fragment(String value) {

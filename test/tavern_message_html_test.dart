@@ -95,6 +95,27 @@ print('plain code');
     expect(html.last['html'], contains('<pre><code class="language-dart">'));
   });
 
+  test('HTML strings in fenced code do not become message documents', () {
+    final blocks = tavernMessageHtml('''
+```javascript
+const template = "<body>text</body>";
+```
+''');
+    expect(blocks, hasLength(1));
+    expect(blocks.single['isDocument'], isFalse);
+    expect(
+      blocks.single['html'],
+      contains('<pre><code class="language-javascript">'),
+    );
+    final document = tavernMessageHtml('''
+```html
+<!-- example -->
+<!doctype html><html><head></head><body>text</body></html>
+```
+''');
+    expect(document.single['isDocument'], isTrue);
+  });
+
   // Frames the incremental scan against the per-line rescan it replaced. Each
   // shape exercises a boundary the retention rule can get wrong.
   const shapes = <String, String>{
