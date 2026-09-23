@@ -1830,6 +1830,29 @@ test('creating a world book selects the submitted name after the input changes',
   assert.deepEqual(loaded, ['Existing', 'Created']);
 });
 
+test('regex panel toggles the displayed rule identity', () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  function renderRegexPanel() {');
+  const end = source.indexOf('\n  async function refreshRegexes()', start);
+  assert.ok(start >= 0 && end > start);
+  const elements = [], calls = [];
+  const container = { replaceChildren() {}, append() {} };
+  const panel = { querySelector: selector => selector === 'summary' ? {} : container };
+  const context = { document: {
+    querySelector: () => panel,
+    createElement: tag => { const element = { tag, append() {} }; elements.push(element); return element; },
+    createTextNode: value => value,
+  }, bootstrap: { labels: { regexes: 'Regexes', character: 'Character' } },
+  regexRuntime: { stores: () => ({ character: { owner: 'character:c', enabled: true,
+    rules: [{ id: 'first', scriptName: 'First', disabled: false }, { id: 'second', scriptName: 'Second', disabled: false }] } }),
+    setRuleEnabled: (...args) => { calls.push(args); return Promise.resolve(); } }, fail: assert.fail };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.renderRegexPanel = renderRegexPanel;`, context);
+  context.renderRegexPanel();
+  const toggles = elements.filter(element => element.tag === 'input');
+  toggles[1].checked = false; toggles[1].onchange();
+  assert.deepEqual(calls[0], ['character', 'first', false, 'character:c']);
+});
+
 test('a script save keeps edits typed while its persistence is pending', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function openScriptEditor(scope, id) {');

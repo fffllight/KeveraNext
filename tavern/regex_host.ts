@@ -136,9 +136,14 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
     },
     stores: () => { queue.ensureReady(); return _.cloneDeep(stores); },
     setEnabled: (scope: string, enabled: boolean) => save([{ scope, enabled, rules: store(scope).rules }]),
-    setRuleEnabled: (scope: string, index: number, enabled: boolean) => {
-      const rules = _.cloneDeep(store(scope).rules); rules[index].disabled = !enabled;
-      return save([{ scope, enabled: store(scope).enabled, rules }]);
+    setRuleEnabled: async (scope: string, id: string, enabled: boolean, owner: string) => {
+      const selected = store(scope);
+      if (selected.owner !== owner) throw new Error('tavern_conflict: regex binding changed');
+      const rules = _.cloneDeep(selected.rules);
+      const target = rules.find((rule: any) => rule.id === id);
+      if (!target) throw new Error('tavern_conflict: regex rule removed');
+      target.disabled = !enabled;
+      return save([{ scope, enabled: selected.enabled, rules }]);
     },
     replaceSnapshots: (incoming: any) => { queue.ensureReady(); stores = _.cloneDeep(incoming); },
     render: (text: string, source: string, depth: number) => apply(text, source, 'display', { depth }),

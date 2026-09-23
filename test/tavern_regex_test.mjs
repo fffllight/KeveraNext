@@ -143,6 +143,28 @@ test('public regex APIs share versioned rules, ordered scopes and actual variabl
   custom.unregister(); frame.dispatchEvent(new Event('pagehide'));
 });
 
+test('a stale regex toggle follows its rule id after reorder and refuses a new owner', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const queue = { ensureReady() {}, enqueue: work => work() };
+  const writes = [];
+  const bootstrap = { epoch: 'e', messages: [], labels: { unnamedRegex: 'Unnamed' }, regexes: {
+    character: { owner: 'character:first', revision: 'r0', enabled: true, rules: [rule({ id: 'a' }), rule({ id: 'b' })] },
+  } };
+  const regexes = runtime.initializeRegexes(bootstrap, queue, async (_method, args) => {
+    writes.push(structuredClone(args.changes[0]));
+    return { character: { revision: `r${writes.length}` } };
+  }, plain, () => {}, lodash, () => ({}));
+  const reordered = regexes.api.getTavernRegexes({ type: 'character' }).reverse();
+  await regexes.api.replaceTavernRegexes(reordered, { type: 'character' });
+  await regexes.setRuleEnabled('character', 'a', false, 'character:first');
+  assert.deepEqual(writes[1].rules.map(item => [item.id, item.disabled]), [['b', false], ['a', true]]);
+  regexes.replaceSnapshots({ character: { owner: 'character:second', revision: 'r0', enabled: true,
+    rules: [rule({ id: 'a' })] } });
+  await assert.rejects(regexes.setRuleEnabled('character', 'a', false, 'character:first'), /tavern_conflict/);
+  assert.equal(writes.length, 2);
+});
+
 test('editing a regex through the public API preserves its imported substitution mode', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime(); const writes = [];
@@ -395,13 +417,13 @@ test('the regex enable entry points refuse stored open-ended rules until they ar
   // A stored open-ended rule never reaches RegExp; the scope order surfaces preset first.
   assert.throws(display, /tavern_unsafe_regex: p/);
   // Rule-level toggle: already enabled, so re-enabling is refused, disabling is the rescue.
-  await assert.rejects(regexes.setRuleEnabled('preset', 0, true), /tavern_unsafe_regex: p/);
+  await assert.rejects(regexes.setRuleEnabled('preset', 'p', true, 'preset:p'), /tavern_unsafe_regex: p/);
   assert.equal(writes.length, 0);
   assert.equal(regexes.stores().preset.rules[0].disabled, false);
-  await regexes.setRuleEnabled('preset', 0, false);
+  await regexes.setRuleEnabled('preset', 'p', false, 'preset:p');
   assert.equal(writes.length, 1);
   assert.equal(regexes.stores().preset.rules[0].disabled, true);
-  await assert.rejects(regexes.setRuleEnabled('preset', 0, true), /tavern_unsafe_regex: p/);
+  await assert.rejects(regexes.setRuleEnabled('preset', 'p', true, 'preset:p'), /tavern_unsafe_regex: p/);
   assert.equal(writes.length, 1);
   assert.equal(regexes.stores().preset.rules[0].disabled, true);
   assert.equal(regexes.stores().preset.rules[0].findRegex, '/(a+){0,}/g');

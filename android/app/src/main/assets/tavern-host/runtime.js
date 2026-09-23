@@ -29455,10 +29455,14 @@ ${end.comment}` : end.comment;
         return _2.cloneDeep(stores2);
       },
       setEnabled: (scope, enabled) => save([{ scope, enabled, rules: store(scope).rules }]),
-      setRuleEnabled: (scope, index, enabled) => {
-        const rules = _2.cloneDeep(store(scope).rules);
-        rules[index].disabled = !enabled;
-        return save([{ scope, enabled: store(scope).enabled, rules }]);
+      setRuleEnabled: async (scope, id, enabled, owner) => {
+        const selected = store(scope);
+        if (selected.owner !== owner) throw new Error("tavern_conflict: regex binding changed");
+        const rules = _2.cloneDeep(selected.rules);
+        const target = rules.find((rule) => rule.id === id);
+        if (!target) throw new Error("tavern_conflict: regex rule removed");
+        target.disabled = !enabled;
+        return save([{ scope, enabled: selected.enabled, rules }]);
       },
       replaceSnapshots: (incoming) => {
         queue.ensureReady();
