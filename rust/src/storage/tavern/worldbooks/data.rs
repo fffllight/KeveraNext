@@ -184,7 +184,11 @@ pub(super) fn from_character_book(book: &Value) -> Result<Value, CoreError> {
         value["extensions"] = extension
             .as_object()
             .map_or_else(|| json!({}), |value| json!(value));
-        output.insert(id.to_string(), value);
+        if output.insert(id.to_string(), value).is_some() {
+            return Err(CoreError::tavern_unsupported(
+                "Duplicate embedded worldbook identity",
+            ));
+        }
     }
     let mut result = json!({"entries":output,"originalData":book});
     normalize(&mut result)?;
@@ -294,4 +298,21 @@ pub(super) fn to_character_book(name: &str, data: &Value) -> Value {
     book["name"] = json!(name);
     book["entries"] = json!(entries);
     book
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_book_rejects_an_explicit_id_colliding_with_an_implicit_index() {
+        let book = json!({"entries":[
+            {"id":1,"content":"first"},
+            {"content":"second"}
+        ]});
+        assert_eq!(
+            from_character_book(&book).unwrap_err().code,
+            "tavern_unsupported"
+        );
+    }
 }
