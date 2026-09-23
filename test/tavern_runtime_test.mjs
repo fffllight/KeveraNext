@@ -1039,6 +1039,19 @@ test('created floors merge after persistence without overwriting later writes an
   assert.equal(api.getChatMessages(0)[0].data.score, 9);
 });
 
+test('createChatMessages rejects a conflicting insertion position instead of appending', async () => {
+  const snapshot = { epoch: 'e', transcript: 't', messages: [] };
+  const sent = [];
+  const variables = { ensureReady() {}, enqueue: async work => work(), appendSnapshots() {} };
+  const api = runtime().createMessages(snapshot, variables, async (_method, args) => {
+    sent.push(args);
+    return { transcript: 't', messages: [], variables: {} };
+  }, async () => {}, { isPlainObject: value => !!value && typeof value === 'object' && !Array.isArray(value) });
+  await assert.rejects(api.createChatMessages([{ role: 'user', message: 'first' }],
+    { insert_at: 'end', insert_before: 0 }), /insertion position/);
+  assert.equal(sent.length, 0);
+});
+
 test('created messages finish each event and render before dispatching the next', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

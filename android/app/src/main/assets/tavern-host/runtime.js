@@ -29596,7 +29596,9 @@ ${end.comment}` : end.comment;
       for (const key of Object.keys(options)) {
         if (!["refresh", "insert_at", "insert_before"].includes(key)) throw new Error(`tavern_unsupported: createChatMessages.${key}`);
       }
-      if ((insert_at ?? insert_before) !== "end") throw new Error("tavern_unsupported: createChatMessages insertion position");
+      if (insert_at !== void 0 && insert_at !== "end" || insert_before !== "end") {
+        throw new Error("tavern_unsupported: createChatMessages insertion position");
+      }
       if (!Array.isArray(creating) || !["none", "affected", "all"].includes(mode)) throw new TypeError("tavern_invalid_message_creation");
       const captured = creating.map((item) => {
         if (!item || !["user", "assistant", "system"].includes(item.role) || typeof item.message !== "string") throw new TypeError("tavern_invalid_message_creation");
