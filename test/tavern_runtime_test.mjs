@@ -1869,6 +1869,21 @@ test('trigger keeps a terminal arriving before preparation acknowledgement and r
   assert.equal(slash.activeTriggers(),0);
 });
 
+test('a failed trigger without a message reports its terminal error without waiting for a refresh', async () => {
+  const { createSlash } = runtime();
+  const reads = []; let triggerId;
+  const slash = createSlash(async (_method, args) => { triggerId = args.trigger_id; return {}; },
+    async () => {}, 'epoch', async id => { reads.push(id); throw new Error('snapshot_failed'); }, assert.fail,
+    async (_input, _order, _stopped, dispatch) => { await dispatch({}); });
+  const pending = slash.api.triggerSlash('/trigger await=true');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(triggerId);
+  slash.onEvent({ type: 'trigger_result', trigger_id: triggerId, code: 'generation_cancelled', message: 'cancelled' });
+  await assert.rejects(pending, /generation_cancelled: cancelled/);
+  assert.deepEqual(reads, []);
+  assert.equal(slash.activeTriggers(), 0);
+});
+
 
 test('native trigger waits beyond the ordinary bridge request timeout', async()=>{
   const source=readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js',import.meta.url),'utf8');

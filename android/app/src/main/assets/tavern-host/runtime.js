@@ -30751,6 +30751,7 @@ ${module}
           return "";
         };
         let ended = false;
+        let skipRefresh = false;
         try {
           tasks.add(trigger_id);
           pending.gate = openHistoryGate();
@@ -30787,12 +30788,16 @@ ${module}
           }
           if (!prepared) throw preparationError;
           const receipt = await terminal;
+          if (receipt.code && !receipt.assistant_message_id) {
+            skipRefresh = true;
+            return settle(receipt);
+          }
           if (!pending.disconnected) await refresh(receipt.assistant_message_id);
           return settle(receipt);
         } finally {
           active.delete(trigger_id);
           tasks.delete(trigger_id);
-          if (accepted && !ended && !pending.disconnected) await refresh();
+          if (accepted && !ended && !pending.disconnected && !skipRefresh) await refresh();
         }
       };
       const running = Promise.race([execute(), disconnected.then((error51) => {

@@ -79,6 +79,7 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
         return '';
       };
       let ended = false;
+      let skipRefresh = false;
       try {
         tasks.add(trigger_id);
         pending.gate = openHistoryGate();
@@ -131,6 +132,12 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
         }
         if (!prepared) throw preparationError;
         const receipt = await terminal;
+        if (receipt.code && !receipt.assistant_message_id) {
+          // There is no message to render; a failing snapshot read must not
+          // replace the native terminal error or delay the waiting caller.
+          skipRefresh = true;
+          return settle(receipt);
+        }
         // The task renders its own message while it still owns the guard, and a
         // disconnected host has no bridge left to answer that read.
         if (!pending.disconnected) await refresh(receipt.assistant_message_id);
@@ -140,7 +147,7 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
         tasks.delete(trigger_id);
         // The read in the finally is the ordinary snapshot read; a task ended by
         // a terminal or a disconnect owns no read at all.
-        if (accepted && !ended && !pending.disconnected) await refresh();
+        if (accepted && !ended && !pending.disconnected && !skipRefresh) await refresh();
       }
     };
     const running = Promise.race([execute(), disconnected.then(error => { throw error; })]);
