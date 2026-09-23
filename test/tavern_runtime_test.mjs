@@ -2507,6 +2507,26 @@ test('a render event waits for its panel to show the same message UUID', async (
   assert.equal(mounted.length, 1);
 });
 
+test('a reclaimed message cannot reuse markup after its active swipe changes', () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  function renderCached(message, index) {');
+  const end = source.indexOf('\n  function activate(index) {', start);
+  assert.ok(start >= 0 && end > start);
+  const message = { id: 'm', text: 'same text', role: 'assistant', status: 'complete', swipe_id: 0,
+    swipes: ['same text', 'same text'] };
+  const cached = { sequence: 0, text: 'same text', role: 'assistant', status: 'complete', swipe_id: 0,
+    swipe_count: 2, depth: 0, blocks: ['old swipe'] };
+  const context = { bootstrap: { messages: [message] }, variables: { sequence: () => 0 },
+    rendered: new Map([['m', cached]]) };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.renderCached = renderCached;`, context);
+  assert.equal(context.renderCached(message, 0), cached);
+  message.swipe_id = 1;
+  assert.equal(context.renderCached(message, 0), null);
+  message.swipe_id = 0;
+  message.swipes.push('third swipe');
+  assert.equal(context.renderCached(message, 0), null);
+});
+
 test('a removed message iframe cannot write to a replacement at the same floor', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  window.bindTavernFrame = frame => {');
@@ -2804,6 +2824,40 @@ test('appending a message refreshes earlier floors whose display regex depth cha
   await context.refreshFromCore();
   assert.deepEqual(refreshed, [[0, 1]]);
   assert.equal(rendered.size, 0);
+});
+
+test('a new swipe refreshes its visible floor even when the active text is unchanged', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const refresh = source.slice(source.indexOf('  const runRefreshFromCore = async (beforeRender, release) => {'),
+    source.indexOf('  async function publishDisplayEnabled()'));
+  const message = swipes => ({ id: 'm', text: 'same text', status: 'complete', name: 'Character',
+    role: 'assistant', swipe_id: 0, swipes });
+  const bootstrap = { epoch: 'e', helper_visible: true, locale: 'en', labels: { scriptSettings: 'Scripts' },
+    messages: [message(['same text'])], variables: {}, regexes: {} };
+  const incoming = { ...bootstrap, messages: [message(['same text', 'other'])], scripts: {}, worldbooks: {},
+    host_settings: {}, presentation: {} };
+  const refreshed = [];
+  const context = {
+    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0,
+    closing: false, triggersPending: () => 0,
+    variables: { flush: async () => {}, sequence: () => 0, replaceSnapshots() {}, attachScripts() {} },
+    stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },
+    send: async () => incoming, projectionFields: [], applyProjection() {},
+    panels: new Map(), materialized: new Set(), scriptFrames: new Map(), awaitReclaims: async () => {},
+    document: { documentElement: { lang: 'en' }, querySelectorAll: () => [],
+      querySelector: () => ({ textContent: '' }) },
+    messagesApi: { replaceSnapshot: value => bootstrap.messages.splice(0, bootstrap.messages.length, ...value.messages) },
+    updateDisplay() {}, regexRuntime: { replaceSnapshots() {} }, rendered: new Map(),
+    worldbooks: { replaceSnapshot() {} }, KeveraRuntime: { initializeScripts: () => ({}) },
+    refreshScripts() {}, window: { _: {} }, worldbookProjection: '{}', renderWorldbooks: async () => {},
+    renderRegexPanel() {}, publishDisplayEnabled: async () => {}, renderScripts: async () => {},
+    planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1,
+    refreshMessages: async indices => refreshed.push(Array.from(indices)), syncWindow() {}, scheduleLayoutSync() {},
+    followNewMessages: false, following: false,
+  };
+  runInNewContext(refresh, context);
+  await context.refreshFromCore();
+  assert.deepEqual(refreshed, [[0]]);
 });
 
 test('an unchanged snapshot restarts a visible floor still waiting for its first render', async () => {

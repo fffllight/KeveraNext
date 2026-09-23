@@ -658,7 +658,8 @@ try {
         // it even when the message contents did not change.
         const unfinished = materialized.has(index) && !panels.get(index)?.__keRendered;
         return !projectionChanged && !unfinished &&
-          ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) ? [] : [index];
+          ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) &&
+          bootstrap.messages[index]?.swipes?.length === message.swipes?.length ? [] : [index];
       });
       const frames = [];
       for (const [index, panel] of panels) {
@@ -908,7 +909,8 @@ try {
     const cached = rendered.get(message.id);
     if (!cached || cached.sequence !== variables.sequence()) return null;
     if (cached.text !== message.text || cached.role !== message.role
-      || cached.status !== message.status) return null;
+      || cached.status !== message.status || cached.swipe_id !== message.swipe_id
+      || cached.swipe_count !== message.swipes.length) return null;
     if (cached.depth !== bootstrap.messages.length - index - 1) return null;
     return cached;
   }
@@ -1156,7 +1158,8 @@ try {
     if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message || !panel.isConnected) return;
     if (!materialized.has(messageId)) return;
     rendered.set(message.id, { sequence: variables.sequence(), text: message.text,
-      role: message.role, status: message.status,
+      role: message.role, status: message.status, swipe_id: message.swipe_id,
+      swipe_count: message.swipes.length,
       depth: bootstrap.messages.length - messageId - 1, displayed, blocks });
     contentPanel.append(...renderBlocks(messageId, message, blocks, revision));
     // A message whose blocks are all empty still rendered; it just has no frame
