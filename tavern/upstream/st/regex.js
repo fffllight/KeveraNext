@@ -74,11 +74,11 @@ function literalAlternatives(source, ignoreCase, unicode) {
 }
 
 // JavaScript does not expose a regexp execution budget. Reject the two
-// backtracking shapes that can block Gecko's display thread before evaluating
-// them: nested repetition and a repeated literal alternation whose branch is a
-// prefix of another branch. Rust's prompt path has an interrupt handler, but
-// the Web display path cannot recover once synchronous RegExp execution starts.
-function assertWebRegexSafe(regex, ruleId) {
+// backtracking shapes that can block Gecko's display or worldbook scan before
+// evaluating them: nested repetition and a repeated literal alternation whose
+// branch is a prefix of another branch. Rust's prompt path has an interrupt
+// handler, but the Web path cannot recover once synchronous RegExp starts.
+export function assertWebRegexSafe(regex, ruleId) {
   const source = regex.source;
   const stack = [{ start: 0, contentStart: 0, repeated: false }];
   let lastAtom = null;

@@ -3,7 +3,7 @@
 // constant/selective/recursive scan is implemented; unsupported active rules fail visibly.
 // `removed` carries the entries a WORLDINFO_ENTRIES_LOADED listener dropped before
 // activation, so they never reach the scan.
-import { getRegexedString } from './regex.js';
+import { assertWebRegexSafe, getRegexedString } from './regex.js';
 
 export function worldbookEntryKey(world, uid) { return `${world}\u0000${uid}`; }
 
@@ -31,7 +31,10 @@ function check(entry) {
 }
 function matchKey(haystack, needle, entry, settings) {
   const regex = parseRegexFromString(needle);
-  if (regex) return regex.test(haystack);
+  if (regex) {
+    assertWebRegexSafe(regex, 'worldbook key');
+    return regex.test(haystack);
+  }
   if (!(entry.caseSensitive ?? settings.case_sensitive)) { haystack = haystack.toLowerCase(); needle = needle.toLowerCase(); }
   if (!(entry.matchWholeWords ?? settings.match_whole_words) || needle.split(/\s+/).length > 1) return haystack.includes(needle);
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

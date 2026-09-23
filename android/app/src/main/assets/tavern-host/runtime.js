@@ -21945,7 +21945,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function matchKey(haystack, needle, entry, settings) {
     const regex = parseRegexFromString(needle);
-    if (regex) return regex.test(haystack);
+    if (regex) {
+      assertWebRegexSafe(regex, "worldbook key");
+      return regex.test(haystack);
+    }
     if (!(entry.caseSensitive ?? settings.case_sensitive)) {
       haystack = haystack.toLowerCase();
       needle = needle.toLowerCase();
