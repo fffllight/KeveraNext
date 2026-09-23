@@ -18,11 +18,11 @@ const frameIds = new WeakMap<Window, string>();
 type ScriptBinding = { id: string; owner: string; name: string; content: string };
 const frameBindings = new WeakMap<Window, ScriptBinding | null>();
 
-function activeScripts(): { script: any; owner: string }[] {
+function activeScripts(): { script: any; owner: string; revision: string }[] {
   return Object.values(stores).flatMap(store => store.enabled
     ? store.script_trees.filter((tree: any) => tree.enabled).flatMap((tree: any) =>
       tree.type === 'script' ? [tree] : tree.scripts.filter((script: any) => script.enabled))
-      .map((script: any) => ({ script, owner: store.owner }))
+      .map((script: any) => ({ script, owner: store.owner, revision: store.revision }))
     : []);
 }
 
@@ -152,6 +152,11 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
   };
   return {
     stores,
+    scriptIdentity: (id: string) => {
+      const active = activeScripts().find(({ script }) => script.id === id);
+      if (!active) throw new Error('tavern_conflict: script is no longer active');
+      return { owner: active.owner, revision: active.revision, name: active.script.name, content: active.script.content };
+    },
     enabledScripts: () => activeScripts().map(({ script, owner }) => ({ ...script, scopeOwner: owner }))
       .sort((left: any, right: any) => left.id.localeCompare(right.id)),
     getScriptData: (id: string) => klona(activeScript(id).data ?? {}),

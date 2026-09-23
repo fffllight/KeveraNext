@@ -20399,7 +20399,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   var frameIds = /* @__PURE__ */ new WeakMap();
   var frameBindings = /* @__PURE__ */ new WeakMap();
   function activeScripts() {
-    return Object.values(stores).flatMap((store) => store.enabled ? store.script_trees.filter((tree) => tree.enabled).flatMap((tree) => tree.type === "script" ? [tree] : tree.scripts.filter((script) => script.enabled)).map((script) => ({ script, owner: store.owner })) : []);
+    return Object.values(stores).flatMap((store) => store.enabled ? store.script_trees.filter((tree) => tree.enabled).flatMap((tree) => tree.type === "script" ? [tree] : tree.scripts.filter((script) => script.enabled)).map((script) => ({ script, owner: store.owner, revision: store.revision })) : []);
   }
   function currentScripts() {
     return activeScripts().map(({ script }) => script);
@@ -20539,6 +20539,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     };
     return {
       stores,
+      scriptIdentity: (id) => {
+        const active = activeScripts().find(({ script }) => script.id === id);
+        if (!active) throw new Error("tavern_conflict: script is no longer active");
+        return { owner: active.owner, revision: active.revision, name: active.script.name, content: active.script.content };
+      },
       enabledScripts: () => activeScripts().map(({ script, owner }) => ({ ...script, scopeOwner: owner })).sort((left, right) => left.id.localeCompare(right.id)),
       getScriptData: (id) => klona(activeScript(id).data ?? {}),
       replaceScriptData: (id, value) => {

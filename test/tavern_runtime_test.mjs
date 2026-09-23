@@ -313,6 +313,30 @@ test('an old script iframe cannot update variables of a replacement with the sam
   assert.equal(writes.length, 0);
 });
 
+test('a direct async script variable update cannot write into a new owner with identical data', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const trees = [{ type: 'script', id: 's', enabled: true, name: 'Shared', content: '', data: { count: 1 } }];
+  const snapshot = owner => ({ character: { scope: 'character', owner, revision: 'r0', epoch: 'e', enabled: true, trees } });
+  const send = async (_method, args) => { writes.push(structuredClone(args)); return { revision: 'r1' }; };
+  queue.attachScripts(host.initializeScripts(snapshot('character:old'), queue, send, () => {}, lodash));
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const stale = queue.api.updateVariablesWith(async value => {
+    await gate;
+    value.count = 2;
+    return value;
+  }, { type: 'script', script_id: 's' });
+  queue.attachScripts(host.initializeScripts(snapshot('character:new'), queue, send, () => {}, lodash));
+  release();
+  await assert.rejects(stale, /tavern_conflict/);
+  await queue.flush();
+  assert.equal(queue.api.getVariables({ type: 'script', script_id: 's' }).count, 1);
+  assert.equal(writes.length, 0);
+});
+
 // These tests exercise the actual adapted event API, not a DOM compatibility shim.
 test('upstream events preserve awaited/synchronous dispatch and frame cleanup', async () => {
   const host = runtime(); const a = frame('a'); const b = frame('b');
