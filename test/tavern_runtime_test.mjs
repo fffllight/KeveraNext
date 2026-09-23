@@ -1385,6 +1385,26 @@ test('unchanged snapshot refresh keeps a held ST chat variable object writable',
   assert.equal(chat.chat[0].variables[0].count, 8);
 });
 
+test('a held ST chat swipe variable array keeps the swipe identities it exposed', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const version = id => ({ owner: `message:${id}`, scope: { type: 'message', message_id: id }, revision: 'r0', epoch: 'e' });
+  const snapshot = { epoch: 'e', messages: [{ id: 'second', swipe_ids: ['first', 'second'] }], variables: {
+    'message:first': { version: version('first'), variables_json: '{"value":"first"}' },
+    'message:second': { version: version('second'), variables_json: '{"value":"second"}' },
+  } };
+  const vars = globalThis.createTavernVariables(snapshot.variables, snapshot.messages, assert.fail, assert.fail, lodash);
+  const chat = runtime().createStChat(snapshot, vars, { transcript: () => 't' }, assert.fail, lodash);
+  const held = chat.chat[0].variables;
+  snapshot.messages[0].swipe_ids.reverse();
+  held[0].value = 'held first';
+  held[1] = { value: 'held second' };
+  assert.equal(vars.mutableMessageVariables('first').value, 'held first');
+  assert.equal(vars.mutableMessageVariables('second').value, 'held second');
+  assert.equal(chat.chat[0].variables[0].value, 'held second');
+});
+
 
 test('a trigger cancelled while its activation listener hangs releases the guard and settles the command', async () => {
   const { createSlash, eventSource } = runtime();

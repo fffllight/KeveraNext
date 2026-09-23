@@ -30373,14 +30373,15 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       if (rows.has(id)) return rows.get(id);
       const ids = () => current(id).swipe_ids;
       const data = () => {
-        const values = ids().map((variant) => variables.mutableMessageVariables(variant));
+        const variants = [...ids()];
+        const values = variants.map((variant) => variables.mutableMessageVariables(variant));
         if (values.every((value2) => value2 === void 0)) return void 0;
         const array2 = new Array(values.length);
         for (let index = 0; index < values.length; index++) {
           Object.defineProperty(array2, index, {
             enumerable: true,
-            get: () => variables.mutableMessageVariables(ids()[index]),
-            set: (value2) => variables.replaceMutableMessageVariables(ids()[index], value2)
+            get: () => variables.mutableMessageVariables(variants[index]),
+            set: (value2) => variables.replaceMutableMessageVariables(variants[index], value2)
           });
         }
         Object.seal(array2);

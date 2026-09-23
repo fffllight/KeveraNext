@@ -13,14 +13,15 @@ export function createStChat(bootstrap: any, variables: any, messagesApi: any, s
     if (rows.has(id)) return rows.get(id);
     const ids = () => current(id).swipe_ids;
     const data = () => {
-      const values = ids().map((variant: string) => variables.mutableMessageVariables(variant));
+      const variants = [...ids()];
+      const values = variants.map((variant: string) => variables.mutableMessageVariables(variant));
       if (values.every((value: any) => value === undefined)) return undefined;
       const array = new Array(values.length);
       for (let index = 0; index < values.length; index++) {
         Object.defineProperty(array, index, {
           enumerable: true,
-          get: () => variables.mutableMessageVariables(ids()[index]),
-          set: value => variables.replaceMutableMessageVariables(ids()[index], value),
+          get: () => variables.mutableMessageVariables(variants[index]),
+          set: value => variables.replaceMutableMessageVariables(variants[index], value),
         });
       }
       Object.seal(array);
