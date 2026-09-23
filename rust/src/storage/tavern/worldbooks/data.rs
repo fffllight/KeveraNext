@@ -52,7 +52,8 @@ fn template() -> Value {
 }
 
 pub(super) fn normalize(data: &mut Value) -> Result<(), CoreError> {
-    if data.to_string().len() > crate::preset::MAX_PRESET_BYTES {
+    let mut size = data.to_string().len();
+    if size > crate::preset::MAX_PRESET_BYTES {
         return Err(CoreError::prompt_expansion_limit());
     }
     let entries = data
@@ -64,8 +65,19 @@ pub(super) fn normalize(data: &mut Value) -> Result<(), CoreError> {
         let entry = entry
             .as_object_mut()
             .ok_or_else(|| CoreError::invalid_input("Worldbook entry must be an object"))?;
+        let previous_size = serde_json::to_string(&*entry)
+            .map_err(|_| CoreError::internal("Invalid worldbook entry JSON"))?
+            .len();
         for (key, value) in defaults.as_object().unwrap() {
             entry.entry(key).or_insert_with(|| value.clone());
+        }
+        // Sparse input can expand past the limit as defaults are filled in.
+        size += serde_json::to_string(&*entry)
+            .map_err(|_| CoreError::internal("Invalid worldbook entry JSON"))?
+            .len()
+            - previous_size;
+        if size > crate::preset::MAX_PRESET_BYTES {
+            return Err(CoreError::prompt_expansion_limit());
         }
         // JS enumerates these object keys numerically; larger property keys
         // require insertion-order storage that this library does not implement.
@@ -307,6 +319,19 @@ pub(super) fn to_character_book(name: &str, data: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalization_rejects_expansion_beyond_worldbook_limit() {
+        let entries = (0..15_000)
+            .map(|id| (id.to_string(), json!({"uid":id})))
+            .collect::<serde_json::Map<_, _>>();
+        let mut book = json!({"entries":entries});
+        assert!(book.to_string().len() < crate::preset::MAX_PRESET_BYTES);
+        assert_eq!(
+            normalize(&mut book).unwrap_err().code,
+            "prompt_expansion_limit"
+        );
+    }
 
     #[test]
     fn embedded_book_rejects_an_explicit_id_colliding_with_an_implicit_index() {
