@@ -196,6 +196,19 @@ test('raw history limit scans canonical regexes before slicing; empty override b
   assert.equal(override.variables.chat.overrideCount,1);
 });
 
+test('send-if-empty follows the latest chat role, not the oldest', async () => {
+  const { prepareHistoryPreview } = await import('../tavern/input.js');
+  const snapshot = { messages: [], macro_environment: { char: 'Character', user: 'User' }, regexes: {},
+    variables: { global: { variables_json: '{}' }, chat: { variables_json: '{}' } }, worldbooks: { entries: [] } };
+  const base = { snapshot, settings: { send_if_empty: 'EMPTY' }, user_input: '',
+    include_history: true, input_inside_history: false, history_budget: 1000, worldbook_context: 4096 };
+  const user = { id: 'u', role: 'user', name: 'User', content: 'user' };
+  const assistant = { id: 'a', role: 'assistant', name: 'Character', content: 'assistant' };
+  const prepare = history => JSON.parse(prepareHistoryPreview(JSON.stringify({ ...base, history })));
+  assert.equal(prepare([user, assistant]).empty_input, 'EMPTY');
+  assert.equal(prepare([assistant, user]).empty_input, '');
+});
+
 test('preset worldbook effects are visible before dispatch and survive a stop during the Core receipt', async () => {
   let submitted,release;
   const reached=new Promise(resolve=>{submitted=resolve;});

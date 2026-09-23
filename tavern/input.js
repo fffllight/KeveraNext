@@ -221,8 +221,8 @@ export function prepareHistory(serialized, tokens = globalThis.__keveraTextToken
       const {scan, ...prepared} = message;
       messages.push({...prepared,content});
     }
-    // Upstream inspects the last item of its reverse-ordered oaiMessages array.
-    let empty_input = regexed[0]?.role === 'assistant' ? settings.send_if_empty ?? '' : '';
+    // The last chat prompt is the newest message in this chronological projection.
+    let empty_input = regexed.at(-1)?.role === 'assistant' ? settings.send_if_empty ?? '' : '';
     if (tokens(empty_input) > capacity) empty_input = '';
     const collectionTokens = tokens(separator) + tokens(empty_input) + messages.reduce((sum, message) => sum + tokens(message.content), 0);
     if (remainingBudget !== null && collectionTokens + (input_inside_history ? 0 : tokens(user_input)) > remainingBudget) {

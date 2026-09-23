@@ -22311,7 +22311,7 @@ ${block.trim()}
         const { scan, ...prepared } = message;
         messages.push({ ...prepared, content });
       }
-      let empty_input = regexed[0]?.role === "assistant" ? settings.send_if_empty ?? "" : "";
+      let empty_input = regexed.at(-1)?.role === "assistant" ? settings.send_if_empty ?? "" : "";
       if (tokens(empty_input) > capacity) empty_input = "";
       const collectionTokens = tokens(separator) + tokens(empty_input) + messages.reduce((sum, message) => sum + tokens(message.content), 0);
       if (remainingBudget !== null && collectionTokens + (input_inside_history ? 0 : tokens(user_input)) > remainingBudget) {
