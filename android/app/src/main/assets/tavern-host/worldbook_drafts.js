@@ -25,7 +25,11 @@ function createWorldbookDrafts() {
     /// Records an edit and returns the version it captured. A save writes that
     /// version, so an edit made while it was in flight is not lost to it.
     edit(world, uid, changed, entry) {
-      const draft = { values: values(changed), base: { ...(drafts.get(key(world, uid))?.base ?? values(entry)) } };
+      const previous = drafts.get(key(world, uid));
+      const base = Object.fromEntries(fields.map(field => [field,
+        !previous || previous.values[field] === previous.base[field] || entry[field] === previous.values[field]
+          ? entry[field] : previous.base[field]]));
+      const draft = { values: values(changed), base };
       drafts.set(key(world, uid), draft);
       return draft;
     },

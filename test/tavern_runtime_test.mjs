@@ -1851,6 +1851,14 @@ test('world book draft follows external updates to fields the user did not edit'
   drafts.edit('Book', 1, { name: 'Mine', content: original.content, enabled: false }, original);
   const external = { ...original, content: 'new body' };
   assert.deepEqual(drafts.view('Book', external), { name: 'Mine', content: 'new body', enabled: false });
+  drafts.edit('Book', 1, { name: 'Mine again', content: 'new body', enabled: false }, external);
+  const newer = { ...external, content: 'newest body' };
+  assert.deepEqual(drafts.view('Book', newer), { name: 'Mine again', content: 'newest body', enabled: false });
+  assert.equal(drafts.pending('Book', 1).base.content, 'new body');
+  const matched = { ...newer, name: 'Mine again' };
+  drafts.edit('Book', 1, { name: 'Old', content: 'newest body', enabled: false }, matched);
+  assert.equal(drafts.view('Book', matched).name, 'Old');
+  assert.equal(drafts.pending('Book', 1).base.name, 'Mine again');
 });
 
 test('world book draft rebases an edit made while its previous save was pending', async () => {
