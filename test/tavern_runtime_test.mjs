@@ -839,6 +839,20 @@ test('message batches share the variable queue and keep later optimistic writes'
   assert.equal(api.getChatMessages(0)[0].message, 'second');
 });
 
+test('message ranges outside the transcript return no floors', () => {
+  const snapshot = { transcript: 't', messages: Array.from({ length: 3 }, (_, index) => ({
+    id: `m${index}`, text: `message ${index}`, role: 'assistant', name: 'Character',
+    is_hidden: false, swipe_id: 0, swipe_ids: [`m${index}`], swipes: [`message ${index}`], extra: {},
+  })) };
+  const variables = { ensureReady() {}, api: { getVariables: () => ({}) }, mutableMessageVariables: () => ({}) };
+  const api = runtime().createMessages(snapshot, variables, assert.fail, assert.fail, { cloneDeep: structuredClone });
+  assert.equal(api.getChatMessages(4).length, 0);
+  assert.equal(api.getChatMessages('4-5').length, 0);
+  assert.equal(api.getChatMessages(-4).length, 0);
+  assert.equal(api.getChatMessages('-5--4').length, 0);
+  assert.deepEqual(Array.from(api.getChatMessages('1-5'), message => message.message_id), [1, 2]);
+});
+
 test('native transcript refresh updates synchronous floors and the next write revision', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

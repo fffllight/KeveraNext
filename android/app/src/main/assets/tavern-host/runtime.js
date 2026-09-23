@@ -29481,10 +29481,12 @@ ${end.comment}` : end.comment;
       if (expression.includes("{{")) throw new Error("tavern_unsupported: message range macro");
       const matched = /^(-?\d+)(?:-(-?\d+))?$/.exec(expression);
       if (!matched || !messages.length) return [];
-      const clamp = (value) => Math.max(0, Math.min(messages.length - 1, value < 0 ? messages.length + value : value));
-      const ends = [clamp(Number(matched[1])), clamp(Number(matched[2] ?? matched[1]))].sort((a, b) => a - b);
+      const normalize = (value) => value < 0 ? messages.length + value : value;
+      const ends = [normalize(Number(matched[1])), normalize(Number(matched[2] ?? matched[1]))].sort((a, b) => a - b);
+      const first = Math.max(0, ends[0]);
+      const last = Math.min(messages.length - 1, ends[1]);
       const output = [];
-      for (let index = ends[0]; index <= ends[1]; index++) {
+      for (let index = first; index <= last; index++) {
         const message = messages[index];
         if (options.role && options.role !== "all" && options.role !== message.role) continue;
         if (options.hide_state && options.hide_state !== "all" && options.hide_state === "hidden" !== message.is_hidden) continue;
