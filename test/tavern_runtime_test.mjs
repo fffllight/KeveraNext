@@ -895,6 +895,31 @@ test('prompt callback keeps source identity with reordered same-role message obj
   assert.equal(await request, 'ok');
 });
 
+test('prompt callback keeps source identity when a listener clones and edits messages', async () => {
+  const host = runtime(); const api = host.bind(frame('clone')); const calls = [];
+  api.eventOn(host.tavern_events.GENERATE_AFTER_DATA, data => {
+    data.prompt = JSON.parse(JSON.stringify(data.prompt)).reverse();
+    data.prompt[0].content += '|edited';
+  });
+  const engine = host.createGenerations(async (method, args) => { calls.push({ method, args }); return {}; },
+    async () => {}, 'e', assert.fail, async input => input,
+    async (_input, _order, _stopped, dispatch) => dispatch());
+  const request = engine.api.generate({ generation_id: 'clone' });
+  await new Promise(resolve => setImmediate(resolve));
+  const originalPrompt = [{ role: 'user', content: 'A' }, { role: 'user', content: 'B' }];
+  engine.onEvent({ type: 'prompt', generation_id: 'clone', request_id: 'rq',
+    data: { prompt: originalPrompt } });
+  await new Promise(resolve => setImmediate(resolve));
+  const completion = calls.find(call => call.method === 'completePrompt');
+  assert.deepEqual(completion.args.data.prompt.map(message => message.content), ['B|edited', 'A']);
+  assert.deepEqual(completion.args.data.source_indices, [1, 0]);
+  assert.deepEqual(Object.keys(completion.args.data.prompt[0]).sort(), ['content', 'role']);
+  assert.deepEqual(originalPrompt.map(message => Object.keys(message).sort()),
+    [['content', 'role'], ['content', 'role']]);
+  engine.onEvent({ type: 'completed', generation_id: 'clone', text: 'ok' });
+  assert.equal(await request, 'ok');
+});
+
 test('the shared prompt callback exposes real request settings and returns listener changes', async () => {
   const host = runtime(); const api = host.bind(frame('settings')); const calls = []; const seen = [];
   api.eventOn(host.tavern_events.CHAT_COMPLETION_SETTINGS_READY, data => {

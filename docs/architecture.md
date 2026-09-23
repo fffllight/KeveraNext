@@ -110,8 +110,10 @@ failed or still-macro-like prompt is refused instead of reaching the Provider. T
 callback publishes the real request data through `CHAT_COMPLETION_SETTINGS_READY`
 (model, stream, the sampling values Core resolved and the tools its runtime resolved)
 and accepts listener changes to messages, sampling and the tool set after revalidation.
-The Web callback tracks original message objects so reordering them carries their
-canonical source identities, while newly constructed messages have no source identity.
+The Web callback tracks original message objects and temporary source tokens so
+reordered or cloned messages retain their canonical source identities. It strips
+those tokens before returning the prompt to Core; newly constructed messages have
+no source identity.
 Values Kevera cannot honour fail explicitly rather than being faked or ignored. A
 listener may drop a tool from the advertised set, but it cannot invent or redefine one:
 tool execution belongs to the Core runtime, so an unknown definition fails before the
