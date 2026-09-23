@@ -1856,6 +1856,38 @@ test('regex panel toggles the displayed rule identity', () => {
   assert.deepEqual(calls[1], ['character', false, 'character:c']);
 });
 
+test('script panel toggle keeps its node identity across reorder and owner changes', () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  function renderScriptPanel() {');
+  const end = source.indexOf('\n  function openScriptEditor(', start);
+  assert.ok(start >= 0 && end > start);
+  const original = [{ type: 'script', id: 'a', name: 'A', enabled: true },
+    { type: 'script', id: 'b', name: 'B', enabled: true }];
+  let current = structuredClone(original), writes = 0;
+  const errors = [], elements = [];
+  const editor = { children: [] };
+  const panel = { querySelector: () => ({}) };
+  const list = { replaceChildren() {}, append() {} };
+  const document = { querySelector: selector => ({ '#scripts': panel, '#script-editor': editor, '#script-list': list })[selector],
+    createElement: tag => { const element = { tag, append() {}, dataset: {} }; elements.push(element); return element; },
+    createTextNode: text => text };
+  const scripts = { stores: { character: { owner: 'character:first', enabled: true } } };
+  const context = { document, scripts, bootstrap: { labels: { scripts: 'Scripts', character: 'Character', edit: 'Edit', newScript: 'New' } },
+    window: { TavernHelper: { getScriptTrees: () => structuredClone(current), updateScriptTreesWith: updater => {
+      writes++; current = updater(structuredClone(current));
+    } } }, fail: error => errors.push(error) };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.renderScriptPanel = renderScriptPanel;`, context);
+  context.renderScriptPanel();
+  const toggles = elements.filter(element => element.tag === 'input');
+  current.reverse();
+  toggles[1].checked = false; toggles[1].onchange();
+  assert.deepEqual(current.map(item => [item.id, item.enabled]), [['b', true], ['a', false]]);
+  scripts.stores.character = { owner: 'character:second', enabled: true };
+  toggles[2].checked = false; toggles[2].onchange();
+  assert.equal(writes, 1);
+  assert.match(errors[0].message, /tavern_conflict/);
+});
+
 test('a script save keeps edits typed while its persistence is pending', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function openScriptEditor(scope, id) {');

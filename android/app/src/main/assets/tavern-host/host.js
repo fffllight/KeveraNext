@@ -432,15 +432,23 @@ try {
       enabled.onchange = () => { try { store.enabled = enabled.checked; } catch (error) { fail(error); } };
       scopeLabel.append(enabled, document.createTextNode(bootstrap.labels[scope])); section.append(scopeLabel);
       const trees = window.TavernHelper.getScriptTrees({ type: scope });
-      function row(item, folderIndex, index) {
+      function row(item) {
         const line = document.createElement('div');
         const label = document.createElement('label');
         const toggle = document.createElement('input'); toggle.type = 'checkbox'; toggle.checked = item.enabled;
         toggle.onchange = () => {
-          try { window.TavernHelper.updateScriptTreesWith(trees => {
-            const target = folderIndex === null ? trees[index] : trees[folderIndex].scripts[index];
-            target.enabled = toggle.checked; return trees;
-          }, { type: scope }); } catch (error) { fail(error); }
+          try {
+            if (scripts.stores[scope]?.owner !== store.owner) throw new Error('tavern_conflict: script binding changed');
+            window.TavernHelper.updateScriptTreesWith(trees => {
+              const target = trees.flatMap(tree => tree.type === 'folder' ? [tree, ...tree.scripts] : [tree])
+                .find(node => node.id === item.id);
+              if (!target || target.type !== item.type || target.name !== item.name ||
+                  (item.type === 'script' && target.content !== item.content)) {
+                throw new Error('tavern_conflict: script node changed');
+              }
+              target.enabled = toggle.checked; return trees;
+            }, { type: scope });
+          } catch (error) { fail(error); }
         };
         label.append(toggle, document.createTextNode(item.name));
         line.append(label);
@@ -452,7 +460,7 @@ try {
         }
         section.append(line);
       }
-      trees.forEach((tree, index) => { row(tree, null, index); if (tree.type === 'folder') tree.scripts.forEach((item, child) => row(item, index, child)); });
+      trees.forEach(tree => { row(tree); if (tree.type === 'folder') tree.scripts.forEach(item => row(item)); });
       const add = document.createElement('button'); add.textContent = bootstrap.labels.newScript;
       add.onclick = () => { try { window.TavernHelper.updateScriptTreesWith(trees => [...trees,
         { type: 'script', name: bootstrap.labels.newScript }], { type: scope }); } catch (error) { fail(error); } };
