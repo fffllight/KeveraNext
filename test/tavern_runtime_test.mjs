@@ -174,6 +174,38 @@ test('direct script tree edits read back the JSON value sent to Core', async () 
   assert.equal(submitted.change.trees[0].data.score, null);
 });
 
+test('a detached script tree reference cannot report a successful write', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const writes = [];
+  const scripts = runtime().initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: [{ type: 'script', id: 'old', enabled: true, name: 'Old', content: '', data: { count: 0 } }],
+  } }, queue, async (_method, args) => {
+    writes.push(structuredClone(args.change.trees));
+    return { revision: `r${writes.length}` };
+  }, () => {}, lodash);
+  const store = scripts.stores.global;
+  const stale = store.script_trees[0].data;
+  store.script_trees = [{ type: 'script', id: 'new', enabled: true, name: 'New', content: '', data: { count: 1 } }];
+  await queue.flush();
+
+  assert.throws(() => { stale.count = 2; }, /tavern_conflict/);
+  await queue.flush();
+  assert.equal(writes.length, 1);
+  assert.equal(store.script_trees[0].data.count, 1);
+
+  const current = store.script_trees[0];
+  const detachedData = current.data;
+  current.data = { count: 3 };
+  await queue.flush();
+  assert.throws(() => { detachedData.count = 4; }, /tavern_conflict/);
+  assert.equal(writes.length, 2);
+  assert.equal(current.data.count, 3);
+});
+
 test('an async script tree updater cannot overwrite a later edit', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

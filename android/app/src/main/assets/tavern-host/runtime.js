@@ -20482,12 +20482,17 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           snapshot2.revision = saved.revision;
           await onChanged();
         });
-      }, observe = function(value) {
+      }, observe = function(value, attached) {
         if (!value || typeof value !== "object") return value;
         return new Proxy(value, {
-          get: (target, key) => observe(Reflect.get(target, key)),
+          get(target, key) {
+            if (!attached()) throw new Error("tavern_conflict: script tree changed");
+            const child = Reflect.get(target, key);
+            return observe(child, () => attached() && Reflect.get(target, key) === child);
+          },
           set(target, key, value2) {
             queue2.ensureReady();
+            if (!attached()) throw new Error("tavern_conflict: script tree changed");
             if (typeof key === "symbol") throw new TypeError("tavern_invalid_script_tree_value");
             const arrayIndex = Array.isArray(target) && /^(0|[1-9][0-9]*)$/.test(key);
             const oldLength = Array.isArray(target) ? target.length : null;
@@ -20509,6 +20514,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           },
           deleteProperty(target, key) {
             queue2.ensureReady();
+            if (!attached()) throw new Error("tavern_conflict: script tree changed");
             if (Array.isArray(target) && typeof key === "string" && /^(0|[1-9][0-9]*)$/.test(key) && Number(key) < target.length) {
               Reflect.set(target, key, null);
             } else Reflect.deleteProperty(target, key);
@@ -20528,7 +20534,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         },
         get script_trees() {
           queue2.ensureReady();
-          return observe(trees);
+          const current = trees;
+          return observe(current, () => trees === current);
         },
         set script_trees(value) {
           queue2.ensureReady();

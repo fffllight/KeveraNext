@@ -119,12 +119,18 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
         await onChanged();
       });
     }
-    function observe(value: any): any {
+    // A retained child proxy must stop writing when its parent slot is replaced.
+    function observe(value: any, attached: () => boolean): any {
       if (!value || typeof value !== 'object') return value;
       return new Proxy(value, {
-        get: (target, key) => observe(Reflect.get(target, key)),
+        get(target, key) {
+          if (!attached()) throw new Error('tavern_conflict: script tree changed');
+          const child = Reflect.get(target, key);
+          return observe(child, () => attached() && Reflect.get(target, key) === child);
+        },
         set(target, key, value) {
           queue.ensureReady();
+          if (!attached()) throw new Error('tavern_conflict: script tree changed');
           if (typeof key === 'symbol') throw new TypeError('tavern_invalid_script_tree_value');
           const arrayIndex = Array.isArray(target) && /^(0|[1-9][0-9]*)$/.test(key);
           const oldLength = Array.isArray(target) ? target.length : null;
@@ -146,6 +152,7 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
         },
         deleteProperty(target, key) {
           queue.ensureReady();
+          if (!attached()) throw new Error('tavern_conflict: script tree changed');
           if (Array.isArray(target) && typeof key === 'string' && /^(0|[1-9][0-9]*)$/.test(key) && Number(key) < target.length) {
             Reflect.set(target, key, null);
           } else Reflect.deleteProperty(target, key);
@@ -157,7 +164,11 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
     stores[scope] = {
       owner: snapshot.owner,
       get revision() { return snapshot.revision; },
-      get script_trees() { queue.ensureReady(); return observe(trees); },
+      get script_trees() {
+        queue.ensureReady();
+        const current = trees;
+        return observe(current, () => trees === current);
+      },
       set script_trees(value: ScriptTree[]) { queue.ensureReady(); trees = jsonValue(value); persist(); },
       get enabled() { return enabled; },
       set enabled(value: boolean) { queue.ensureReady(); enabled = value; persist(); },
