@@ -1,5 +1,5 @@
 // Modified from JS-Slash-Runner 4.9.5; host dependencies replaced for Kevera, 2026-09-08.
-import { _getScriptId, useScriptIframeRuntimesStore, getButtonId, getScriptsStoreByType, isPromise, klona, _ } from '../script_host';
+import { _getScriptId, isBoundScriptCurrent, useScriptIframeRuntimesStore, getButtonId, getScriptsStoreByType, isPromise, klona, _ } from '../script_host';
 import { ScriptTree } from './scripts';
 import type { PartialDeep } from 'type-fest';
 
@@ -61,7 +61,7 @@ export function _getButtonEvent(this: Window, button_name: string): string {
 export function _getScriptButtons(this: Window): ScriptButton[] {
   const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
   // TODO: 对于预设脚本、角色脚本, $(window).on('pagehide') 时已经切换了角色卡, get 会失败
-  if (!script) {
+  if (!script || !isBoundScriptCurrent(this)) {
     return [];
   }
   return klona(script.button.buttons);
@@ -75,6 +75,7 @@ export function _replaceScriptButtons(this: Window, script_id: string, buttons: 
 export function _replaceScriptButtons(this: Window, buttons: ScriptButton[]): void;
 export function _replaceScriptButtons(this: Window, param1: string | ScriptButton[], param2?: ScriptButton[]): void {
   const boundId = _getScriptId.call(this);
+  if (!isBoundScriptCurrent(this)) return;
   const script = useScriptIframeRuntimesStore().get(typeof param1 === 'string' ? param1 : boundId);
   // TODO: 对于预设脚本、角色脚本, $(window).on('pagehide') 时已经切换了角色卡, get 会失败
   if (!script) {
@@ -98,10 +99,13 @@ export function _updateScriptButtonsWith(
   this: Window,
   updater: ((buttons: ScriptButton[]) => ScriptButton[]) | ((buttons: ScriptButton[]) => Promise<ScriptButton[]>),
 ): ScriptButton[] | Promise<ScriptButton[]> {
+  if (!isBoundScriptCurrent(this)) throw new Error('tavern_conflict: script is no longer active');
   const original = _getScriptButtons.call(this);
   const result = updater(klona(original));
   const commit = (buttons: ScriptButton[]) => {
-    if (!_.isEqual(_getScriptButtons.call(this), original)) throw new Error('tavern_conflict: script buttons changed during update');
+    if (!isBoundScriptCurrent(this) || !_.isEqual(_getScriptButtons.call(this), original)) {
+      throw new Error('tavern_conflict: script buttons changed during update');
+    }
     _replaceScriptButtons.call(this, buttons);
     return buttons;
   };
@@ -119,6 +123,7 @@ export function _appendInexistentScriptButtons(
   param2?: ScriptButton[],
 ): ScriptButton[] {
   const boundId = _getScriptId.call(this);
+  if (!isBoundScriptCurrent(this)) return [];
   const id = typeof param1 === 'string' ? param1 : boundId;
   const script = useScriptIframeRuntimesStore().get(id);
   const new_buttons = typeof param1 === 'string' ? param2! : param1;
@@ -132,7 +137,7 @@ export function _appendInexistentScriptButtons(
 export function _getScriptName(this: Window): string {
   // TODO: 对于预设脚本、角色脚本, $(window).on('pagehide') 时已经切换了角色卡, get 会失败
   const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
-  if (!script) {
+  if (!script || !isBoundScriptCurrent(this)) {
     return '';
   }
   return script.name;
@@ -141,7 +146,7 @@ export function _getScriptName(this: Window): string {
 export function _getScriptInfo(this: Window): string {
   // TODO: 对于预设脚本、角色脚本, $(window).on('pagehide') 时已经切换了角色卡, get 会失败
   const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
-  if (!script) {
+  if (!script || !isBoundScriptCurrent(this)) {
     return '';
   }
   return script.info;
@@ -149,7 +154,7 @@ export function _getScriptInfo(this: Window): string {
 
 export function _replaceScriptInfo(this: Window, info: string): void {
   const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this))!;
-  if (!script) {
+  if (!script || !isBoundScriptCurrent(this)) {
     return;
   }
   script.info = info;

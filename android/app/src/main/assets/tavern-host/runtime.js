@@ -20395,8 +20395,18 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return JSON.parse(json2);
   }
   var stores = {};
-  var currentScripts = () => [];
   var frameIds = /* @__PURE__ */ new WeakMap();
+  var frameBindings = /* @__PURE__ */ new WeakMap();
+  function activeScripts() {
+    return Object.values(stores).flatMap((store) => store.enabled ? store.script_trees.filter((tree) => tree.enabled).flatMap((tree) => tree.type === "script" ? [tree] : tree.scripts.filter((script) => script.enabled)).map((script) => ({ script, owner: store.owner })) : []);
+  }
+  function currentScripts() {
+    return activeScripts().map(({ script }) => script);
+  }
+  function activeScriptBinding(id) {
+    const active = activeScripts().find(({ script }) => script.id === id) ?? Object.values(stores).flatMap((store) => store.script_trees.flatMap(flattenScriptTree).map((script) => ({ script, owner: store.owner }))).find(({ script }) => script.id === id);
+    return active ? { id, owner: active.owner, name: active.script.name, content: active.script.content } : null;
+  }
   function _getScriptId() {
     const id = frameIds.get(this);
     if (!id) throw new Error("tavern_unsupported: script API requires a script iframe");
@@ -20404,6 +20414,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function bindScriptIdentity(frame, id) {
     frameIds.set(frame, id);
+    frameBindings.set(frame, activeScriptBinding(id));
+  }
+  function isBoundScriptCurrent(frame) {
+    const bound = frameBindings.get(frame);
+    const current = bound && activeScriptBinding(bound.id);
+    return !!current && current.owner === bound.owner && current.name === bound.name && current.content === bound.content;
   }
   function getButtonId(id, name) {
     let first = 3735928559, second = 1103547991;
@@ -20515,7 +20531,6 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         }
       };
     }
-    currentScripts = () => Object.values(stores).flatMap((store) => store.enabled ? store.script_trees.filter((tree) => tree.enabled).flatMap((tree) => tree.type === "script" ? [tree] : tree.scripts.filter((script) => script.enabled)) : []);
     const activeScript = (id) => {
       const script = useScriptIframeRuntimesStore().get(id);
       if (!script) throw new Error("tavern_conflict: script is no longer active");
@@ -20523,7 +20538,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     };
     return {
       stores,
-      enabledScripts: () => Object.values(stores).flatMap((store) => store.enabled ? store.script_trees.filter((tree) => tree.enabled).flatMap((tree) => tree.type === "script" ? [tree] : tree.scripts.filter((script) => script.enabled)).map((script) => ({ ...script, scopeOwner: store.owner })) : []).sort((left, right) => left.id.localeCompare(right.id)),
+      enabledScripts: () => activeScripts().map(({ script, owner }) => ({ ...script, scopeOwner: owner })).sort((left, right) => left.id.localeCompare(right.id)),
       getScriptData: (id) => klona(activeScript(id).data ?? {}),
       replaceScriptData: (id, value) => {
         if (!_.isPlainObject(value)) throw new TypeError("tavern_variables_must_be_object");
@@ -20896,7 +20911,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function _getScriptButtons() {
     const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
-    if (!script) {
+    if (!script || !isBoundScriptCurrent(this)) {
       return [];
     }
     return klona(script.button.buttons);
@@ -20906,6 +20921,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function _replaceScriptButtons(param1, param2) {
     const boundId = _getScriptId.call(this);
+    if (!isBoundScriptCurrent(this)) return;
     const script = useScriptIframeRuntimesStore().get(typeof param1 === "string" ? param1 : boundId);
     if (!script) {
       return;
@@ -20916,10 +20932,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
   }
   function _updateScriptButtonsWith(updater) {
+    if (!isBoundScriptCurrent(this)) throw new Error("tavern_conflict: script is no longer active");
     const original = _getScriptButtons.call(this);
     const result = updater(klona(original));
     const commit = (buttons) => {
-      if (!_.isEqual(_getScriptButtons.call(this), original)) throw new Error("tavern_conflict: script buttons changed during update");
+      if (!isBoundScriptCurrent(this) || !_.isEqual(_getScriptButtons.call(this), original)) {
+        throw new Error("tavern_conflict: script buttons changed during update");
+      }
       _replaceScriptButtons.call(this, buttons);
       return buttons;
     };
@@ -20930,6 +20949,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function _appendInexistentScriptButtons(param1, param2) {
     const boundId = _getScriptId.call(this);
+    if (!isBoundScriptCurrent(this)) return [];
     const id = typeof param1 === "string" ? param1 : boundId;
     const script = useScriptIframeRuntimesStore().get(id);
     const new_buttons = typeof param1 === "string" ? param2 : param1;
@@ -20941,21 +20961,21 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function _getScriptName() {
     const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
-    if (!script) {
+    if (!script || !isBoundScriptCurrent(this)) {
       return "";
     }
     return script.name;
   }
   function _getScriptInfo() {
     const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
-    if (!script) {
+    if (!script || !isBoundScriptCurrent(this)) {
       return "";
     }
     return script.info;
   }
   function _replaceScriptInfo(info) {
     const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
-    if (!script) {
+    if (!script || !isBoundScriptCurrent(this)) {
       return;
     }
     script.info = info;

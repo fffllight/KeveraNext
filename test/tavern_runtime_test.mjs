@@ -249,6 +249,42 @@ test('an async script button updater cannot overwrite a later button edit', asyn
   assert.equal(writes.length, 1);
 });
 
+test('an old script iframe cannot edit buttons of a replacement with the same script id', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const trees = [{ type: 'script', id: 's', enabled: true, name: 'Shared', content: '',
+    button: { enabled: true, buttons: [{ name: 'Original', visible: true }] } }];
+  const snapshot = owner => ({ character: { scope: 'character', owner, revision: 'r0', epoch: 'e', enabled: true, trees } });
+  const send = async (_method, args) => { writes.push(structuredClone(args)); return { revision: 'r1' }; };
+  host.initializeScripts(snapshot('character:old'), queue, send, () => {}, lodash);
+  const oldApi = host.bindScripts(frame('TH-script--Shared--s'), 's');
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const stale = oldApi.updateScriptButtonsWith(async buttons => {
+    buttons[0].name = 'Stale';
+    await gate;
+    return buttons;
+  });
+  host.initializeScripts(snapshot('character:new'), queue, send, () => {}, lodash);
+  oldApi.replaceScriptButtons([{ name: 'Direct stale edit', visible: true }]);
+  oldApi.appendInexistentScriptButtons([{ name: 'Stale append', visible: true }]);
+  oldApi.replaceScriptInfo('Stale info');
+  release();
+  await assert.rejects(stale, /tavern_conflict/);
+  const current = host.bindScripts(frame('TH-script--Shared--s'), 's');
+  assert.equal(current.getScriptButtons()[0].name, 'Original');
+  assert.equal(current.getScriptInfo(), '');
+  await queue.flush();
+  assert.equal(writes.length, 0);
+  host.initializeScripts(snapshot('character:new'), queue, send, () => {}, lodash);
+  current.replaceScriptButtons([{ name: 'Current edit', visible: true }]);
+  await queue.flush();
+  assert.equal(current.getScriptButtons()[0].name, 'Current edit');
+  assert.equal(writes.length, 1);
+});
+
 // These tests exercise the actual adapted event API, not a DOM compatibility shim.
 test('upstream events preserve awaited/synchronous dispatch and frame cleanup', async () => {
   const host = runtime(); const a = frame('a'); const b = frame('b');

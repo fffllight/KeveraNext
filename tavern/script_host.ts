@@ -14,15 +14,42 @@ function jsonValue(value: any) {
 type Scope = 'global' | 'preset' | 'character';
 type Snapshot = { scope: Scope; owner: string; revision: string; epoch: string; enabled: boolean; trees: ScriptTree[] };
 let stores: Record<string, any> = {};
-let currentScripts = () => [] as any[];
 const frameIds = new WeakMap<Window, string>();
+type ScriptBinding = { id: string; owner: string; name: string; content: string };
+const frameBindings = new WeakMap<Window, ScriptBinding | null>();
+
+function activeScripts(): { script: any; owner: string }[] {
+  return Object.values(stores).flatMap(store => store.enabled
+    ? store.script_trees.filter((tree: any) => tree.enabled).flatMap((tree: any) =>
+      tree.type === 'script' ? [tree] : tree.scripts.filter((script: any) => script.enabled))
+      .map((script: any) => ({ script, owner: store.owner }))
+    : []);
+}
+
+function currentScripts(): any[] { return activeScripts().map(({ script }) => script); }
+
+function activeScriptBinding(id: string): ScriptBinding | null {
+  const active = activeScripts().find(({ script }) => script.id === id) ??
+    Object.values(stores).flatMap(store => store.script_trees.flatMap(flattenScriptTree)
+      .map((script: any) => ({ script, owner: store.owner }))).find(({ script }) => script.id === id);
+  return active ? { id, owner: active.owner, name: active.script.name, content: active.script.content } : null;
+}
 
 export function _getScriptId(this: Window) {
   const id = frameIds.get(this);
   if (!id) throw new Error('tavern_unsupported: script API requires a script iframe');
   return id;
 }
-export function bindScriptIdentity(frame: Window, id: string) { frameIds.set(frame, id); }
+export function bindScriptIdentity(frame: Window, id: string) {
+  frameIds.set(frame, id);
+  frameBindings.set(frame, activeScriptBinding(id));
+}
+
+export function isBoundScriptCurrent(frame: Window): boolean {
+  const bound = frameBindings.get(frame);
+  const current = bound && activeScriptBinding(bound.id);
+  return !!current && current.owner === bound.owner && current.name === bound.name && current.content === bound.content;
+}
 
 // cyrb53, bryc 2018, public domain. Same button identity algorithm used by ST.
 export function getButtonId(id: string, name: string) {
@@ -118,10 +145,6 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
       set enabled(value: boolean) { queue.ensureReady(); enabled = value; persist(); },
     };
   }
-  currentScripts = () => Object.values(stores).flatMap(store => store.enabled
-    ? store.script_trees.filter((tree: any) => tree.enabled).flatMap((tree: any) =>
-      tree.type === 'script' ? [tree] : tree.scripts.filter((script: any) => script.enabled))
-    : []);
   const activeScript = (id: string) => {
     const script = useScriptIframeRuntimesStore().get(id);
     if (!script) throw new Error('tavern_conflict: script is no longer active');
@@ -129,9 +152,7 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
   };
   return {
     stores,
-    enabledScripts: () => Object.values(stores).flatMap(store => store.enabled
-      ? store.script_trees.filter((tree: any) => tree.enabled).flatMap((tree: any) => tree.type === 'script' ? [tree] : tree.scripts.filter((script: any) => script.enabled))
-        .map((script: any) => ({ ...script, scopeOwner: store.owner })) : [])
+    enabledScripts: () => activeScripts().map(({ script, owner }) => ({ ...script, scopeOwner: owner }))
       .sort((left: any, right: any) => left.id.localeCompare(right.id)),
     getScriptData: (id: string) => klona(activeScript(id).data ?? {}),
     replaceScriptData: (id: string, value: any) => {
