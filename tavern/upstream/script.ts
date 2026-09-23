@@ -68,7 +68,8 @@ export function getAllEnabledScriptButtons(): { [script_id: string]: { button_id
 export function _replaceScriptButtons(this: Window, script_id: string, buttons: ScriptButton[]): void;
 export function _replaceScriptButtons(this: Window, buttons: ScriptButton[]): void;
 export function _replaceScriptButtons(this: Window, param1: string | ScriptButton[], param2?: ScriptButton[]): void {
-  const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this))!;
+  const boundId = _getScriptId.call(this);
+  const script = useScriptIframeRuntimesStore().get(typeof param1 === 'string' ? param1 : boundId);
   // TODO: 对于预设脚本、角色脚本, $(window).on('pagehide') 时已经切换了角色卡, get 会失败
   if (!script) {
     return;
@@ -111,12 +112,15 @@ export function _appendInexistentScriptButtons(
   param1: string | ScriptButton[],
   param2?: ScriptButton[],
 ): ScriptButton[] {
+  const boundId = _getScriptId.call(this);
+  const id = typeof param1 === 'string' ? param1 : boundId;
+  const script = useScriptIframeRuntimesStore().get(id);
   const new_buttons = typeof param1 === 'string' ? param2! : param1;
-  // @ts-expect-error 类型正确
-  return _updateScriptButtonsWith.call(this, buttons => {
-    const inexistent_buttons = new_buttons.filter(button => !buttons.some(b => b.name === button.name));
-    return [...buttons, ...inexistent_buttons];
-  });
+  const buttons = script ? klona(script.button.buttons) : [];
+  const inexistent_buttons = new_buttons.filter(button => !buttons.some(b => b.name === button.name));
+  const result = [...buttons, ...inexistent_buttons];
+  if (script) _replaceScriptButtons.call(this, id, result);
+  return result;
 }
 
 export function _getScriptName(this: Window): string {

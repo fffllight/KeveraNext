@@ -20875,7 +20875,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return klona(useScriptIframeRuntimesStore().button_map);
   }
   function _replaceScriptButtons(param1, param2) {
-    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
+    const boundId = _getScriptId.call(this);
+    const script = useScriptIframeRuntimesStore().get(typeof param1 === "string" ? param1 : boundId);
     if (!script) {
       return;
     }
@@ -20898,11 +20899,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return result;
   }
   function _appendInexistentScriptButtons(param1, param2) {
+    const boundId = _getScriptId.call(this);
+    const id = typeof param1 === "string" ? param1 : boundId;
+    const script = useScriptIframeRuntimesStore().get(id);
     const new_buttons = typeof param1 === "string" ? param2 : param1;
-    return _updateScriptButtonsWith.call(this, (buttons) => {
-      const inexistent_buttons = new_buttons.filter((button) => !buttons.some((b) => b.name === button.name));
-      return [...buttons, ...inexistent_buttons];
-    });
+    const buttons = script ? klona(script.button.buttons) : [];
+    const inexistent_buttons = new_buttons.filter((button) => !buttons.some((b) => b.name === button.name));
+    const result = [...buttons, ...inexistent_buttons];
+    if (script) _replaceScriptButtons.call(this, id, result);
+    return result;
   }
   function _getScriptName() {
     const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));

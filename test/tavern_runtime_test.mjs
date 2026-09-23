@@ -86,6 +86,31 @@ test('upstream script API shares persisted trees, scoped buttons and script data
   assert.equal(notifications.length, 4);
 });
 
+test('explicit script button targets change the named script', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const scripts = host.initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: ['first', 'second'].map(id => ({ type: 'script', id, enabled: true, name: id, content: '' })),
+  } }, queue, async (_method, args) => { writes.push(structuredClone(args)); return { revision: `r${writes.length}` }; }, () => {}, lodash);
+  const api = host.bindScripts(frame('TH-script--first--first'), 'first');
+  api.replaceScriptButtons('second', [{ name: 'remote', visible: true }]);
+  assert.equal(scripts.enabledScripts().find(script => script.id === 'first').button.buttons.length, 0);
+  assert.equal(scripts.enabledScripts().find(script => script.id === 'second').button.buttons[0].name, 'remote');
+  api.appendInexistentScriptButtons('second', [{ name: 'another', visible: true }]);
+  assert.deepEqual(Array.from(scripts.enabledScripts().find(script => script.id === 'second').button.buttons, button => button.name), ['remote', 'another']);
+  const messageApi = host.bindScripts(frame('TH-message--0--0'));
+  assert.throws(() => messageApi.replaceScriptButtons('second', []), /script API requires a script iframe/);
+  assert.throws(() => messageApi.appendInexistentScriptButtons('second', []), /script API requires a script iframe/);
+  await queue.flush();
+  assert.equal(writes.length, 2);
+  assert.equal(writes.at(-1).change.trees[0].button.buttons.length, 0);
+  assert.deepEqual(writes.at(-1).change.trees[1].button.buttons.map(button => button.name), ['remote', 'another']);
+});
+
 // These tests exercise the actual adapted event API, not a DOM compatibility shim.
 test('upstream events preserve awaited/synchronous dispatch and frame cleanup', async () => {
   const host = runtime(); const a = frame('a'); const b = frame('b');
