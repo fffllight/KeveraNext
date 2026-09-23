@@ -20916,17 +20916,17 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
   }
   function _updateScriptButtonsWith(updater) {
-    const buttons = _getScriptButtons.call(this);
-    let result = updater(buttons);
+    const original = _getScriptButtons.call(this);
+    const result = updater(klona(original));
+    const commit = (buttons) => {
+      if (!_.isEqual(_getScriptButtons.call(this), original)) throw new Error("tavern_conflict: script buttons changed during update");
+      _replaceScriptButtons.call(this, buttons);
+      return buttons;
+    };
     if (isPromise(result)) {
-      result = result.then((result2) => {
-        _replaceScriptButtons.call(this, result2);
-        return result2;
-      });
-    } else {
-      _replaceScriptButtons.call(this, result);
+      return result.then(commit);
     }
-    return result;
+    return commit(result);
   }
   function _appendInexistentScriptButtons(param1, param2) {
     const boundId = _getScriptId.call(this);

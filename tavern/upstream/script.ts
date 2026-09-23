@@ -94,17 +94,17 @@ export function _updateScriptButtonsWith(
   this: Window,
   updater: ((buttons: ScriptButton[]) => ScriptButton[]) | ((buttons: ScriptButton[]) => Promise<ScriptButton[]>),
 ): ScriptButton[] | Promise<ScriptButton[]> {
-  const buttons = _getScriptButtons.call(this);
-  let result = updater(buttons);
+  const original = _getScriptButtons.call(this);
+  const result = updater(klona(original));
+  const commit = (buttons: ScriptButton[]) => {
+    if (!_.isEqual(_getScriptButtons.call(this), original)) throw new Error('tavern_conflict: script buttons changed during update');
+    _replaceScriptButtons.call(this, buttons);
+    return buttons;
+  };
   if (isPromise(result)) {
-    result = result.then((result: ScriptButton[]) => {
-      _replaceScriptButtons.call(this, result);
-      return result;
-    });
-  } else {
-    _replaceScriptButtons.call(this, result);
+    return result.then(commit);
   }
-  return result;
+  return commit(result);
 }
 
 export function _appendInexistentScriptButtons(this: Window, script_id: string, buttons: ScriptButton[]): void;
