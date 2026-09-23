@@ -20446,9 +20446,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return `${id}_${4294967296 * (2097151 & second) + (first >>> 0)}`;
   }
   function getScriptsStoreByType(type) {
-    const store = stores[type];
-    if (!store) throw new Error(`tavern_unsupported: scripts.${type}`);
-    return store;
+    if (!Object.hasOwn(stores, type)) throw new Error(`tavern_unsupported: scripts.${type}`);
+    return stores[type];
   }
   function useScriptIframeRuntimesStore() {
     return {

@@ -160,6 +160,9 @@ test('direct script tree edits read back the JSON value sent to Core', async () 
   await queue.flush();
   assert.deepEqual(Array.from(data.values), submitted.change.trees[0].data.values);
   const api = host.bindScripts(frame('TH-script--Script--s'), 's');
+  assert.throws(() => api.getScriptTrees({ type: 'toString' }), /tavern_unsupported: scripts\.toString/);
+  assert.throws(() => api.replaceScriptTrees([], { type: '__proto__' }), /tavern_unsupported: scripts\.__proto__/);
+  assert.equal(Object.hasOwn(Object.prototype, 'script_trees'), false);
   api.replaceScriptTrees([{ type: 'script', id: 's', enabled: true, name: 'Script', content: '',
     data: { score: NaN } }], { type: 'global' });
   assert.equal(api.getScriptTrees({ type: 'global' })[0].data.score, null);

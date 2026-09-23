@@ -82,9 +82,8 @@ export function getButtonId(id: string, name: string) {
 }
 
 export function getScriptsStoreByType(type: Scope) {
-  const store = stores[type];
-  if (!store) throw new Error(`tavern_unsupported: scripts.${type}`);
-  return store;
+  if (!Object.hasOwn(stores, type)) throw new Error(`tavern_unsupported: scripts.${type}`);
+  return stores[type];
 }
 
 export function useScriptIframeRuntimesStore() {
