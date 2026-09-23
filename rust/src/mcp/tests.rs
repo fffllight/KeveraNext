@@ -650,9 +650,16 @@ impl ServerHandler for CustomMcpHandler {
 
     async fn call_tool(
         &self,
-        _request: CallToolRequestParams,
+        request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
+        if !self
+            .tool_names
+            .iter()
+            .any(|name| *name == request.name.as_ref())
+        {
+            return Err(McpError::invalid_params("unknown test tool", None));
+        }
         Ok(self.result.clone().into())
     }
 }
@@ -694,6 +701,67 @@ async fn spawn_result_server(tools: Vec<&'static str>, result: CallToolResult) -
         delay_started,
         task: Some(task),
     }
+}
+
+#[tokio::test]
+async fn remote_names_are_provider_safe_but_calls_use_original_names() {
+    const LONG_NAME: &str = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnop";
+    let server = spawn_custom_server(vec!["image.generate", LONG_NAME]).await;
+    let runtime = ToolRuntime::empty();
+    let client = McpManager::new();
+    client
+        .apply_config_change("server", Some(&server_row(&server.url)), &runtime)
+        .await;
+    let temp = tempfile::tempdir().unwrap();
+    let store = crate::asset::AssetStore::new(temp.path()).unwrap();
+    client
+        .connect_server("server", &runtime, &store)
+        .await
+        .unwrap();
+
+    let names: Vec<_> = runtime
+        .definitions()
+        .into_iter()
+        .map(|tool| tool.name)
+        .collect();
+    assert!(names.contains(&"image_generate".to_owned()));
+    let long_safe = provider_safe_tool_name(LONG_NAME);
+    assert_eq!(long_safe.len(), 64);
+    assert!(names.contains(&long_safe));
+    for name in ["image_generate", long_safe.as_str()] {
+        assert_eq!(
+            runtime
+                .execute(&tool_call(name, json!({})), CancellationToken::new())
+                .await
+                .unwrap(),
+            ToolExecution::Result(ToolResult::Success {
+                output: json!({"content": [{"type": "text", "text": "ok"}]}),
+                attachments: Vec::new(),
+            })
+        );
+    }
+}
+
+#[tokio::test]
+async fn sanitized_name_collision_rejects_remote_snapshot() {
+    let server = spawn_custom_server(vec!["image.generate", "image/generate"]).await;
+    let runtime = ToolRuntime::empty();
+    let client = McpManager::new();
+    client
+        .apply_config_change("server", Some(&server_row(&server.url)), &runtime)
+        .await;
+    let temp = tempfile::tempdir().unwrap();
+    let store = crate::asset::AssetStore::new(temp.path()).unwrap();
+    let error = client
+        .connect_server("server", &runtime, &store)
+        .await
+        .unwrap_err();
+    assert!(error.message.contains("Duplicate tool name"));
+    assert!(runtime.definitions().is_empty());
+    assert_eq!(
+        client.get_status("server").await.unwrap().state,
+        McpConnectionState::Error
+    );
 }
 
 pub(crate) async fn spawn_hanging_server() -> TestServer {

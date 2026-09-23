@@ -460,12 +460,14 @@ async fn establish_connection(
     let tools = tools
         .into_iter()
         .map(|tool| {
+            let original_name = tool.name.into_owned();
             Arc::new(McpRemoteTool {
                 definition: ToolDefinition {
-                    name: tool.name.into_owned(),
+                    name: provider_safe_tool_name(&original_name),
                     description: tool.description.map(Cow::into_owned).unwrap_or_default(),
                     input_schema: Value::Object((*tool.input_schema).clone()),
                 },
+                original_name,
                 peer: peer.clone(),
                 asset_store: asset_store.clone(),
                 allow_insecure_http,
@@ -473,6 +475,25 @@ async fn establish_connection(
         })
         .collect();
     Ok((McpConnection { service }, tools, protocol_version))
+}
+
+fn provider_safe_tool_name(name: &str) -> String {
+    let safe: String = name
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .take(64)
+        .collect();
+    if safe.is_empty() {
+        "_".to_owned()
+    } else {
+        safe
+    }
 }
 
 pub(crate) fn validate_server_url(
@@ -520,6 +541,7 @@ pub(crate) fn validate_server_url(
 
 struct McpRemoteTool {
     definition: ToolDefinition,
+    original_name: String,
     peer: Peer<RoleClient>,
     asset_store: crate::asset::AssetStore,
     allow_insecure_http: bool,
@@ -531,7 +553,7 @@ impl Tool for McpRemoteTool {
     }
 
     fn execute(&self, input: Value, cancellation: CancellationToken) -> ToolFuture {
-        let name = self.definition.name.clone();
+        let name = self.original_name.clone();
         let peer = self.peer.clone();
         let asset_store = self.asset_store.clone();
         let allow_insecure_http = self.allow_insecure_http;
