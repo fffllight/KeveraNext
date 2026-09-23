@@ -328,10 +328,14 @@ try {
   window.bindTavernFrame = frame => {
     applyPresentation(frame.document);
     const scriptId = frame.frameElement?.dataset.scriptId;
+    const messageFrame = scriptId ? null : frame.frameElement;
     const messageIndex = scriptId ? null : Number(frame.name.split('--')[1]);
     const messageId = scriptId ? null : bootstrap.messages[messageIndex]?.id;
     const assertMessageCurrent = () => {
-      if (!scriptId && (!messageId || bootstrap.messages[messageIndex]?.id !== messageId)) {
+      // Pagehide may enqueue final writes after removal; the unload barrier
+      // keeps that frame current only until its teardown settles.
+      if (!scriptId && (!messageId || bootstrap.messages[messageIndex]?.id !== messageId ||
+          (messageFrame?.isConnected === false && !unloading.has(messageFrame)))) {
         throw new Error('tavern_conflict: message iframe is no longer current');
       }
     };

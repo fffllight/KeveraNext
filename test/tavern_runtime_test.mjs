@@ -3237,6 +3237,34 @@ test('a removed message iframe cannot write to a replacement at the same floor',
   assert.equal(writes.length, 2);
 });
 
+test('a replaced iframe of the same message can write during pagehide but not afterward', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  window.bindTavernFrame = frame => {');
+  const end = source.indexOf('  async function renderScripts() {', start);
+  assert.ok(start >= 0 && end > start);
+  const writes = [], unloading = new Map(), window = { $: {} };
+  const context = { window, unloading, bootstrap: { messages: [{ id: 'same' }] },
+    applyPresentation() {}, wrapApi: value => value, variables: { bindFrame: () => ({}) },
+    api: { setChatMessages: async changes => writes.push(changes) },
+    KeveraRuntime: { bind: () => ({}), bindScripts: () => ({}), bindMacroLike: () => ({}),
+      iframe_events: {}, tavern_events: {}, z: {}, YAML: {} },
+    stHost: { context: {} }, panels: new Map(), fail: assert.fail };
+  runInNewContext(source.slice(start, end), context);
+  const element = { dataset: {}, isConnected: true };
+  const frame = { name: 'TH-message--0--0', document: {}, frameElement: element, addEventListener() {} };
+  window.bindTavernFrame(frame);
+  unloading.set(element, Promise.resolve());
+  element.isConnected = false;
+  await frame.setChatMessages([{ message_id: 0, message: 'pagehide' }]);
+  unloading.delete(element);
+  await assert.rejects(async () => frame.setChatMessages([{ message_id: 0, message: 'stale' }]), /tavern_conflict/);
+  await assert.rejects(async () => frame.TavernHelper.setChatMessages([{ message_id: 0, message: 'stale' }]), /tavern_conflict/);
+  const replacement = { name: frame.name, document: {}, frameElement: { dataset: {}, isConnected: true }, addEventListener() {} };
+  window.bindTavernFrame(replacement);
+  await replacement.setChatMessages([{ message_id: 0, message: 'current' }]);
+  assert.equal(writes.length, 2);
+});
+
 test('an old script iframe cannot write shared variables after its binding changes', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  window.bindTavernFrame = frame => {');
