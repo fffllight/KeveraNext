@@ -29885,8 +29885,18 @@ ${end.comment}` : end.comment;
       if (option.type === void 0 && rules.some((rule) => rule?.scope !== void 0 && !["global", "character"].includes(rule.scope))) throw new Error("tavern_invalid_regex_options");
       rules = rules.map((rule) => rule.script_name === "" ? { ...rule, script_name: `${bootstrap.labels.unnamedRegex}-${rule.id}` } : rule);
       const convert = (items, scope2) => {
-        const modes = new Map(store(scope2).rules.map((rule) => [rule.id, rule.substituteRegex]));
-        return items.map((item) => ({ ...from_tavern_regex(item), substituteRegex: modes.get(item.id) ?? 0 }));
+        const stored = new Map(store(scope2).rules.map((rule) => [rule.id, rule]));
+        const knownPlacements = new Set(Object.values(regex_placement));
+        return items.map((item) => {
+          const previous = stored.get(item.id);
+          const edited = from_tavern_regex(item);
+          return {
+            ...previous,
+            ...edited,
+            substituteRegex: previous?.substituteRegex ?? 0,
+            placement: [...edited.placement, ...(previous?.placement ?? []).filter((value) => !knownPlacements.has(value))]
+          };
+        });
       };
       if (option.type !== void 0) {
         const scope2 = namedScope(option);

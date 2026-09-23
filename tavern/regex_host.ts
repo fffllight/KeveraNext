@@ -110,9 +110,18 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
     rules = rules.map(rule => rule.script_name === ''
       ? { ...rule, script_name: `${bootstrap.labels.unnamedRegex}-${rule.id}` } : rule);
     const convert = (items: any[], scope: string) => {
-      // The public regex shape omits this supported stored mode; editing a rule must not reset it.
-      const modes = new Map(store(scope).rules.map((rule: any) => [rule.id, rule.substituteRegex]));
-      return items.map(item => ({ ...from_tavern_regex(item), substituteRegex: modes.get(item.id) ?? 0 }));
+      const stored = new Map(store(scope).rules.map((rule: any) => [rule.id, rule]));
+      const knownPlacements = new Set(Object.values(regex_placement));
+      return items.map(item => {
+        const previous: any = stored.get(item.id);
+        const edited = from_tavern_regex(item);
+        return {
+          ...previous, ...edited,
+          substituteRegex: previous?.substituteRegex ?? 0,
+          placement: [...edited.placement, ...(previous?.placement ?? [])
+            .filter((value: number) => !knownPlacements.has(value))],
+        };
+      });
     };
     if (option.type !== undefined) {
       const scope = namedScope(option);
