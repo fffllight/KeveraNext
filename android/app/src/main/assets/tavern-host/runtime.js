@@ -29505,6 +29505,9 @@ ${end.comment}` : end.comment;
       for (const key of Object.keys(options)) {
         if (!["role", "hide_state", "include_swipes"].includes(key)) throw new Error(`tavern_unsupported: getChatMessages.${key}`);
       }
+      if (options.role !== void 0 && !["all", "user", "assistant", "system"].includes(options.role) || options.hide_state !== void 0 && !["all", "hidden", "unhidden"].includes(options.hide_state) || options.include_swipes !== void 0 && typeof options.include_swipes !== "boolean") {
+        throw new Error("tavern_invalid_message_query");
+      }
       const expression = String(range).replaceAll("{{lastMessageId}}", String(messages.length - 1));
       if (expression.includes("{{")) throw new Error("tavern_unsupported: message range macro");
       const matched = /^(-?\d+)(?:-(-?\d+))?$/.exec(expression);

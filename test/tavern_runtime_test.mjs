@@ -968,6 +968,19 @@ test('message ranges outside the transcript return no floors', () => {
   assert.deepEqual(Array.from(api.getChatMessages('1-5'), message => message.message_id), [1, 2]);
 });
 
+test('message query rejects invalid filters instead of returning a different shape', () => {
+  const message = { id: 'm', text: 'answer', role: 'assistant', name: 'C', is_hidden: false,
+    swipe_id: 0, swipe_ids: ['m'], swipes: ['answer'], extra: {} };
+  const snapshot = { transcript: 't', messages: [message] };
+  const variables = { ensureReady() {}, api: { getVariables: () => ({}) }, mutableMessageVariables: () => ({}) };
+  const api = runtime().createMessages(snapshot, variables, assert.fail, assert.fail, { cloneDeep: structuredClone });
+  assert.throws(() => api.getChatMessages(0, { hide_state: 'unknown' }), /tavern_invalid_message_query/);
+  assert.throws(() => api.getChatMessages(0, { role: 'character' }), /tavern_invalid_message_query/);
+  assert.throws(() => api.getChatMessages(0, { include_swipes: 'false' }), /tavern_invalid_message_query/);
+  assert.equal(api.getChatMessages(0, { hide_state: 'unhidden', include_swipes: false })[0].message, 'answer');
+  assert.equal(api.getChatMessages(0, { hide_state: 'hidden' }).length, 0);
+});
+
 test('native transcript refresh updates synchronous floors and the next write revision', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

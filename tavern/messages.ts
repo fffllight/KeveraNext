@@ -7,6 +7,11 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
     for (const key of Object.keys(options)) {
       if (!['role', 'hide_state', 'include_swipes'].includes(key)) throw new Error(`tavern_unsupported: getChatMessages.${key}`);
     }
+    if ((options.role !== undefined && !['all', 'user', 'assistant', 'system'].includes(options.role)) ||
+        (options.hide_state !== undefined && !['all', 'hidden', 'unhidden'].includes(options.hide_state)) ||
+        (options.include_swipes !== undefined && typeof options.include_swipes !== 'boolean')) {
+      throw new Error('tavern_invalid_message_query');
+    }
     const expression = String(range).replaceAll('{{lastMessageId}}', String(messages.length - 1));
     if (expression.includes('{{')) throw new Error('tavern_unsupported: message range macro');
     const matched = /^(-?\d+)(?:-(-?\d+))?$/.exec(expression);
