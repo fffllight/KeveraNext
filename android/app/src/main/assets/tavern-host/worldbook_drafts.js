@@ -20,16 +20,20 @@ function createWorldbookDrafts() {
       const draft = drafts.get(key(world, entry.uid));
       if (!draft) return values(entry);
       return Object.fromEntries(fields.map(field => [field,
-        draft.values[field] !== draft.base[field] ? draft.values[field] : entry[field]]));
+        draft.dirty.has(field) ? draft.values[field] : entry[field]]));
     },
     /// Records an edit and returns the version it captured. A save writes that
     /// version, so an edit made while it was in flight is not lost to it.
     edit(world, uid, changed, entry) {
       const previous = drafts.get(key(world, uid));
       const base = Object.fromEntries(fields.map(field => [field,
-        !previous || previous.values[field] === previous.base[field] || entry[field] === previous.values[field]
+        !previous || !previous.dirty.has(field) || entry[field] === previous.values[field]
           ? entry[field] : previous.base[field]]));
-      const draft = { values: values(changed), base };
+      // The user can type the old base value after an external change. That
+      // field is still edited and must retain its old base for save conflict.
+      const dirty = new Set(fields.filter(field => changed[field] !== entry[field] && (
+        changed[field] !== base[field] || (previous?.dirty.has(field) && entry[field] !== base[field]))));
+      const draft = { values: values(changed), base, dirty };
       drafts.set(key(world, uid), draft);
       return draft;
     },
@@ -44,8 +48,10 @@ function createWorldbookDrafts() {
       // The earlier save is now stored. Later typing must compare against that
       // result, including when the user changed a field back to its old value.
       for (const field of fields) {
-        if (draft.values[field] !== draft.base[field] && latest.base[field] === draft.base[field]) {
+        if (draft.dirty.has(field) && latest.base[field] === draft.base[field]) {
           latest.base[field] = draft.values[field];
+          latest.dirty.delete(field);
+          if (latest.values[field] !== latest.base[field]) latest.dirty.add(field);
         }
       }
       return true;

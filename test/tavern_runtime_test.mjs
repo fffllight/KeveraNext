@@ -2866,6 +2866,18 @@ test('world book draft follows external updates to fields the user did not edit'
   assert.equal(drafts.pending('Book', 1).base.name, 'Mine again');
 });
 
+test('world book draft keeps an edit back to its old value after an external change', async () => {
+  await import('../android/app/src/main/assets/tavern-host/worldbook_drafts.js');
+  const drafts = globalThis.createWorldbookDrafts();
+  const original = { uid: 1, name: 'A', content: 'body', enabled: false };
+  drafts.edit('Book', 1, { name: 'B', content: 'body', enabled: false }, original);
+  const external = { ...original, name: 'C' };
+  assert.equal(drafts.view('Book', external).name, 'B');
+  drafts.edit('Book', 1, { name: 'A', content: 'body', enabled: false }, external);
+  assert.equal(drafts.view('Book', external).name, 'A');
+  assert.equal(drafts.pending('Book', 1).dirty.has('name'), true);
+});
+
 test('world book draft rebases an edit made while its previous save was pending', async () => {
   await import('../android/app/src/main/assets/tavern-host/worldbook_drafts.js');
   const drafts = globalThis.createWorldbookDrafts();
@@ -2899,7 +2911,7 @@ test('world book editor saves only edited fields and rejects a conflicting field
       bindChatWorldbook: 'Bind', worldbookEntryName: 'Entry name', worldbookContent: 'Body',
       newWorldbookEntry: 'New entry', save: 'Save', delete: 'Delete', enabled: 'Enabled' } },
     worldbookDrafts: globalThis.createWorldbookDrafts(), fail: error => errors.push(error),
-    worldbooks: { api: { getWorldbookNames: () => ['Book'], getWorldbook: async () => [original],
+    worldbooks: { api: { getWorldbookNames: () => ['Book'], getWorldbook: async () => [{ ...stored }],
       getChatWorldbookName: () => '', updateWorldbookWith: async (_name, updater) => {
         writes++; const [updated] = await updater([{ ...stored }]); stored = updated;
       } } },
@@ -2919,6 +2931,15 @@ test('world book editor saves only edited fields and rejects a conflicting field
   stored = { ...stored, name: 'Someone else' };
   await save.onclick();
   assert.match(errors[0].message, /tavern_conflict/);
+  assert.equal(stored.name, 'Someone else');
+  await context.renderWorldbooks();
+  const latestLabel = elements.filter(element => element.attributes['aria-label'] === 'Entry name').at(-1);
+  assert.equal(latestLabel.value, 'Later');
+  latestLabel.value = 'Mine'; latestLabel.listeners.input();
+  assert.equal(context.worldbookDrafts.view('Book', stored).name, 'Mine');
+  const latestSave = elements.filter(element => element.textContent === 'Save').at(-1);
+  await latestSave.onclick();
+  assert.match(errors[1].message, /tavern_conflict/);
   assert.equal(stored.name, 'Someone else');
 });
 

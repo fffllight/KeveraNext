@@ -566,7 +566,7 @@ try {
       save.onclick = () => {
         const captured = worldbookDrafts.pending(selected, entry.uid);
         if (!captured) return;
-        const dirty = ['name', 'content', 'enabled'].filter(field => captured.values[field] !== captured.base[field]);
+        const dirty = [...captured.dirty];
         if (!dirty.length) { worldbookDrafts.saved(selected, entry.uid, captured); return; }
         return worldbooks.api.updateWorldbookWith(selected, values => {
           const current = values.find(value => value.uid === entry.uid);
