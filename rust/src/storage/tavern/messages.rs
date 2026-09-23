@@ -208,11 +208,17 @@ fn chat_snapshot(
             let raw: Value = serde_json::from_str(&raw)
                 .map_err(|_| CoreError::storage("Invalid stored character card"))?;
             let data = crate::card::parse::card_fields(&raw);
-            Ok::<_, CoreError>(json!({"depth_prompt":data.pointer("/extensions/depth_prompt"), "creator_notes":data.get("creator_notes"),
-                "character_version":data.get("character_version")}))
+            Ok::<_, CoreError>(
+                json!({"depth_prompt":data.pointer("/extensions/depth_prompt"),
+                "character_version":data.get("character_version")}),
+            )
         })
         .transpose()?;
     let card_runtime = card_runtime.unwrap_or(Value::Null);
+    let creator_notes = configuration
+        .card
+        .as_ref()
+        .map(|card| card.creator_notes.clone());
     let greetings = configuration.card.as_ref().map(
         |card| json!({"first_mes":card.first_mes,"alternate_greetings":card.alternate_greetings}),
     );
@@ -243,7 +249,7 @@ fn chat_snapshot(
     });
     let worldbooks = super::worldbooks::snapshot(connection, conversation_id)?;
     Ok(
-        json!({"conversation_id": conversation_id, "epoch": epoch, "transcript": fingerprint(&messages)?, "variables": variables, "messages": output, "scripts": scripts, "regexes": regexes, "macro_environment": macro_environment, "send_if_empty": send_if_empty, "depth_prompt": card_runtime["depth_prompt"], "creator_notes":card_runtime["creator_notes"], "character_version":card_runtime["character_version"], "greetings":greetings, "worldbooks":worldbooks, "host_settings":super::host_settings::snapshot(connection)?}),
+        json!({"conversation_id": conversation_id, "epoch": epoch, "transcript": fingerprint(&messages)?, "variables": variables, "messages": output, "scripts": scripts, "regexes": regexes, "macro_environment": macro_environment, "send_if_empty": send_if_empty, "depth_prompt": card_runtime["depth_prompt"], "creator_notes":creator_notes, "character_version":card_runtime["character_version"], "greetings":greetings, "worldbooks":worldbooks, "host_settings":super::host_settings::snapshot(connection)?}),
     )
 }
 

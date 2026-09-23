@@ -56,7 +56,14 @@ impl CardPromptFields {
             mes_example: string(data, "mes_example"),
             system_prompt: string(data, "system_prompt"),
             post_history_instructions: string(data, "post_history_instructions"),
-            creator_notes: string(data, "creator_notes"),
+            creator_notes: {
+                let notes = string(data, "creator_notes");
+                if notes.is_empty() {
+                    string(data, "creatorcomment")
+                } else {
+                    notes
+                }
+            },
             first_mes: string(data, "first_mes"),
             alternate_greetings: data
                 .get("alternate_greetings")

@@ -968,6 +968,8 @@ JS ok: error=String("tavern_unsupported")
 
 **后续修复**. 酒馆快照的 `greetings` 也读取已合并的当前角色字段。`update_character_full` 修改问候语后，宏上下文立即使用新值，不再从导入时保存的原始卡片读取旧文本。
 
+**后续修复**. 旧版角色卡只有 `creatorcomment` 时，卡片解析器已将其视为作者备注；提示词字段和酒馆快照现在采用相同的回退规则，使该字段中的宏在原生生成时生效。
+
 **验证**. Core 583 passed / 0 failed / 8 ignored（新增 `native_generation_runs_card_creator_notes_macro_effects`：只有 creator notes 带写入宏时原生发送也必须提交该效果，修复前为 `Null`、修复后为 `1`）；`cargo fmt`、`cargo clippy --all-targets --all-features -- -D warnings` 通过；Tavern Web 63 passed（新增 `{{time_UTC+8}}` 在无 stamp 时仍拒绝、`first_mes` 缺失时 `{{greeting::N}}` 取到第 N 条 alternates）；`tavern && npm run build` 重建的 `runtime.js` 与源码重新构建的结果逐字节一致。修复后连续五轮复核（世界书扫描与 outlet、消息/变量/macro-like/正则宿主、`/trigger`/`st_host`/`generation`/`prompt_hook`、变量投影 `variables.js`、脚本树宿主与默认槽位顺序）未再发现新缺陷；这五轮均为自动化与源码比对，**没有**新的 APK/设备证据，HyperOS 真机与本轮改动对应的设备验收仍未进行。
 
 ### 2026-09-11：外部审计 8 项缺陷的复核与修复
