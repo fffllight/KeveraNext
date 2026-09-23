@@ -411,6 +411,28 @@ test('recursive scanning honors budget, max steps and recursion flags from real 
   assert.equal(values[1].content,'LAST');
 });
 
+test('scan depth zero still scans content activated by recursion', () => {
+  const values = [
+    entry({ uid: 1, constant: true, order: 100, content: 'CHAIN' }),
+    entry({ uid: 2, key: ['CHAIN'], scanDepth: 0, order: 50, content: 'LINKED' }),
+    entry({ uid: 3, key: ['INPUT'], scanDepth: 0, order: 10, content: 'UNEXPECTED' }),
+    entry({ uid: 4, key: ['INPUT'], order: 5, content: 'DIRECT' }),
+  ];
+  const history = [{ role: 'user', scan: 'INPUT' }];
+  const run = scanDepth => scanWorldbooks({ entries: values,
+    settings: { data: { ...defaultSettings, recursive: true, scan_depth: scanDepth } } },
+  history, 'INPUT', 4096, text => text, [], previewTextTokens);
+  assert.equal(run(0).before, 'LINKED\nCHAIN');
+  assert.equal(run(2).before, 'DIRECT\nLINKED\nCHAIN');
+  const snapshot = { messages: [], macro_environment: { user: 'User', char: 'Character' }, regexes: {},
+    variables: { global: { variables_json: '{}' }, chat: { variables_json: '{}' } },
+    worldbooks: { settings: { data: { ...defaultSettings, recursive: true, scan_depth: 0 } }, entries: values } };
+  const prepared = JSON.parse(prepareHistoryPreview(JSON.stringify({ snapshot, history: [], settings: {},
+    user_input: 'INPUT', include_history: false, history_budget: 100, worldbook_context: 4096,
+    worldbook_slots: ['before'] })));
+  assert.equal(prepared.worldbook.before, 'LINKED\nCHAIN');
+});
+
 test('legacy settings are synchronous while ordered receipts preserve later edits and binding revisions', async () => {
   const context={window:new EventTarget(),Event,EventTarget,console,setTimeout,clearTimeout};
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);

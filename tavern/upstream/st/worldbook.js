@@ -65,7 +65,8 @@ export function scanWorldbooks(store, history, input, context, substitute, rules
       if (activated.has(`${entry.world}.${entry.uid}`) || (step > 0 && entry.excludeRecursion)) return false;
       if (entry.constant) return true;
       const depth = Math.min(entry.scanDepth ?? settings.scan_depth, 1000);
-      const haystack = depth <= 0 ? '' : '\x01' + chat.slice(0, depth).join('\n\x01') + (injection ? '\n\x01' + injection : '') + (recursive.length ? '\n\x01' + recursive.join('\n\x01') : '');
+      const direct = depth <= 0 ? '' : '\x01' + chat.slice(0, depth).join('\n\x01') + (injection ? '\n\x01' + injection : '');
+      const haystack = direct + (recursive.length ? (direct ? '\n' : '') + '\x01' + recursive.join('\n\x01') : '');
       if (!entry.key.find(key => { const value = substitute(key).trim(); return value && matchKey(haystack, value, entry, settings); })) return false;
       if (!entry.selective || !entry.keysecondary.length) return true;
       let any = false, all = true;

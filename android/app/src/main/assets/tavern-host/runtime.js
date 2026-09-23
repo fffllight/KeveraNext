@@ -22238,7 +22238,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         if (activated.has(`${entry.world}.${entry.uid}`) || step > 0 && entry.excludeRecursion) return false;
         if (entry.constant) return true;
         const depth2 = Math.min(entry.scanDepth ?? settings.scan_depth, 1e3);
-        const haystack = depth2 <= 0 ? "" : "" + chat.slice(0, depth2).join("\n") + (injection ? "\n" + injection : "") + (recursive.length ? "\n" + recursive.join("\n") : "");
+        const direct = depth2 <= 0 ? "" : "" + chat.slice(0, depth2).join("\n") + (injection ? "\n" + injection : "");
+        const haystack = direct + (recursive.length ? (direct ? "\n" : "") + "" + recursive.join("\n") : "");
         if (!entry.key.find((key) => {
           const value = substitute(key).trim();
           return value && matchKey(haystack, value, entry, settings);
