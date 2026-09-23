@@ -29223,7 +29223,7 @@ ${end.comment}` : end.comment;
     if (dry_run) return;
     for (const message of event_data.prompt) {
       if (!message.content) continue;
-      for (const macro of macros) {
+      for (const macro of [...macros]) {
         const replace = (text) => {
           macro.regex.lastIndex = 0;
           return text.replace(macro.regex, (substring, ...args) => macro.replace({ role: message.role }, substring, ...args));
@@ -29369,7 +29369,7 @@ ${end.comment}` : end.comment;
         characterOverride: options.character_name
       }, substitute);
       result = substitute(result, options.character_name === void 0 ? {} : { char: options.character_name });
-      for (const macro of macros) result = result.replace(macro.regex, (substring, ...args) => macro.replace({
+      for (const macro of [...macros]) result = result.replace(macro.regex, (substring, ...args) => macro.replace({
         role: source === "user_input" ? "user" : source === "ai_output" ? "assistant" : "system",
         message_id: options.depth !== void 0 ? bootstrap.messages.length - options.depth - 1 : void 0
       }, substring, ...args));

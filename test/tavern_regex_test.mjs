@@ -252,6 +252,28 @@ test('a duplicate macro registration cannot remove another frame\'s macro', () =
   later.unregister();
 });
 
+test('a macro that unregisters itself does not skip the next macro in the current pass', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const queue = { ensureReady() {} };
+  const regexes = runtime.initializeRegexes({ epoch: 'e', messages: [], regexes: {} }, queue,
+    assert.fail, plain, () => {}, lodash,
+    target => ({ on: (event, listener) => target.addEventListener(event, listener) }));
+  const frame = new EventTarget();
+  const api = runtime.bindMacroLike(frame);
+  let first = api.registerMacroLike(/\{\{first\}\}/g, () => { first.unregister(); return 'A'; });
+  const second = api.registerMacroLike(/\{\{second\}\}/g, () => 'B');
+  assert.equal(regexes.api.formatAsTavernRegexedString('{{first}} {{second}}', 'ai_output', 'display'), 'A B');
+  assert.equal(regexes.api.formatAsTavernRegexedString('{{first}} {{second}}', 'ai_output', 'display'), '{{first}} B');
+  second.unregister();
+  first = api.registerMacroLike(/\{\{promptFirst\}\}/g, () => { first.unregister(); return 'X'; });
+  const promptSecond = api.registerMacroLike(/\{\{promptSecond\}\}/g, () => 'Y');
+  const data = { prompt: [{ role: 'assistant', content: '{{promptFirst}} {{promptSecond}}' }] };
+  await runtime.eventSource.emit('generate_after_data', data, false);
+  assert.equal(data.prompt[0].content, 'X Y');
+  promptSecond.unregister();
+});
+
 test('open-ended quantifier bounds count as repetition, matching + and *', () => {
   for (const shape of openRepeatedUnsafe) {
     assert.throws(() => assertWebRegexSourceSafe(shape, 'r'), /tavern_unsafe_regex: r/, shape);

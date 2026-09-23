@@ -82,7 +82,7 @@ export function demacroOnPrompt(event_data: { prompt: any[] }, dry_run: boolean)
   if (dry_run) return;
   for (const message of event_data.prompt) {
     if (!message.content) continue;
-    for (const macro of macros) {
+    for (const macro of [...macros]) {
       const replace = (text: string) => {
         macro.regex.lastIndex = 0;
         return text.replace(macro.regex, (substring: string, ...args: any[]) =>
