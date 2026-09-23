@@ -340,11 +340,11 @@ test('a script iframe stays stale after pagehide even when the same script is re
   host.initializeScripts(snapshot(true), queue, send, () => {}, lodash);
   const oldFrame = frame('TH-script--Shared--s');
   const old = host.bindScripts(oldFrame, 's');
+  host.initializeScripts(snapshot(false), queue, send, () => {}, lodash);
   oldFrame.addEventListener('pagehide', () => old.replaceScriptTrees([tree], { type: 'character' }));
   oldFrame.dispatchEvent(new Event('pagehide'));
   await queue.flush();
   await new Promise(resolve => setTimeout(resolve, 0));
-  host.initializeScripts(snapshot(false), queue, send, () => {}, lodash);
   host.initializeScripts(snapshot(true), queue, send, () => {}, lodash);
   assert.equal(host.isBoundScriptCurrent(oldFrame), false);
   assert.throws(() => old.replaceScriptTrees([{ ...tree, name: 'Stale' }], { type: 'character' }), /tavern_conflict/);

@@ -17,6 +17,7 @@ let stores: Record<string, any> = {};
 const frameIds = new WeakMap<Window, string>();
 type ScriptBinding = { id: string; owner: string; name: string; content: string };
 const frameBindings = new WeakMap<Window, ScriptBinding | null>();
+const unloadingFrames = new WeakSet<Window>();
 
 function activeScripts(): { script: any; owner: string; revision: string }[] {
   return Object.values(stores).flatMap(store => store.enabled
@@ -43,18 +44,28 @@ export function _getScriptId(this: Window) {
 export function bindScriptIdentity(frame: Window, id: string) {
   frameIds.set(frame, id);
   const bound = activeScriptBinding(id);
+  unloadingFrames.delete(frame);
   frameBindings.set(frame, bound);
   frame.addEventListener('pagehide', () => {
-    // Synchronous pagehide handlers may save state; after they return, this
-    // detached realm must not regain authority if the same script is enabled.
-    setTimeout(() => { if (frameBindings.get(frame) === bound) frameBindings.set(frame, null); }, 0);
+    // A disabled script may make its final synchronous save from pagehide.
+    // Afterwards this realm must not regain authority on a later reenable.
+    unloadingFrames.add(frame);
+    setTimeout(() => {
+      if (frameBindings.get(frame) !== bound) return;
+      unloadingFrames.delete(frame);
+      frameBindings.set(frame, null);
+    }, 0);
   }, { once: true });
 }
 
 export function isBoundScriptCurrent(frame: Window): boolean {
   const bound = frameBindings.get(frame);
-  const current = bound && activeScripts().find(({ script }) => script.id === bound.id);
-  return !!current && current.owner === bound.owner && current.script.name === bound.name && current.script.content === bound.content;
+  if (!bound) return false;
+  const current = unloadingFrames.has(frame) ? activeScriptBinding(bound.id) :
+    activeScripts().find(({ script }) => script.id === bound.id);
+  return !!current && current.owner === bound.owner &&
+    ('script' in current ? current.script.name === bound.name && current.script.content === bound.content :
+      current.name === bound.name && current.content === bound.content);
 }
 
 // cyrb53, bryc 2018, public domain. Same button identity algorithm used by ST.

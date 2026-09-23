@@ -20398,6 +20398,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   var stores = {};
   var frameIds = /* @__PURE__ */ new WeakMap();
   var frameBindings = /* @__PURE__ */ new WeakMap();
+  var unloadingFrames = /* @__PURE__ */ new WeakSet();
   function activeScripts() {
     return Object.values(stores).flatMap((store) => store.enabled ? store.script_trees.filter((tree) => tree.enabled).flatMap((tree) => tree.type === "script" ? [tree] : tree.scripts.filter((script) => script.enabled)).map((script) => ({ script, owner: store.owner, revision: store.revision })) : []);
   }
@@ -20416,17 +20417,22 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   function bindScriptIdentity(frame, id) {
     frameIds.set(frame, id);
     const bound = activeScriptBinding(id);
+    unloadingFrames.delete(frame);
     frameBindings.set(frame, bound);
     frame.addEventListener("pagehide", () => {
+      unloadingFrames.add(frame);
       setTimeout(() => {
-        if (frameBindings.get(frame) === bound) frameBindings.set(frame, null);
+        if (frameBindings.get(frame) !== bound) return;
+        unloadingFrames.delete(frame);
+        frameBindings.set(frame, null);
       }, 0);
     }, { once: true });
   }
   function isBoundScriptCurrent(frame) {
     const bound = frameBindings.get(frame);
-    const current = bound && activeScripts().find(({ script }) => script.id === bound.id);
-    return !!current && current.owner === bound.owner && current.script.name === bound.name && current.script.content === bound.content;
+    if (!bound) return false;
+    const current = unloadingFrames.has(frame) ? activeScriptBinding(bound.id) : activeScripts().find(({ script }) => script.id === bound.id);
+    return !!current && current.owner === bound.owner && ("script" in current ? current.script.name === bound.name && current.script.content === bound.content : current.name === bound.name && current.content === bound.content);
   }
   function getButtonId(id, name) {
     let first = 3735928559, second = 1103547991;
