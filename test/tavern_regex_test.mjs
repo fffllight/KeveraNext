@@ -369,6 +369,19 @@ test('explicit macro unregistration only removes the calling frame registration'
   assert.equal(format(), '{{owned}}');
 });
 
+test('sticky custom macros format the same text on repeated reads', () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const regexes = runtime.initializeRegexes({ epoch: 'e', messages: [], regexes: {} },
+    { ensureReady() {} }, assert.fail, plain, () => {}, lodash,
+    target => ({ on: (event, listener) => target.addEventListener(event, listener) }));
+  const registered = runtime.bindMacroLike(new EventTarget()).registerMacroLike(/\{\{sticky\}\}/y, () => 'expanded');
+  const format = () => regexes.api.formatAsTavernRegexedString('{{sticky}}', 'ai_output', 'display');
+  assert.equal(format(), 'expanded');
+  assert.equal(format(), 'expanded');
+  registered.unregister();
+});
+
 test('a macro that unregisters itself does not skip the next macro in the current pass', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime();

@@ -29599,10 +29599,13 @@ ${end.comment}` : end.comment;
         characterOverride: options.character_name
       }, substitute);
       result = substitute(result, options.character_name === void 0 ? {} : { char: options.character_name });
-      for (const macro of [...macros]) result = result.replace(macro.regex, (substring, ...args) => macro.replace({
-        role: source === "user_input" ? "user" : source === "ai_output" ? "assistant" : "system",
-        message_id: options.depth !== void 0 ? bootstrap.messages.length - options.depth - 1 : void 0
-      }, substring, ...args));
+      for (const macro of [...macros]) {
+        macro.regex.lastIndex = 0;
+        result = result.replace(macro.regex, (substring, ...args) => macro.replace({
+          role: source === "user_input" ? "user" : source === "ai_output" ? "assistant" : "system",
+          message_id: options.depth !== void 0 ? bootstrap.messages.length - options.depth - 1 : void 0
+        }, substring, ...args));
+      }
       return result;
     }
     return {

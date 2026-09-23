@@ -106,10 +106,13 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
       depth: options.depth, characterOverride: options.character_name,
     }, substitute);
     result = substitute(result, options.character_name === undefined ? {} : { char: options.character_name });
-    for (const macro of [...macros]) result = result.replace(macro.regex, (substring: string, ...args: any[]) => macro.replace({
-      role: source === 'user_input' ? 'user' : source === 'ai_output' ? 'assistant' : 'system',
-      message_id: options.depth !== undefined ? bootstrap.messages.length - options.depth - 1 : undefined,
-    }, substring, ...args));
+    for (const macro of [...macros]) {
+      macro.regex.lastIndex = 0;
+      result = result.replace(macro.regex, (substring: string, ...args: any[]) => macro.replace({
+        role: source === 'user_input' ? 'user' : source === 'ai_output' ? 'assistant' : 'system',
+        message_id: options.depth !== undefined ? bootstrap.messages.length - options.depth - 1 : undefined,
+      }, substring, ...args));
+    }
     return result;
   }
   return {
