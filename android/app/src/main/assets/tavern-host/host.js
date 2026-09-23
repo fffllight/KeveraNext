@@ -869,7 +869,7 @@ try {
     const message = bootstrap.messages[messageId];
     if (!message || !materialized.has(messageId)) return;
     const panel = panels.get(messageId);
-    if (!panel) return;
+    if (!panel || panel.dataset.messageId !== message.id) return;
     rendered.delete(message.id);
     const revision = panel.renderRevision ?? (panel.renderRevision = Symbol());
     await mountMessage(messageId, panel, revision);

@@ -1946,6 +1946,23 @@ test('an older message refresh skips floors removed while a listener was pending
   assert.deepEqual(seen, ['first', 'first']);
 });
 
+test('a render event waits for its panel to show the same message UUID', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  async function renderMessage(messageId) {');
+  const end = source.indexOf('\n  function renderCached(', start);
+  assert.ok(start >= 0 && end > start);
+  const message = { id: 'new' }, panel = { dataset: { messageId: 'old' } }, mounted = [];
+  const context = { bootstrap: { messages: [message] }, materialized: new Set([0]),
+    panels: new Map([[0, panel]]), rendered: new Map(),
+    mountMessage: async (_index, _panel, revision) => mounted.push(revision) };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.renderMessage = renderMessage;`, context);
+  await context.renderMessage(0);
+  assert.equal(mounted.length, 0);
+  panel.dataset.messageId = 'new';
+  await context.renderMessage(0);
+  assert.equal(mounted.length, 1);
+});
+
 test('script panel toggle keeps its node identity across reorder and owner changes', () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function renderScriptPanel() {');
