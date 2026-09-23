@@ -1909,15 +1909,17 @@ test('a reclaimed message never remounts after its floor changes during teardown
   const old = { id: 'old' }, revision = Symbol('render');
   const bootstrap = { messages: [old] };
   const content = { style: {}, replaceChildren() {}, append(...blocks) { appended.push(...blocks); } };
-  const panel = { renderRevision: revision, isConnected: true };
+  const panel = { renderRevision: revision, isConnected: true, dataset: { messageId: 'old' } };
   const context = { bootstrap, closing: false, materialized: new Set([0]),
-    renderCached: () => ({ blocks: ['old block'] }), emitRendered: assert.fail,
+    renderCached: message => ({ blocks: [message.id] }), emitRendered: assert.fail,
     awaitReclaim: () => gate.promise, panelContent: () => content,
-    renderBlocks: () => ['old block'], scheduleLayoutSync() {}, updateStatus() {} };
+    renderBlocks: (_index, _message, blocks) => blocks, scheduleLayoutSync() {}, updateStatus() {} };
   runInNewContext(`${source.slice(start, end)}\nglobalThis.remountMessage = remountMessage;`, context);
   const remount = context.remountMessage(0, panel, revision);
   bootstrap.messages[0] = { id: 'new' };
   gate.resolve(); await remount;
+  assert.deepEqual(appended, []);
+  await context.remountMessage(0, panel, revision);
   assert.deepEqual(appended, []);
 });
 

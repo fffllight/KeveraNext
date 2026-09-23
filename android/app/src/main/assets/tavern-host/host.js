@@ -920,7 +920,8 @@ try {
     // A reclaim still unloading may be about to enqueue variable writes; it
     // settles before this render re-enters the window.
     await awaitReclaim(messageId);
-    if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message || !panel.isConnected) return;
+    if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message ||
+        panel.dataset.messageId !== message.id || !panel.isConnected) return;
     if (!materialized.has(messageId)) return;
     const contentPanel = panelContent(panel);
     contentPanel.style.height = '';
