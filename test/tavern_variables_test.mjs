@@ -50,6 +50,19 @@ test('optimistic variable reads match the JSON value sent to Core', async () => 
   assert.deepEqual(JSON.parse(submitted), variables.api.getVariables());
 });
 
+test('variable updater returns the same JSON projection that subsequent reads see', async () => {
+  const variables = createTavernVariables({ chat: snapshot }, [], async (_method, args) => ({
+    version: { ...args.expected, revision: 'r1' },
+  }), assert.fail, lodash);
+  const sync = variables.api.updateVariablesWith(() => ({ score: NaN, optional: undefined }));
+  assert.deepEqual(sync, { score: null });
+  assert.deepEqual(sync, variables.api.getVariables());
+  const asyncResult = await variables.api.updateVariablesWith(async () => ({ nested: { score: Infinity } }));
+  assert.deepEqual(asyncResult, { nested: { score: null } });
+  assert.deepEqual(asyncResult, variables.api.getVariables());
+  await variables.flush();
+});
+
 test('mutable message variables match their captured saveChat JSON', () => {
   const message = { id: 'm', swipe_ids: ['m'] };
   const variables = createTavernVariables({ 'message:m': {

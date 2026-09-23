@@ -79,11 +79,11 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
 
   function updateVariablesWith(updater, option) {
     const result = updater(getVariables(option));
+    const replaceAndRead = value => { replaceVariables(value, option); return getVariables(option); };
     if (result && typeof result.then === 'function') {
-      return result.then(value => { replaceVariables(value, option); return value; });
+      return result.then(replaceAndRead);
     }
-    replaceVariables(result, option);
-    return result;
+    return replaceAndRead(result);
   }
 
   const api = {
