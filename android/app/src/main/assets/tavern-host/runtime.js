@@ -29376,8 +29376,15 @@ ${end.comment}` : end.comment;
         updateTavernRegexesWith: async (updater, option) => {
           const selected = _2.cloneDeep(option);
           const original = getTavernRegexes(selected);
+          const scopes = selected?.type !== void 0 ? [selected.type] : ["global", "character"].filter((scope) => selected?.scope === void 0 || selected.scope === "all" || selected.scope === scope);
+          const bindings = scopes.map((scope) => ({
+            scope,
+            owner: stores2[scope]?.owner,
+            revision: stores2[scope]?.revision,
+            enabled: stores2[scope]?.enabled
+          }));
           const result = await updater(_2.cloneDeep(original));
-          if (!_2.isEqual(getTavernRegexes(selected), original)) throw new Error("tavern_conflict: regex rules changed during update");
+          if (bindings.some((binding) => stores2[binding.scope]?.owner !== binding.owner || stores2[binding.scope]?.revision !== binding.revision || stores2[binding.scope]?.enabled !== binding.enabled) || !_2.isEqual(getTavernRegexes(selected), original)) throw new Error("tavern_conflict: regex state changed during update");
           await replaceTavernRegexes(result, selected);
           return getTavernRegexes(selected);
         },

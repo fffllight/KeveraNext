@@ -196,6 +196,30 @@ test('an async regex updater cannot overwrite rules changed while it waited', as
   assert.equal(writes.length, 1);
 });
 
+test('an async regex updater cannot write into a newly selected character with identical rules', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime(); const writes = [];
+  const queue = { ensureReady() {}, enqueue: work => work() };
+  const rules = [rule()];
+  const bootstrap = { epoch: 'e', messages: [], regexes: { character: {
+    owner: 'character:old', revision: 'r0', enabled: true, rules,
+  } } };
+  const regexes = runtime.initializeRegexes(bootstrap, queue, async (_method, args) => {
+    writes.push(structuredClone(args)); return { character: { revision: 'r1' } };
+  }, plain, () => {}, lodash, () => {});
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const stale = regexes.api.updateTavernRegexesWith(async current => {
+    current[0].replace_string = 'stale';
+    await gate;
+    return current;
+  }, { type: 'character' });
+  regexes.replaceSnapshots({ character: { owner: 'character:new', revision: 'r0', enabled: true, rules } });
+  release();
+  await assert.rejects(stale, /tavern_conflict/);
+  assert.equal(regexes.api.getTavernRegexes({ type: 'character' })[0].replace_string, 'b');
+  assert.equal(writes.length, 0);
+});
+
 test('saving an unnamed regex does not mutate the caller rule', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime(); let saved;
