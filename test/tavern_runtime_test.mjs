@@ -1508,6 +1508,47 @@ test('message batches share the variable queue and keep later optimistic writes'
   assert.equal(calls.length, 3);
 });
 
+test('oversized message batches reject before changing state or poisoning the queue', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const message = { id: 'm', text: 'original', role: 'assistant', swipe_id: 0, swipe_ids: ['m'], swipes: ['original'] };
+  const other = { id: 'n', text: 'other', role: 'assistant', swipe_id: 0, swipe_ids: ['n'], swipes: ['other'] };
+  const snapshot = { epoch: 'e', transcript: 't0', messages: [message, other] };
+  const calls = []; const errors = [];
+  const send = async (method, args) => {
+    calls.push(method);
+    if (Buffer.byteLength(JSON.stringify(args.changes ?? args.messages)) > 10 * 1024 * 1024) {
+      throw new Error('prompt_expansion_limit');
+    }
+    return method === 'setMessages'
+      ? { transcript: 't1', updated_variables: {} }
+      : { transcript: 't2', messages: [{ id: 'new', text: 'created', role: 'user' }], variables: {} };
+  };
+  const variables = createTavernVariables({}, snapshot.messages, send, error => errors.push(error), lodash);
+  const api = runtime().createMessages(snapshot, variables, send, async () => {}, lodash);
+  const oversized = '界'.repeat(4 * 1024 * 1024);
+  await assert.rejects(api.setChatMessages([{ message_id: 0, message: oversized }], { refresh: 'none' }),
+    /prompt_expansion_limit/);
+  assert.equal(message.text, 'original');
+  const half = '界'.repeat(2 * 1024 * 1024);
+  await assert.rejects(api.setChatMessages([
+    { message_id: 0, message: half }, { message_id: 1, message: half },
+  ], { refresh: 'none' }), /prompt_expansion_limit/);
+  assert.equal(message.text, 'original');
+  assert.equal(other.text, 'other');
+  assert.equal(calls.length, 0);
+  await api.setChatMessages([{ message_id: 0, message: 'edited' }], { refresh: 'none' });
+  await assert.rejects(api.createChatMessages([{ role: 'user', message: oversized }], { refresh: 'none' }),
+    /prompt_expansion_limit/);
+  assert.equal(snapshot.messages.length, 2);
+  assert.deepEqual(calls, ['setMessages']);
+  await api.createChatMessages([{ role: 'user', message: 'created' }], { refresh: 'none' });
+  await variables.flush();
+  assert.deepEqual(calls, ['setMessages', 'createMessages']);
+  assert.deepEqual(errors, []);
+});
+
 test('message edits validate captured fields before changing the transcript', async () => {
   const host = runtime();
   const message = { id: 'm', text: 'original', role: 'assistant' };

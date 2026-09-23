@@ -29970,6 +29970,11 @@ ${end.comment}` : end.comment;
   }
 
   // messages.ts
+  function assertCorePayloadSize(value) {
+    if (new TextEncoder().encode(JSON.stringify(value)).length > 10 * 1024 * 1024) {
+      throw new Error("prompt_expansion_limit");
+    }
+  }
   function createMessages(snapshot2, variables, send, refresh, lodash2) {
     const messages = snapshot2.messages;
     let transcript = snapshot2.transcript;
@@ -30048,6 +30053,13 @@ ${end.comment}` : end.comment;
           swipes: swiped ? message.swipe_ids.map((id, i2) => ({ id, write: variables.prepareMessageWrite(id, change.swipes_data[i2]) })) : []
         };
       });
+      const changesForCore = () => prepared.map((item) => ({
+        id: item.message.id,
+        text: item.text,
+        variables: item.write?.command(),
+        swipe_variables: item.swipes.length ? item.swipes.map((swipe) => swipe.write.command()) : void 0
+      }));
+      assertCorePayloadSize(changesForCore());
       for (const item of prepared) {
         if (item.text !== void 0) item.message.text = item.text;
         item.write?.apply();
@@ -30057,12 +30069,7 @@ ${end.comment}` : end.comment;
         const result = await send("setMessages", {
           epoch: snapshot2.epoch,
           expected_transcript: transcript,
-          changes: prepared.map((item) => ({
-            id: item.message.id,
-            text: item.text,
-            variables: item.write?.command(),
-            swipe_variables: item.swipes.length ? item.swipes.map((swipe) => swipe.write.command()) : void 0
-          }))
+          changes: changesForCore()
         });
         transcript = result.transcript;
         for (const item of prepared) {
@@ -30097,6 +30104,7 @@ ${end.comment}` : end.comment;
         if (data !== void 0 && !lodash2.isPlainObject(projected.data)) throw new TypeError("tavern_variables_must_be_object");
         return projected;
       });
+      assertCorePayloadSize(captured);
       let first = 0;
       let createdIds = [];
       await variables.enqueue(async () => {

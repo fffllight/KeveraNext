@@ -1,4 +1,11 @@
 import { eventSource } from './host';
+
+function assertCorePayloadSize(value: any) {
+  if (new TextEncoder().encode(JSON.stringify(value)).length > 10 * 1024 * 1024) {
+    throw new Error('prompt_expansion_limit');
+  }
+}
+
 export function createMessages(snapshot: any, variables: any, send: (method: string, args: any) => Promise<any>, refresh: (indices: number[], mode: string) => Promise<void>, lodash: any) {
   const messages = snapshot.messages;
   let transcript = snapshot.transcript;
@@ -70,6 +77,11 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
         swipes: swiped ? message.swipe_ids.map((id: string, i: number) => ({id, write:variables.prepareMessageWrite(id, change.swipes_data[i])})) : [],
       };
     });
+    const changesForCore = () => prepared.map(item => ({ id: item.message.id, text: item.text, variables: item.write?.command(),
+      swipe_variables:item.swipes.length ? item.swipes.map((swipe: any) => swipe.write.command()) : undefined }));
+    // Core caps the serialized batch. Check before the optimistic message and
+    // variable writes; a rejected queued request would block later writes.
+    assertCorePayloadSize(changesForCore());
     for (const item of prepared) {
       if (item.text !== undefined) item.message.text = item.text;
       item.write?.apply();
@@ -78,8 +90,7 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
     await variables.enqueue(async () => {
       const result = await send('setMessages', {
         epoch: snapshot.epoch, expected_transcript: transcript,
-        changes: prepared.map(item => ({ id: item.message.id, text: item.text, variables: item.write?.command(),
-          swipe_variables:item.swipes.length ? item.swipes.map((swipe: any) => swipe.write.command()) : undefined })),
+        changes: changesForCore(),
       });
       transcript = result.transcript;
       for (const item of prepared) {
@@ -114,6 +125,7 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
       if (data !== undefined && !lodash.isPlainObject(projected.data)) throw new TypeError('tavern_variables_must_be_object');
       return projected;
     });
+    assertCorePayloadSize(captured);
     let first = 0;
     let createdIds: string[] = [];
     await variables.enqueue(async () => {
