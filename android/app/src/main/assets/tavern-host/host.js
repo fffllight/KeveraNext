@@ -584,6 +584,8 @@ try {
       // to re-derive its macros and display regexes.
       if (regexChanged || projectionChanged) rendered.clear();
       worldbooks.replaceSnapshot(incoming.worldbooks);
+      scripts = KeveraRuntime.initializeScripts(incoming.scripts, variables, send, refreshScripts, window._);
+      variables.attachScripts(scripts);
       // A rebuild replaces the editor controls, so it only happens when the
       // world book projection actually changed; an unrelated message refresh
       // must not cost an editor rebuild or its RPC.
@@ -594,8 +596,6 @@ try {
       }
       renderRegexPanel();
       await publishDisplayEnabled();
-      scripts = KeveraRuntime.initializeScripts(incoming.scripts, variables, send, refreshScripts, window._);
-      variables.attachScripts(scripts);
       renderScripts();
       // Measured heights belong to the previous snapshot: a regex change moves
       // every height, and a changed message moves its own.
