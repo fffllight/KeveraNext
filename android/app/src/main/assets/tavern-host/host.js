@@ -350,6 +350,8 @@ try {
     }),
       updateWorldbookWith: (name, updater, option) => worldbooks.api.updateWorldbookWith(name, updater, option, assertFrameCurrent),
       replaceWorldbook: (name, values, option) => worldbooks.api.replaceWorldbook(name, values, option, assertFrameCurrent),
+      createOrReplaceWorldbook: (name, values, option) => worldbooks.api.createOrReplaceWorldbook(name, values, option, assertFrameCurrent),
+      deleteWorldbook: name => worldbooks.api.deleteWorldbook(name, assertFrameCurrent),
       createWorldbookEntries: (name, values, option) => worldbooks.api.createWorldbookEntries(name, values, option, assertFrameCurrent),
       deleteWorldbookEntries: (name, predicate, option) => worldbooks.api.deleteWorldbookEntries(name, predicate, option, assertFrameCurrent),
       updateTavernRegexesWith: (updater, option) => regexRuntime.api.updateTavernRegexesWith(updater, option, assertFrameCurrent),

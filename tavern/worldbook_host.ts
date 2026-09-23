@@ -158,10 +158,11 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     validate();
     await save(name, captured, previous, render, validate);
   }
-  async function createOrReplace(name: string, values: any[] = [], option?: any) {
+  async function createOrReplace(name: string, values: any[] = [], option?: any, validate: () => void = () => {}) {
     const render = options(option), data = convert(_.cloneDeep(values));
     const result = await ordered(async () => {
       const previous = metadata.names.includes(name) ? await command({type:'get', name}) : null;
+      validate();
       return command({type:'save', name, expected:previous?.revision ?? null, data:{...previous?.data,entries:data}});
     });
     await eventSource.emit('worldinfo_updated', name, _.cloneDeep(result.book.data));
@@ -311,9 +312,10 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
         return created;
       },
       createOrReplaceWorldbook: createOrReplace, replaceWorldbook: replace, updateWorldbookWith: update,
-      deleteWorldbook: async (name: string) => {
+      deleteWorldbook: async (name: string, validate: () => void = () => {}) => {
         const result = await ordered(async () => {
           const previous = metadata.names.includes(name) ? await command({type:'get',name}) : null;
+          validate();
           return command({type:'delete',name,expected:previous?.revision ?? null});
         });
         refresh(name, 'immediate');

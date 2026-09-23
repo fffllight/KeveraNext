@@ -30496,10 +30496,12 @@ ${module}
       validate();
       await save(name, captured, previous, render, validate);
     }
-    async function createOrReplace(name, values = [], option) {
+    async function createOrReplace(name, values = [], option, validate = () => {
+    }) {
       const render = options(option), data = convert(_3.cloneDeep(values));
       const result = await ordered(async () => {
         const previous = metadata.names.includes(name) ? await command({ type: "get", name }) : null;
+        validate();
         return command({ type: "save", name, expected: previous?.revision ?? null, data: { ...previous?.data, entries: data } });
       });
       await eventSource.emit("worldinfo_updated", name, _3.cloneDeep(result.book.data));
@@ -30684,9 +30686,11 @@ ${module}
         createOrReplaceWorldbook: createOrReplace,
         replaceWorldbook: replace,
         updateWorldbookWith: update,
-        deleteWorldbook: async (name) => {
+        deleteWorldbook: async (name, validate = () => {
+        }) => {
           const result = await ordered(async () => {
             const previous = metadata.names.includes(name) ? await command({ type: "get", name }) : null;
+            validate();
             return command({ type: "delete", name, expected: previous?.revision ?? null });
           });
           refresh(name, "immediate");
