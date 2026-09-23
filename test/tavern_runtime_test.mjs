@@ -55,6 +55,12 @@ test('message document bootstrap skips head tags inside comments', () => {
   context.renderBlocks(0, { role: 'assistant' }, [{ html, isDocument: true }], Symbol());
   assert.ok(frame.srcdoc.includes('<!-- <head> note -->'));
   assert.match(frame.srcdoc, /<html><head><meta charset="utf-8">/);
+  const quotedHead = '<!doctype html><html><head data-label="a>b"><title>Page</title></head><body>Hi</body></html>';
+  context.renderBlocks(0, { role: 'assistant' }, [{ html: quotedHead, isDocument: true }], Symbol());
+  assert.match(frame.srcdoc, /<head data-label="a>b"><meta charset="utf-8">/);
+  const singleQuotedHead = "<!doctype html><html><head data-label='a>b'><title>Page</title></head><body>Hi</body></html>";
+  context.renderBlocks(0, { role: 'assistant' }, [{ html: singleQuotedHead, isDocument: true }], Symbol());
+  assert.match(frame.srcdoc, /<head data-label='a>b'><meta charset="utf-8">/);
 });
 
 test('fixed native bridge carries heterogeneous JSON arrays as strings in both directions', () => {

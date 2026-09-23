@@ -1264,7 +1264,7 @@ try {
       let documentHtml = content;
       if (block.isDocument) {
         let opening;
-        for (const candidate of content.matchAll(/<!--[\s\S]*?(?:-->|$)|<head\b[^>]*>/gi)) {
+        for (const candidate of content.matchAll(/<!--[\s\S]*?(?:-->|$)|<head\b(?:"[^"]*"|'[^']*'|[^'"<>])*>/gi)) {
           if (!candidate[0].startsWith('<!--')) { opening = candidate; break; }
         }
         documentHtml = opening
