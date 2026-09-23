@@ -159,6 +159,9 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
           persist();
           return true;
         },
+        defineProperty() { throw new Error('tavern_unsupported: script tree property descriptor'); },
+        setPrototypeOf() { throw new Error('tavern_unsupported: script tree prototype'); },
+        preventExtensions() { throw new Error('tavern_unsupported: script tree extensibility'); },
       });
     }
     stores[scope] = {

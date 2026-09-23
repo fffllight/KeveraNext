@@ -20520,6 +20520,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             } else Reflect.deleteProperty(target, key);
             persist();
             return true;
+          },
+          defineProperty() {
+            throw new Error("tavern_unsupported: script tree property descriptor");
+          },
+          setPrototypeOf() {
+            throw new Error("tavern_unsupported: script tree prototype");
+          },
+          preventExtensions() {
+            throw new Error("tavern_unsupported: script tree extensibility");
           }
         });
       };
