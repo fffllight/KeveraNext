@@ -139,9 +139,9 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     });
     return result;
   }
-  async function persist(name: string, values: any[], previous: any) {
+  async function persist(name: string, values: any[], previous: any, validate: () => void = () => {}) {
     const data = {...previous?.data, entries:convert(values)};
-    return ordered(() => command({type:'save', name, expected:previous?.revision ?? null, data}));
+    return ordered(() => { validate(); return command({type:'save', name, expected:previous?.revision ?? null, data}); });
   }
   async function publish(name: string, result: any, render: string) {
     await eventSource.emit('worldinfo_updated', name, _.cloneDeep(result.book.data));
@@ -166,7 +166,7 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     refresh(name, render);
     return result.created;
   }
-  async function update(name: string, updater: Function, option?: any) {
+  async function update(name: string, updater: Function, option?: any, validate: () => void = () => {}) {
     const render = options(option);
     const preceding = pendingUpdates.get(name);
     let release!: () => void;
@@ -183,12 +183,14 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     try {
       if (preceding) await preceding;
       const previous = await read(name);
+      validate();
       const pendingValues = updater(entries(previous));
       // An async updater may call this API again; let it finish without holding
       // the per-book turn. The Core revision still rejects a stale outer save.
       if (pendingValues && typeof pendingValues.then === 'function') unlock();
       const values = await pendingValues;
-      saved = await persist(name, values, previous);
+      validate();
+      saved = await persist(name, values, previous, validate);
     } finally {
       unlock();
     }

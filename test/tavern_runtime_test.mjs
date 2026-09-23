@@ -3321,6 +3321,57 @@ test('an async script updater cannot commit chat variables after its binding cha
   assert.equal(variables.api.getVariables({ type: 'chat' }).count, 0);
 });
 
+test('an async worldbook updater cannot save after its message iframe unloads', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  window.bindTavernFrame = frame => {');
+  const end = source.indexOf('  async function renderScripts() {', start);
+  assert.ok(start >= 0 && end > start);
+  const entered = deferred(), release = deferred(), queued = deferred(), releaseQueue = deferred();
+  let saves = 0, book = { name: 'Book', revision: 'r0', data: { entries: {} } };
+  const metadata = { names: ['Book'], bindings: {} };
+  const send = async (_method, { command }) => {
+    if (command.type === 'get') return { result: structuredClone(book), metadata };
+    assert.equal(command.type, 'save'); saves++;
+    book = { name: 'Book', revision: `r${saves}`, data: command.data };
+    return { result: { book: structuredClone(book), created: false }, metadata };
+  };
+  let orderedCalls = 0;
+  const queue = { ensureReady() {}, enqueue: async operation => {
+    if (++orderedCalls === 3) { queued.resolve(); await releaseQueue.promise; }
+    return operation();
+  } };
+  const worldbooks = runtime().initializeWorldbooks({ epoch: 'e', worldbooks: metadata }, queue, send, () => {}, lodash);
+  const messages = [{ id: 'same' }], window = { $: {} };
+  const context = { window, unloading: new Map(), bootstrap: { messages }, applyPresentation() {},
+    wrapApi: value => value, variables: { bindFrame: () => ({}) }, api: worldbooks.api, worldbooks,
+    KeveraRuntime: { bind: () => ({}), bindScripts: () => ({}), bindMacroLike: () => ({}),
+      iframe_events: {}, tavern_events: {}, z: {}, YAML: {} },
+    stHost: { context: {} }, panels: new Map(), fail: assert.fail };
+  runInNewContext(source.slice(start, end), context);
+  const element = { dataset: {}, isConnected: true };
+  const frame = { name: 'TH-message--0--0', document: {}, frameElement: element, addEventListener() {} };
+  window.bindTavernFrame(frame);
+  const updating = frame.updateWorldbookWith('Book', async values => {
+    entered.resolve(); await release.promise; return [...values, { content: 'late' }];
+  });
+  await entered.promise;
+  element.isConnected = false;
+  release.resolve();
+  await assert.rejects(updating, /tavern_conflict/);
+  assert.equal(saves, 0);
+  const nextElement = { dataset: {}, isConnected: true };
+  const replacement = { name: frame.name, document: {}, frameElement: nextElement, addEventListener() {} };
+  window.bindTavernFrame(replacement);
+  const queuedUpdate = replacement.updateWorldbookWith('Book', values => [...values, { content: 'queued' }]);
+  await queued.promise;
+  nextElement.isConnected = false;
+  releaseQueue.resolve();
+  await assert.rejects(queuedUpdate, /tavern_conflict/);
+  assert.equal(saves, 0);
+});
+
 test('an old script iframe cannot write shared variables after its binding changes', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  window.bindTavernFrame = frame => {');

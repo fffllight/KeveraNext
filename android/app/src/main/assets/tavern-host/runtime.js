@@ -30469,9 +30469,13 @@ ${module}
       });
       return result;
     }
-    async function persist(name, values, previous) {
+    async function persist(name, values, previous, validate = () => {
+    }) {
       const data = { ...previous?.data, entries: convert(values) };
-      return ordered(() => command({ type: "save", name, expected: previous?.revision ?? null, data }));
+      return ordered(() => {
+        validate();
+        return command({ type: "save", name, expected: previous?.revision ?? null, data });
+      });
     }
     async function publish(name, result, render) {
       await eventSource.emit("worldinfo_updated", name, _3.cloneDeep(result.book.data));
@@ -30496,7 +30500,8 @@ ${module}
       refresh(name, render);
       return result.created;
     }
-    async function update(name, updater, option) {
+    async function update(name, updater, option, validate = () => {
+    }) {
       const render = options(option);
       const preceding = pendingUpdates.get(name);
       let release;
@@ -30515,10 +30520,12 @@ ${module}
       try {
         if (preceding) await preceding;
         const previous = await read(name);
+        validate();
         const pendingValues = updater(entries(previous));
         if (pendingValues && typeof pendingValues.then === "function") unlock();
         const values = await pendingValues;
-        saved = await persist(name, values, previous);
+        validate();
+        saved = await persist(name, values, previous, validate);
       } finally {
         unlock();
       }

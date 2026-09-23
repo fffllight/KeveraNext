@@ -348,6 +348,7 @@ try {
       if (scriptId) return KeveraRuntime.isBoundScriptCurrent(frame);
       assertMessageCurrent(); return true;
     }),
+      updateWorldbookWith: (name, updater, option) => worldbooks.api.updateWorldbookWith(name, updater, option, assertFrameCurrent),
       ...KeveraRuntime.bind(frame), ...KeveraRuntime.bindScripts(frame, scriptId), ...KeveraRuntime.bindMacroLike(frame) };
     if (scriptId) {
       // Upstream scripts use the parent's jQuery realm; message iframes use their own.
