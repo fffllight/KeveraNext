@@ -29985,7 +29985,9 @@ ${end.comment}` : end.comment;
         }
         if (item.is_hidden !== void 0 && item.is_hidden !== false) throw new Error("tavern_unsupported: hidden messages");
         if (item.data !== void 0 && !lodash2.isPlainObject(item.data)) throw new TypeError("tavern_variables_must_be_object");
-        return JSON.parse(JSON.stringify({ role: item.role, message: item.message, data: item.data }));
+        const projected = JSON.parse(JSON.stringify({ role: item.role, message: item.message, data: item.data }));
+        if (item.data !== void 0 && !lodash2.isPlainObject(projected.data)) throw new TypeError("tavern_variables_must_be_object");
+        return projected;
       });
       let first = 0;
       let createdIds = [];

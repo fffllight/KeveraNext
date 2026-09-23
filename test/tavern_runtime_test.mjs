@@ -1402,6 +1402,34 @@ test('created floors merge after persistence without overwriting later writes an
   assert.equal(api.getChatMessages(0)[0].data.score, 9);
 });
 
+test('createChatMessages validates serialized data before using the shared queue', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const calls = []; const errors = [];
+  const send = async (_method, args) => {
+    calls.push(args);
+    if (Array.isArray(args.messages[0].data)) throw new Error('tavern_unsupported: message data must be an object');
+    return { transcript: 'next', messages: [{ id: 'new', role: 'user', text: 'valid' }], variables: {} };
+  };
+  const variables = createTavernVariables({}, [], send, error => errors.push(error), lodash);
+  const messages = host.createMessages({ epoch: 'e', transcript: 'before', messages: [] }, variables,
+    send, async () => {}, lodash);
+  for (const transformed of [
+    { toJSON: () => ['not', 'an', 'object'] },
+    { toJSON: () => null },
+  ]) {
+    await assert.rejects(messages.createChatMessages([{ role: 'user', message: 'invalid', data: transformed }],
+      { refresh: 'none' }), /tavern_variables_must_be_object/);
+  }
+  assert.equal(calls.length, 0);
+  assert.equal(errors.length, 0);
+  await messages.createChatMessages([{ role: 'user', message: 'valid', data: { score: 1 } }],
+    { refresh: 'none' });
+  await variables.flush();
+  assert.equal(calls.length, 1);
+});
+
 test('createChatMessages rejects a conflicting insertion position instead of appending', async () => {
   const snapshot = { epoch: 'e', transcript: 't', messages: [] };
   const sent = [];
