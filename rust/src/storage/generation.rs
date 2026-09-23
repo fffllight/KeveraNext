@@ -901,10 +901,10 @@ pub(crate) fn recover_nonterminal_generations_in(
         rows.collect::<Result<Vec<_>, _>>()?
     };
     for (generation_id, assistant_message_id, kind) in interrupted {
-        if kind == "normal" {
+        if !matches!(kind.as_str(), "continue" | "impersonate" | "tavern") {
             let assistant_message_id = assistant_message_id.ok_or_else(|| {
                 CoreError::storage(format!(
-                    "normal generation {generation_id} is missing its assistant message"
+                    "{kind} generation {generation_id} is missing its assistant message"
                 ))
             })?;
             let error = MessagePart::Error {

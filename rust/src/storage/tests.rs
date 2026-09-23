@@ -197,6 +197,26 @@ fn reopening_marks_nonterminal_generation_interrupted() {
 }
 
 #[test]
+fn reopening_interrupts_triggered_generation_message() {
+    let directory = tempfile::tempdir().unwrap();
+    let conversation_id;
+    {
+        let storage = Storage::open(directory.path()).unwrap();
+        conversation_id = storage.create_conversation("Test").unwrap().id;
+        storage
+            .start_triggered_generation(&conversation_id, "mock")
+            .unwrap();
+    }
+    let reopened = Storage::open(directory.path()).unwrap();
+    let messages = reopened.load_messages(&conversation_id).unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].status, MessageStatus::Interrupted);
+    assert!(
+        matches!(messages[0].parts.as_slice(), [MessagePart::Error { kind, .. }] if kind == "interrupted")
+    );
+}
+
+#[test]
 fn provider_continuation_is_committed_with_completed_message() {
     let directory = tempfile::tempdir().unwrap();
     let conversation_id;
