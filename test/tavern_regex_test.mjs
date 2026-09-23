@@ -78,6 +78,8 @@ test('public regex APIs share versioned rules, ordered scopes and actual variabl
   const regexes = runtime.initializeRegexes(bootstrap, queue, send, macros.substitute, () => { refreshed++; }, lodash,
     target => ({ on: (event, listener) => target.addEventListener(event, listener) }));
   assert.equal(regexes.api.formatAsTavernRegexedString('a', 'ai_output', 'display'), 'd');
+  assert.throws(() => regexes.api.formatAsTavernRegexedString('a', 'toString', 'display'), /tavern_invalid_regex_options/);
+  assert.throws(() => regexes.api.formatAsTavernRegexedString('a', '__proto__', 'display'), /tavern_invalid_regex_options/);
   assert.equal(regexes.api.getTavernRegexes().length, 2); // Deprecated default excludes preset.
   const converted = regexes.api.getTavernRegexes({ type: 'global' }); converted[0].replace_string = 'e';
   const saving = regexes.api.replaceTavernRegexes(converted, { type: 'global' });

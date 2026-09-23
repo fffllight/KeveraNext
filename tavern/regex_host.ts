@@ -96,7 +96,8 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
   }
   function apply(text: string, source: string, destination: string, options: any = {}) {
     queue.ensureReady();
-    const placement = { user_input: 1, ai_output: 2, slash_command: 3, world_info: 5, reasoning: 6 }[source];
+    const placements: Record<string, number> = { user_input: 1, ai_output: 2, slash_command: 3, world_info: 5, reasoning: 6 };
+    const placement = Object.hasOwn(placements, source) ? placements[source] : undefined;
     if (!placement || !['display', 'prompt'].includes(destination)) throw new Error('tavern_invalid_regex_options');
     for (const key of Object.keys(options)) if (!['depth', 'character_name'].includes(key)) throw new Error(`tavern_unsupported: regex option ${key}`);
     const rules = scopeOrder.filter(key => stores[key]?.enabled).flatMap(key => stores[key].rules);
