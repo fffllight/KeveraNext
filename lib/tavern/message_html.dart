@@ -6,7 +6,7 @@ import 'package:markdown/markdown.dart' as md;
 List<Map<String, Object>> tavernMessageHtml(String text) {
   final result = <Map<String, Object>>[];
   final fences = RegExp(
-    r'^((`|~)\2{2,})(?!\2)[^\n]*\n([\s\S]*?)^\1\2*[ \t]*$',
+    r'^ {0,3}((`|~)\2{2,})(?!\2)[^\n]*\n([\s\S]*?)^ {0,3}\1\2*[ \t]*$',
     multiLine: true,
   );
   final document = RegExp(

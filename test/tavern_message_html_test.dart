@@ -140,6 +140,25 @@ ${List.filled(4, marker).join()}
     expect(mixedClose.single['isDocument'], isFalse);
   });
 
+  test('indented Markdown fences still render HTML documents', () {
+    for (var spaces = 1; spaces <= 3; spaces++) {
+      final indent = List.filled(spaces, ' ').join();
+      final blocks = tavernMessageHtml('''
+$indent```html
+<!doctype html><html><body>card</body></html>
+$indent```
+''');
+      expect(blocks, hasLength(1));
+      expect(blocks.single['isDocument'], isTrue, reason: '$spaces spaces');
+    }
+    final codeBlock = tavernMessageHtml('''
+    ```html
+<!doctype html><html><body>card</body></html>
+    ```
+''');
+    expect(codeBlock.single['isDocument'], isFalse);
+  });
+
   // Frames the incremental scan against the per-line rescan it replaced. Each
   // shape exercises a boundary the retention rule can get wrong.
   const shapes = <String, String>{
