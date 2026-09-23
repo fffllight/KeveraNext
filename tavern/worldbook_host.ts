@@ -168,7 +168,7 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     queue.ensureReady();
     if (!_.isPlainObject(patch)) throw new TypeError('tavern_invalid_worldbook_settings');
     const original = getLorebookSettings();
-    for (const key of Object.keys(patch)) if (!(key in original)) throw new Error(`tavern_unsupported: worldbook setting ${key}`);
+    for (const key of Object.keys(patch)) if (!Object.hasOwn(original, key)) throw new Error(`tavern_unsupported: worldbook setting ${key}`);
     const {selected_global_lorebooks:names, ...data} = _.cloneDeep({...original,...patch});
     for (const [key, max] of Object.entries({scan_depth:1000,context_percentage:100,budget_cap:4294967295,min_activations:0,max_depth:0,max_recursion_steps:10000})) {
       if (!Number.isInteger(data[key]) || data[key] < 0 || data[key] > max) throw new Error(`tavern_unsupported: worldbook setting ${key}`);

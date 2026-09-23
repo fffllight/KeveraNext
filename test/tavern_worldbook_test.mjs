@@ -290,6 +290,9 @@ test('legacy settings are synchronous while ordered receipts preserve later edit
   assert.equal(host.api.getLorebookSettings().context_percentage,100);
   assert.throws(()=>host.api.setLorebookSettings({include_names:true}),/tavern_unsupported/);
   assert.equal(host.api.getLorebookSettings().include_names,false);
+  assert.throws(()=>host.api.setLorebookSettings({toString:'invalid'}),/tavern_unsupported/);
+  await queue.flush();
+  assert.equal(calls.length,2);
 });
 
 

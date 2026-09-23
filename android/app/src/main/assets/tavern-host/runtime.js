@@ -29929,7 +29929,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       queue2.ensureReady();
       if (!_3.isPlainObject(patch)) throw new TypeError("tavern_invalid_worldbook_settings");
       const original = getLorebookSettings();
-      for (const key of Object.keys(patch)) if (!(key in original)) throw new Error(`tavern_unsupported: worldbook setting ${key}`);
+      for (const key of Object.keys(patch)) if (!Object.hasOwn(original, key)) throw new Error(`tavern_unsupported: worldbook setting ${key}`);
       const { selected_global_lorebooks: names, ...data } = _3.cloneDeep({ ...original, ...patch });
       for (const [key, max] of Object.entries({ scan_depth: 1e3, context_percentage: 100, budget_cap: 4294967295, min_activations: 0, max_depth: 0, max_recursion_steps: 1e4 })) {
         if (!Number.isInteger(data[key]) || data[key] < 0 || data[key] > max) throw new Error(`tavern_unsupported: worldbook setting ${key}`);
