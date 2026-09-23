@@ -724,9 +724,13 @@ try {
     return panel;
   }
 
-  function refreshPlaceholder(index) {
+  function refreshPanel(index) {
     const message = bootstrap.messages[index];
     const panel = ensurePanel(index);
+    if (panel.dataset.messageId !== message.id) {
+      panel.dataset.messageId = message.id;
+      delete panel.dataset.keKeepAlive;
+    }
     if (panel.dataset.role !== message.role) panel.dataset.role = message.role;
     const name = panel.querySelector('strong');
     if (name.textContent !== message.name) name.textContent = message.name;
@@ -1109,9 +1113,10 @@ try {
     }
     const targets = mode === 'all' ? bootstrap.messages.map((_, index) => index) : indices;
     for (const index of targets) {
+      refreshPanel(index);
       // Windowed out: only its placeholder and estimate are refreshed, and the
       // render happens when it comes back into view.
-      if (!materialized.has(index)) { refreshPlaceholder(index); continue; }
+      if (!materialized.has(index)) continue;
       // A logical update re-derives the markup; the waiting text for a message
       // that is still generating is an update, not a remount.
       const emitted = updateMessage(index, source);
