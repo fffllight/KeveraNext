@@ -983,30 +983,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(prepared.messages.len(), 1);
-        assert_eq!(prepared.messages[0].content, "old");
+        assert_eq!(prepared.messages[0].content, "1");
+        assert_eq!(prepared.variables["chat"]["skipped"], 1);
         let individually_affordable = "X".repeat(48);
-        assert_eq!(
-            prepare_history(
-                &config,
-                Some(&order),
-                "",
-                &snapshot,
-                history([
-                    &individually_affordable,
-                    &individually_affordable,
-                    &individually_affordable
-                ]),
-                budget,
-                &cancellation,
-                true,
-                &test_stamp()
-            )
-            .and_then(|history| history.ensure_valid())
-            .err()
-            .unwrap()
-            .code,
-            "prompt_budget_exceeded"
-        );
+        let prepared = prepare_history(
+            &config,
+            Some(&order),
+            "",
+            &snapshot,
+            history(["old", "middle", &individually_affordable]),
+            budget,
+            &cancellation,
+            true,
+            &test_stamp(),
+        )
+        .unwrap();
+        assert_eq!(prepared.messages.len(), 1);
+        assert_eq!(prepared.messages[0].content, individually_affordable);
         assert_eq!(
             prepare_history(
                 &config,

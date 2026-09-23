@@ -374,8 +374,9 @@ test('worldbook depth groups preserve helper reverse insertion and macro phases 
   assert.equal(withoutWorldDepth.variables.chat.stage,1);
   assert.equal(snapshot.variables.chat.variables_json,JSON.stringify({deferred:'{{incvar::stage}}'}));
   assert.deepEqual(run({include_history:false}).variables,{});
-  assert.equal(run({history_budget:16}).error,'prompt_budget_exceeded');
-  assert.equal(run({history_budget:16}).variables.chat.stage,3);
+  const tight=run({history_budget:15});
+  assert.deepEqual(tight.messages.map(message=>message.content),['same\n1\n3','INPUT','2']);
+  assert.equal(tight.variables.chat.stage,3);
   // Role messages are inserted into reverse history as system/user/assistant.
   snapshot.depth_prompt=null;
   snapshot.worldbooks.entries=[0,1,2].map(role=>entry({uid:role,constant:true,position:4,depth:0,role,content:String(role)}));

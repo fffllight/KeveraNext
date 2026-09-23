@@ -1099,7 +1099,7 @@ async fn raw_history_injects_imported_character_note_without_changing_messages()
 }
 
 #[tokio::test]
-async fn history_effects_commit_before_hooks_and_survive_cancel_budget_failure_and_restart() {
+async fn history_effects_commit_before_hooks_and_survive_cancel_and_restart() {
     use crate::{
         prompt::{tavern_input, tavern_raw::HistoryPlan},
         tavern::TavernVariableScope,
@@ -1198,12 +1198,20 @@ async fn history_effects_commit_before_hooks_and_survive_cancel_budget_failure_a
         "tavern_conflict"
     );
     core.configure_prompt_budget(Some(128), Some(32)).unwrap();
+    let mut budget_request = make_request("budget", false);
+    budget_request.ordered_prompts = Some(
+        serde_json::from_value(json!([
+            {"role":"system","content":"X".repeat(400)},
+            "chat_history"
+        ]))
+        .unwrap(),
+    );
     let (sender, mut events) = mpsc::unbounded_channel();
     assert_eq!(
         core.run_tavern_generation(
             conv.clone(),
             epoch.clone(),
-            make_request("budget", false),
+            budget_request,
             Arc::new(Sink(sender))
         )
         .await
@@ -1211,7 +1219,9 @@ async fn history_effects_commit_before_hooks_and_survive_cancel_budget_failure_a
         .code,
         "prompt_budget_exceeded"
     );
-    assert_eq!(events.recv().await.unwrap()["type"], "history_prepared");
+    let receipt = events.recv().await.unwrap();
+    assert_eq!(receipt["type"], "history_prepared");
+    assert!(receipt["variables"]["chat"].is_null());
     assert!(captured.lock().unwrap().is_empty());
     drop(core);
     let storage = Storage::open(directory.path()).unwrap();
@@ -1220,7 +1230,7 @@ async fn history_effects_commit_before_hooks_and_survive_cancel_budget_failure_a
         .unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&value.variables_json).unwrap()["counter"],
-        2
+        1
     );
     let messages = storage.load_messages(&conv).unwrap();
     assert_eq!(messages.len(), 2);

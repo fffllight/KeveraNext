@@ -209,6 +209,22 @@ test('send-if-empty follows the latest chat role, not the oldest', async () => {
   assert.equal(prepare([assistant, user]).empty_input, '');
 });
 
+test('raw history keeps the newest messages within the cumulative budget and counts reserved input once', async () => {
+  const { prepareHistoryPreview, previewTextTokens } = await import('../tavern/input.js');
+  const snapshot = { messages: [], macro_environment: { char: 'Character', user: 'User' }, regexes: {},
+    variables: { global: { variables_json: '{}' }, chat: { variables_json: '{}' } }, worldbooks: { entries: [] } };
+  const history = ['OLD', 'MID', 'NEW'].map((content, index) =>
+    ({ id: String(index), role: 'assistant', name: 'Character', content }));
+  const base = { snapshot, history, settings: {}, user_input: '', include_history: true,
+    input_inside_history: false, history_budget: 2 * previewTextTokens('OLD'), worldbook_context: 4096 };
+  const prepare = changes => JSON.parse(prepareHistoryPreview(JSON.stringify({ ...base, ...changes })));
+  assert.deepEqual(prepare({}).messages.map(message => message.content), ['MID', 'NEW']);
+  assert.deepEqual(prepare({ user_input: 'INPUT', history_budget: previewTextTokens('OLD') }).messages
+    .map(message => message.content), ['NEW']);
+  assert.deepEqual(prepare({ user_input: 'INPUT', input_inside_history: true,
+    history_budget: previewTextTokens('OLD') }).messages.map(message => message.content), ['NEW', 'INPUT']);
+});
+
 test('preset worldbook effects are visible before dispatch and survive a stop during the Core receipt', async () => {
   let submitted,release;
   const reached=new Promise(resolve=>{submitted=resolve;});

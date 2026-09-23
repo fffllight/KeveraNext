@@ -22497,8 +22497,10 @@ ${block.trim()}
       if (budget_exceeded || remainingBudget !== null && remainingBudget < 0) return result({ error: "prompt_budget_exceeded" });
       if (!include_history || skip_history) return result({ worldbook, outlets: worldbookOutlets, skip_history, fields, examples });
       const separator = substitute(settings.new_chat_prompt ?? "");
-      const capacity = remainingBudget === null ? Infinity : remainingBudget - tokens(separator);
-      const candidates = input_inside_history ? [...regexed, { id: null, role: "user", content: user_input }] : regexed;
+      let capacity = remainingBudget === null ? Infinity : remainingBudget - tokens(separator);
+      if (capacity < 0) return result({ error: "prompt_budget_exceeded" });
+      const inputMessage = input_inside_history ? { id: null, role: "user", content: user_input } : null;
+      const candidates = inputMessage ? [...regexed, inputMessage] : regexed;
       const depthEntries = prepareDepthEntries(worldbook, note, depthText, substitute);
       candidates.reverse();
       let inserted = 0;
@@ -22508,18 +22510,17 @@ ${block.trim()}
         inserted += atDepth.length;
       }
       candidates.reverse();
-      const messages = [];
-      for (const message of candidates) {
-        const content = substitute(message.content);
-        if (tokens(content) > capacity) break;
-        const { scan, ...prepared } = message;
-        messages.push({ ...prepared, content });
-      }
       let empty_input = regexed.at(-1)?.role === "assistant" ? settings.send_if_empty ?? "" : "";
       if (tokens(empty_input) > capacity) empty_input = "";
-      const collectionTokens = tokens(separator) + tokens(empty_input) + messages.reduce((sum, message) => sum + tokens(message.content), 0);
-      if (remainingBudget !== null && collectionTokens + (input_inside_history ? 0 : tokens(user_input)) > remainingBudget) {
-        return result({ error: "prompt_budget_exceeded" });
+      capacity -= tokens(empty_input);
+      const messages = [];
+      for (const message of [...candidates].reverse()) {
+        const content = substitute(message.content);
+        const cost = tokens(content) - (message === inputMessage ? tokens(user_input) : 0);
+        if (cost > capacity) break;
+        capacity -= cost;
+        const { scan, ...prepared } = message;
+        messages.unshift({ ...prepared, content });
       }
       return result({ separator, messages, empty_input, worldbook, outlets: worldbookOutlets, fields, examples });
     } catch (error51) {
