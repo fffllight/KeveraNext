@@ -21636,7 +21636,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
     if (environment.macro_outlets && typeof environment.macro_outlets === "object") {
       const outlets = environment.macro_outlets;
-      passes.push({ regex: /{{outlet::(.+?)}}/gi, replace: (_4, key) => outlets[key.trim()] ?? "" });
+      passes.push({ regex: /{{outlet::(.+?)}}/gi, replace: (_4, key) => {
+        const name = key.trim();
+        return Object.hasOwn(outlets, name) ? outlets[name] : "";
+      } });
     }
     const card = environment.macro_card;
     if (card && typeof card === "object") {
@@ -21982,8 +21985,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       if (!text) continue;
       if (entry.position === 7) {
         if (typeof entry.outletName !== "string" || entry.outletName.length === 0) continue;
-        outlets[entry.outletName] = Object.hasOwn(outlets, entry.outletName) ? `${outlets[entry.outletName]}
-${text}` : text;
+        Object.defineProperty(outlets, entry.outletName, {
+          value: Object.hasOwn(outlets, entry.outletName) ? `${outlets[entry.outletName]}
+${text}` : text,
+          writable: true,
+          enumerable: true,
+          configurable: true
+        });
       } else if (entry.position === 4) {
         let group = depth.find((group2) => group2.depth === entry.depth && group2.role === (entry.role ?? 0));
         if (!group) {

@@ -99,8 +99,11 @@ export function scanWorldbooks(store, history, input, context, substitute, rules
       // only: it is never injected by position. An entry without a name is
       // unreachable, so ST warns and drops it; there is nothing to omit.
       if (typeof entry.outletName !== 'string' || entry.outletName.length === 0) continue;
-      outlets[entry.outletName] = Object.hasOwn(outlets, entry.outletName)
-        ? `${outlets[entry.outletName]}\n${text}` : text;
+      Object.defineProperty(outlets, entry.outletName, {
+        value: Object.hasOwn(outlets, entry.outletName)
+          ? `${outlets[entry.outletName]}\n${text}` : text,
+        writable: true, enumerable: true, configurable: true,
+      });
     } else if (entry.position === 4) {
       let group = depth.find(group => group.depth === entry.depth && group.role === (entry.role ?? 0));
       if (!group) { group = {depth:entry.depth,role:entry.role ?? 0,entries:[]}; depth.push(group); }

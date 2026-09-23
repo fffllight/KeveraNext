@@ -32,8 +32,21 @@ test('outlet entries stay out of every injection slot and serve the outlet macro
   const outlets = {macro_outlets:result.outlets};
   assert.equal(evaluateClassicMacros('A{{outlet::main}}B',outlets,variables).text,'AOUTLET_ONE\nOUTLET_TWOB');
   assert.equal(evaluateClassicMacros('{{outlet::absent}}',outlets,variables).text,'');
+  assert.equal(evaluateClassicMacros('{{outlet::toString}}|{{outlet::__proto__}}',outlets,variables).text,'|');
   // A position Kevera does not implement still fails instead of guessing.
   assert.throws(() => scanWorldbooks({entries:[entry({position:8})]},[],'input',4000,sub,[],previewTextTokens), /tavern_unsupported/);
+});
+
+test('outlet names matching object prototype properties remain addressable', () => {
+  const variables = {chat:{},global:{}};
+  const result = scanWorldbooks({entries:[
+    entry({uid:1,constant:true,position:7,outletName:'__proto__',content:'SPECIAL'}),
+    entry({uid:2,constant:true,position:7,outletName:'__proto__',content:'SECOND'}),
+  ]},[],'input',4000,text => text,[],previewTextTokens);
+  assert.equal(Object.hasOwn(result.outlets,'__proto__'),true);
+  assert.equal(result.outlets.__proto__,'SPECIAL\nSECOND');
+  const outlets = JSON.parse(JSON.stringify(result.outlets));
+  assert.equal(evaluateClassicMacros('{{outlet::__proto__}}',{macro_outlets:outlets},variables).text,'SPECIAL\nSECOND');
 });
 
 test('worldbook selective matching and overflow preserve macro order and explicit limits', () => {

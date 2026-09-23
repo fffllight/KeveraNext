@@ -184,7 +184,10 @@ export function evaluateClassicMacros(content, environment, variables, postProce
   // them; an unknown key renders empty, exactly like a missing outlet there.
   if (environment.macro_outlets && typeof environment.macro_outlets === 'object') {
     const outlets = environment.macro_outlets;
-    passes.push({ regex: /{{outlet::(.+?)}}/gi, replace: (_, key) => outlets[key.trim()] ?? '' });
+    passes.push({ regex: /{{outlet::(.+?)}}/gi, replace: (_, key) => {
+      const name = key.trim();
+      return Object.hasOwn(outlets, name) ? outlets[name] : '';
+    } });
   }
   // Card runtime fields. ST reads these from its character card state; Kevera
   // forwards the same values in the snapshot, and a missing field stays
