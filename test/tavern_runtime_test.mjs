@@ -289,6 +289,50 @@ test('an expired event handle cannot stop a later registration of the same liste
   current.stop();
 });
 
+test('one-shot and persistent registrations of the same listener have independent lifetimes', async () => {
+  const host = runtime(); const api = host.bind(frame('mixed-listener'));
+  let calls = 0;
+  const listener = () => { calls++; };
+  const once = api.eventOnce('mixed-listener', listener);
+  const persistent = api.eventOn('mixed-listener', listener);
+  await api.eventEmit('mixed-listener');
+  assert.equal(calls, 2);
+  await api.eventEmit('mixed-listener');
+  assert.equal(calls, 3);
+  once.stop();
+  await api.eventEmit('mixed-listener');
+  assert.equal(calls, 4);
+  persistent.stop();
+  await api.eventEmit('mixed-listener');
+  assert.equal(calls, 4);
+});
+
+test('duplicate event handles stop independently and removal by listener clears the rest', async () => {
+  const host = runtime(); const api = host.bind(frame('duplicate-listener'));
+  let calls = 0;
+  const listener = () => { calls++; };
+  const first = api.eventOn('duplicate-listener', listener);
+  api.eventOn('duplicate-listener', listener);
+  first.stop();
+  await api.eventEmit('duplicate-listener');
+  assert.equal(calls, 1);
+  api.eventRemoveListener('duplicate-listener', listener);
+  await api.eventEmit('duplicate-listener');
+  assert.equal(calls, 1);
+});
+
+test('eventMakeFirst moves an existing listener without duplicating it', async () => {
+  const host = runtime(); const api = host.bind(frame('reordered-listener'));
+  const order = [];
+  const listener = () => order.push('moved');
+  const old = api.eventOn('reordered-listener', listener);
+  api.eventOn('reordered-listener', () => order.push('other'));
+  api.eventMakeFirst('reordered-listener', listener);
+  old.stop();
+  await api.eventEmit('reordered-listener');
+  assert.deepEqual(order, ['moved', 'other']);
+});
+
 test('a throwing one-shot listener still releases its registration', async () => {
   const host = runtime(); const api = host.bind(frame('throwing-once'));
   let calls = 0;

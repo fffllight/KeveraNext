@@ -20661,70 +20661,70 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const event_listener_wrapper_map = get_event_listener_wrapper_map.call(this);
     return getOrSet(event_listener_wrapper_map, event_type, () => /* @__PURE__ */ new Map());
   }
+  function remove_listener_wrapper(event_type, listener, wrapper) {
+    const listener_wrapper_map = get_listener_wrapper_map.call(this, event_type);
+    const wrappers = listener_wrapper_map.get(listener);
+    if (!wrappers?.delete(wrapper)) return;
+    if (wrappers.size === 0) listener_wrapper_map.delete(listener);
+    eventSource.removeListener(event_type, wrapper);
+  }
   function register_listener_wrapper(event_type, listener, options = {}) {
     const listener_wrapper_map = get_listener_wrapper_map.call(this, event_type);
-    return getOrSet(listener_wrapper_map, listener, () => {
-      const wrapper = (...args) => {
-        const listener_wrapper_map2 = get_listener_wrapper_map.call(this, event_type);
-        if (!listener_wrapper_map2?.has(listener)) {
-          eventSource.removeListener(event_type, wrapper);
+    const wrappers = getOrSet(listener_wrapper_map, listener, () => /* @__PURE__ */ new Set());
+    const wrapper = (...args) => {
+      if (!wrappers.has(wrapper)) return;
+      if ([
+        tavern_events.MESSAGE_SWIPED,
+        tavern_events.MESSAGE_SENT,
+        tavern_events.MESSAGE_RECEIVED,
+        tavern_events.MESSAGE_EDITED,
+        tavern_events.MESSAGE_UPDATED,
+        tavern_events.USER_MESSAGE_RENDERED,
+        tavern_events.CHARACTER_MESSAGE_RENDERED
+      ].some((event) => event === event_type)) {
+        args[0] = parseInt(args[0]);
+        if (isNaN(args[0])) {
           return;
         }
-        if ([
-          tavern_events.MESSAGE_SWIPED,
-          tavern_events.MESSAGE_SENT,
-          tavern_events.MESSAGE_RECEIVED,
-          tavern_events.MESSAGE_EDITED,
-          tavern_events.MESSAGE_UPDATED,
-          tavern_events.USER_MESSAGE_RENDERED,
-          tavern_events.CHARACTER_MESSAGE_RENDERED
-        ].some((event) => event === event_type)) {
-          args[0] = parseInt(args[0]);
-          if (isNaN(args[0])) {
-            return;
-          }
-        }
-        try {
-          return listener(...args);
-        } finally {
-          if (options.once) _eventRemoveListener.call(this, event_type, listener);
-        }
-      };
-      return wrapper;
-    });
-  }
-  function make_event_on_return(event_type, listener) {
-    const wrapper = get_listener_wrapper_map.call(this, event_type).get(listener);
-    return {
-      stop: () => {
-        if (get_listener_wrapper_map.call(this, event_type).get(listener) === wrapper) {
-          _eventRemoveListener.call(this, event_type, listener);
-        }
       }
+      try {
+        return listener(...args);
+      } finally {
+        if (options.once) remove_listener_wrapper.call(this, event_type, listener, wrapper);
+      }
+    };
+    wrappers.add(wrapper);
+    return wrapper;
+  }
+  function make_event_on_return(event_type, listener, wrapper) {
+    return {
+      stop: () => remove_listener_wrapper.call(this, event_type, listener, wrapper)
     };
   }
   function _eventOn(event_type, listener) {
     const wrapped = register_listener_wrapper.call(this, event_type, listener);
     eventSource.on(event_type, wrapped);
-    return make_event_on_return.call(this, event_type, listener);
+    return make_event_on_return.call(this, event_type, listener, wrapped);
   }
   function _eventOnButton(event_type, listener) {
     _eventOn.call(this, _getButtonEvent.call(this, event_type), listener);
   }
   function _eventMakeLast(event_type, listener) {
+    _eventRemoveListener.call(this, event_type, listener);
     const wrapped = register_listener_wrapper.call(this, event_type, listener);
     eventSource.makeLast(event_type, wrapped);
-    return make_event_on_return.call(this, event_type, listener);
+    return make_event_on_return.call(this, event_type, listener, wrapped);
   }
   function _eventMakeFirst(event_type, listener) {
+    _eventRemoveListener.call(this, event_type, listener);
     const wrapped = register_listener_wrapper.call(this, event_type, listener);
     eventSource.makeFirst(event_type, wrapped);
-    return make_event_on_return.call(this, event_type, listener);
+    return make_event_on_return.call(this, event_type, listener, wrapped);
   }
   function _eventOnce(event_type, listener) {
     const wrapped = register_listener_wrapper.call(this, event_type, listener, { once: true });
     eventSource.once(event_type, wrapped);
-    return make_event_on_return.call(this, event_type, listener);
+    return make_event_on_return.call(this, event_type, listener, wrapped);
   }
   async function _eventEmit(event_type, ...data) {
     await eventSource.emit(event_type, ...data);
@@ -20734,12 +20734,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function _eventRemoveListener(event_type, listener) {
     const listener_wrapper_map = get_listener_wrapper_map.call(this, event_type);
-    if (listener_wrapper_map) {
-      const wrapper = listener_wrapper_map.get(listener);
-      if (wrapper) {
-        listener_wrapper_map.delete(listener);
-        eventSource.removeListener(event_type, wrapper);
-      }
+    for (const wrapper of listener_wrapper_map.get(listener) ?? []) {
+      remove_listener_wrapper.call(this, event_type, listener, wrapper);
     }
   }
   function _eventClearEvent(event_type) {
