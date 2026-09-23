@@ -1900,6 +1900,27 @@ test('message details button never borrows another message id before its panel r
   assert.deepEqual(calls, ['new']);
 });
 
+test('a reclaimed message never remounts after its floor changes during teardown', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  async function remountMessage(messageId, panel, revision) {');
+  const end = source.indexOf('\n  function panelSettled(panel) {', start);
+  assert.ok(start >= 0 && end > start);
+  const gate = deferred(), appended = [];
+  const old = { id: 'old' }, revision = Symbol('render');
+  const bootstrap = { messages: [old] };
+  const content = { style: {}, replaceChildren() {}, append(...blocks) { appended.push(...blocks); } };
+  const panel = { renderRevision: revision, isConnected: true };
+  const context = { bootstrap, closing: false, materialized: new Set([0]),
+    renderCached: () => ({ blocks: ['old block'] }), emitRendered: assert.fail,
+    awaitReclaim: () => gate.promise, panelContent: () => content,
+    renderBlocks: () => ['old block'], scheduleLayoutSync() {}, updateStatus() {} };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.remountMessage = remountMessage;`, context);
+  const remount = context.remountMessage(0, panel, revision);
+  bootstrap.messages[0] = { id: 'new' };
+  gate.resolve(); await remount;
+  assert.deepEqual(appended, []);
+});
+
 test('script panel toggle keeps its node identity across reorder and owner changes', () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function renderScriptPanel() {');
