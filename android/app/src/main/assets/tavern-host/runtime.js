@@ -30113,7 +30113,7 @@ ${end.comment}` : end.comment;
 
   // upstream/script_iframe.ts
   function createScriptDocument(content, hostUrl) {
-    const source = content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content;
+    const source = content.match(/^\s*((`|~)\2{2,})(?!\2)[^\n]*\r?\n([\s\S]*?)\r?\n\1\2*\s*$/)?.[3] ?? content;
     const module = /<\/script(?=[\s/>])/i.test(source) ? `<script data-ke-script-loader>
 (() => {
   const script = document.createElement('script');

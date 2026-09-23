@@ -2,7 +2,7 @@
 // Fixed APK bootstrap replaces ST predefine/remote diagnostic scripts.
 // 由于 vue 内使用 `</script>` 存在 bug, 不得不分开写
 export function createScriptDocument(content: string, hostUrl: string) {
-  const source = content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content;
+  const source = content.match(/^\s*((`|~)\2{2,})(?!\2)[^\n]*\r?\n([\s\S]*?)\r?\n\1\2*\s*$/)?.[3] ?? content;
   // An HTML parser ends an inline script even when </script> occurs inside a
   // JavaScript string. Insert that source as text so its bytes stay unchanged.
   const module = /<\/script(?=[\s/>])/i.test(source)

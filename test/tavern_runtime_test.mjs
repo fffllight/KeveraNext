@@ -40,6 +40,16 @@ test('a script containing an HTML closing tag keeps its exact module source', ()
     '<script type="module">\nwindow.ready = true;\n</script>'), true);
 });
 
+test('script source unwraps Markdown fences with longer closers', () => {
+  const { createScriptDocument } = runtime();
+  for (const source of ['```js\nwindow.ready = true;\n````', '~~~js\nwindow.ready = true;\n~~~~']) {
+    const html = createScriptDocument(source, 'https://host/');
+    assert.ok(html.includes('<script type="module">\nwindow.ready = true;\n</script>'));
+  }
+  const invalid = '````js\nwindow.ready = true;\n```';
+  assert.ok(createScriptDocument(invalid, 'https://host/').includes(invalid));
+});
+
 test('message document bootstrap targets the real head and preserves document order', () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function renderBlocks(messageId, message, blocks, revision) {');
