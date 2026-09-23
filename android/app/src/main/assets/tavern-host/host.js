@@ -532,12 +532,16 @@ try {
       if (sequence !== variables.sequence() || settingsSequence !== stHost.sequence() || stChat.hasPendingWrites()) continue;
       followNewMessages = !bootstrap.helper_visible && incoming.messages.slice(bootstrap.messages.length).some(message => message.role === 'user');
       const regexChanged = JSON.stringify(incoming.regexes) !== JSON.stringify(bootstrap.regexes);
+      const variablesChanged = Object.keys(incoming.variables).length !== Object.keys(bootstrap.variables).length ||
+        Object.entries(incoming.variables).some(([key, value]) =>
+          bootstrap.variables[key]?.variables_json !== value.variables_json ||
+          !!bootstrap.variables[key]?.version.revision !== !!value.version.revision);
       // A core refresh hands back fresh objects for unchanged content, so the
       // comparison is on the fields display rendering reads, not identity.
-      const projectionChanged = regexChanged || projectionFields.some(
+      const projectionChanged = regexChanged || variablesChanged || projectionFields.some(
         field => JSON.stringify(incoming[field]) !== JSON.stringify(bootstrap[field]));
       const changed = incoming.messages.flatMap((message, index) =>
-        !regexChanged && ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) ? [] : [index]);
+        !regexChanged && !variablesChanged && ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) ? [] : [index]);
       const frames = [];
       for (const [index, panel] of panels) {
         if (index >= incoming.messages.length || changed.includes(index)) {
@@ -570,6 +574,7 @@ try {
       if (sequence !== variables.sequence() || settingsSequence !== stHost.sequence() || stChat.hasPendingWrites()) continue;
       stHost.replaceSnapshot(incoming.host_settings);
       variables.replaceSnapshots(incoming.variables);
+      bootstrap.variables = incoming.variables;
       messagesApi.replaceSnapshot(incoming);
       applyProjection(incoming);
       updateDisplay({ presentation: incoming.presentation });
