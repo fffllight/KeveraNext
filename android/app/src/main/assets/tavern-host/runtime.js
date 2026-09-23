@@ -29816,10 +29816,17 @@ ${end.comment}` : end.comment;
           ids.add(rule.id);
         }
       }
-      JSON.stringify(captured.map((change) => change.rules), (_key, value) => {
+      const json2 = JSON.stringify(captured.map((change) => ({
+        scope: change.scope,
+        owner: change.target.owner,
+        revision: change.target.revision,
+        enabled: change.enabled,
+        rules: change.rules
+      })), (_key, value) => {
         if (typeof value === "number" && !Number.isFinite(value)) throw new Error("tavern_invalid_regex_number");
         return value;
       });
+      if (new TextEncoder().encode(json2).length > 10 * 1024 * 1024) throw new Error("tavern_invalid_regex_options");
       for (const change of captured) {
         if (!change.enabled) continue;
         for (const rule of change.rules) {

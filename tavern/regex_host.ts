@@ -74,10 +74,16 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
         ids.add(rule.id);
       }
     }
-    JSON.stringify(captured.map(change => change.rules), (_key, value) => {
+    const json = JSON.stringify(captured.map(change => ({
+      scope: change.scope, owner: change.target.owner, revision: change.target.revision,
+      enabled: change.enabled, rules: change.rules,
+    })), (_key, value) => {
       if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('tavern_invalid_regex_number');
       return value;
     });
+    // Core caps the whole changes JSON at 10 MiB. Reject before publishing
+    // optimistic rules; a rejected queued write would stop later writes too.
+    if (new TextEncoder().encode(json).length > 10 * 1024 * 1024) throw new Error('tavern_invalid_regex_options');
     for (const change of captured) {
       if (!change.enabled) continue;
       for (const rule of change.rules) {

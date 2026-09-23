@@ -16,7 +16,7 @@ const openRepeatedUnsafe = [
   '(a+){1,}', '(a+){0,}', '(a*){1,}', '(a*){0,}', '(?:A|AA){1,}', '(?:A|AA){0,}',
 ];
 const loadRuntime = () => {
-  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  const context = { window: new EventTarget(), Event, EventTarget, TextEncoder, console, setTimeout, clearTimeout };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
   return context.KeveraRuntime;
 };
@@ -355,6 +355,41 @@ test('duplicate regex identities reject before poisoning the shared queue', asyn
   await queue.flush();
   assert.equal(calls.length, 1);
   assert.equal(regexes.api.getTavernRegexes({ type: 'global' })[0].replace_string, 'updated');
+});
+
+test('oversized regex rules reject before poisoning the shared queue', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  let calls = 0;
+  const errors = [];
+  const send = async (_method, args) => {
+    calls++;
+    if (Buffer.byteLength(JSON.stringify(args.changes)) > 10 * 1024 * 1024) {
+      throw new Error('invalid_input: regex settings exceed size limit');
+    }
+    return Object.fromEntries(args.changes.map(change => [change.scope, { revision: 'r1' }]));
+  };
+  const queue = createTavernVariables({}, [], send, error => errors.push(error), lodash);
+  const regexes = runtime.initializeRegexes({ epoch: 'e', messages: [], labels: { unnamedRegex: 'Unnamed' },
+    regexes: {
+      global: { owner: 'global', revision: 'r0', enabled: true, rules: [rule({ id: 'global' })] },
+      character: { owner: 'character:c', revision: 'r0', enabled: true, rules: [rule({ id: 'character' })] },
+    } },
+  queue, send, plain, () => {}, lodash, () => {});
+  const original = regexes.api.getTavernRegexes({ type: 'global' })[0];
+  const oversized = { ...original, replace_string: '界'.repeat(4 * 1024 * 1024) };
+  await assert.rejects(regexes.api.replaceTavernRegexes([oversized], { type: 'global' }),
+    /tavern_invalid_regex_options/);
+  const combined = regexes.api.getTavernRegexes().map(item => ({
+    ...item, replace_string: '界'.repeat(2 * 1024 * 1024),
+  }));
+  await assert.rejects(regexes.api.replaceTavernRegexes(combined), /tavern_invalid_regex_options/);
+  assert.equal(calls, 0);
+  assert.deepEqual(regexes.api.getTavernRegexes({ type: 'global' })[0], original);
+  await regexes.api.replaceTavernRegexes([{ ...original, replace_string: 'updated' }], { type: 'global' });
+  await queue.flush();
+  assert.equal(calls, 1);
+  assert.deepEqual(errors, []);
 });
 
 test('invalid regex fields reject before poisoning the shared queue', async () => {
