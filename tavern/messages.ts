@@ -96,19 +96,23 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
       return JSON.parse(JSON.stringify({ role: item.role, message: item.message, data: item.data }));
     });
     let first = 0;
+    let createdIds: string[] = [];
     await variables.enqueue(async () => {
       const saved = await send('createMessages', { epoch: snapshot.epoch, expected_transcript: transcript, messages: captured });
       first = messages.length;
+      createdIds = saved.messages.map((message: any) => message.id);
       // Merge only new UUIDs: a receipt must not overwrite later optimistic writes
       // to existing message/chat variables or text.
       variables.appendSnapshots(saved.variables);
       messages.push(...saved.messages);
       transcript = saved.transcript;
     });
-    const indices = captured.map((_: any, index: number) => first + index);
+    const indices = createdIds.map((_, index: number) => first + index);
     if (mode === 'affected') {
-      for (const index of indices) {
+      for (const [offset, index] of indices.entries()) {
+        if (messages[index]?.id !== createdIds[offset]) continue;
         await eventSource.emit(messages[index].role === 'user' ? 'message_sent' : 'message_received', index, 'extension');
+        if (messages[index]?.id !== createdIds[offset]) continue;
         await refresh([index], 'affected');
       }
     } else {

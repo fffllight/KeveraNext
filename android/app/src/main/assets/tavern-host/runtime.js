@@ -29588,17 +29588,21 @@ ${end.comment}` : end.comment;
         return JSON.parse(JSON.stringify({ role: item.role, message: item.message, data: item.data }));
       });
       let first = 0;
+      let createdIds = [];
       await variables.enqueue(async () => {
         const saved = await send("createMessages", { epoch: snapshot2.epoch, expected_transcript: transcript, messages: captured });
         first = messages.length;
+        createdIds = saved.messages.map((message) => message.id);
         variables.appendSnapshots(saved.variables);
         messages.push(...saved.messages);
         transcript = saved.transcript;
       });
-      const indices = captured.map((_4, index) => first + index);
+      const indices = createdIds.map((_4, index) => first + index);
       if (mode === "affected") {
-        for (const index of indices) {
+        for (const [offset, index] of indices.entries()) {
+          if (messages[index]?.id !== createdIds[offset]) continue;
           await eventSource.emit(messages[index].role === "user" ? "message_sent" : "message_received", index, "extension");
+          if (messages[index]?.id !== createdIds[offset]) continue;
           await refresh([index], "affected");
         }
       } else {
