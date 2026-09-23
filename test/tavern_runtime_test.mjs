@@ -1843,6 +1843,26 @@ test('created message events stop using indices replaced during an awaited liste
   assert.deepEqual(events, [['sent']]);
 });
 
+test('created message events follow a surviving message after an awaited listener shifts its index', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const gate = deferred(); const events = [];
+  const snapshot = { epoch: 'e', transcript: 't0', messages: [], variables: {} };
+  const vars = createTavernVariables({}, snapshot.messages, assert.fail, assert.fail, lodash);
+  const assistant = { id: 'created-assistant', role: 'assistant', text: 'A' };
+  const api = host.createMessages(snapshot, vars, async () => ({ transcript: 't1', variables: {}, messages: [
+    { id: 'created-user', role: 'user', text: 'U' }, assistant,
+  ] }), async indices => events.push(['render', ...indices]), lodash);
+  host.eventSource.on('message_sent', async index => { events.push(['sent', index]); await gate.promise; });
+  host.eventSource.on('message_received', index => events.push(['received', index]));
+  const creating = api.createChatMessages([{ role: 'user', message: 'U' }, { role: 'assistant', message: 'A' }]);
+  await new Promise(resolve => setImmediate(resolve));
+  api.replaceSnapshot({ epoch: 'e', transcript: 't2', messages: [assistant] });
+  gate.resolve(); await creating;
+  assert.deepEqual(events, [['sent', 0], ['received', 0], ['render', 0]]);
+});
+
 
 test('trigger prepares variables before awaiting native terminal and distinguishes await from immediate return', async () => {
   const { createSlash, eventSource } = runtime();

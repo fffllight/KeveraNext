@@ -30135,10 +30135,14 @@ ${end.comment}` : end.comment;
       });
       const indices = createdIds.map((_4, index) => first + index);
       if (mode === "affected") {
-        for (const [offset, index] of indices.entries()) {
-          if (messages[index]?.id !== createdIds[offset]) continue;
+        for (const [offset, originalIndex] of indices.entries()) {
+          const id = createdIds[offset];
+          const currentIndex = () => messages[originalIndex]?.id === id ? originalIndex : messages.findIndex((message) => message.id === id);
+          let index = currentIndex();
+          if (index < 0) continue;
           await eventSource.emit(messages[index].role === "user" ? "message_sent" : "message_received", index, "extension");
-          if (messages[index]?.id !== createdIds[offset]) continue;
+          index = currentIndex();
+          if (index < 0) continue;
           await refresh([index], "affected");
         }
       } else {
