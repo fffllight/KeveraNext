@@ -2801,6 +2801,26 @@ test('message details button never borrows another message id before its panel r
   assert.deepEqual(calls, ['new']);
 });
 
+test('an existing message details button follows a locale refresh', () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  function refreshPanel(index) {');
+  const end = source.indexOf('\n  function preserveHeight(index) {', start);
+  assert.ok(start >= 0 && end > start);
+  const details = { title: 'Details', attributes: { 'aria-label': 'Details' },
+    setAttribute(name, value) { this.attributes[name] = value; } };
+  const name = { textContent: 'Alice' };
+  const panel = { dataset: { messageId: 'm', role: 'assistant' },
+    querySelector: selector => ({ strong: name, button: details })[selector] };
+  const context = { bootstrap: { messages: [{ id: 'm', role: 'assistant', name: 'Alice' }],
+    labels: { messageDetails: '消息详情' } }, ensurePanel: () => panel,
+  materialized: new Set([0]), estimatePanelHeight: assert.fail, planner: { setEstimate: assert.fail },
+  applyPlaceholder: assert.fail };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.refreshPanel = refreshPanel;`, context);
+  context.refreshPanel(0);
+  assert.equal(details.title, '消息详情');
+  assert.equal(details.attributes['aria-label'], '消息详情');
+});
+
 test('a reclaimed message never remounts after its floor changes during teardown', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  async function remountMessage(messageId, panel, revision) {');

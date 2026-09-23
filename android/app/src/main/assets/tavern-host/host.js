@@ -897,6 +897,11 @@ try {
     if (panel.dataset.role !== message.role) panel.dataset.role = message.role;
     const name = panel.querySelector('strong');
     if (name.textContent !== message.name) name.textContent = message.name;
+    const details = panel.querySelector('button');
+    if (details.title !== bootstrap.labels.messageDetails) {
+      details.title = bootstrap.labels.messageDetails;
+      details.setAttribute('aria-label', bootstrap.labels.messageDetails);
+    }
     if (materialized.has(index)) return;
     const estimate = estimatePanelHeight(index);
     planner.setEstimate(index, estimate);
