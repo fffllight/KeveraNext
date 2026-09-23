@@ -75,17 +75,21 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
     queue.ensureReady();
     if (!Array.isArray(rules)) throw new TypeError('tavern_regexes_must_be_array');
     for (const rule of rules) if (rule.script_name === '') rule.script_name = `${bootstrap.labels.unnamedRegex}-${rule.id}`;
-    const convert = (items: any[]) => items.map(from_tavern_regex);
+    const convert = (items: any[], scope: string) => {
+      // The public regex shape omits this supported stored mode; editing a rule must not reset it.
+      const modes = new Map(store(scope).rules.map((rule: any) => [rule.id, rule.substituteRegex]));
+      return items.map(item => ({ ...from_tavern_regex(item), substituteRegex: modes.get(item.id) ?? 0 }));
+    };
     if (option.type !== undefined) {
       const scope = namedScope(option);
-      return save([{ scope, enabled: store(scope).enabled, rules: convert(rules) }]);
+      return save([{ scope, enabled: store(scope).enabled, rules: convert(rules, scope) }]);
     }
     const scope = option.scope ?? 'all';
     if (!['all', 'global', 'character'].includes(scope)) throw new Error('tavern_invalid_regex_options');
     const scopes = ['global', 'character'].filter(key => stores[key] && (scope === 'all' || scope === key));
     if (!scopes.length) return;
     return save(scopes.map(key => ({ scope: key, enabled: stores[key].enabled,
-      rules: convert(rules.filter(rule => (rule.scope === 'global' ? 'global' : 'character') === key)) })));
+      rules: convert(rules.filter(rule => (rule.scope === 'global' ? 'global' : 'character') === key), key) })));
   }
   function apply(text: string, source: string, destination: string, options: any = {}) {
     queue.ensureReady();

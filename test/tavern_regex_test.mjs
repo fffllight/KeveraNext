@@ -139,6 +139,34 @@ test('public regex APIs share versioned rules, ordered scopes and actual variabl
   custom.unregister(); frame.dispatchEvent(new Event('pagehide'));
 });
 
+test('editing a regex through the public API preserves its imported substitution mode', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime(); const writes = [];
+  const send = async (_method, args) => {
+    writes.push(structuredClone(args));
+    return { global: { revision: 'r1' } };
+  };
+  const queue = createTavernVariables({}, [], send, assert.fail, lodash);
+  const bootstrap = { epoch: 'e', messages: [], regexes: { global: {
+    owner: 'global', revision: 'r0', enabled: true,
+    rules: [rule({ findRegex: '/{{char}}/g', replaceString: 'X', substituteRegex: 2 })],
+  } } };
+  const substitute = (text, _options, post = value => value) => text.replaceAll('{{char}}', post('a.b'));
+  const regexes = runtime.initializeRegexes(bootstrap, queue, send, substitute, () => {}, lodash, () => {});
+  const format = () => regexes.api.formatAsTavernRegexedString('a.b axb', 'ai_output', 'display');
+  assert.equal(format(), 'X axb');
+  const edited = regexes.api.getTavernRegexes({ type: 'global' });
+  edited[0].replace_string = 'Y';
+  await regexes.api.replaceTavernRegexes(edited, { type: 'global' });
+  assert.equal(writes[0].changes[0].rules[0].substituteRegex, 2);
+  assert.equal(format(), 'Y axb');
+  const defaultView = regexes.api.getTavernRegexes();
+  defaultView[0].replace_string = 'Z';
+  await regexes.api.replaceTavernRegexes(defaultView);
+  assert.equal(writes[1].changes[0].rules[0].substituteRegex, 2);
+  assert.equal(format(), 'Z axb');
+});
+
 test('open-ended quantifier bounds count as repetition, matching + and *', () => {
   for (const shape of openRepeatedUnsafe) {
     assert.throws(() => assertWebRegexSourceSafe(shape, 'r'), /tavern_unsafe_regex: r/, shape);

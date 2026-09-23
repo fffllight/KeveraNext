@@ -29298,10 +29298,13 @@ ${end.comment}` : end.comment;
       queue.ensureReady();
       if (!Array.isArray(rules)) throw new TypeError("tavern_regexes_must_be_array");
       for (const rule of rules) if (rule.script_name === "") rule.script_name = `${bootstrap.labels.unnamedRegex}-${rule.id}`;
-      const convert = (items) => items.map(from_tavern_regex);
+      const convert = (items, scope2) => {
+        const modes = new Map(store(scope2).rules.map((rule) => [rule.id, rule.substituteRegex]));
+        return items.map((item) => ({ ...from_tavern_regex(item), substituteRegex: modes.get(item.id) ?? 0 }));
+      };
       if (option.type !== void 0) {
         const scope2 = namedScope(option);
-        return save([{ scope: scope2, enabled: store(scope2).enabled, rules: convert(rules) }]);
+        return save([{ scope: scope2, enabled: store(scope2).enabled, rules: convert(rules, scope2) }]);
       }
       const scope = option.scope ?? "all";
       if (!["all", "global", "character"].includes(scope)) throw new Error("tavern_invalid_regex_options");
@@ -29310,7 +29313,7 @@ ${end.comment}` : end.comment;
       return save(scopes.map((key) => ({
         scope: key,
         enabled: stores2[key].enabled,
-        rules: convert(rules.filter((rule) => (rule.scope === "global" ? "global" : "character") === key))
+        rules: convert(rules.filter((rule) => (rule.scope === "global" ? "global" : "character") === key), key)
       })));
     }
     function apply(text, source, destination, options = {}) {
