@@ -40,7 +40,7 @@ test('a script containing an HTML closing tag keeps its exact module source', ()
     '<script type="module">\nwindow.ready = true;\n</script>'), true);
 });
 
-test('message document bootstrap skips head tags inside comments', () => {
+test('message document bootstrap targets the real head and preserves document order', () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function renderBlocks(messageId, message, blocks, revision) {');
   const end = source.indexOf('\n  function panelLive(messageId, revision) {', start);
@@ -61,6 +61,18 @@ test('message document bootstrap skips head tags inside comments', () => {
   const singleQuotedHead = "<!doctype html><html><head data-label='a>b'><title>Page</title></head><body>Hi</body></html>";
   context.renderBlocks(0, { role: 'assistant' }, [{ html: singleQuotedHead, isDocument: true }], Symbol());
   assert.match(frame.srcdoc, /<head data-label='a>b'><meta charset="utf-8">/);
+  const implicitHead = '<!doctype html><html lang="zh"><body>Hi</body></html>';
+  context.renderBlocks(0, { role: 'assistant' }, [{ html: implicitHead, isDocument: true }], Symbol());
+  assert.ok(frame.srcdoc.startsWith('<!doctype html><html lang="zh"><head><meta charset="utf-8">'));
+  assert.match(frame.srcdoc, /<\/head><body>Hi<\/body>/);
+  const bodyOnly = '<!doctype html><!-- <html lang="fake"> --><body>Hi</body>';
+  context.renderBlocks(0, { role: 'assistant' }, [{ html: bodyOnly, isDocument: true }], Symbol());
+  assert.ok(frame.srcdoc.startsWith('<!doctype html><head><meta charset="utf-8">'));
+  assert.match(frame.srcdoc, /<\/head><!-- <html lang="fake"> --><body>Hi<\/body>/);
+  const scriptHead = '<!doctype html><html><body><script>const tag = "<head>";</script></body></html>';
+  context.renderBlocks(0, { role: 'assistant' }, [{ html: scriptHead, isDocument: true }], Symbol());
+  assert.ok(frame.srcdoc.startsWith('<!doctype html><html><head><meta charset="utf-8">'));
+  assert.match(frame.srcdoc, /<\/head><body><script>const tag = "<head>";<\/script>/);
 });
 
 test('fixed native bridge carries heterogeneous JSON arrays as strings in both directions', () => {

@@ -1263,13 +1263,20 @@ try {
       // inside a host body change their layout and style cascade.
       let documentHtml = content;
       if (block.isDocument) {
-        let opening;
-        for (const candidate of content.matchAll(/<!--[\s\S]*?(?:-->|$)|<head\b(?:"[^"]*"|'[^']*'|[^'"<>])*>/gi)) {
-          if (!candidate[0].startsWith('<!--')) { opening = candidate; break; }
+        // In a headless document, insert before the body but after the doctype
+        // and html opener so the browser keeps its document mode and attributes.
+        let opening, htmlOpening, doctype;
+        for (const candidate of content.matchAll(/<!--[\s\S]*?(?:-->|$)|<!doctype\b(?:"[^"]*"|'[^']*'|[^'"<>])*>|<(?:head|html|body)\b(?:"[^"]*"|'[^']*'|[^'"<>])*>/gi)) {
+          const tag = candidate[0].toLowerCase();
+          if (tag.startsWith('<!--')) continue;
+          if (tag.startsWith('<head')) { opening = candidate; break; }
+          if (tag.startsWith('<body')) break;
+          if (tag.startsWith('<html') && !htmlOpening) htmlOpening = candidate;
+          if (tag.startsWith('<!doctype') && !doctype) doctype = candidate;
         }
-        documentHtml = opening
-          ? content.slice(0, opening.index + opening[0].length) + head + content.slice(opening.index + opening[0].length)
-          : head + content;
+        const insertion = opening ?? htmlOpening ?? doctype;
+        const offset = insertion ? insertion.index + insertion[0].length : 0;
+        documentHtml = content.slice(0, offset) + (opening ? head : `<head>${head}</head>`) + content.slice(offset);
       }
       frame.srcdoc = block.isDocument
         ? KeveraRuntime.replaceVhInContent(documentHtml)
