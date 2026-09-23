@@ -167,14 +167,29 @@ fn chat_snapshot(
     }
     let mut scripts = serde_json::Map::new();
     let mut regexes = serde_json::Map::new();
+    let mut script_ids = HashSet::new();
     for scope in ["global", "preset", "character"] {
         if scope == "character" && character_id.is_none() {
             continue;
         }
-        scripts.insert(
-            scope.into(),
-            super::scripts::snapshot(connection, conversation_id, scope, epoch)?,
-        );
+        let script_snapshot = super::scripts::snapshot(connection, conversation_id, scope, epoch)?;
+        let trees = script_snapshot["trees"]
+            .as_array()
+            .ok_or_else(|| CoreError::storage("Invalid script trees"))?;
+        for tree in trees {
+            let children = tree["scripts"].as_array();
+            for item in std::iter::once(tree).chain(children.into_iter().flatten()) {
+                let id = item["id"]
+                    .as_str()
+                    .ok_or_else(|| CoreError::storage("Invalid script identity"))?;
+                if !script_ids.insert(id.to_owned()) {
+                    return Err(CoreError::tavern_conflict(
+                        "Script identity collides across scopes",
+                    ));
+                }
+            }
+        }
+        scripts.insert(scope.into(), script_snapshot);
         regexes.insert(
             scope.into(),
             super::regexes::snapshot(connection, conversation_id, scope, epoch)?,

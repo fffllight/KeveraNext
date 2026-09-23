@@ -283,6 +283,45 @@ fn tavern_script_trees_gate_execution_and_preserve_data_across_reopen_export() {
 }
 
 #[test]
+fn imported_script_id_cannot_alias_an_existing_global_script() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let ordinary = core
+        .inner
+        .storage
+        .create_conversation("Existing scripts")
+        .unwrap();
+    let initial: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(ordinary.id.clone()).unwrap()).unwrap();
+    let mut global = initial["scripts"]["global"].clone();
+    global.as_object_mut().unwrap().remove("epoch");
+    global["trees"] =
+        json!([{"type":"script","id":"same","name":"Global","content":"","enabled":true}]);
+    core.replace_tavern_scripts(
+        ordinary.id,
+        initial["epoch"].as_str().unwrap().into(),
+        global.to_string(),
+    )
+    .unwrap();
+
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Imported scripts","description":"","personality":"","scenario":"",
+        "first_mes":"","mes_example":"","extensions":{"tavern_helper":{"scripts":[
+            {"type":"script","id":"same","name":"Character","content":"","enabled":true}
+        ]}}
+    }});
+    let character = core
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = core.create_character_chat(character.id, None).unwrap();
+    assert_eq!(
+        core.load_tavern_snapshot(chat.id).unwrap_err().code,
+        "tavern_conflict"
+    );
+}
+
+#[test]
 fn tavern_imported_variables_use_one_owner_and_export_current_values() {
     use serde_json::{Value, json};
     let directory = tempfile::tempdir().unwrap();
