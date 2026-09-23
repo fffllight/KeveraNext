@@ -170,6 +170,28 @@ test('worldbook entry creation captures caller values before its pending read', 
   assert.deepEqual(Object.values(book.data.entries).map(entry => entry.content), ['original']);
 });
 
+test('legacy lorebook read uses the filter supplied before its pending read', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata = { settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {} };
+  const book = { name: 'Book', revision: 'r0', data: { entries: {
+    1: entry({ uid: 1, comment: 'One' }), 2: entry({ uid: 2, comment: 'Two' }),
+  } } };
+  let started, release;
+  const reading = new Promise(resolve => { started = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const send = async () => { started(); await gate; return { result: book, metadata }; };
+  const queue = createTavernVariables({}, [], send, assert.fail, lodash);
+  const api = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata }, queue, send, () => {}, lodash).api;
+  const filter = { comment: 'One' };
+  const pending = api.getLorebookEntries('Book', { filter });
+  await reading;
+  filter.comment = 'Two';
+  release();
+  assert.deepEqual(Array.from(await pending, value => value.comment), ['One']);
+});
+
 test('worldbook depth groups preserve helper reverse insertion and macro phases with character notes', () => {
   const snapshot = {messages:[],macro_environment:{char:'Character',user:'User'},regexes:{},
     variables:{global:{variables_json:'{}'},chat:{variables_json:JSON.stringify({deferred:'{{incvar::stage}}'})}},

@@ -29919,9 +29919,10 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       return _3.cloneDeep(metadata.bindings.character?.data ?? { primary: null, additional: [] });
     }
     async function getLorebookEntries(name, { filter = "none" } = {}) {
+      const captured = _3.cloneDeep(filter);
       const book = await read(name);
       let values = Object.values(book.data.entries).map(toLorebookEntry);
-      if (filter !== "none") values = values.filter((entry) => Object.entries(filter).every(([field, expected]) => {
+      if (captured !== "none") values = values.filter((entry) => Object.entries(captured).every(([field, expected]) => {
         const value = entry[field];
         if (Array.isArray(value)) return expected.every((item) => value.includes(item));
         if (typeof value === "string") return value.includes(expected);

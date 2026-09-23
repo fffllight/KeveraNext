@@ -196,9 +196,10 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     return _.cloneDeep(metadata.bindings.character?.data ?? {primary:null,additional:[]});
   }
   async function getLorebookEntries(name: string, {filter = 'none'}: any = {}) {
+    const captured = _.cloneDeep(filter);
     const book = await read(name);
     let values = Object.values(book.data.entries).map(toLorebookEntry);
-    if (filter !== 'none') values = values.filter(entry => Object.entries(filter).every(([field,expected]: any) => {
+    if (captured !== 'none') values = values.filter(entry => Object.entries(captured).every(([field,expected]: any) => {
       const value = entry[field];
       if (Array.isArray(value)) return expected.every((item: any) => value.includes(item));
       if (typeof value === 'string') return value.includes(expected);
