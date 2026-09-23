@@ -157,6 +157,44 @@ fn replay_turns(
     Ok(replayed)
 }
 
+/// How a Claude model accepts thinking configuration.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ClaudeThinking {
+    /// Pre-4.6 models: `budget_tokens`.
+    Budget,
+    /// Opus/Sonnet 4.6-4.8: adaptive only when requested; `xhigh` arrived with 4.7.
+    Adaptive { xhigh: bool },
+    /// Opus/Sonnet 5: adaptive also runs when `thinking` is omitted.
+    AdaptiveDefault,
+    /// Fable, Mythos, Opus 5.5: `disabled` and `budget_tokens` are both rejected.
+    AlwaysOn,
+}
+
+fn claude_thinking(model: &str) -> ClaudeThinking {
+    let normalized = model.replace('.', "-");
+    let tokens = normalized.split('-').collect::<Vec<_>>();
+    if tokens.iter().any(|t| matches!(*t, "fable" | "mythos")) {
+        return ClaudeThinking::AlwaysOn;
+    }
+    let Some(i) = tokens.iter().position(|t| matches!(*t, "opus" | "sonnet")) else {
+        return ClaudeThinking::Budget;
+    };
+    // Date suffixes (claude-3-7-sonnet-20250219) are not versions.
+    let version = |offset: usize| {
+        tokens
+            .get(i + offset)
+            .and_then(|t| t.parse::<u32>().ok())
+            .filter(|v| *v < 100)
+    };
+    match (tokens[i], version(1), version(2)) {
+        ("opus", Some(5), Some(minor)) if minor >= 5 => ClaudeThinking::AlwaysOn,
+        (_, Some(major), _) if major >= 5 => ClaudeThinking::AdaptiveDefault,
+        (_, Some(4), Some(6)) => ClaudeThinking::Adaptive { xhigh: false },
+        (_, Some(4), Some(7 | 8)) => ClaudeThinking::Adaptive { xhigh: true },
+        _ => ClaudeThinking::Budget,
+    }
+}
+
 fn build_body(
     model: &ModelInput,
     claude: bool,
@@ -308,51 +346,66 @@ fn build_body(
     } else {
         model.reasoning_effort.as_deref()
     };
-    if let Some(effort) = effort {
-        if claude {
-            if effort == "off" {
-                body["thinking"] = json!({"type":"disabled"});
-            } else if effort != "auto" {
-                let normalized = model.model.replace('.', "-");
-                let tokens = normalized.split('-').collect::<Vec<_>>();
-                let adaptive = tokens.windows(2).any(|w| {
-                    matches!(w[0], "opus" | "sonnet") && w[1].parse::<u32>().is_ok_and(|v| v >= 5)
-                }) || normalized.contains("4-6")
-                    || normalized.contains("4-7")
-                    || normalized.contains("4-8");
-                if adaptive {
-                    body["thinking"] = json!({"type":"adaptive"});
-                    body["output_config"] =
-                        json!({"effort":if effort=="minimal"{"low"}else{effort}});
-                } else {
-                    let budget = match effort {
-                        "minimal" => 1024,
-                        "low" => 2048,
-                        "medium" => 4096,
-                        "high" => 8192,
-                        _ => 16384,
-                    };
-                    body["thinking"] = json!({"type":"enabled","budget_tokens":budget});
-                    body["max_tokens"] = json!(budget + 4096);
-                }
+    if claude {
+        let thinking = claude_thinking(&model.model);
+        if thinking != ClaudeThinking::Budget {
+            // Thinking tokens count toward max_tokens even when their text is not
+            // returned, so a thinking-off sized cap truncates replies.
+            body["max_tokens"] = json!(model.response_reserve_tokens.unwrap_or(64_000));
+        }
+        // Current models default to `display: "omitted"`, which streams empty
+        // thinking blocks and leaves the reasoning view blank.
+        let adaptive = json!({"type":"adaptive","display":"summarized"});
+        match (effort, thinking) {
+            (None | Some("auto"), ClaudeThinking::AdaptiveDefault | ClaudeThinking::AlwaysOn) => {
+                body["thinking"] = adaptive;
             }
-        } else if let Some(parsed) = ReasoningEffort::parse(effort) {
-            if model.model.contains("2.5") {
+            (None | Some("auto"), _) => {}
+            // Thinking cannot be disabled here (`disabled` is a 400); lowest effort
+            // is the closest request, and the omitted display keeps it hidden.
+            (Some("off"), ClaudeThinking::AlwaysOn) => {
+                body["output_config"] = json!({"effort":"low"});
+            }
+            (Some("off"), _) => body["thinking"] = json!({"type":"disabled"}),
+            (Some(effort), ClaudeThinking::Budget) => {
                 let budget = match effort {
-                    "off" => 0,
-                    "auto" => -1,
                     "minimal" => 1024,
                     "low" => 2048,
                     "medium" => 4096,
                     "high" => 8192,
                     _ => 16384,
                 };
-                body["generationConfig"] = json!({"thinkingConfig":{"thinkingBudget":budget,"includeThoughts":effort!="off"}});
-            } else if let Some(level) =
-                super::effort::gemini_thinking_level(&model.model, Some(parsed))
-            {
-                body["generationConfig"] = json!({"thinkingConfig":{"thinkingLevel":level.to_ascii_uppercase(),"includeThoughts":effort!="off"}});
+                body["thinking"] = json!({"type":"enabled","budget_tokens":budget});
+                body["max_tokens"] = json!(budget + 4096);
             }
+            (Some(effort), thinking) => {
+                let effort = match effort {
+                    "minimal" => "low",
+                    "xhigh" if thinking == ClaudeThinking::Adaptive { xhigh: false } => "high",
+                    other => other,
+                };
+                body["thinking"] = adaptive;
+                body["output_config"] = json!({"effort":effort});
+            }
+        }
+    } else if let Some(effort) = effort
+        && let Some(parsed) = ReasoningEffort::parse(effort)
+    {
+        if model.model.contains("2.5") {
+            let budget = match effort {
+                "off" => 0,
+                "auto" => -1,
+                "minimal" => 1024,
+                "low" => 2048,
+                "medium" => 4096,
+                "high" => 8192,
+                _ => 16384,
+            };
+            body["generationConfig"] =
+                json!({"thinkingConfig":{"thinkingBudget":budget,"includeThoughts":effort!="off"}});
+        } else if let Some(level) = super::effort::gemini_thinking_level(&model.model, Some(parsed))
+        {
+            body["generationConfig"] = json!({"thinkingConfig":{"thinkingLevel":level.to_ascii_uppercase(),"includeThoughts":effort!="off"}});
         }
     }
     Ok((body, response_prefix))
@@ -668,6 +721,11 @@ impl NativeDecoder {
             .finish
             .as_deref()
             .ok_or_else(|| CoreError::protocol("Missing native finish reason."))?;
+        if reason == "refusal" {
+            return Err(CoreError::provider(
+                "the model declined the request (stop_reason: refusal)",
+            ));
+        }
         if !matches!(
             reason,
             "end_turn" | "stop_sequence" | "max_tokens" | "tool_use" | "STOP" | "MAX_TOKENS"
@@ -939,5 +997,85 @@ mod tests {
                 .collect();
             assert_eq!(text, "Earlier replyOriginal continued");
         }
+    }
+
+    #[test]
+    fn claude_thinking_config_matches_each_model_generation() {
+        let body = |model: &str, effort: Option<&str>| {
+            let input = ModelInput {
+                display_name: "Claude".into(),
+                model: model.into(),
+                protocol: "claude_messages".into(),
+                context_window_tokens: None,
+                response_reserve_tokens: None,
+                reasoning_effort: effort.map(str::to_owned),
+                custom_body: "{}".into(),
+                vision: None,
+                tools: None,
+                reasoning: None,
+                favorite: false,
+                single_system_message: false,
+            };
+            let request = CanonicalGenerationRequest {
+                sampling: None,
+                messages: vec![CanonicalMessage {
+                    name: None,
+                    source_message_id: None,
+                    role: CanonicalMessageRole::User,
+                    parts: vec![CanonicalMessagePart::Text("Hi".into())],
+                }],
+                continuations: vec![],
+                tool_definitions: vec![],
+                response_message_id: "response".into(),
+                asset_resolver: None,
+                cancellation: None,
+            };
+            build_body(&input, true, &request).unwrap().0
+        };
+        let adaptive = json!({"type":"adaptive","display":"summarized"});
+
+        let fable = body("claude-fable-5-1", Some("off"));
+        assert!(fable.get("thinking").is_none());
+        assert_eq!(fable["output_config"], json!({"effort":"low"}));
+        assert_eq!(body("claude-opus-5-5", Some("high"))["thinking"], adaptive);
+
+        let opus5 = body("claude-opus-5", None);
+        assert_eq!(opus5["thinking"], adaptive);
+        assert_eq!(opus5["max_tokens"], json!(64_000));
+        assert_eq!(
+            body("claude-opus-5", Some("off"))["thinking"],
+            json!({"type":"disabled"})
+        );
+
+        assert!(body("claude-opus-4-8", None).get("thinking").is_none());
+        assert_eq!(
+            body("claude-opus-4-7", Some("xhigh"))["output_config"],
+            json!({"effort":"xhigh"})
+        );
+        assert_eq!(
+            body("claude-sonnet-4-6", Some("xhigh"))["output_config"],
+            json!({"effort":"high"})
+        );
+
+        let legacy = body("claude-3-7-sonnet-20250219", Some("medium"));
+        assert_eq!(
+            legacy["thinking"],
+            json!({"type":"enabled","budget_tokens":4096})
+        );
+        assert_eq!(legacy["max_tokens"], json!(8192));
+        assert_eq!(body("claude-haiku-4-5", None)["max_tokens"], json!(4096));
+    }
+
+    #[test]
+    fn claude_refusal_is_a_provider_error() {
+        let mut decoder = NativeDecoder::new(true, Vec::new());
+        for event in [
+            json!({"type":"message_start","message":{"usage":{"input_tokens":1}}}),
+            json!({"type":"message_delta","delta":{"stop_reason":"refusal"},"usage":{"output_tokens":0}}),
+        ] {
+            decoder.push(&event.to_string()).unwrap();
+        }
+        let error = decoder.push(r#"{"type":"message_stop"}"#).unwrap_err();
+        assert_eq!(error.code, CoreError::provider("").code);
     }
 }
