@@ -302,6 +302,22 @@ test('loaded lore groups expose real bound entries and listener removals reach t
   assert.equal(prepared.worldbook.before,'SELECTED\nCHAT\nCHAR');
 });
 
+test('loaded lore listeners cannot silently change entry data or ordering', async () => {
+  for (const edit of [
+    lores => { lores.globalLore[0].content = 'CHANGED'; },
+    lores => { lores.globalLore.reverse(); },
+    lores => { lores.globalLore.push({ ...lores.globalLore[0], uid: 3 }); },
+  ]) {
+    const context = { window: new EventTarget(), Event, EventTarget, ErrorEvent: HostErrorEvent, console, setTimeout, clearTimeout };
+    runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+    const host = context.KeveraRuntime;
+    const store = { entries: [entry({ uid: 1 }), entry({ uid: 2 })],
+      bindings: { global: { data: { names: ['Book'] } } } };
+    host.eventSource.on('worldinfo_entries_loaded', edit);
+    await assert.rejects(host.notifyWorldbookEntriesLoaded(store), /tavern_unsupported: worldbook entry mutation/);
+  }
+});
+
 test('the scan reports its real activation and the host publishes it before the provider', async () => {
   const context = {window:new EventTarget(),Event,EventTarget,ErrorEvent:HostErrorEvent,console,setTimeout,clearTimeout};
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
