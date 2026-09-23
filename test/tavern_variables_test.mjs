@@ -32,6 +32,10 @@ test('synchronous reads share ordered writes; acknowledgements advance the revis
   assert.deepEqual(api.insertVariables({ hp: 10, items: [4, 5], added: true }), { hp: 3, items: [3], added: true });
   assert.deepEqual(api.deleteVariable('hp'), { variables: { items: [3], added: true }, delete_occurred: true });
   await variables.flush();
+  const count = writes.length;
+  assert.deepEqual(api.deleteVariable('missing.path'), { variables: { items: [3], added: true }, delete_occurred: false });
+  await variables.flush();
+  assert.equal(writes.length, count);
 });
 
 test('optimistic variable reads match the JSON value sent to Core', async () => {

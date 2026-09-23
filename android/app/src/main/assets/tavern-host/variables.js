@@ -98,8 +98,11 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
       ),
       deleteVariable: (path, option) => {
         const value = getVariables(option);
-        const deleted = lodash.unset(value, path);
-        replaceVariables(value, option);
+        const deleted = lodash.has(value, path);
+        if (deleted) {
+          lodash.unset(value, path);
+          replaceVariables(value, option);
+        }
         return { variables: value, delete_occurred: deleted };
       },
   };
