@@ -157,8 +157,12 @@ test('a stale regex toggle follows its rule id after reorder and refuses a new o
   }, plain, () => {}, lodash, () => ({}));
   const reordered = regexes.api.getTavernRegexes({ type: 'character' }).reverse();
   await regexes.api.replaceTavernRegexes(reordered, { type: 'character' });
-  await regexes.setRuleEnabled('character', 'a', false, 'character:first');
+  assert.equal(await regexes.setRuleEnabled('character', 'a', false, 'character:first'), 'r2');
   assert.deepEqual(writes[1].rules.map(item => [item.id, item.disabled]), [['b', false], ['a', true]]);
+  regexes.replaceSnapshots({ character: { owner: 'character:first', revision: 'external', enabled: true,
+    rules: [rule({ id: 'a' })] } });
+  await assert.rejects(regexes.setRuleEnabled('character', 'a', false, 'character:first', 'r2'), /tavern_conflict/);
+  await assert.rejects(regexes.setEnabled('character', false, 'character:first', 'r2'), /tavern_conflict/);
   regexes.replaceSnapshots({ character: { owner: 'character:second', revision: 'r0', enabled: true,
     rules: [rule({ id: 'a' })] } });
   await assert.rejects(regexes.setRuleEnabled('character', 'a', false, 'character:first'), /tavern_conflict/);

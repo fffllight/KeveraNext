@@ -29456,19 +29456,25 @@ ${end.comment}` : end.comment;
         queue.ensureReady();
         return _2.cloneDeep(stores2);
       },
-      setEnabled: async (scope, enabled, owner) => {
+      setEnabled: async (scope, enabled, owner, revision) => {
         const selected = store(scope);
-        if (selected.owner !== owner) throw new Error("tavern_conflict: regex binding changed");
-        return save([{ scope, enabled, rules: selected.rules }]);
+        if (selected.owner !== owner || revision !== void 0 && selected.revision !== revision) {
+          throw new Error("tavern_conflict: regex binding changed");
+        }
+        await save([{ scope, enabled, rules: selected.rules }]);
+        return selected.revision;
       },
-      setRuleEnabled: async (scope, id, enabled, owner) => {
+      setRuleEnabled: async (scope, id, enabled, owner, revision) => {
         const selected = store(scope);
-        if (selected.owner !== owner) throw new Error("tavern_conflict: regex binding changed");
+        if (selected.owner !== owner || revision !== void 0 && selected.revision !== revision) {
+          throw new Error("tavern_conflict: regex binding changed");
+        }
         const rules = _2.cloneDeep(selected.rules);
         const target = rules.find((rule) => rule.id === id);
         if (!target) throw new Error("tavern_conflict: regex rule removed");
         target.disabled = !enabled;
-        return save([{ scope, enabled: selected.enabled, rules }]);
+        await save([{ scope, enabled: selected.enabled, rules }]);
+        return selected.revision;
       },
       replaceSnapshots: (incoming) => {
         queue.ensureReady();

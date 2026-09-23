@@ -1998,7 +1998,7 @@ test('creating a world book selects the submitted name after the input changes',
   assert.deepEqual(loaded, ['Existing', 'Created']);
 });
 
-test('regex panel toggles the displayed rule identity', () => {
+test('regex panel toggles the displayed rule identity', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function renderRegexPanel() {');
   const end = source.indexOf('\n  async function refreshRegexes()', start);
@@ -2011,17 +2011,20 @@ test('regex panel toggles the displayed rule identity', () => {
     createElement: tag => { const element = { tag, append() {} }; elements.push(element); return element; },
     createTextNode: value => value,
   }, bootstrap: { labels: { regexes: 'Regexes', character: 'Character' } },
-  regexRuntime: { stores: () => ({ character: { owner: 'character:c', enabled: true,
+  regexRuntime: { stores: () => ({ character: { owner: 'character:c', revision: 'r0', enabled: true,
     rules: [{ id: 'first', scriptName: 'First', disabled: false }, { id: 'second', scriptName: 'Second', disabled: false }] } }),
-    setEnabled: (...args) => { calls.push(args); return Promise.resolve(); },
-    setRuleEnabled: (...args) => { calls.push(args); return Promise.resolve(); } }, fail: assert.fail };
+    setEnabled: (...args) => { calls.push(args); return Promise.resolve('r2'); },
+    setRuleEnabled: (...args) => { calls.push(args); return Promise.resolve('r1'); } }, fail: assert.fail };
   runInNewContext(`${source.slice(start, end)}\nglobalThis.renderRegexPanel = renderRegexPanel;`, context);
   context.renderRegexPanel();
   const toggles = elements.filter(element => element.tag === 'input');
   toggles[1].checked = false; toggles[1].onchange();
-  assert.deepEqual(calls[0], ['character', 'first', false, 'character:c']);
+  assert.deepEqual(calls[0], ['character', 'first', false, 'character:c', 'r0']);
+  await new Promise(resolve => setImmediate(resolve));
+  toggles[1].checked = true; toggles[1].onchange();
+  assert.deepEqual(calls[1], ['character', 'first', true, 'character:c', 'r1']);
   toggles[0].checked = false; toggles[0].onchange();
-  assert.deepEqual(calls[1], ['character', false, 'character:c']);
+  assert.deepEqual(calls[2], ['character', false, 'character:c', 'r1']);
 });
 
 test('message details button never borrows another message id before its panel refreshes', async () => {
