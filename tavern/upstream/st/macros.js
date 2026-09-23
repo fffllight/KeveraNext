@@ -237,7 +237,11 @@ export function evaluateClassicMacros(content, environment, variables, postProce
       {
         regex: /{{time_UTC([-+]\d+)}}/gi,
         // ST prints the wall clock at that offset, not the device's.
-        replace: (_, offset) => momentFormat(new Date(clock.getTime() + Number(offset) * 3600000), 'HH:mm', true),
+        replace: (_, offset) => {
+          const shifted = new Date(clock.getTime() + Number(offset) * 3600000);
+          if (Number.isNaN(shifted.getTime())) throw new Error('tavern_invalid_time_offset');
+          return momentFormat(shifted, 'HH:mm', true);
+        },
       },
     );
   }

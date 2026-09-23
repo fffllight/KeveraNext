@@ -79,6 +79,8 @@ test('host clock macros read the request stamp and stay rejected without one', (
   const format = text => evaluateClassicMacros(text, stamp, values).text;
   // UTC-offset forms are device independent, so they pin the stamp parsing.
   assert.equal(format('{{time_UTC+0}}|{{time_UTC+9}}'), '15:04|00:04');
+  assert.throws(() => format('{{time_UTC+999999999999999999}}'), /tavern_invalid_time_offset/);
+  assert.throws(() => format('{{time_UTC-999999999999999999}}'), /tavern_invalid_time_offset/);
   // Token formatting shares the stamp, so the local forms agree with each other.
   assert.equal(format('{{datetimeformat HH:mm}}'), format('{{isotime}}'));
   assert.equal(format('{{datetimeformat YYYY-MM-DD}}'), format('{{isodate}}'));

@@ -21864,7 +21864,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         {
           regex: /{{time_UTC([-+]\d+)}}/gi,
           // ST prints the wall clock at that offset, not the device's.
-          replace: (_4, offset) => momentFormat(new Date(clock.getTime() + Number(offset) * 36e5), "HH:mm", true)
+          replace: (_4, offset) => {
+            const shifted = new Date(clock.getTime() + Number(offset) * 36e5);
+            if (Number.isNaN(shifted.getTime())) throw new Error("tavern_invalid_time_offset");
+            return momentFormat(shifted, "HH:mm", true);
+          }
         }
       );
     }
