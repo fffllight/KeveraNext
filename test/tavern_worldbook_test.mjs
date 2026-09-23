@@ -431,6 +431,30 @@ test('legacy settings are synchronous while ordered receipts preserve later edit
   assert.equal(calls.length,2);
 });
 
+test('duplicate global lorebooks reject before poisoning the shared settings queue', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const state = { settings: { revision: 's0', data: structuredClone(defaultSettings) }, names: ['Book'],
+    bindings: { global: { revision: 'g0', data: { names: [] } } } };
+  const calls = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: state }, queue,
+    async (_method, { command }) => {
+      calls.push(command);
+      if (new Set(command.global_names).size !== command.global_names.length) throw new Error('duplicate binding');
+      state.settings = { revision: 's1', data: command.data };
+      state.bindings.global = { revision: 'g1', data: { names: command.global_names } };
+      return { result: {}, metadata: structuredClone(state) };
+    }, () => {}, lodash);
+  assert.throws(() => host.api.setLorebookSettings({ selected_global_lorebooks: ['Book', 'Book'] }), /duplicate/i);
+  assert.deepEqual(host.api.getLorebookSettings().selected_global_lorebooks, []);
+  host.api.setLorebookSettings({ selected_global_lorebooks: ['Book'] });
+  await queue.flush();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(host.api.getLorebookSettings().selected_global_lorebooks, ['Book']);
+});
+
 
 test('a queued legacy settings edit cannot borrow a foreign revision from a preceding read', async () => {
   const context={window:new EventTarget(),Event,EventTarget,console,setTimeout,clearTimeout};

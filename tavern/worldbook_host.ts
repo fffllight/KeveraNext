@@ -227,6 +227,7 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     if (['include_names','use_group_scoring','overflow_alert'].some(key => data[key])) throw new Error('tavern_unsupported: worldbook activation setting');
     if (!['evenly','character_first','global_first'].includes(data.insertion_strategy)) throw new Error('tavern_invalid_worldbook_strategy');
     if (!Array.isArray(names) || names.some(name => typeof name !== 'string' || !metadata.names.includes(name))) throw new Error('tavern_worldbook_not_found');
+    if (new Set(names).size !== names.length) throw new Error('tavern_invalid_worldbook_binding: duplicate global worldbook');
     if (_.isEqual({...data,selected_global_lorebooks:names},original)) return;
     const setGlobals = Object.hasOwn(patch,'selected_global_lorebooks');
     metadata.settings.data = _.cloneDeep(data);
