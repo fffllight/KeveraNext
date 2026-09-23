@@ -20485,9 +20485,19 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       }, observe = function(value, attached) {
         if (!value || typeof value !== "object") return value;
         return new Proxy(value, {
-          get(target, key) {
+          get(target, key, receiver) {
             if (!attached()) throw new Error("tavern_conflict: script tree changed");
             const child = Reflect.get(target, key);
+            if (Array.isArray(target) && typeof key === "string" && ["copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift"].includes(key) && child === Reflect.get(Object.getPrototypeOf(target), key)) {
+              return (...args) => {
+                queue2.ensureReady();
+                if (!attached()) throw new Error("tavern_conflict: script tree changed");
+                const values = key === "push" || key === "unshift" ? args.map((value2) => value2 === void 0 ? null : jsonValue(value2)) : key === "splice" ? [...args.slice(0, 2), ...args.slice(2).map((value2) => value2 === void 0 ? null : jsonValue(value2))] : key === "fill" ? [args[0] === void 0 ? null : jsonValue(args[0]), ...args.slice(1)] : args;
+                const result = Reflect.apply(child, target, values);
+                persist();
+                return result === target ? receiver : result;
+              };
+            }
             return observe(child, () => attached() && Reflect.get(target, key) === child);
           },
           getOwnPropertyDescriptor(target, key) {

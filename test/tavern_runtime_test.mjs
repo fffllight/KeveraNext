@@ -174,6 +174,26 @@ test('direct script tree edits read back the JSON value sent to Core', async () 
   assert.equal(submitted.change.trees[0].data.score, null);
 });
 
+test('script tree splice sends one valid state to Core', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const queue = createTavernVariables({}, [], assert.fail, () => {}, lodash);
+  const writes = [];
+  const scripts = runtime().initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: ['a', 'b', 'c'].map(id => ({ type: 'script', id, enabled: true, name: id, content: '' })),
+  } }, queue, async (_method, args) => {
+    const ids = args.change.trees.map(tree => tree.id);
+    assert.equal(new Set(ids).size, ids.length, 'Core rejects duplicate script IDs');
+    writes.push(ids);
+    return { revision: `r${writes.length}` };
+  }, () => {}, lodash);
+  scripts.stores.global.script_trees.splice(0, 1);
+  await queue.flush();
+  assert.deepEqual(writes, [['b', 'c']]);
+});
+
 test('a detached script tree reference cannot report a successful write', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

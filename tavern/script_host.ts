@@ -123,9 +123,25 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
     function observe(value: any, attached: () => boolean): any {
       if (!value || typeof value !== 'object') return value;
       return new Proxy(value, {
-        get(target, key) {
+        get(target, key, receiver) {
           if (!attached()) throw new Error('tavern_conflict: script tree changed');
           const child = Reflect.get(target, key);
+          if (Array.isArray(target) && typeof key === 'string' &&
+              ['copyWithin', 'fill', 'pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift'].includes(key) &&
+              child === Reflect.get(Object.getPrototypeOf(target), key)) {
+            return (...args: any[]) => {
+              queue.ensureReady();
+              if (!attached()) throw new Error('tavern_conflict: script tree changed');
+              const values = key === 'push' || key === 'unshift' ? args.map(value => value === undefined ? null : jsonValue(value)) :
+                key === 'splice' ? [...args.slice(0, 2), ...args.slice(2).map(value => value === undefined ? null : jsonValue(value))] :
+                key === 'fill' ? [args[0] === undefined ? null : jsonValue(args[0]), ...args.slice(1)] : args;
+              // Native array methods move elements through intermediate states that may
+              // violate Core's identity checks. Persist only their completed mutation.
+              const result = Reflect.apply(child, target, values);
+              persist();
+              return result === target ? receiver : result;
+            };
+          }
           return observe(child, () => attached() && Reflect.get(target, key) === child);
         },
         getOwnPropertyDescriptor(target, key) {
