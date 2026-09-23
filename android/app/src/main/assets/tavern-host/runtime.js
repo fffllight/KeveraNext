@@ -29713,9 +29713,14 @@ ${end.comment}` : end.comment;
       queue.ensureReady();
       const captured = changes.map((change) => ({ target: store(change.scope), scope: change.scope, enabled: change.enabled, rules: _2.cloneDeep(change.rules) }));
       for (const change of captured) {
+        if (typeof change.enabled !== "boolean" || !Array.isArray(change.rules) || change.rules.length > 2e3) {
+          throw new Error("tavern_invalid_regex_options");
+        }
         const ids = /* @__PURE__ */ new Set();
         for (const rule of change.rules) {
-          if (typeof rule.id !== "string" || ids.has(rule.id)) throw new Error("tavern_invalid_regex_options");
+          if (!rule || typeof rule !== "object" || Array.isArray(rule) || typeof rule.id !== "string" || ids.has(rule.id) || !["scriptName", "findRegex", "replaceString"].every((key) => rule[key] === void 0 || typeof rule[key] === "string") || !["disabled", "markdownOnly", "promptOnly", "runOnEdit"].every((key) => rule[key] === void 0 || typeof rule[key] === "boolean") || !["minDepth", "maxDepth"].every((key) => rule[key] === void 0 || rule[key] === null || typeof rule[key] === "number") || rule.substituteRegex !== void 0 && (!Number.isInteger(rule.substituteRegex) || rule.substituteRegex < 0 || rule.substituteRegex > 2) || rule.placement !== void 0 && (!Array.isArray(rule.placement) || !rule.placement.every((value) => Number.isSafeInteger(value) && value >= 0)) || rule.trimStrings !== void 0 && (!Array.isArray(rule.trimStrings) || !rule.trimStrings.every((value) => typeof value === "string"))) {
+            throw new Error("tavern_invalid_regex_options");
+          }
           ids.add(rule.id);
         }
       }

@@ -357,6 +357,39 @@ test('duplicate regex identities reject before poisoning the shared queue', asyn
   assert.equal(regexes.api.getTavernRegexes({ type: 'global' })[0].replace_string, 'updated');
 });
 
+test('invalid regex fields reject before poisoning the shared queue', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const calls = []; const errors = [];
+  const send = async (_method, args) => {
+    calls.push(args);
+    const saved = args.changes[0].rules[0];
+    if (!Array.isArray(saved.trimStrings) || saved.trimStrings.some(value => typeof value !== 'string') ||
+        typeof saved.findRegex !== 'string' ||
+        (saved.minDepth !== null && typeof saved.minDepth !== 'number') ||
+        typeof saved.markdownOnly !== 'boolean') throw new Error('invalid_input: malformed regex rule');
+    return { global: { revision: 'r1' } };
+  };
+  const queue = createTavernVariables({}, [], send, error => errors.push(error), lodash);
+  const regexes = runtime.initializeRegexes({ epoch: 'e', messages: [], labels: { unnamedRegex: 'Unnamed' },
+    regexes: { global: { owner: 'global', revision: 'r0', enabled: true, rules: [rule()] } } },
+  queue, send, plain, () => {}, lodash, () => {});
+  const original = regexes.api.getTavernRegexes({ type: 'global' })[0];
+  for (const invalid of [
+    { trim_strings: [123] }, { find_regex: 123 }, { min_depth: 'bad' },
+    { destination: { ...original.destination, display: 'yes' } },
+  ]) {
+    await assert.rejects(regexes.api.replaceTavernRegexes([{ ...original, ...invalid }], { type: 'global' }),
+      /tavern_invalid_regex_options/);
+    assert.deepEqual(regexes.api.getTavernRegexes({ type: 'global' })[0], original);
+  }
+  assert.equal(calls.length, 0);
+  assert.equal(errors.length, 0);
+  await regexes.api.replaceTavernRegexes([{ ...original, replace_string: 'updated' }], { type: 'global' });
+  await queue.flush();
+  assert.equal(calls.length, 1);
+});
+
 test('a duplicate macro registration cannot remove another frame\'s macro', () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime();

@@ -50,9 +50,27 @@ export function initializeRegexes(bootstrap: any, variables: any, send: Function
     queue.ensureReady();
     const captured = changes.map(change => ({ target: store(change.scope), scope: change.scope, enabled: change.enabled, rules: _.cloneDeep(change.rules) }));
     for (const change of captured) {
+      if (typeof change.enabled !== 'boolean' || !Array.isArray(change.rules) || change.rules.length > 2000) {
+        throw new Error('tavern_invalid_regex_options');
+      }
       const ids = new Set<string>();
       for (const rule of change.rules) {
-        if (typeof rule.id !== 'string' || ids.has(rule.id)) throw new Error('tavern_invalid_regex_options');
+        if (!rule || typeof rule !== 'object' || Array.isArray(rule) ||
+            typeof rule.id !== 'string' || ids.has(rule.id) ||
+            !['scriptName', 'findRegex', 'replaceString'].every(key =>
+              rule[key] === undefined || typeof rule[key] === 'string') ||
+            !['disabled', 'markdownOnly', 'promptOnly', 'runOnEdit'].every(key =>
+              rule[key] === undefined || typeof rule[key] === 'boolean') ||
+            !['minDepth', 'maxDepth'].every(key =>
+              rule[key] === undefined || rule[key] === null || typeof rule[key] === 'number') ||
+            (rule.substituteRegex !== undefined &&
+              (!Number.isInteger(rule.substituteRegex) || rule.substituteRegex < 0 || rule.substituteRegex > 2)) ||
+            (rule.placement !== undefined && (!Array.isArray(rule.placement) ||
+              !rule.placement.every((value: any) => Number.isSafeInteger(value) && value >= 0))) ||
+            (rule.trimStrings !== undefined && (!Array.isArray(rule.trimStrings) ||
+              !rule.trimStrings.every((value: any) => typeof value === 'string')))) {
+          throw new Error('tavern_invalid_regex_options');
+        }
         ids.add(rule.id);
       }
     }
