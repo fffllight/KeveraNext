@@ -344,8 +344,10 @@ try {
         if (!KeveraRuntime.isBoundScriptCurrent(frame)) throw new Error('tavern_conflict: script is no longer active');
       } else assertMessageCurrent();
     };
-    const frameApi = { ...api, ...variables.bindFrame(scriptId, Number(frame.name.split('--')[1]),
-      () => KeveraRuntime.isBoundScriptCurrent(frame)),
+    const frameApi = { ...api, ...variables.bindFrame(scriptId, Number(frame.name.split('--')[1]), () => {
+      if (scriptId) return KeveraRuntime.isBoundScriptCurrent(frame);
+      assertMessageCurrent(); return true;
+    }),
       ...KeveraRuntime.bind(frame), ...KeveraRuntime.bindScripts(frame, scriptId), ...KeveraRuntime.bindMacroLike(frame) };
     if (scriptId) {
       // Upstream scripts use the parent's jQuery realm; message iframes use their own.

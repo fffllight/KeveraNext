@@ -153,10 +153,10 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
 
   return {
     api,
-    bindFrame: (scriptId, messageId, isScriptCurrent) => {
+    bindFrame: (scriptId, messageId, isFrameCurrent) => {
       const bound = { ...api };
       const assertScriptCurrent = () => {
-        if (isScriptCurrent && !isScriptCurrent()) throw new Error('tavern_conflict: script is no longer active');
+        if (isFrameCurrent && !isFrameCurrent()) throw new Error('tavern_conflict: script is no longer active');
       };
       if (scriptId) {
         for (const name of Object.keys(api)) {
@@ -164,12 +164,18 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
           bound[name] = (...args) => {
             if (args[optionIndex]?.type === 'script') {
               assertScriptCurrent();
-              args[optionIndex] = { type: 'script', script_id: scriptId, [allowDisabledScript]: !!isScriptCurrent };
-              if (name === 'updateVariablesWith') return updateVariablesWith(args[0], args[1], assertScriptCurrent);
+              args[optionIndex] = { type: 'script', script_id: scriptId, [allowDisabledScript]: !!isFrameCurrent };
             }
+            // Async updaters can finish after this iframe changes owner even
+            // when the target is a shared chat or global variable.
+            if (name === 'updateVariablesWith') return updateVariablesWith(args[0], args[1], assertScriptCurrent);
             return api[name](...args);
           };
         }
+      } else if (isFrameCurrent) {
+        bound.updateVariablesWith = (updater, option) => updateVariablesWith(updater, option, () => {
+          if (!isFrameCurrent()) throw new Error('tavern_conflict: message iframe is no longer current');
+        });
       }
       bound.getAllVariables = () => {
         if (failure) throw failure;

@@ -3265,6 +3265,62 @@ test('a replaced iframe of the same message can write during pagehide but not af
   assert.equal(writes.length, 2);
 });
 
+test('an async variable updater cannot commit after its message iframe unloads', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  window.bindTavernFrame = frame => {');
+  const end = source.indexOf('  async function renderScripts() {', start);
+  assert.ok(start >= 0 && end > start);
+  const messages = [{ id: 'same' }], writes = [], entered = deferred(), release = deferred();
+  const version = { owner: 'chat', scope: { type: 'chat' }, revision: 'r0', epoch: 'e' };
+  const send = async (_method, args) => { writes.push(args); return { version: { ...version, revision: 'r1' } }; };
+  const variables = globalThis.createTavernVariables({ chat: { version, variables_json: '{"count":0}' } },
+    messages, send, assert.fail, lodash);
+  const window = { $: {} };
+  const context = { window, unloading: new Map(), bootstrap: { messages }, applyPresentation() {},
+    wrapApi: value => value, variables, api: variables.api,
+    KeveraRuntime: { bind: () => ({}), bindScripts: () => ({}), bindMacroLike: () => ({}),
+      iframe_events: {}, tavern_events: {}, z: {}, YAML: {} },
+    stHost: { context: {} }, panels: new Map(), fail: assert.fail };
+  runInNewContext(source.slice(start, end), context);
+  const element = { dataset: {}, isConnected: true };
+  const frame = { name: 'TH-message--0--0', document: {}, frameElement: element, addEventListener() {} };
+  window.bindTavernFrame(frame);
+  const updating = frame.updateVariablesWith(async value => {
+    entered.resolve(); await release.promise; value.count = 1; return value;
+  }, { type: 'chat' });
+  await entered.promise;
+  element.isConnected = false;
+  release.resolve();
+  await assert.rejects(updating, /tavern_conflict/);
+  assert.equal(writes.length, 0);
+  assert.equal(variables.api.getVariables({ type: 'chat' }).count, 0);
+});
+
+test('an async script updater cannot commit chat variables after its binding changes', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const version = { owner: 'chat', scope: { type: 'chat' }, revision: 'r0', epoch: 'e' };
+  const writes = [], entered = deferred(), release = deferred();
+  const variables = globalThis.createTavernVariables({ chat: { version, variables_json: '{"count":0}' } },
+    [], async (_method, args) => { writes.push(args); return { version: { ...version, revision: 'r1' } }; },
+    assert.fail, lodash);
+  let current = true;
+  const script = variables.bindFrame('script', null, () => current);
+  const updating = script.updateVariablesWith(async value => {
+    entered.resolve(); await release.promise; value.count = 1; return value;
+  }, { type: 'chat' });
+  await entered.promise;
+  current = false;
+  release.resolve();
+  await assert.rejects(updating, /tavern_conflict/);
+  assert.equal(writes.length, 0);
+  assert.equal(variables.api.getVariables({ type: 'chat' }).count, 0);
+});
+
 test('an old script iframe cannot write shared variables after its binding changes', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  window.bindTavernFrame = frame => {');
