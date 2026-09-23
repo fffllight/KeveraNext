@@ -21816,7 +21816,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return source[index] === "*" || source[index] === "+" || source[index] === "{" && /^\{\d+,\}/.test(source.slice(index));
   }
   function literalAlternatives(source, ignoreCase, unicode) {
-    const alternatives = [""];
+    const alternatives = [[]];
+    const append = (choices) => alternatives.at(-1).push(ignoreCase ? choices.map((value) => value.toLowerCase()) : choices);
     let depth = 0;
     for (let index = 0; index < source.length; index++) {
       const character = source[index];
@@ -21827,19 +21828,19 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         const hex3 = escaped === "x" ? /^[0-9a-f]{2}/i.exec(rest)?.[0] : escaped === "u" ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
         const codePoint = escaped === "u" && unicode && !hex3 ? /^\{([0-9a-f]{1,6})\}/i.exec(rest) : null;
         if (hex3) {
-          alternatives[alternatives.length - 1] += String.fromCharCode(parseInt(hex3, 16));
+          append([String.fromCharCode(parseInt(hex3, 16))]);
           index += hex3.length;
         } else if (codePoint) {
-          alternatives[alternatives.length - 1] += String.fromCodePoint(parseInt(codePoint[1], 16));
+          append([String.fromCodePoint(parseInt(codePoint[1], 16))]);
           index += codePoint[0].length;
         } else {
-          alternatives[alternatives.length - 1] += escaped;
+          append([escaped]);
         }
       } else if (character === "[") {
         const closing = source.indexOf("]", index + 1);
         const body = source.slice(index + 1, closing);
-        if (closing < 0 || body.length !== 1 || body === "^" || body === "\\") return null;
-        alternatives[alternatives.length - 1] += body;
+        if (closing < 0 || !body || body.startsWith("^") || body.includes("\\") || body.includes("[") || body.includes("-")) return null;
+        append([...body]);
         index = closing;
       } else if (character === "(") {
         depth++;
@@ -21848,14 +21849,22 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         depth--;
         return null;
       } else if (character === "|" && depth === 0) {
-        alternatives.push("");
+        alternatives.push([]);
       } else if (".^$*+?{}".includes(character)) {
         return null;
       } else {
-        alternatives[alternatives.length - 1] += character;
+        append([character]);
       }
     }
-    return alternatives.length > 1 ? ignoreCase ? alternatives.map((value) => value.toLowerCase()) : alternatives : null;
+    return alternatives.length > 1 ? alternatives : null;
+  }
+  function overlappingPrefix(left, right) {
+    const length = Math.min(left.length, right.length);
+    for (let index = 0; index < length; index++) {
+      const choices = new Set(left[index]);
+      if (!right[index].some((choice) => choices.has(choice))) return false;
+    }
+    return true;
   }
   function assertWebRegexSafe(regex, ruleId) {
     const source = regex.source;
@@ -21916,7 +21925,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             regex.ignoreCase,
             regex.unicode || regex.unicodeSets
           );
-          const ambiguous = alternatives?.some((value, left) => alternatives.some((other, right) => left !== right && (value.startsWith(other) || other.startsWith(value))));
+          const ambiguous = alternatives?.some((value, left) => alternatives.some((other, right) => left !== right && overlappingPrefix(value, other)));
           if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
         }
         if (lastAtom) {
