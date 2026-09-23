@@ -29982,10 +29982,11 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           return result.deleted;
         },
         createWorldbookEntries: async (name, values, option) => {
+          const captured = _3.cloneDeep(values);
           let start = 0;
           const worldbook = await update(name, (old) => {
             start = old.length;
-            return [...old, ...values];
+            return [...old, ...captured];
           }, option);
           return { worldbook, new_entries: worldbook.slice(start) };
         },

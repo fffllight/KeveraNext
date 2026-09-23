@@ -143,6 +143,33 @@ test('actual helper conversion and CRUD use ordered revisions and refresh a real
   assert.deepEqual(savedEvents,['Book','Book','Book','Book']);
 });
 
+test('worldbook entry creation captures caller values before its pending read', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  let book = { name: 'Book', revision: 'r0', data: { entries: {} } };
+  const metadata = () => ({ settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {} });
+  let startRead, releaseRead;
+  const reading = new Promise(resolve => { startRead = resolve; });
+  const gate = new Promise(resolve => { releaseRead = resolve; });
+  let firstRead = true;
+  const send = async (_method, { command }) => {
+    if (command.type === 'get' && firstRead) { firstRead = false; startRead(); await gate; }
+    if (command.type === 'save') book = { name: 'Book', revision: 'r1', data: command.data };
+    return { result: command.type === 'save' ? { book, created: false } : book, metadata: metadata() };
+  };
+  const queue = createTavernVariables({}, [], send, assert.fail, lodash);
+  const api = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata() }, queue, send, () => {}, lodash).api;
+  const values = [{ content: 'original' }];
+  const creating = api.createWorldbookEntries('Book', values);
+  await reading;
+  values[0].content = 'later'; values.push({ content: 'extra' });
+  releaseRead();
+  const created = await creating;
+  assert.deepEqual(Array.from(created.new_entries, entry => entry.content), ['original']);
+  assert.deepEqual(Object.values(book.data.entries).map(entry => entry.content), ['original']);
+});
+
 test('worldbook depth groups preserve helper reverse insertion and macro phases with character notes', () => {
   const snapshot = {messages:[],macro_environment:{char:'Character',user:'User'},regexes:{},
     variables:{global:{variables_json:'{}'},chat:{variables_json:JSON.stringify({deferred:'{{incvar::stage}}'})}},

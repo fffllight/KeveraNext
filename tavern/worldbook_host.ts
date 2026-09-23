@@ -240,8 +240,9 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
         return result.deleted;
       },
       createWorldbookEntries: async (name: string, values: any[], option?: any) => {
+        const captured = _.cloneDeep(values);
         let start = 0;
-        const worldbook = await update(name, (old: any[]) => { start = old.length; return [...old,...values]; }, option);
+        const worldbook = await update(name, (old: any[]) => { start = old.length; return [...old,...captured]; }, option);
         return {worldbook,new_entries:worldbook.slice(start)};
       },
       deleteWorldbookEntries: async (name: string, predicate: Function, option?: any) => {
