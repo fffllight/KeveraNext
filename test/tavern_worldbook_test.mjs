@@ -169,6 +169,13 @@ test('actual helper conversion and CRUD use ordered revisions and refresh a real
   });
   assert.equal(await api.createWorldbook('Book',[{uid:7,name:'One',strategy:{type:'selective',keys:[/K.Y/i]},content:'first'},{uid:7,content:'second'}]),true);
   assert.equal(await api.createWorldbook('Book'),false);
+  const imported = books.get('Book').data.entries[7];
+  imported.futureField = { keep: true };
+  imported.useProbability = false;
+  imported.probability = 37;
+  imported.delayUntilRecursion = true;
+  imported.sticky = 0;
+  imported.role = null;
   const read = await api.getWorldbook('Book');
   assert.equal(read[0].strategy.keys[0].toString(),'/K.Y/i');
   const legacy = await api.getLorebookEntries('Book', {filter:{comment:'On',keys:['/K.Y/i']}});
@@ -189,6 +196,13 @@ test('actual helper conversion and CRUD use ordered revisions and refresh a real
   assert.notEqual(read[0].uid,read[1].uid);
   assert.equal(read[1].strategy.type,'constant');
   await api.updateWorldbookWith('Book',async entries => {entries[0].content='edited';return entries;},{render:'immediate'});
+  const savedEntry = books.get('Book').data.entries[7];
+  assert.deepEqual(savedEntry.futureField, { keep: true });
+  assert.equal(savedEntry.useProbability, false);
+  assert.equal(savedEntry.probability, 37);
+  assert.equal(savedEntry.delayUntilRecursion, true);
+  assert.equal(savedEntry.sticky, 0);
+  assert.equal(savedEntry.role, null);
   const appended = await api.createWorldbookEntries('Book',[{content:'added'}]);
   assert.equal(appended.new_entries[0].content,'added');
   const removed = await api.deleteWorldbookEntries('Book',entry => entry.content === 'second');
@@ -200,6 +214,49 @@ test('actual helper conversion and CRUD use ordered revisions and refresh a real
   assert.equal(refreshed,4);
   assert.ifError(listenerFailure);
   assert.deepEqual(savedEvents,['Book','Book','Book','Book']);
+});
+
+test('replacing a worldbook retains raw fields for an existing entry UID', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const books = new Map(); let revision = 0;
+  const metadata = () => ({ settings: { revision: 's', data: defaultSettings }, names: [...books.keys()], bindings: {} });
+  const send = async (_method, { command }) => {
+    const previous = books.get(command.name);
+    if (command.type === 'get') return { result: previous, metadata: metadata() };
+    const book = { name: command.name, revision: String(++revision), data: command.data };
+    books.set(command.name, book);
+    return { result: { created: !previous, book }, metadata: metadata() };
+  };
+  const api = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata() },
+    { ensureReady() {}, enqueue: work => work() }, send, () => {}, lodash).api;
+  await api.createWorldbook('Book', [{ uid: 1, content: 'old' }]);
+  const raw = books.get('Book').data.entries[1];
+  raw.futureField = { keep: true };
+  raw.useProbability = false;
+  raw.probability = 37;
+  raw.delayUntilRecursion = true;
+  const edited = await api.getWorldbook('Book');
+  edited[0].content = 'updated';
+  await api.replaceWorldbook('Book', edited);
+  assert.deepEqual(books.get('Book').data.entries[1].futureField, { keep: true });
+  assert.equal(books.get('Book').data.entries[1].useProbability, false);
+  assert.equal(books.get('Book').data.entries[1].probability, 37);
+  assert.equal(books.get('Book').data.entries[1].delayUntilRecursion, true);
+  edited[0].content = 'newer';
+  await api.createOrReplaceWorldbook('Book', edited);
+  assert.equal(books.get('Book').data.entries[1].content, 'newer');
+  assert.deepEqual(books.get('Book').data.entries[1].futureField, { keep: true });
+  assert.equal(books.get('Book').data.entries[1].useProbability, false);
+  assert.equal(books.get('Book').data.entries[1].probability, 37);
+  assert.equal(books.get('Book').data.entries[1].delayUntilRecursion, true);
+  edited[0].probability = 68;
+  edited[0].recursion.delay_until = 3;
+  await api.replaceWorldbook('Book', edited);
+  assert.equal(books.get('Book').data.entries[1].useProbability, true);
+  assert.equal(books.get('Book').data.entries[1].probability, 68);
+  assert.equal(books.get('Book').data.entries[1].delayUntilRecursion, 3);
 });
 
 test('a duplicate worldbook UID does not take a later entry’s unique UID', async () => {

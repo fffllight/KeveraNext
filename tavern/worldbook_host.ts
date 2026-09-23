@@ -130,9 +130,36 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
   }
   const read = (name: string) => ordered(() => command({type:'get', name}));
   const entries = (book: any) => _.cloneDeep(_.sortBy(Object.values(book.data.entries), 'displayIndex').map(toWorldbookEntry));
-  function convert(values: any[]) {
+  function convert(values: any[], previousEntries: Record<string, any> = {}) {
     if (!Array.isArray(values)) throw new TypeError('tavern_worldbook_must_be_array');
-    const result = Object.fromEntries(handleWorldbookEntriesCollision(values).map(fromWorldbookEntry).map((entry: any) => [entry.uid, entry]));
+    const result = Object.fromEntries(handleWorldbookEntriesCollision(values).map((value: any, index: number) => {
+      const entry = fromWorldbookEntry(value, index);
+      const previous = Object.hasOwn(previousEntries, entry.uid) ? previousEntries[entry.uid] : undefined;
+      if (!previous) return [entry.uid, entry];
+      const merged = { ...previous, ...entry };
+      const before = toWorldbookEntry(previous);
+      // Conversion can collapse distinct stored values into one public value.
+      // Editing another field must leave those stored values intact.
+      for (const [publicPath, rawFields] of [
+        ['strategy.type', ['constant', 'selective', 'vectorized']],
+        ['strategy.keys', ['key']],
+        ['strategy.keys_secondary', ['selectiveLogic', 'keysecondary']],
+        ['strategy.scan_depth', ['scanDepth']],
+        ['position.type', ['position']],
+        ['position.role', ['role']],
+        ['position.depth', ['depth']],
+        ['position.order', ['order']],
+        ['probability', ['useProbability', 'probability']],
+        ['recursion.delay_until', ['delayUntilRecursion']],
+        ['effect.sticky', ['sticky']],
+        ['effect.cooldown', ['cooldown']],
+        ['effect.delay', ['delay']],
+      ] as [string, string[]][]) {
+        if (!_.isEqual(_.get(value, publicPath), _.get(before, publicPath))) continue;
+        for (const field of rawFields) if (Object.hasOwn(previous, field)) merged[field] = previous[field];
+      }
+      return [entry.uid, merged];
+    }));
     JSON.stringify(result, (_key, value) => {
       if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('tavern_invalid_worldbook_number');
       return value;
@@ -140,7 +167,7 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     return result;
   }
   async function persist(name: string, values: any[], previous: any, validate: () => void = () => {}) {
-    const data = {...previous?.data, entries:convert(values)};
+    const data = {...previous?.data, entries:convert(values, previous?.data?.entries)};
     return ordered(() => { validate(); return command({type:'save', name, expected:previous?.revision ?? null, data}); });
   }
   async function publish(name: string, result: any, render: string) {
@@ -159,11 +186,12 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     await save(name, captured, previous, render, validate);
   }
   async function createOrReplace(name: string, values: any[] = [], option?: any, validate: () => void = () => {}) {
-    const render = options(option), data = convert(_.cloneDeep(values));
+    const render = options(option), captured = _.cloneDeep(values);
     const result = await ordered(async () => {
       const previous = metadata.names.includes(name) ? await command({type:'get', name}) : null;
       validate();
-      return command({type:'save', name, expected:previous?.revision ?? null, data:{...previous?.data,entries:data}});
+      return command({type:'save', name, expected:previous?.revision ?? null,
+        data:{...previous?.data,entries:convert(captured, previous?.data?.entries)}});
     });
     await eventSource.emit('worldinfo_updated', name, _.cloneDeep(result.book.data));
     refresh(name, render);

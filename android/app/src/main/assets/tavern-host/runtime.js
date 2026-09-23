@@ -30476,9 +30476,34 @@ ${module}
     }
     const read = (name) => ordered(() => command({ type: "get", name }));
     const entries = (book) => _3.cloneDeep(_3.sortBy(Object.values(book.data.entries), "displayIndex").map(toWorldbookEntry));
-    function convert(values) {
+    function convert(values, previousEntries = {}) {
       if (!Array.isArray(values)) throw new TypeError("tavern_worldbook_must_be_array");
-      const result = Object.fromEntries(handleWorldbookEntriesCollision(values).map(fromWorldbookEntry).map((entry) => [entry.uid, entry]));
+      const result = Object.fromEntries(handleWorldbookEntriesCollision(values).map((value, index) => {
+        const entry = fromWorldbookEntry(value, index);
+        const previous = Object.hasOwn(previousEntries, entry.uid) ? previousEntries[entry.uid] : void 0;
+        if (!previous) return [entry.uid, entry];
+        const merged = { ...previous, ...entry };
+        const before = toWorldbookEntry(previous);
+        for (const [publicPath, rawFields] of [
+          ["strategy.type", ["constant", "selective", "vectorized"]],
+          ["strategy.keys", ["key"]],
+          ["strategy.keys_secondary", ["selectiveLogic", "keysecondary"]],
+          ["strategy.scan_depth", ["scanDepth"]],
+          ["position.type", ["position"]],
+          ["position.role", ["role"]],
+          ["position.depth", ["depth"]],
+          ["position.order", ["order"]],
+          ["probability", ["useProbability", "probability"]],
+          ["recursion.delay_until", ["delayUntilRecursion"]],
+          ["effect.sticky", ["sticky"]],
+          ["effect.cooldown", ["cooldown"]],
+          ["effect.delay", ["delay"]]
+        ]) {
+          if (!_3.isEqual(_3.get(value, publicPath), _3.get(before, publicPath))) continue;
+          for (const field of rawFields) if (Object.hasOwn(previous, field)) merged[field] = previous[field];
+        }
+        return [entry.uid, merged];
+      }));
       JSON.stringify(result, (_key, value) => {
         if (typeof value === "number" && !Number.isFinite(value)) throw new Error("tavern_invalid_worldbook_number");
         return value;
@@ -30487,7 +30512,7 @@ ${module}
     }
     async function persist(name, values, previous, validate = () => {
     }) {
-      const data = { ...previous?.data, entries: convert(values) };
+      const data = { ...previous?.data, entries: convert(values, previous?.data?.entries) };
       return ordered(() => {
         validate();
         return command({ type: "save", name, expected: previous?.revision ?? null, data });
@@ -30512,11 +30537,16 @@ ${module}
     }
     async function createOrReplace(name, values = [], option, validate = () => {
     }) {
-      const render = options(option), data = convert(_3.cloneDeep(values));
+      const render = options(option), captured = _3.cloneDeep(values);
       const result = await ordered(async () => {
         const previous = metadata.names.includes(name) ? await command({ type: "get", name }) : null;
         validate();
-        return command({ type: "save", name, expected: previous?.revision ?? null, data: { ...previous?.data, entries: data } });
+        return command({
+          type: "save",
+          name,
+          expected: previous?.revision ?? null,
+          data: { ...previous?.data, entries: convert(captured, previous?.data?.entries) }
+        });
       });
       await eventSource.emit("worldinfo_updated", name, _3.cloneDeep(result.book.data));
       refresh(name, render);
