@@ -66,6 +66,10 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
   function prepareWrite(value, option) {
     return prepareTargetWrite(slot(option), value);
   }
+  function sizeCommand(target, variables_json) {
+    // A queued predecessor can turn an empty revision into a Core UUID.
+    return { expected: { ...target.version, revision: target.version.revision.padEnd(36, '0') }, variables_json };
+  }
   function prepareTargetWrite(target, value) {
     if (!lodash.isPlainObject(value)) throw new TypeError('tavern_variables_must_be_object');
     // Capture each write now. Later caller mutation must not change an enqueued transaction.
@@ -80,6 +84,7 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
     return {
       apply: () => { target.value = projection; target.initialized = true; target.queuedJson = variables_json; target.queuedInitialized = true; },
       command: () => ({ expected: target.version, variables_json }),
+      sizeCommand: () => sizeCommand(target, variables_json),
       accept: saved => { target.version = saved.version; },
     };
   }
@@ -230,6 +235,7 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
           id: key.slice('message:'.length),
           apply: () => { target.value = projection; target.queuedJson = variables_json; target.queuedInitialized = target.initialized; },
           command: () => ({ expected: target.version, variables_json }),
+          sizeCommand: () => sizeCommand(target, variables_json),
           accept: saved => { target.version = saved.version; },
         });
       }

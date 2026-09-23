@@ -77,11 +77,14 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
         swipes: swiped ? message.swipe_ids.map((id: string, i: number) => ({id, write:variables.prepareMessageWrite(id, change.swipes_data[i])})) : [],
       };
     });
-    const changesForCore = () => prepared.map(item => ({ id: item.message.id, text: item.text, variables: item.write?.command(),
-      swipe_variables:item.swipes.length ? item.swipes.map((swipe: any) => swipe.write.command()) : undefined }));
+    const changesForCore = (forSize = false) => prepared.map(item => ({
+      id: item.message.id, text: item.text,
+      variables: item.write?.[forSize ? 'sizeCommand' : 'command'](),
+      swipe_variables:item.swipes.length ? item.swipes.map((swipe: any) => swipe.write[forSize ? 'sizeCommand' : 'command']()) : undefined,
+    }));
     // Core caps the serialized batch. Check before the optimistic message and
     // variable writes; a rejected queued request would block later writes.
-    assertCorePayloadSize(changesForCore());
+    assertCorePayloadSize(changesForCore(true));
     for (const item of prepared) {
       if (item.text !== undefined) item.message.text = item.text;
       item.write?.apply();

@@ -1549,6 +1549,42 @@ test('oversized message batches reject before changing state or poisoning the qu
   assert.deepEqual(errors, []);
 });
 
+test('message batch size preflight reserves room for a pending variable revision', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const version = { owner: 'message:m', scope: { type: 'message', message_id: 'm' }, revision: '', epoch: 'e' };
+  const message = { id: 'm', text: 'original', role: 'assistant', swipe_id: 0, swipe_ids: ['m'], swipes: ['original'] };
+  const snapshot = { epoch: 'e', transcript: 't0', messages: [message] };
+  const calls = []; const errors = [];
+  const started = deferred(); const release = deferred();
+  const send = async (_method, args) => {
+    calls.push(structuredClone(args.changes));
+    if (calls.length === 1) { started.resolve(); await release.promise; }
+    if (Buffer.byteLength(JSON.stringify(args.changes)) > 10 * 1024 * 1024) throw new Error('prompt_expansion_limit');
+    return { transcript: `t${calls.length}`, updated_variables: { m: { version: {
+      ...args.changes[0].variables.expected, revision: '00000000-0000-0000-0000-000000000001',
+    } } } };
+  };
+  const variables = createTavernVariables({ 'message:m': { version, variables_json: '{}' } }, snapshot.messages,
+    send, error => errors.push(error), lodash);
+  const api = runtime().createMessages(snapshot, variables, send, async () => {}, lodash);
+  const first = api.setChatMessages([{ message_id: 0, data: { hp: 1 } }], { refresh: 'none' });
+  await started.promise;
+  const baseline = structuredClone(calls[0]);
+  baseline[0].variables.variables_json = '{"blob":""}';
+  const remaining = 10 * 1024 * 1024 - Buffer.byteLength(JSON.stringify(baseline)) - 10;
+  const second = api.setChatMessages([{ message_id: 0, data: { blob: 'x'.repeat(remaining) } }], { refresh: 'none' });
+  release.resolve();
+  await first;
+  await assert.rejects(second, /prompt_expansion_limit/);
+  assert.equal(calls.length, 1);
+  assert.equal(variables.api.getVariables({ type: 'message', message_id: 0 }).hp, 1);
+  await api.setChatMessages([{ message_id: 0, data: { hp: 2 } }], { refresh: 'none' });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(errors, []);
+});
+
 test('message edits validate captured fields before changing the transcript', async () => {
   const host = runtime();
   const message = { id: 'm', text: 'original', role: 'assistant' };
@@ -2332,6 +2368,44 @@ test('oversized saveChat batches reject before poisoning the shared queue', asyn
   await chat.saveChat();
   assert.equal(calls.length, 1);
   assert.deepEqual(errors, []);
+});
+
+test('saveChat size preflight reserves room for a pending swipe revision', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const version = { owner: 'message:m', scope: { type: 'message', message_id: 'm' }, revision: '', epoch: 'e' };
+  const snapshot = { epoch: 'e', messages: [{ id: 'm', text: 'reply', role: 'assistant',
+    swipe_id: 0, swipe_ids: ['m'], swipes: ['reply'] }] };
+  const calls = []; const errors = [];
+  const started = deferred(); const release = deferred();
+  const send = async (_method, args) => {
+    calls.push(structuredClone(args.changes));
+    if (calls.length === 1) { started.resolve(); await release.promise; }
+    if (Buffer.byteLength(JSON.stringify(args.changes)) > 10 * 1024 * 1024) throw new Error('prompt_expansion_limit');
+    return { m: { version: { ...args.changes[0].write.expected,
+      revision: '00000000-0000-0000-0000-000000000001' } } };
+  };
+  const variables = createTavernVariables({ 'message:m': { version, variables_json: '{}' } }, snapshot.messages,
+    send, error => errors.push(error), lodash);
+  const chat = runtime().createStChat(snapshot, variables, { transcript: () => 't' }, send, lodash);
+  const row = chat.chat[0];
+  row.variables = [{ hp: 1 }];
+  const first = chat.saveChat();
+  await started.promise;
+  const baseline = structuredClone(calls[0]);
+  baseline[0].write.variables_json = '{"hp":1,"blob":""}';
+  const remaining = 10 * 1024 * 1024 - Buffer.byteLength(JSON.stringify(baseline)) - 10;
+  row.variables[0].blob = 'x'.repeat(remaining);
+  const second = chat.saveChat();
+  const rejected = assert.rejects(second, /prompt_expansion_limit/);
+  row.variables[0].blob = 'small';
+  release.resolve();
+  await first;
+  await rejected;
+  assert.equal(calls.every(changes => Buffer.byteLength(JSON.stringify(changes)) <= 10 * 1024 * 1024), true);
+  assert.deepEqual(errors, []);
+  await chat.saveChat();
 });
 
 test('unchanged snapshot refresh keeps a held ST chat variable object writable', async () => {

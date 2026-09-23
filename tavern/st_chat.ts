@@ -101,8 +101,10 @@ export function createStChat(bootstrap: any, variables: any, messagesApi: any, s
     for (const write of writes) {
       if (!active.has(write.id)) throw new Error('tavern_conflict: swipe left the transcript');
     }
-    const changesForCore = () => writes.map((write: any) => ({ active_id: active.get(write.id), write: write.command() }));
-    if (new TextEncoder().encode(JSON.stringify(changesForCore())).length > 10 * 1024 * 1024) {
+    const changesForCore = (forSize = false) => writes.map((write: any) => ({
+      active_id: active.get(write.id), write: write[forSize ? 'sizeCommand' : 'command'](),
+    }));
+    if (new TextEncoder().encode(JSON.stringify(changesForCore(true))).length > 10 * 1024 * 1024) {
       throw new Error('prompt_expansion_limit');
     }
     writes.forEach((write: any) => write.apply());

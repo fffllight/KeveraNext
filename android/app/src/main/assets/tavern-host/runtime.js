@@ -30053,13 +30053,13 @@ ${end.comment}` : end.comment;
           swipes: swiped ? message.swipe_ids.map((id, i2) => ({ id, write: variables.prepareMessageWrite(id, change.swipes_data[i2]) })) : []
         };
       });
-      const changesForCore = () => prepared.map((item) => ({
+      const changesForCore = (forSize = false) => prepared.map((item) => ({
         id: item.message.id,
         text: item.text,
-        variables: item.write?.command(),
-        swipe_variables: item.swipes.length ? item.swipes.map((swipe) => swipe.write.command()) : void 0
+        variables: item.write?.[forSize ? "sizeCommand" : "command"](),
+        swipe_variables: item.swipes.length ? item.swipes.map((swipe) => swipe.write[forSize ? "sizeCommand" : "command"]()) : void 0
       }));
-      assertCorePayloadSize(changesForCore());
+      assertCorePayloadSize(changesForCore(true));
       for (const item of prepared) {
         if (item.text !== void 0) item.message.text = item.text;
         item.write?.apply();
@@ -31083,8 +31083,11 @@ ${module}
       for (const write of writes) {
         if (!active.has(write.id)) throw new Error("tavern_conflict: swipe left the transcript");
       }
-      const changesForCore = () => writes.map((write) => ({ active_id: active.get(write.id), write: write.command() }));
-      if (new TextEncoder().encode(JSON.stringify(changesForCore())).length > 10 * 1024 * 1024) {
+      const changesForCore = (forSize = false) => writes.map((write) => ({
+        active_id: active.get(write.id),
+        write: write[forSize ? "sizeCommand" : "command"]()
+      }));
+      if (new TextEncoder().encode(JSON.stringify(changesForCore(true))).length > 10 * 1024 * 1024) {
         throw new Error("prompt_expansion_limit");
       }
       writes.forEach((write) => write.apply());
