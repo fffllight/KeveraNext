@@ -20470,7 +20470,20 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       return items.flatMap((item) => item.type === "folder" ? [item.id, ...(item.scripts ?? []).map((script) => script.id)] : [item.id]);
     }
     for (const [scope, original] of Object.entries(snapshots)) {
-      let assertValidIdentities = function() {
+      let assertValidShape = function(item, allowFolder) {
+        const invalid = () => {
+          throw new Error("tavern_invalid_script_tree");
+        };
+        const field = (value, name, type) => !Object.hasOwn(value, name) || typeof value[name] === type;
+        if (!object2(item) || item.type !== "script" && !(allowFolder && item.type === "folder") || !field(item, "enabled", "boolean") || !field(item, "name", "string")) invalid();
+        if (item.type === "folder") {
+          if (!field(item, "icon", "string") || !field(item, "color", "string") || item.scripts !== void 0 && !Array.isArray(item.scripts)) invalid();
+          for (const child of item.scripts ?? []) assertValidShape(child, false);
+        } else {
+          if (!field(item, "content", "string") || !field(item, "info", "string") || item.data !== void 0 && !object2(item.data) || item.button !== void 0 && (!object2(item.button) || !field(item.button, "enabled", "boolean") || item.button.buttons !== void 0 && (!Array.isArray(item.button.buttons) || item.button.buttons.some((button) => !object2(button) || typeof button.name !== "string" || typeof button.visible !== "boolean"))) || item.export_with !== void 0 && (!object2(item.export_with) || !field(item.export_with, "data", "boolean") || !field(item.export_with, "button", "boolean"))) invalid();
+        }
+      }, assertValidIdentities = function() {
+        for (const tree of trees) assertValidShape(tree, true);
         const ids = treeIds(trees);
         const otherIds = Object.entries(stores).filter(([other]) => other !== scope).flatMap(([, store]) => treeIds(store.script_trees));
         if (ids.some((id) => typeof id !== "string" || !id) || (/* @__PURE__ */ new Set([...ids, ...otherIds])).size !== ids.length + otherIds.length) {
@@ -20592,6 +20605,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       snapshot2.trees = snapshot2.trees.map((tree) => ScriptTree.parse(tree));
       let trees = snapshot2.trees;
       let enabled = snapshot2.enabled;
+      const object2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
       stores[scope] = {
         owner: snapshot2.owner,
         get revision() {

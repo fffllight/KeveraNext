@@ -291,6 +291,34 @@ test('direct script tree edits reject duplicate identities before queuing a writ
   assert.deepEqual(errors, []);
 });
 
+test('direct script tree edits reject invalid fields before queuing a write', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const errors = []; const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, error => errors.push(error), lodash);
+  const scripts = runtime().initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: [{ type: 'script', id: 'first', enabled: true, name: 'First', content: '' }],
+  } }, queue, async (_method, args) => {
+    writes.push(args.change.trees[0]);
+    return { revision: `r${writes.length}` };
+  }, () => {}, lodash);
+  const tree = scripts.stores.global.script_trees[0];
+  assert.throws(() => { tree.enabled = 'yes'; }, /tavern_invalid_script_tree/);
+  assert.equal(tree.enabled, true);
+  assert.throws(() => { tree.data = []; }, /tavern_invalid_script_tree/);
+  assert.equal(JSON.stringify(tree.data), '{}');
+  assert.throws(() => tree.button.buttons.push({ name: 'Broken', visible: 'yes' }),
+    /tavern_invalid_script_tree/);
+  assert.equal(tree.button.buttons.length, 0);
+  tree.enabled = false;
+  await queue.flush();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].enabled, false);
+  assert.deepEqual(errors, []);
+});
+
 test('a detached script tree reference cannot report a successful write', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

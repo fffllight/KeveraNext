@@ -115,7 +115,29 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
     snapshot.trees = snapshot.trees.map((tree: any) => ScriptTree.parse(tree));
     let trees = snapshot.trees;
     let enabled = snapshot.enabled;
+    const object = (value: any) => value !== null && typeof value === 'object' && !Array.isArray(value);
+    function assertValidShape(item: any, allowFolder: boolean) {
+      const invalid = () => { throw new Error('tavern_invalid_script_tree'); };
+      const field = (value: any, name: string, type: string) => !Object.hasOwn(value, name) || typeof value[name] === type;
+      if (!object(item) || (item.type !== 'script' && !(allowFolder && item.type === 'folder')) ||
+          !field(item, 'enabled', 'boolean') || !field(item, 'name', 'string')) invalid();
+      if (item.type === 'folder') {
+        if (!field(item, 'icon', 'string') || !field(item, 'color', 'string') ||
+            (item.scripts !== undefined && !Array.isArray(item.scripts))) invalid();
+        for (const child of item.scripts ?? []) assertValidShape(child, false);
+      } else {
+        if (!field(item, 'content', 'string') || !field(item, 'info', 'string') ||
+            (item.data !== undefined && !object(item.data)) ||
+            (item.button !== undefined && (!object(item.button) || !field(item.button, 'enabled', 'boolean') ||
+              (item.button.buttons !== undefined && (!Array.isArray(item.button.buttons) ||
+                item.button.buttons.some((button: any) => !object(button) ||
+                  typeof button.name !== 'string' || typeof button.visible !== 'boolean'))))) ||
+            (item.export_with !== undefined && (!object(item.export_with) ||
+              !field(item.export_with, 'data', 'boolean') || !field(item.export_with, 'button', 'boolean')))) invalid();
+      }
+    }
     function assertValidIdentities() {
+      for (const tree of trees) assertValidShape(tree, true);
       const ids = treeIds(trees);
       const otherIds = Object.entries(stores).filter(([other]) => other !== scope)
         .flatMap(([, store]) => treeIds(store.script_trees));
