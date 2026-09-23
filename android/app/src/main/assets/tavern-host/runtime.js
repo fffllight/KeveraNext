@@ -21837,10 +21837,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         case 0:
           break;
         case 1:
-          find = substitute(find);
+          find = substitute(find, overrides);
           break;
         case 2:
-          find = substitute(find, {}, sanitizeRegexMacro);
+          find = substitute(find, overrides, sanitizeRegexMacro);
           break;
         default:
           throw new Error("tavern_unsupported: regex substitution mode");
@@ -21861,7 +21861,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           for (const trim of rule.trimStrings) match = match.replaceAll(substitute(trim, overrides), "");
           return match;
         });
-        return substitute(captured);
+        return substitute(captured, overrides);
       });
       if (text.length > 10 * 1024 * 1024) throw new Error("tavern_regex_expansion_limit");
     }

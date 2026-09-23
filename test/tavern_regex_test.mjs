@@ -45,6 +45,16 @@ test('ST regex destination, depth, lookbehind and callback capture semantics are
   })], 2, { isMarkdown: true }, plain), 'safe');
 });
 
+test('character override applies while expanding regex find and replacement macros', () => {
+  const substitute = (text, overrides = {}, post) => evaluateClassicMacros(text,
+    { char: 'Default', ...overrides }, { chat: {}, global: {} }, post).text;
+  const options = { isMarkdown: true, characterOverride: 'Other' };
+  assert.equal(getRegexedString('Other', [rule({ findRegex: '/{{char}}/', replaceString: '{{char}}!', substituteRegex: 1 })],
+    2, options, substitute), 'Other!');
+  assert.equal(getRegexedString('Other', [rule({ findRegex: '/{{char}}/', replaceString: '{{char}}!', substituteRegex: 2 })],
+    2, options, substitute), 'Other!');
+});
+
 test('public regex APIs share versioned rules, ordered scopes and actual variable macro formatting', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime();

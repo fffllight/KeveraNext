@@ -140,8 +140,8 @@ export function getRegexedString(text, rules, placement, params = {}, substitute
     let find = rule.findRegex;
     switch (Number(rule.substituteRegex)) {
       case 0: break;
-      case 1: find = substitute(find); break;
-      case 2: find = substitute(find, {}, sanitizeRegexMacro); break;
+      case 1: find = substitute(find, overrides); break;
+      case 2: find = substitute(find, overrides, sanitizeRegexMacro); break;
       default: throw new Error('tavern_unsupported: regex substitution mode');
     }
     let regex;
@@ -157,7 +157,7 @@ export function getRegexedString(text, rules, placement, params = {}, substitute
         for (const trim of rule.trimStrings) match = match.replaceAll(substitute(trim, overrides), '');
         return match;
       });
-      return substitute(captured);
+      return substitute(captured, overrides);
     });
     if (text.length > 10 * 1024 * 1024) throw new Error('tavern_regex_expansion_limit');
   }
