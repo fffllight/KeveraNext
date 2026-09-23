@@ -206,17 +206,29 @@ test('a detached script tree reference cannot report a successful write', async 
   assert.equal(current.data.count, 3);
 });
 
-test('script tree descriptors cannot mutate only the Web projection', async () => {
+test('script tree descriptors preserve nested writes and reject structural mutation', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   await import('../android/app/src/main/assets/tavern-host/variables.js');
   const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const writes = [];
   const scripts = runtime().initializeScripts({ global: {
     scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
-    trees: [{ type: 'script', id: 's', enabled: true, name: 'Script', content: '', data: {} }],
-  } }, queue, assert.fail, () => {}, lodash);
+    trees: [{ type: 'script', id: 's', enabled: true, name: 'Script', content: '', data: { nested: { count: 0 } } }],
+  } }, queue, async (_method, args) => {
+    writes.push(structuredClone(args.change.trees));
+    return { revision: `r${writes.length}` };
+  }, () => {}, lodash);
   const data = scripts.stores.global.script_trees[0].data;
   const prototype = Object.getPrototypeOf(data);
+  const nested = Object.getOwnPropertyDescriptor(data, 'nested').value;
+  nested.count = 2;
+  await queue.flush();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0][0].data.nested.count, 2);
+  data.nested = { count: 3 };
+  await queue.flush();
+  assert.throws(() => { nested.count = 4; }, /tavern_conflict/);
   assert.throws(() => Object.defineProperty(data, 'score', { value: 1, enumerable: true }), /tavern_unsupported/);
   assert.throws(() => Object.setPrototypeOf(data, { inherited: true }), /tavern_unsupported/);
   assert.throws(() => Object.preventExtensions(data), /tavern_unsupported/);

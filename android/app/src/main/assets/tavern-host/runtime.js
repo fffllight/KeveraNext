@@ -20490,6 +20490,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             const child = Reflect.get(target, key);
             return observe(child, () => attached() && Reflect.get(target, key) === child);
           },
+          getOwnPropertyDescriptor(target, key) {
+            if (!attached()) throw new Error("tavern_conflict: script tree changed");
+            const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+            if (!descriptor || !descriptor.configurable || !("value" in descriptor)) return descriptor;
+            const child = descriptor.value;
+            return { ...descriptor, value: observe(child, () => attached() && Reflect.getOwnPropertyDescriptor(target, key)?.value === child) };
+          },
           set(target, key, value2) {
             queue2.ensureReady();
             if (!attached()) throw new Error("tavern_conflict: script tree changed");

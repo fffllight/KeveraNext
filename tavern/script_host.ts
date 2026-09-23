@@ -128,6 +128,14 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
           const child = Reflect.get(target, key);
           return observe(child, () => attached() && Reflect.get(target, key) === child);
         },
+        getOwnPropertyDescriptor(target, key) {
+          if (!attached()) throw new Error('tavern_conflict: script tree changed');
+          const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+          if (!descriptor || !descriptor.configurable || !('value' in descriptor)) return descriptor;
+          const child = descriptor.value;
+          return { ...descriptor, value: observe(child, () => attached() &&
+            Reflect.getOwnPropertyDescriptor(target, key)?.value === child) };
+        },
         set(target, key, value) {
           queue.ensureReady();
           if (!attached()) throw new Error('tavern_conflict: script tree changed');
