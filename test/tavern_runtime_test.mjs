@@ -1122,32 +1122,37 @@ test('a failed web barrier releases the parked native trigger by cancelling it',
   await assert.rejects(pending, /tavern_flush_failed/);
 });
 
-test('a rejected trigger cancellation settles the waiting slash command', async () => {
-  const { createSlash } = runtime();
-  const calls = []; const reported = []; let failing = false;
-  const slash = createSlash(async (method, args) => {
-    calls.push({ method, args });
-    if (method === 'cancelTrigger') throw new Error('cancel_bridge_failed');
-    return {};
-  }, async () => { if (failing) throw new Error('tavern_flush_failed'); }, 'epoch', async () => {},
-  error => reported.push(error.message), async (_input, _order, _stopped, dispatch) => {
-    await dispatch({}); failing = true;
-  });
-  const pending = slash.api.triggerSlash('/trigger await=true');
-  await new Promise(resolve => setTimeout(resolve, 5));
-  const trigger = calls.find(call => call.method === 'trigger');
-  slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'native-5', request_id: 'req-5',
-    data: { prompt: [{ role: 'system', content: 'A' }] } });
-  let timeout;
-  try {
-    await assert.rejects(Promise.race([pending, new Promise((_, reject) => {
-      timeout = setTimeout(() => reject(new Error('trigger_still_waiting')), 50);
-    })]), /tavern_flush_failed/);
-    assert.deepEqual(reported, ['cancel_bridge_failed']);
-    assert.equal(slash.activeTriggers(), 0);
-  } finally {
-    clearTimeout(timeout);
-    slash.disconnect(new Error('cleanup'));
+test('a rejected or declined trigger cancellation settles the waiting slash command', async () => {
+  for (const mode of ['rejected', 'declined']) {
+    const { createSlash } = runtime();
+    const calls = []; const reported = []; let failing = false;
+    const slash = createSlash(async (method, args) => {
+      calls.push({ method, args });
+      if (method === 'cancelTrigger') {
+        if (mode === 'rejected') throw new Error('cancel_bridge_failed');
+        return { cancelled: false };
+      }
+      return {};
+    }, async () => { if (failing) throw new Error('tavern_flush_failed'); }, 'epoch', async () => {},
+    error => reported.push(error.message), async (_input, _order, _stopped, dispatch) => {
+      await dispatch({}); failing = true;
+    });
+    const pending = slash.api.triggerSlash('/trigger await=true');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const trigger = calls.find(call => call.method === 'trigger');
+    slash.onEvent({ type: 'prompt', trigger_id: trigger.args.trigger_id, generation_id: 'native-5', request_id: 'req-5',
+      data: { prompt: [{ role: 'system', content: 'A' }] } });
+    let timeout;
+    try {
+      await assert.rejects(Promise.race([pending, new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('trigger_still_waiting')), 50);
+      })]), /tavern_flush_failed/);
+      assert.deepEqual(reported, mode === 'rejected' ? ['cancel_bridge_failed'] : []);
+      assert.equal(slash.activeTriggers(), 0);
+    } finally {
+      clearTimeout(timeout);
+      slash.disconnect(new Error('cleanup'));
+    }
   }
 });
 

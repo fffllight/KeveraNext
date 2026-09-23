@@ -30396,14 +30396,17 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           } catch (error51) {
             if (pending.settled) return;
             pending.failure = error51;
+            const releaseFailedCancellation = () => {
+              if (pending.settled) return;
+              pending.settled = true;
+              endTask(event.trigger_id, pending);
+              pending.resolve({ code: "generation_cancelled" });
+            };
             try {
-              await send("cancelTrigger", { generation_id: event.generation_id });
+              const receipt = await send("cancelTrigger", { generation_id: event.generation_id });
+              if (receipt?.cancelled === false) releaseFailedCancellation();
             } catch (cancelError) {
-              if (!pending.settled) {
-                pending.settled = true;
-                endTask(event.trigger_id, pending);
-                pending.resolve({ code: "generation_cancelled" });
-              }
+              releaseFailedCancellation();
               report2(cancelError);
             }
           }
