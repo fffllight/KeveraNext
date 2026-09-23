@@ -1301,6 +1301,32 @@ test('ST chat shares mutable variables with helper APIs and saves every swipe th
   assert.throws(() => row.variables, /tavern_conflict/);
 });
 
+test('unchanged snapshot refresh keeps a held ST chat variable object writable', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const version = { owner: 'message:m', scope: { type: 'message', message_id: 'm' }, revision: 'r0', epoch: 'e' };
+  const snapshot = { epoch: 'e', messages: [{ id: 'm', swipe_ids: ['m'] }], variables: {
+    'message:m': { version, variables_json: '{"count":1}' },
+  } };
+  const calls = [];
+  const send = async (method, args) => {
+    calls.push({ method, args: structuredClone(args) });
+    return { m: { version: { ...version, revision: 'r1' } } };
+  };
+  const vars = globalThis.createTavernVariables(snapshot.variables, snapshot.messages, send, assert.fail, lodash);
+  const chat = runtime().createStChat(snapshot, vars, { transcript: () => 't' }, send, lodash);
+  const held = chat.chat[0].variables[0];
+  vars.replaceSnapshots({ 'message:m': { version: { ...version }, variables_json: '{"count":1}' } });
+  assert.equal(chat.chat[0].variables[0], held);
+  held.count = 2;
+  await chat.saveChat();
+  assert.equal(calls.length, 1);
+  assert.equal(JSON.parse(calls[0].args.changes[0].write.variables_json).count, 2);
+  vars.replaceSnapshots({ 'message:m': { version: { ...version, revision: 'r2' }, variables_json: '{"count":8}' } });
+  assert.equal(chat.chat[0].variables[0].count, 8);
+});
+
 
 test('a trigger cancelled while its activation listener hangs releases the guard and settles the command', async () => {
   const { createSlash, eventSource } = runtime();

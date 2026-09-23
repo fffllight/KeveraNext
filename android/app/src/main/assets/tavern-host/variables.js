@@ -218,10 +218,22 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
     },
     replaceSnapshots: incoming => {
       if (failure) throw failure;
-      slots.clear();
+      const next = new Map();
       for (const [key, snapshot] of Object.entries(incoming)) {
-        slots.set(key, { version: snapshot.version, value: JSON.parse(snapshot.variables_json), initialized: snapshot.version.revision !== '', queuedJson: JSON.stringify(JSON.parse(snapshot.variables_json)), queuedInitialized: snapshot.version.revision !== '' });
+        const value = JSON.parse(snapshot.variables_json);
+        const initialized = snapshot.version.revision !== '';
+        const old = slots.get(key);
+        if (old && lodash.isEqual(old.version, snapshot.version) &&
+            old.initialized === initialized && old.queuedInitialized === initialized &&
+            JSON.stringify(old.value) === old.queuedJson && lodash.isEqual(old.value, value)) {
+          next.set(key, old);
+        } else {
+          next.set(key, { version: snapshot.version, value, initialized,
+            queuedJson: JSON.stringify(value), queuedInitialized: initialized });
+        }
       }
+      slots.clear();
+      for (const [key, value] of next) slots.set(key, value);
     },
   };
 }
