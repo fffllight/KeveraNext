@@ -78,13 +78,14 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
   }
 
   function updateVariablesWith(updater, option) {
-    const current = getVariables(option);
+    const selected = lodash.cloneDeep(option);
+    const current = getVariables(selected);
     const original = lodash.cloneDeep(current);
     const result = updater(current);
     const replaceAndRead = value => {
-      if (!lodash.isEqual(getVariables(option), original)) throw new Error('tavern_conflict: variables changed during update');
-      replaceVariables(value, option);
-      return getVariables(option);
+      if (!lodash.isEqual(getVariables(selected), original)) throw new Error('tavern_conflict: variables changed during update');
+      replaceVariables(value, selected);
+      return getVariables(selected);
     };
     if (result && typeof result.then === 'function') {
       return result.then(replaceAndRead);

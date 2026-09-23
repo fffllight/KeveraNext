@@ -89,6 +89,27 @@ test('an async variable updater cannot overwrite a write made while it waited', 
   assert.deepEqual(writes, [{ hp: 10 }, { hp: 20 }]);
 });
 
+test('an async variable updater keeps its original scope when caller options change', async () => {
+  const target = scope => ({ version: { owner: scope, scope: { type: scope }, revision: 'r0', epoch: 'e' }, variables_json: '{}' });
+  const writes = [];
+  const variables = createTavernVariables({ chat: target('chat'), global: target('global') }, [],
+    async (_method, args) => {
+      writes.push({ scope: args.expected.scope.type, value: JSON.parse(args.variables_json) });
+      return { version: { ...args.expected, revision: 'r1' } };
+    }, assert.fail, lodash);
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const option = { type: 'chat' };
+  const pending = variables.api.updateVariablesWith(async value => {
+    await gate; value.count = 1; return value;
+  }, option);
+  option.type = 'global';
+  release();
+  assert.deepEqual(await pending, { count: 1 });
+  await variables.flush();
+  assert.deepEqual(writes, [{ scope: 'chat', value: { count: 1 } }]);
+  assert.deepEqual(variables.api.getVariables({ type: 'global' }), {});
+});
+
 test('mutable message variables match their captured saveChat JSON', () => {
   const message = { id: 'm', swipe_ids: ['m'] };
   const variables = createTavernVariables({ 'message:m': {
