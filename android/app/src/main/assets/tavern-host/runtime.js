@@ -20878,16 +20878,18 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     store.script_trees = parsed;
   }
   function updateScriptTreesWith(updater, option) {
-    const script_trees = getScriptTrees(option);
-    const result = updater(script_trees);
+    const selected = { ...option };
+    const original = getScriptTrees(selected);
+    const result = updater(klona(original));
+    const commit = (trees) => {
+      if (!_.isEqual(getScriptTrees(selected), original)) throw new Error("tavern_conflict: script trees changed during update");
+      replaceScriptTrees(trees, selected);
+      return getScriptTrees(selected);
+    };
     if (isPromise(result)) {
-      return result.then((result2) => {
-        replaceScriptTrees(result2, option);
-        return getScriptTrees(option);
-      });
+      return result.then(commit);
     }
-    replaceScriptTrees(result, option);
-    return getScriptTrees(option);
+    return commit(result);
   }
   function _getButtonEvent2(button_name) {
     return getButtonId(String(_getScriptId.call(this)), button_name);

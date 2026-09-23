@@ -31,16 +31,18 @@ export function updateScriptTreesWith(
     | ((script_trees: ScriptTree[]) => Promise<PartialDeep<ScriptTree>[]>),
   option: ScriptTreesOptions,
 ): ScriptTree[] | Promise<ScriptTree[]> {
-  const script_trees = getScriptTrees(option);
-  const result = updater(script_trees);
+  const selected = { ...option };
+  const original = getScriptTrees(selected);
+  const result = updater(klona(original));
+  const commit = (trees: PartialDeep<ScriptTree>[]) => {
+    if (!_.isEqual(getScriptTrees(selected), original)) throw new Error('tavern_conflict: script trees changed during update');
+    replaceScriptTrees(trees, selected);
+    return getScriptTrees(selected);
+  };
   if (isPromise(result)) {
-    return result.then((result: PartialDeep<ScriptTree>[]) => {
-      replaceScriptTrees(result, option);
-      return getScriptTrees(option);
-    });
+    return result.then(commit);
   }
-  replaceScriptTrees(result, option);
-  return getScriptTrees(option);
+  return commit(result);
 }
 
 type ScriptButton = {

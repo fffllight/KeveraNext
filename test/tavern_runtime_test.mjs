@@ -167,6 +167,35 @@ test('direct script tree edits read back the JSON value sent to Core', async () 
   assert.equal(submitted.change.trees[0].data.score, null);
 });
 
+test('an async script tree updater cannot overwrite a later edit', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const host = runtime(); const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  host.initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: [{ type: 'script', id: 's', enabled: true, name: 'Original', content: '' }],
+  } }, queue, async (_method, args) => {
+    writes.push(structuredClone(args)); return { revision: `r${writes.length}` };
+  }, () => {}, lodash);
+  const api = host.bindScripts(frame('TH-script--Original--s'), 's');
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const stale = api.updateScriptTreesWith(async trees => {
+    trees[0].name = 'Stale';
+    await gate;
+    return trees;
+  }, { type: 'global' });
+  const latest = api.getScriptTrees({ type: 'global' });
+  latest[0].name = 'Latest';
+  api.replaceScriptTrees(latest, { type: 'global' });
+  await queue.flush();
+  release();
+  await assert.rejects(stale, /tavern_conflict/);
+  assert.equal(api.getScriptTrees({ type: 'global' })[0].name, 'Latest');
+  assert.equal(writes.length, 1);
+});
+
 // These tests exercise the actual adapted event API, not a DOM compatibility shim.
 test('upstream events preserve awaited/synchronous dispatch and frame cleanup', async () => {
   const host = runtime(); const a = frame('a'); const b = frame('b');
