@@ -1,6 +1,6 @@
 import { from_tavern_regex, to_tavern_regex } from './upstream/tavern_regex';
 import { assertWebRegexSourceSafe, getRegexedString } from './upstream/st/regex.js';
-import { macros, _registerMacroLike, unregisterMacroLike, demacroOnPrompt } from './upstream/macro_like';
+import { macros, _registerMacroLike, _unregisterMacroLike, demacroOnPrompt } from './upstream/macro_like';
 import { eventSource } from './host';
 
 export const regex_placement = { USER_INPUT: 1, AI_OUTPUT: 2, SLASH_COMMAND: 3, WORLD_INFO: 5, REASONING: 6 };
@@ -14,7 +14,7 @@ export const getMacroMessages = () => snapshot.messages.map((message: any, index
 }));
 
 export function bindMacroLike(frame: Window) {
-  return { registerMacroLike: _registerMacroLike.bind(frame), unregisterMacroLike };
+  return { registerMacroLike: _registerMacroLike.bind(frame), unregisterMacroLike: _unregisterMacroLike.bind(frame) };
 }
 
 export function initializeRegexes(bootstrap: any, variables: any, send: Function, substitute: Function, refresh: Function, lodash: any, jquery: any) {

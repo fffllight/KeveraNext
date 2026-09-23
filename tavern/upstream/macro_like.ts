@@ -77,6 +77,7 @@ export const macros: MacroLike[] = [
   },
 ];
 const waitingMacros = new Map<string, MacroLike[]>();
+const frameMacros = new WeakMap<Window, Map<string, Array<() => void>>>();
 
 function removeMacro(macro: MacroLike) {
   const index = macros.indexOf(macro);
@@ -128,12 +129,26 @@ export function _registerMacroLike(
   regex: RegExp,
   replace: (context: MacroLikeContext, substring: string, ...args: any[]) => string,
 ): { unregister: () => void } {
-  const { unregister } = registerMacroLike(regex, replace);
+  const registration = registerMacroLike(regex, replace);
+  let owned = frameMacros.get(this);
+  if (!owned) {
+    owned = new Map();
+    frameMacros.set(this, owned);
+  }
+  const registrations = owned.get(regex.source) ?? [];
+  const unregister = () => {
+    const index = registrations.indexOf(unregister);
+    if (index === -1) return;
+    registrations.splice(index, 1);
+    if (!registrations.length) owned!.delete(regex.source);
+    registration.unregister();
+  };
+  registrations.push(unregister);
+  owned.set(regex.source, registrations);
   $(this).on('pagehide', unregister);
   return { unregister };
 }
 
-export function unregisterMacroLike(regex: RegExp) {
-  const registered = macros.find(macro => macro.regex.source === regex.source);
-  if (registered) removeMacro(registered);
+export function _unregisterMacroLike(this: Window, regex: RegExp) {
+  frameMacros.get(this)?.get(regex.source)?.[0]?.();
 }

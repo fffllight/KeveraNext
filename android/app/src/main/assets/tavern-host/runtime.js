@@ -29423,6 +29423,7 @@ ${end.comment}` : end.comment;
     }
   ];
   var waitingMacros = /* @__PURE__ */ new Map();
+  var frameMacros = /* @__PURE__ */ new WeakMap();
   function removeMacro(macro) {
     const index = macros.indexOf(macro);
     const waiting = waitingMacros.get(macro.regex.source);
@@ -29464,13 +29465,27 @@ ${end.comment}` : end.comment;
     return { unregister: () => removeMacro(registered) };
   }
   function _registerMacroLike(regex, replace) {
-    const { unregister } = registerMacroLike(regex, replace);
+    const registration = registerMacroLike(regex, replace);
+    let owned = frameMacros.get(this);
+    if (!owned) {
+      owned = /* @__PURE__ */ new Map();
+      frameMacros.set(this, owned);
+    }
+    const registrations = owned.get(regex.source) ?? [];
+    const unregister = () => {
+      const index = registrations.indexOf(unregister);
+      if (index === -1) return;
+      registrations.splice(index, 1);
+      if (!registrations.length) owned.delete(regex.source);
+      registration.unregister();
+    };
+    registrations.push(unregister);
+    owned.set(regex.source, registrations);
     $(this).on("pagehide", unregister);
     return { unregister };
   }
-  function unregisterMacroLike(regex) {
-    const registered = macros.find((macro) => macro.regex.source === regex.source);
-    if (registered) removeMacro(registered);
+  function _unregisterMacroLike(regex) {
+    frameMacros.get(this)?.get(regex.source)?.[0]?.();
   }
 
   // regex_host.ts
@@ -29485,7 +29500,7 @@ ${end.comment}` : end.comment;
     variables: queue.hasMessageVariables(index) ? [queue.api.getVariables({ type: "message", message_id: index })] : void 0
   }));
   function bindMacroLike(frame) {
-    return { registerMacroLike: _registerMacroLike.bind(frame), unregisterMacroLike };
+    return { registerMacroLike: _registerMacroLike.bind(frame), unregisterMacroLike: _unregisterMacroLike.bind(frame) };
   }
   function initializeRegexes(bootstrap, variables, send, substitute, refresh, lodash2, jquery) {
     _2 = lodash2;

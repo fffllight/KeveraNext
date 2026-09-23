@@ -351,6 +351,24 @@ test('a duplicate macro registration cannot remove another frame\'s macro', () =
   later.unregister();
 });
 
+test('explicit macro unregistration only removes the calling frame registration', () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const regexes = runtime.initializeRegexes({ epoch: 'e', messages: [], regexes: {} },
+    { ensureReady() {} }, assert.fail, plain, () => {}, lodash,
+    target => ({ on: (event, listener) => target.addEventListener(event, listener) }));
+  const pattern = /\{\{owned\}\}/g;
+  const first = runtime.bindMacroLike(new EventTarget());
+  const second = runtime.bindMacroLike(new EventTarget());
+  first.registerMacroLike(pattern, () => 'first');
+  second.registerMacroLike(pattern, () => 'second');
+  const format = () => regexes.api.formatAsTavernRegexedString('{{owned}}', 'ai_output', 'display');
+  second.unregisterMacroLike(pattern);
+  assert.equal(format(), 'first');
+  first.unregisterMacroLike(pattern);
+  assert.equal(format(), '{{owned}}');
+});
+
 test('a macro that unregisters itself does not skip the next macro in the current pass', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime();
