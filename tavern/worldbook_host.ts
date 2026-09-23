@@ -230,15 +230,21 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     if (new Set(names).size !== names.length) throw new Error('tavern_invalid_worldbook_binding: duplicate global worldbook');
     if (_.isEqual({...data,selected_global_lorebooks:names},original)) return;
     const setGlobals = Object.hasOwn(patch,'selected_global_lorebooks');
+    const settingsCommand = (revision: string, globalRevision: string | null) => ({
+      type:'settings',revision,data,global_revision:globalRevision,global_names:setGlobals ? names : null,
+    });
+    // Pending saves replace empty revisions with UUIDs before this command runs.
+    const anticipated = settingsCommand(metadata.settings.revision.padEnd(36, '0'),
+      setGlobals ? binding('global').revision.padEnd(36, '0') : null);
+    if (new TextEncoder().encode(JSON.stringify(anticipated)).length > 10 * 1024 * 1024) {
+      throw new Error('prompt_expansion_limit');
+    }
     metadata.settings.data = _.cloneDeep(data);
     pendingSettings++;
     if (setGlobals) { metadata.bindings.global.data.names = _.cloneDeep(names); pendingGlobals++; }
     queue.enqueue(async () => {
-      const response = await send('worldbook', {epoch:bootstrap.epoch, command:{
-        type:'settings',revision:metadata.settings.revision,data,
-        global_revision:setGlobals ? binding('global').revision : null,
-        global_names:setGlobals ? names : null,
-      }});
+      const response = await send('worldbook', {epoch:bootstrap.epoch,
+        command:settingsCommand(metadata.settings.revision, setGlobals ? binding('global').revision : null)});
       pendingSettings--;
       if (setGlobals) pendingGlobals--;
       trackBindingChanges(response.metadata, setGlobals ? 'global' : undefined);

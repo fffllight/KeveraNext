@@ -434,7 +434,7 @@ test('scan depth zero still scans content activated by recursion', () => {
 });
 
 test('legacy settings are synchronous while ordered receipts preserve later edits and binding revisions', async () => {
-  const context={window:new EventTarget(),Event,EventTarget,console,setTimeout,clearTimeout};
+  const context={window:new EventTarget(),Event,EventTarget,console,TextEncoder,setTimeout,clearTimeout};
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
   const lodash=createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const state={settings:{revision:'s0',data:structuredClone(defaultSettings)},names:['Book'],bindings:{global:{revision:'g0',data:{names:[]}}}};
@@ -462,7 +462,7 @@ test('legacy settings are synchronous while ordered receipts preserve later edit
 });
 
 test('duplicate global lorebooks reject before poisoning the shared settings queue', async () => {
-  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  const context = { window: new EventTarget(), Event, EventTarget, console, TextEncoder, setTimeout, clearTimeout };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const state = { settings: { revision: 's0', data: structuredClone(defaultSettings) }, names: ['Book'],
@@ -485,9 +485,34 @@ test('duplicate global lorebooks reject before poisoning the shared settings que
   assert.deepEqual(host.api.getLorebookSettings().selected_global_lorebooks, ['Book']);
 });
 
+test('oversized global lorebook settings reject before poisoning the shared queue', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, TextEncoder, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const names = Array.from({ length: 25000 }, (_, index) => `Book-${index}-${'界'.repeat(140)}`);
+  const state = { settings: { revision: 's0', data: structuredClone(defaultSettings) }, names,
+    bindings: { global: { revision: 'g0', data: { names: [] } } } };
+  const calls = []; const errors = [];
+  const queue = createTavernVariables({}, [], assert.fail, error => errors.push(error), lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: state }, queue,
+    async (_method, { command }) => {
+      calls.push(command);
+      if (Buffer.byteLength(JSON.stringify(command)) > 10 * 1024 * 1024) throw new Error('prompt_expansion_limit');
+      state.settings = { revision: 's1', data: command.data };
+      return { result: {}, metadata: structuredClone(state) };
+    }, () => {}, lodash);
+  assert.throws(() => host.api.setLorebookSettings({ selected_global_lorebooks: names }), /prompt_expansion_limit/);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(host.api.getLorebookSettings().selected_global_lorebooks, []);
+  host.api.setLorebookSettings({ recursive: true });
+  await queue.flush();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(errors, []);
+});
+
 
 test('a queued legacy settings edit cannot borrow a foreign revision from a preceding read', async () => {
-  const context={window:new EventTarget(),Event,EventTarget,console,setTimeout,clearTimeout};
+  const context={window:new EventTarget(),Event,EventTarget,console,TextEncoder,setTimeout,clearTimeout};
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
   const lodash=createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const state={settings:{revision:'s0',data:structuredClone(defaultSettings)},names:['Book'],bindings:{global:{revision:'g0',data:{names:[]}}}};
@@ -582,7 +607,7 @@ test('a queued lorebook rebind cannot borrow an external revision from a precedi
 });
 
 test('a queued lorebook rebind cannot borrow a foreign revision from a settings receipt', async () => {
-  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  const context = { window: new EventTarget(), Event, EventTarget, console, TextEncoder, setTimeout, clearTimeout };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const metadata = (revision, settingRevision = 's0', recursive = false) => ({
