@@ -1475,6 +1475,36 @@ test('a disconnected host releases a trigger that is still waiting on an activat
   }
 });
 
+test('a disconnect releases a trigger waiting in a prelude listener', async () => {
+  const { createSlash, eventSource } = runtime();
+  const entered = deferred(); const release = deferred(); const calls = [];
+  const listener = async () => { entered.resolve(); await release.promise; };
+  const later = () => calls.push('later prelude');
+  eventSource.on('generation_started', listener);
+  eventSource.on('GENERATION_AFTER_COMMANDS', later);
+  try {
+    const slash = createSlash(async method => { calls.push(method); throw new Error('tavern_disconnected'); },
+      async () => {}, 'epoch', async () => {}, assert.fail,
+      async (_input, _order, _stopped, dispatch) => { await dispatch({ transcript: 'identity' }); });
+    const pending = slash.api.triggerSlash('/trigger await=true');
+    await entered.promise;
+    slash.disconnect(new Error('bridge lost'));
+    const outcome = await Promise.race([
+      pending.then(() => 'resolved', error => error.message),
+      new Promise(resolve => setTimeout(() => resolve('still waiting'), 30)),
+    ]);
+    assert.match(outcome, /tavern_disconnected/);
+    assert.equal(slash.activeTriggers(), 0);
+    release.resolve();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(calls, []);
+  } finally {
+    release.resolve();
+    eventSource.removeListener('generation_started', listener);
+    eventSource.removeListener('GENERATION_AFTER_COMMANDS', later);
+  }
+});
+
 test('a trigger that ends inside the first prompt stage never enters the second', async () => {
   const { createSlash, eventSource } = runtime();
   const calls = []; const flushes = []; const order = []; const hung = deferred();

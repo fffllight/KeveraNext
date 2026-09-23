@@ -9,6 +9,10 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
   // `failure` is a prompt callback that failed before Core could answer; it is
   // the real cause of the cancellation it forced on the native generation.
   const active = new Map<string, { resolve: (receipt: any) => void; settled: boolean; disconnected?: boolean; gate?: HistoryGate; failure?: Error }>();
+  let disconnectedError: Error | undefined;
+  let notifyDisconnect: (error: Error) => void = () => {};
+  const disconnected = new Promise<Error>(resolve => { notifyDisconnect = resolve; });
+  const ensureConnected = () => { if (disconnectedError) throw disconnectedError; };
   // Logical `/trigger` tasks. A task holds the variable queue from the moment
   // its history preparation starts until its final refresh has read the Core
   // snapshot, and every host refresh in that window would wait on that same
@@ -49,14 +53,20 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
     if (!match) throw new Error('tavern_unsupported: slash command');
     const execute = async () => {
       await new Promise(resolve => setTimeout(resolve, 1));
+      ensureConnected();
       await flush();
+      ensureConnected();
       await eventSource.emit('generation_started', 'normal', {
         automatic_trigger:undefined,force_name2:undefined,quiet_prompt:undefined,quietToLoud:undefined,
         skipWIAN:undefined,force_chid:undefined,signal:undefined,quietImage:undefined,
       }, false);
+      ensureConnected();
       await flush();
+      ensureConnected();
       await eventSource.emit('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+      ensureConnected();
       await flush();
+      ensureConnected();
       const trigger_id = crypto.randomUUID();
       const pending = { resolve: (_receipt: any) => {}, settled: false, disconnected: false, gate: undefined as HistoryGate | undefined, failure: undefined as Error | undefined };
       const terminal = new Promise<any>(resolve => { pending.resolve = resolve; active.set(trigger_id, pending); });
@@ -133,8 +143,9 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
         if (accepted && !ended && !pending.disconnected) await refresh();
       }
     };
-    if (['true', 'on', 'yes', '1'].includes(match[1]?.toLowerCase())) return execute();
-    void execute().catch(report);
+    const running = Promise.race([execute(), disconnected.then(error => { throw error; })]);
+    if (['true', 'on', 'yes', '1'].includes(match[1]?.toLowerCase())) return running;
+    void running.catch(report);
     return '';
   };
   return {
@@ -167,6 +178,10 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
       })();
     },
     disconnect(error: Error) {
+      if (!disconnectedError) {
+        disconnectedError = new Error('tavern_disconnected');
+        notifyDisconnect(disconnectedError);
+      }
       for (const [trigger_id, pending] of active) {
         pending.settled = true;
         // A disconnected host is not asked to render or to read a snapshot.

@@ -30064,6 +30064,15 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
   // slash.ts
   function createSlash(send, flush, epoch, refresh, report2, prepareHistory2) {
     const active = /* @__PURE__ */ new Map();
+    let disconnectedError;
+    let notifyDisconnect = () => {
+    };
+    const disconnected = new Promise((resolve) => {
+      notifyDisconnect = resolve;
+    });
+    const ensureConnected = () => {
+      if (disconnectedError) throw disconnectedError;
+    };
     const tasks = /* @__PURE__ */ new Set();
     const endTask = (trigger_id, pending) => {
       closeHistoryGate(pending.gate);
@@ -30080,7 +30089,9 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       if (!match) throw new Error("tavern_unsupported: slash command");
       const execute = async () => {
         await new Promise((resolve) => setTimeout(resolve, 1));
+        ensureConnected();
         await flush();
+        ensureConnected();
         await eventSource.emit("generation_started", "normal", {
           automatic_trigger: void 0,
           force_name2: void 0,
@@ -30091,9 +30102,13 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           signal: void 0,
           quietImage: void 0
         }, false);
+        ensureConnected();
         await flush();
+        ensureConnected();
         await eventSource.emit("GENERATION_AFTER_COMMANDS", "normal", {}, false);
+        ensureConnected();
         await flush();
+        ensureConnected();
         const trigger_id = crypto.randomUUID();
         const pending = { resolve: (_receipt) => {
         }, settled: false, disconnected: false, gate: void 0, failure: void 0 };
@@ -30152,8 +30167,11 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           if (accepted && !ended && !pending.disconnected) await refresh();
         }
       };
-      if (["true", "on", "yes", "1"].includes(match[1]?.toLowerCase())) return execute();
-      void execute().catch(report2);
+      const running = Promise.race([execute(), disconnected.then((error51) => {
+        throw error51;
+      })]);
+      if (["true", "on", "yes", "1"].includes(match[1]?.toLowerCase())) return running;
+      void running.catch(report2);
       return "";
     };
     return {
@@ -30184,6 +30202,10 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         })();
       },
       disconnect(error51) {
+        if (!disconnectedError) {
+          disconnectedError = new Error("tavern_disconnected");
+          notifyDisconnect(disconnectedError);
+        }
         for (const [trigger_id, pending] of active) {
           pending.settled = true;
           pending.disconnected = true;
