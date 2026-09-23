@@ -27,7 +27,7 @@ function repeatedAt(source, index) {
   return maximum > 1;
 }
 
-function literalAlternatives(source, ignoreCase) {
+function literalAlternatives(source, ignoreCase, unicode) {
   const alternatives = [''];
   let depth = 0;
   let characterClass = false;
@@ -36,7 +36,20 @@ function literalAlternatives(source, ignoreCase) {
     if (character === '\\') {
       const escaped = source[++index];
       if (escaped === undefined || /[bBdDsSwWpPkK0-9]/.test(escaped)) return null;
-      alternatives[alternatives.length - 1] += escaped;
+      const rest = source.slice(index + 1);
+      const hex = escaped === 'x' ? /^[0-9a-f]{2}/i.exec(rest)?.[0]
+        : escaped === 'u' ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
+      const codePoint = escaped === 'u' && unicode && !hex
+        ? /^\{([0-9a-f]{1,6})\}/i.exec(rest) : null;
+      if (hex) {
+        alternatives[alternatives.length - 1] += String.fromCharCode(parseInt(hex, 16));
+        index += hex.length;
+      } else if (codePoint) {
+        alternatives[alternatives.length - 1] += String.fromCodePoint(parseInt(codePoint[1], 16));
+        index += codePoint[0].length;
+      } else {
+        alternatives[alternatives.length - 1] += escaped;
+      }
     } else if (characterClass) {
       if (character === ']') characterClass = false;
       else return null;
@@ -104,7 +117,8 @@ function assertWebRegexSafe(regex, ruleId) {
     if ('*+?{'.includes(character)) {
       const repeats = repeatedAt(source, index);
       if (repeats && lastAtom?.end !== undefined) {
-        const alternatives = literalAlternatives(source.slice(lastAtom.contentStart, lastAtom.end), regex.ignoreCase);
+        const alternatives = literalAlternatives(source.slice(lastAtom.contentStart, lastAtom.end),
+          regex.ignoreCase, regex.unicode || regex.unicodeSets);
         const ambiguous = alternatives?.some((value, left) => alternatives.some((other, right) =>
           left !== right && (value.startsWith(other) || other.startsWith(value))));
         if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);

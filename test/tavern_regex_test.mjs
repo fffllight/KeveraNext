@@ -375,6 +375,16 @@ test('the regex guard checks repeated alternatives under case insensitive matchi
   assert.doesNotThrow(() => assertWebRegexSourceSafe('/^(?:cat|DOG)+$/i', 'r'));
 });
 
+test('the regex guard compares decoded literal escapes in repeated alternatives', () => {
+  for (const findRegex of [String.raw`/^(?:ab|a\x62)+$/`, String.raw`/^(?:ab|a\u0062)+$/`,
+    String.raw`/^(?:ab|a\u{62})+$/u`]) {
+    assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/, findRegex);
+    assert.throws(() => getRegexedString('ab', [rule({ findRegex })], 2, { isMarkdown: true }, plain),
+      /tavern_unsafe_regex: r/, findRegex);
+  }
+  assert.doesNotThrow(() => assertWebRegexSourceSafe(String.raw`/^(?:ab|a\x63)+$/`, 'r'));
+});
+
 test('the execution guard rejects open-ended shapes before any RegExp runs', () => {
   // Short inputs are deliberate: the guard throws before execution, so a hang here
   // would mean the guard did not run and no long pathological string is needed.

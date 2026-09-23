@@ -21732,7 +21732,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const maximum = match[2] === void 0 ? Number(match[1]) : match[2] === "" ? Infinity : Number(match[2]);
     return maximum > 1;
   }
-  function literalAlternatives(source, ignoreCase) {
+  function literalAlternatives(source, ignoreCase, unicode) {
     const alternatives = [""];
     let depth = 0;
     let characterClass = false;
@@ -21741,7 +21741,18 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       if (character === "\\") {
         const escaped = source[++index];
         if (escaped === void 0 || /[bBdDsSwWpPkK0-9]/.test(escaped)) return null;
-        alternatives[alternatives.length - 1] += escaped;
+        const rest = source.slice(index + 1);
+        const hex3 = escaped === "x" ? /^[0-9a-f]{2}/i.exec(rest)?.[0] : escaped === "u" ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
+        const codePoint = escaped === "u" && unicode && !hex3 ? /^\{([0-9a-f]{1,6})\}/i.exec(rest) : null;
+        if (hex3) {
+          alternatives[alternatives.length - 1] += String.fromCharCode(parseInt(hex3, 16));
+          index += hex3.length;
+        } else if (codePoint) {
+          alternatives[alternatives.length - 1] += String.fromCodePoint(parseInt(codePoint[1], 16));
+          index += codePoint[0].length;
+        } else {
+          alternatives[alternatives.length - 1] += escaped;
+        }
       } else if (characterClass) {
         if (character === "]") characterClass = false;
         else return null;
@@ -21802,7 +21813,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       if ("*+?{".includes(character)) {
         const repeats = repeatedAt(source, index);
         if (repeats && lastAtom?.end !== void 0) {
-          const alternatives = literalAlternatives(source.slice(lastAtom.contentStart, lastAtom.end), regex.ignoreCase);
+          const alternatives = literalAlternatives(
+            source.slice(lastAtom.contentStart, lastAtom.end),
+            regex.ignoreCase,
+            regex.unicode || regex.unicodeSets
+          );
           const ambiguous = alternatives?.some((value, left) => alternatives.some((other, right) => left !== right && (value.startsWith(other) || other.startsWith(value))));
           if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
         }
