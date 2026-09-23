@@ -112,7 +112,12 @@ fn binding(connection: &Connection, target: &Owner, scope: &str) -> Result<Value
                     let mut name = base.clone();
                     let mut suffix = 2;
                     while load(connection, &name)?.is_some() {
-                        name = format!("{base} ({suffix})");
+                        let tail = format!(" ({suffix})");
+                        let mut end = base.len().min(512_usize.saturating_sub(tail.len()));
+                        while !base.is_char_boundary(end) {
+                            end -= 1;
+                        }
+                        name = format!("{}{tail}", &base[..end]);
                         suffix += 1;
                     }
                     valid_name(&name)?;

@@ -2,6 +2,36 @@ use super::*;
 use crate::{api::core::KeveraCore, domain::GenerationStatus};
 
 #[test]
+fn colliding_embedded_worldbook_names_keep_the_suffix_within_the_name_limit() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    for (book_name, collision) in [
+        ("x".repeat(510), format!("{} (2)", "x".repeat(508))),
+        ("界".repeat(170), format!("{} (2)", "界".repeat(169))),
+    ] {
+        for index in 0..2 {
+            let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+                "name":format!("Character {index}"),"description":"","personality":"","scenario":"",
+                "first_mes":"","mes_example":"","character_book":{"name":book_name,"entries":[]}
+            }});
+            let character = core
+                .import_character_card(serde_json::to_vec(&card).unwrap())
+                .unwrap();
+            let chat = core.create_character_chat(character.id, None).unwrap();
+            let snapshot: Value =
+                serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+            let selected = snapshot["worldbooks"]["bindings"]["character"]["data"]["primary"]
+                .as_str()
+                .unwrap();
+            let expected = if index == 0 { &book_name } else { &collision };
+            assert_eq!(selected, expected);
+            assert!(selected.len() <= 512);
+        }
+    }
+}
+
+#[test]
 fn deleting_a_missing_worldbook_does_not_clear_an_unresolved_character_binding() {
     use serde_json::{Value, json};
     let directory = tempfile::tempdir().unwrap();
