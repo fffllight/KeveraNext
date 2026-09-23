@@ -1190,7 +1190,6 @@ try {
     }
     if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message || !panel.isConnected) return;
     if (!materialized.has(messageId)) return;
-    const displayed = regexRuntime.render(message.text, message.role === 'user' ? 'user_input' : 'ai_output', bootstrap.messages.length - messageId - 1);
     contentPanel.style.height = '';
     contentPanel.replaceChildren();
     panel.__keRendered = false;
@@ -1202,6 +1201,7 @@ try {
       scheduleLayoutSync();
       return;
     }
+    const displayed = regexRuntime.render(message.text, message.role === 'user' ? 'user_input' : 'ai_output', bootstrap.messages.length - messageId - 1);
     const { blocks } = await send('renderMarkdown', { text: displayed });
     if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message || !panel.isConnected) return;
     if (!materialized.has(messageId)) return;

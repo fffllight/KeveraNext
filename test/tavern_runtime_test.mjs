@@ -3290,6 +3290,34 @@ test('a render event waits for its panel to show the same message UUID', async (
   assert.equal(mounted.length, 1);
 });
 
+test('a generating placeholder does not evaluate display regexes before the completed text', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  async function mountRevision(messageId, panel, revision, message) {');
+  const end = source.indexOf('\n  /// Builds the iframes for [blocks].', start);
+  assert.ok(start >= 0 && end > start);
+  const message = { id: 'm', text: '{{incvar::count}}', role: 'assistant', status: 'generating',
+    swipe_id: 0, swipes: [''] };
+  const bootstrap = { messages: [message], labels: { generating: 'Generating' } };
+  const content = { style: {}, querySelectorAll: () => [], replaceChildren() {}, append() {} };
+  const panel = { dataset: { role: 'assistant' }, isConnected: true };
+  let evaluations = 0;
+  const context = { bootstrap, closing: false, followNewMessages: false,
+    materialized: new Set([0]), panelContent: () => content, beginUnload: assert.fail,
+    regexRuntime: { render: () => { evaluations++; return 'rendered'; } },
+    document: { createElement: () => ({ textContent: '' }) },
+    scheduleLayoutSync() {}, updateStatus() {}, rendered: new Map(),
+    send: async () => ({ blocks: [] }), variables: { sequence: () => 0 },
+    renderBlocks: () => [] };
+  runInNewContext(`${source.slice(start, end)}\nglobalThis.mountRevision = mountRevision;`, context);
+  panel.renderRevision = Symbol('waiting');
+  await context.mountRevision(0, panel, panel.renderRevision, message);
+  assert.equal(evaluations, 0);
+  message.status = 'complete';
+  panel.renderRevision = Symbol('complete');
+  await context.mountRevision(0, panel, panel.renderRevision, message);
+  assert.equal(evaluations, 1);
+});
+
 test('a reclaimed message cannot reuse markup after its active swipe changes', () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function renderCached(message, index) {');
