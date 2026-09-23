@@ -412,6 +412,7 @@ try {
     }
     let waiting;
     do { waiting = scriptTeardown; await waiting; } while (waiting !== scriptTeardown);
+    if (unloadFailure) throw unloadFailure;
     if (closing) return;
     const current = scripts.enabledScripts();
     for (const script of current) {

@@ -3042,7 +3042,7 @@ test('script iframe removal stays in the save barrier until pagehide', async () 
     content: 'old', name: 'Expired', scopeOwner: 'character' });
   const expiredRender = context.renderScripts();
   await assert.rejects(context.awaitReclaims(), /tavern_iframe_unload_timeout/);
-  await expiredRender;
+  await assert.rejects(expiredRender, /tavern_iframe_unload_timeout/);
   assert.equal(errors[0].message, 'tavern_iframe_unload_timeout');
 });
 
@@ -3077,6 +3077,35 @@ test('replacement script iframe mounts after the old pagehide writes flush', asy
   await context.awaitReclaims();
   assert.equal(mountedBeforePagehide, false);
   assert.deepEqual(order, ['pagehide write', 'flush', 'append']);
+});
+
+test('replacement script iframe does not mount after its predecessor fails to unload', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const helpers = source.slice(source.indexOf('const unloading = new Map();'), source.indexOf("window.addEventListener('message'"));
+  const render = source.slice(source.indexOf('  async function renderScripts() {'), source.indexOf('\n  function renderScriptPanel()'));
+  const scriptFrames = new Map([['script', { frame: {
+    contentDocument: {}, contentWindow: new EventTarget(), remove() {},
+  }, content: 'old', name: 'Old', scopeOwner: 'character' }]]);
+  const mounted = []; const errors = [];
+  const context = {
+    Map, Set, Promise, setTimeout: callback => { queueMicrotask(callback); return 1; }, clearTimeout() {},
+    closing: false, scriptFrames, scriptTeardown: Promise.resolve(),
+    scripts: { enabledScripts: () => [{ id: 'script', content: 'new', name: 'New', scopeOwner: 'character' }] },
+    variables: { flush: async () => {} }, fail: error => errors.push(error),
+    KeveraRuntime: { createScriptDocument: () => 'document' }, location: { href: 'https://host/' },
+    window: { TavernHelper: { getAllEnabledScriptButtons: () => ({}) } },
+    document: {
+      createElement: () => ({ dataset: {} }),
+      querySelector: selector => selector === '#script-runtimes'
+        ? { append(frame) { mounted.push(frame); } } : { replaceChildren() {} },
+    },
+    renderScriptPanel() {},
+  };
+  runInNewContext(`${helpers}\n${render}\nglobalThis.renderScripts = renderScripts;`, context);
+  await assert.rejects(context.renderScripts(), /tavern_iframe_unload_timeout/);
+  assert.equal(mounted.length, 0);
+  assert.equal(scriptFrames.size, 0);
+  assert.equal(errors[0].message, 'tavern_iframe_unload_timeout');
 });
 
 test('concurrent snapshots cannot apply an older response after a newer one', async () => {
