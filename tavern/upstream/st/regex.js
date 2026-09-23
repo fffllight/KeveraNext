@@ -27,6 +27,11 @@ function repeatedAt(source, index) {
   return maximum > 1;
 }
 
+function unboundedAt(source, index) {
+  return source[index] === '*' || source[index] === '+' ||
+    source[index] === '{' && /^\{\d+,\}/.test(source.slice(index));
+}
+
 function literalAlternatives(source, ignoreCase, unicode) {
   const alternatives = [''];
   let depth = 0;
@@ -73,19 +78,21 @@ function literalAlternatives(source, ignoreCase, unicode) {
     ? (ignoreCase ? alternatives.map(value => value.toLowerCase()) : alternatives) : null;
 }
 
-// JavaScript does not expose a regexp execution budget. Reject the two
-// backtracking shapes that can block Gecko's display or worldbook scan before
-// evaluating them: nested repetition and a repeated literal alternation whose
-// branch is a prefix of another branch. Rust's prompt path has an interrupt
+// JavaScript does not expose a regexp execution budget. Reject known
+// backtracking shapes before they can block Gecko's display or worldbook scan:
+// nested repetition, prefix-overlapping repeated alternatives, and adjacent
+// unbounded repeats of the same literal. Rust's prompt path has an interrupt
 // handler, but the Web path cannot recover once synchronous RegExp starts.
 export function assertWebRegexSafe(regex, ruleId) {
   const source = regex.source;
   const stack = [{ start: 0, contentStart: 0, repeated: false }];
   let lastAtom = null;
+  let previousAtom = null;
   for (let index = 0; index < source.length; index++) {
     const character = source[index];
     if (character === '\\') {
       index++;
+      previousAtom = lastAtom;
       lastAtom = { repeated: false };
       continue;
     }
@@ -94,6 +101,7 @@ export function assertWebRegexSafe(regex, ruleId) {
         if (source[index] === '\\') index++;
         else if (source[index] === ']') break;
       }
+      previousAtom = lastAtom;
       lastAtom = { repeated: false };
       continue;
     }
@@ -104,6 +112,7 @@ export function assertWebRegexSafe(regex, ruleId) {
         index = contentStart - 1;
       }
       stack.push({ start: index, contentStart, repeated: false });
+      previousAtom = null;
       lastAtom = null;
       continue;
     }
@@ -111,11 +120,15 @@ export function assertWebRegexSafe(regex, ruleId) {
       const group = stack.pop();
       group.end = index;
       stack.at(-1).repeated ||= group.repeated;
+      previousAtom = null;
       lastAtom = group;
       continue;
     }
     if ('*+?{'.includes(character)) {
       const repeats = repeatedAt(source, index);
+      const unbounded = unboundedAt(source, index);
+      if (unbounded && lastAtom?.literal && previousAtom?.unbounded &&
+          lastAtom.literal === previousAtom.literal) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
       if (repeats && lastAtom?.end !== undefined) {
         const alternatives = literalAlternatives(source.slice(lastAtom.contentStart, lastAtom.end),
           regex.ignoreCase, regex.unicode || regex.unicodeSets);
@@ -123,11 +136,20 @@ export function assertWebRegexSafe(regex, ruleId) {
           left !== right && (value.startsWith(other) || other.startsWith(value))));
         if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
       }
-      if (lastAtom) lastAtom.repeated = true;
+      if (lastAtom) { lastAtom.repeated = true; lastAtom.unbounded = unbounded; }
       stack.at(-1).repeated = true;
+      if (character === '{') {
+        const quantifier = /^\{\d+(?:,\d*)?\}/.exec(source.slice(index));
+        if (quantifier) index += quantifier[0].length - 1;
+      }
       continue;
     }
-    if (character !== '|') lastAtom = { repeated: false };
+    if (character === '|') { previousAtom = null; lastAtom = null; }
+    else {
+      previousAtom = lastAtom;
+      lastAtom = { repeated: false, literal: /[a-z0-9]/i.test(character)
+        ? (regex.ignoreCase ? character.toLowerCase() : character) : null };
+    }
   }
 }
 

@@ -395,6 +395,17 @@ test('the regex guard compares single-character classes in repeated alternatives
   assert.doesNotThrow(() => assertWebRegexSourceSafe('/^(?:ab|a[c])+$/', 'r'));
 });
 
+test('the regex guard rejects adjacent repeats of the same literal before execution', () => {
+  for (const findRegex of ['/^a*a*a*a*a*a*a*a*a*a*$/', '/^a{1,}a+$/', '/^a*A*$/i']) {
+    assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/);
+    assert.throws(() => getRegexedString('aaa!', [rule({ findRegex })], 2, { isMarkdown: true }, plain),
+      /tavern_unsafe_regex: r/);
+  }
+  for (const safe of ['/^a*b*$/', '/^a*ba*$/', '/^a{2}a*$/']) {
+    assert.doesNotThrow(() => assertWebRegexSourceSafe(safe, 'r'), safe);
+  }
+});
+
 test('the execution guard rejects open-ended shapes before any RegExp runs', () => {
   // Short inputs are deliberate: the guard throws before execution, so a hang here
   // would mean the guard did not run and no long pathological string is needed.
@@ -408,7 +419,7 @@ test('the execution guard rejects open-ended shapes before any RegExp runs', () 
     2, { isMarkdown: true }, plain), 'x');
 });
 
-test('the regex save entry point rejects open-ended shapes without mutating state', async () => {
+test('the regex save entry point rejects unsafe repeats without mutating state', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime();
   const queue = { ensureReady() {}, enqueue: work => work() };
@@ -425,7 +436,7 @@ test('the regex save entry point rejects open-ended shapes without mutating stat
   const regexes = runtime.initializeRegexes(bootstrap, queue, send, plain, () => {}, lodash,
     target => ({ on: (event, listener) => target.addEventListener(event, listener) }));
 
-  for (const shape of openRepeatedUnsafe) {
+  for (const shape of [...openRepeatedUnsafe, 'a*a*a*a*a*a*a*a*a*a*']) {
     const current = regexes.api.getTavernRegexes({ type: 'global' })[0];
     await assert.rejects(regexes.api.replaceTavernRegexes([{ ...current, find_regex: `/${shape}/g` }], { type: 'global' }),
       /tavern_unsafe_regex: g/, shape);

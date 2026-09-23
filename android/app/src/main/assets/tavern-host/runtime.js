@@ -21812,6 +21812,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const maximum = match[2] === void 0 ? Number(match[1]) : match[2] === "" ? Infinity : Number(match[2]);
     return maximum > 1;
   }
+  function unboundedAt(source, index) {
+    return source[index] === "*" || source[index] === "+" || source[index] === "{" && /^\{\d+,\}/.test(source.slice(index));
+  }
   function literalAlternatives(source, ignoreCase, unicode) {
     const alternatives = [""];
     let depth = 0;
@@ -21858,10 +21861,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const source = regex.source;
     const stack = [{ start: 0, contentStart: 0, repeated: false }];
     let lastAtom = null;
+    let previousAtom = null;
     for (let index = 0; index < source.length; index++) {
       const character = source[index];
       if (character === "\\") {
         index++;
+        previousAtom = lastAtom;
         lastAtom = { repeated: false };
         continue;
       }
@@ -21870,6 +21875,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           if (source[index] === "\\") index++;
           else if (source[index] === "]") break;
         }
+        previousAtom = lastAtom;
         lastAtom = { repeated: false };
         continue;
       }
@@ -21880,6 +21886,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           index = contentStart - 1;
         }
         stack.push({ start: index, contentStart, repeated: false });
+        previousAtom = null;
         lastAtom = null;
         continue;
       }
@@ -21887,11 +21894,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         const group = stack.pop();
         group.end = index;
         stack.at(-1).repeated ||= group.repeated;
+        previousAtom = null;
         lastAtom = group;
         continue;
       }
       if ("*+?{".includes(character)) {
         const repeats = repeatedAt(source, index);
+        const unbounded = unboundedAt(source, index);
+        if (unbounded && lastAtom?.literal && previousAtom?.unbounded && lastAtom.literal === previousAtom.literal) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
         if (repeats && lastAtom?.end !== void 0) {
           const alternatives = literalAlternatives(
             source.slice(lastAtom.contentStart, lastAtom.end),
@@ -21901,11 +21911,24 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           const ambiguous = alternatives?.some((value, left) => alternatives.some((other, right) => left !== right && (value.startsWith(other) || other.startsWith(value))));
           if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
         }
-        if (lastAtom) lastAtom.repeated = true;
+        if (lastAtom) {
+          lastAtom.repeated = true;
+          lastAtom.unbounded = unbounded;
+        }
         stack.at(-1).repeated = true;
+        if (character === "{") {
+          const quantifier = /^\{\d+(?:,\d*)?\}/.exec(source.slice(index));
+          if (quantifier) index += quantifier[0].length - 1;
+        }
         continue;
       }
-      if (character !== "|") lastAtom = { repeated: false };
+      if (character === "|") {
+        previousAtom = null;
+        lastAtom = null;
+      } else {
+        previousAtom = lastAtom;
+        lastAtom = { repeated: false, literal: /[a-z0-9]/i.test(character) ? regex.ignoreCase ? character.toLowerCase() : character : null };
+      }
     }
   }
   function assertWebRegexSourceSafe(source, ruleId) {
