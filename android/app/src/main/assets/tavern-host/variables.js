@@ -1,5 +1,27 @@
 // Kevera projection of Tavern Helper's synchronous variable API.
 // The browser owns neither durable state nor generation. Rust acknowledges every write.
+function adoptJson(target, source) {
+  if (Array.isArray(target) && Array.isArray(source)) {
+    target.length = source.length;
+    for (let index = 0; index < source.length; index++) target[index] = adoptJson(target[index], source[index]);
+    return target;
+  }
+  if (target && source && typeof target === 'object' && typeof source === 'object' &&
+      !Array.isArray(target) && !Array.isArray(source) &&
+      (Object.getPrototypeOf(target) === Object.prototype || Object.getPrototypeOf(target) === null)) {
+    for (const key of Object.keys(target)) if (!Object.hasOwn(source, key)) delete target[key];
+    for (const [key, value] of Object.entries(source)) {
+      const adopted = Object.hasOwn(target, key) ? adoptJson(target[key], value) : value;
+      if (key === '__proto__') Object.defineProperty(target, key, {
+        value: adopted, enumerable: true, configurable: true, writable: true,
+      });
+      else target[key] = adopted;
+    }
+    return target;
+  }
+  return source;
+}
+
 globalThis.createTavernVariables = function(snapshots, messages, send, reportError, lodash) {
   const slots = new Map(Object.entries(snapshots).map(([key, snapshot]) => [key, {
     version: snapshot.version,
@@ -230,8 +252,13 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
         if (old && old.version.owner === snapshot.version.owner && old.version.epoch === snapshot.version.epoch &&
             lodash.isEqual(old.version.scope, snapshot.version.scope) &&
             old.initialized === initialized && old.queuedInitialized === initialized &&
-            JSON.stringify(old.value) === old.queuedJson && lodash.isEqual(old.value, value)) {
+            JSON.stringify(old.value) === old.queuedJson) {
+          // A script may still hold chat[message].variables[swipe] or a child of it.
+          // Adopt a settled external change into that value before publishing the
+          // new revision, so a later saveChat observes writes through the reference.
+          old.value = adoptJson(old.value, value);
           old.version = snapshot.version;
+          old.queuedJson = JSON.stringify(value);
           next.set(key, old);
         } else {
           next.set(key, { version: snapshot.version, value, initialized,

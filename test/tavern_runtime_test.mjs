@@ -1850,6 +1850,35 @@ test('unchanged snapshot refresh keeps a held ST chat variable object writable',
   assert.equal(chat.chat[0].variables[0].count, 8);
 });
 
+test('changed snapshot refresh keeps held ST chat variable references connected to saveChat', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const version = { owner: 'message:m', scope: { type: 'message', message_id: 'm' }, revision: 'r0', epoch: 'e' };
+  const snapshot = { epoch: 'e', messages: [{ id: 'm', swipe_ids: ['m'] }], variables: {
+    'message:m': { version, variables_json: '{"count":1,"nested":{"level":1}}' },
+  } };
+  const calls = [];
+  const send = async (_method, args) => {
+    calls.push(structuredClone(args));
+    return { m: { version: { ...version, revision: 'saved' } } };
+  };
+  const vars = globalThis.createTavernVariables(snapshot.variables, snapshot.messages, send, assert.fail, lodash);
+  const chat = runtime().createStChat(snapshot, vars, { transcript: () => 't' }, send, lodash);
+  const held = chat.chat[0].variables[0];
+  const nested = held.nested;
+  vars.replaceSnapshots({ 'message:m': { version: { ...version, revision: 'external' },
+    variables_json: '{"count":8,"nested":{"level":8}}' } });
+  assert.equal(chat.chat[0].variables[0], held);
+  assert.equal(held.nested, nested);
+  assert.equal(nested.level, 8);
+  nested.level = 9;
+  await chat.saveChat();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].changes[0].write.expected.revision, 'external');
+  assert.equal(JSON.parse(calls[0].changes[0].write.variables_json).nested.level, 9);
+});
+
 test('a held ST chat swipe variable array keeps the swipe identities it exposed', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
