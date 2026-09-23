@@ -21915,7 +21915,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         index += (hex3 ?? codePoint ?? controlLetter ?? "").length;
         previousAtom = lastAtom;
         const atom = source.slice(start, index + 1);
-        lastAtom = { repeated: false, atom: regex.ignoreCase ? atom.toLowerCase() : atom };
+        lastAtom = { repeated: false, atom: regex.ignoreCase ? atom.toLowerCase() : atom, raw: atom };
         continue;
       }
       if (character === "[") {
@@ -21926,27 +21926,38 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         }
         previousAtom = lastAtom;
         const atom = source.slice(start, index + 1);
-        lastAtom = { repeated: false, atom: regex.ignoreCase ? atom.toLowerCase() : atom };
+        lastAtom = { repeated: false, atom: regex.ignoreCase ? atom.toLowerCase() : atom, raw: atom };
         continue;
       }
       if (character === "(") {
+        const opening = index;
         let contentStart = index + 1;
         if (source[contentStart] === "?") {
           contentStart += source.startsWith("?<=", contentStart) || source.startsWith("?<!", contentStart) ? 3 : 2;
           index = contentStart - 1;
         }
-        stack.push({ start: index, contentStart, repeated: false, parentAtom: lastAtom });
+        stack.push({
+          start: opening,
+          contentStart,
+          repeated: false,
+          parentAtom: lastAtom,
+          simpleGroup: !source.startsWith("?", opening + 1) || source.startsWith("?:", opening + 1)
+        });
         previousAtom = null;
         lastAtom = null;
         continue;
       }
       if (character === ")" && stack.length > 1) {
         const group = stack.pop();
+        const child = lastAtom;
         group.end = index;
+        group.raw = source.slice(group.start, index + 1);
         stack.at(-1).repeated ||= group.repeated;
         const content = source.slice(group.contentStart, index);
-        if (content && [...content].every((atom) => !"\\/.^$*+?{}()[]|".includes(atom))) {
+        if (group.simpleGroup && content && [...content].every((atom) => !"\\/.^$*+?{}()[]|".includes(atom))) {
           group.atom = regex.ignoreCase ? content.toLowerCase() : content;
+        } else if (group.simpleGroup && child?.atom && !child.repeated && content === child.raw) {
+          group.atom = child.atom;
         }
         previousAtom = group.parentAtom;
         lastAtom = group;
@@ -21989,7 +22000,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         const atom = String.fromCodePoint(source.codePointAt(index));
         index += atom.length - 1;
         previousAtom = lastAtom;
-        lastAtom = { repeated: false, atom: !"\\/.^$*+?{}()[]|".includes(atom) ? regex.ignoreCase ? atom.toLowerCase() : atom : null };
+        lastAtom = { repeated: false, atom: !"\\/.^$*+?{}()[]|".includes(atom) ? regex.ignoreCase ? atom.toLowerCase() : atom : null, raw: atom };
       }
     }
   }
