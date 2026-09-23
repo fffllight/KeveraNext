@@ -173,7 +173,18 @@ export function createSlash(send: Function, flush: Function, epoch: string, refr
           pending.failure = error as Error;
           // Core is parked on this callback: cancelling the native generation is
           // what releases its wait.
-          await send('cancelTrigger', { generation_id: event.generation_id }).catch(report);
+          try {
+            await send('cancelTrigger', { generation_id: event.generation_id });
+          } catch (cancelError) {
+            if (!pending.settled) {
+              // The bridge could not confirm cancellation. Release the Web task
+              // with the original prompt failure instead of waiting indefinitely.
+              pending.settled = true;
+              endTask(event.trigger_id, pending);
+              pending.resolve({ code: 'generation_cancelled' });
+            }
+            report(cancelError);
+          }
         }
       })();
     },

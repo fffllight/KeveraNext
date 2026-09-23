@@ -30396,7 +30396,16 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           } catch (error51) {
             if (pending.settled) return;
             pending.failure = error51;
-            await send("cancelTrigger", { generation_id: event.generation_id }).catch(report2);
+            try {
+              await send("cancelTrigger", { generation_id: event.generation_id });
+            } catch (cancelError) {
+              if (!pending.settled) {
+                pending.settled = true;
+                endTask(event.trigger_id, pending);
+                pending.resolve({ code: "generation_cancelled" });
+              }
+              report2(cancelError);
+            }
           }
         })();
       },
