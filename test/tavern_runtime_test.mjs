@@ -2143,6 +2143,27 @@ test('a removed message iframe cannot write to a replacement at the same floor',
   assert.equal(writes.length, 2);
 });
 
+test('an old script iframe cannot write shared variables after its binding changes', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  window.bindTavernFrame = frame => {');
+  const end = source.indexOf('  async function renderScripts() {', start);
+  assert.ok(start >= 0 && end > start);
+  let current = true; const writes = []; const window = { $: {} };
+  const context = { window, bootstrap: { messages: [] }, applyPresentation() {}, wrapApi: value => value,
+    variables: { bindFrame: () => ({}) }, api: { replaceVariables: value => writes.push(value) },
+    KeveraRuntime: { bind: () => ({}), bindScripts: () => ({}), bindMacroLike: () => ({}),
+      isBoundScriptCurrent: () => current, iframe_events: {}, tavern_events: {}, z: {}, YAML: {} },
+    stHost: { context: {} }, panels: new Map(), fail: assert.fail };
+  runInNewContext(source.slice(start, end), context);
+  const frame = { name: 'TH-script--Name--s', document: {}, frameElement: { dataset: { scriptId: 's' } }, addEventListener() {} };
+  window.bindTavernFrame(frame);
+  frame.replaceVariables({ count: 1 }, { type: 'chat' });
+  current = false;
+  assert.throws(() => frame.replaceVariables({ count: 2 }, { type: 'chat' }), /tavern_conflict/);
+  assert.throws(() => frame.TavernHelper.replaceVariables({ count: 3 }, { type: 'chat' }), /tavern_conflict/);
+  assert.equal(writes.length, 1);
+});
+
 test('script panel toggle keeps its node identity across reorder and owner changes', () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function renderScriptPanel() {');

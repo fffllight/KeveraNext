@@ -329,16 +329,21 @@ try {
         throw new Error('tavern_conflict: message iframe is no longer current');
       }
     };
+    const assertFrameCurrent = () => {
+      if (scriptId) {
+        if (!KeveraRuntime.isBoundScriptCurrent(frame)) throw new Error('tavern_conflict: script is no longer active');
+      } else assertMessageCurrent();
+    };
     const frameApi = { ...api, ...variables.bindFrame(scriptId, Number(frame.name.split('--')[1]),
       () => KeveraRuntime.isBoundScriptCurrent(frame)),
       ...KeveraRuntime.bind(frame), ...KeveraRuntime.bindScripts(frame, scriptId), ...KeveraRuntime.bindMacroLike(frame) };
-    const boundApi = scriptId ? frameApi : Object.fromEntries(Object.entries(frameApi).map(([name, value]) =>
-      [name, typeof value === 'function' ? (...args) => { assertMessageCurrent(); return value(...args); } : value]));
     if (scriptId) {
       // Upstream scripts use the parent's jQuery realm; message iframes use their own.
       frame.$ = frame.jQuery = window.$;
       frameApi.getScriptId = () => scriptId;
     }
+    const boundApi = Object.fromEntries(Object.entries(frameApi).map(([name, value]) =>
+      [name, typeof value === 'function' ? (...args) => { assertFrameCurrent(); return value(...args); } : value]));
     for (const [name, fn] of Object.entries(boundApi)) frame[name] = fn;
     frame.TavernHelper = wrapApi(boundApi);
     frame.addEventListener('error', event => fail(event.error ?? new Error(event.message)));
