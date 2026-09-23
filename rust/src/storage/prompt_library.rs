@@ -277,22 +277,28 @@ impl Storage {
         let layout = layout_rows.collect::<Result<Vec<_>, _>>()?;
 
         let card = if let Some(char_id) = character_id {
-            let raw: Option<String> = connection
+            let raw: Option<(String, Option<String>, String)> = connection
                 .query_row(
-                    "SELECT raw_json FROM character_card_raw WHERE character_id=?1",
+                    "SELECT r.raw_json,c.first_message,c.alternate_greetings_json
+                     FROM character_card_raw r JOIN characters c ON c.id=r.character_id
+                     WHERE r.character_id=?1",
                     [&char_id],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .optional()?;
-            if let (Some(raw), Some(character)) = (raw, character.as_ref()) {
+            if let (Some((raw, first_message, alternate_greetings)), Some(character)) =
+                (raw, character.as_ref())
+            {
                 let raw: serde_json::Value = serde_json::from_str(&raw)
                     .map_err(|_| CoreError::storage("Invalid stored character card."))?;
+                let alternate_greetings = serde_json::from_str(&alternate_greetings)
+                    .map_err(|_| CoreError::storage("Invalid stored greetings."))?;
                 let domain = Character {
                     id: char_id,
                     name: character.name.clone(),
                     definition: character.definition.clone(),
-                    first_message: None,
-                    alternate_greetings: Vec::new(),
+                    first_message,
+                    alternate_greetings,
                     card_image_asset_id: None,
                     created_at_ms: 0,
                     updated_at_ms: 0,

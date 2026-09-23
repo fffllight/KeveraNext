@@ -386,6 +386,48 @@ async fn native_generation_runs_card_creator_notes_macro_effects() {
 }
 
 #[tokio::test]
+async fn native_generation_runs_unselected_card_greeting_macro_effects() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Greetings","description":"CARD","personality":"","scenario":"",
+        "first_mes":"FIRST {{incglobalvar::greetings}}",
+        "alternate_greetings":["ALT {{incglobalvar::greetings}}"],"extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    // No greeting is inserted into history; ST still evaluates every card field
+    // for macro effects while preparing a request.
+    let chat = api.create_character_chat(character.id, None).unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    drop(api);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let variables = reopened
+        .load_tavern_variables(
+            &chat.id,
+            crate::tavern::TavernVariableScope::Global,
+            "reopen",
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&variables.variables_json).unwrap()["greetings"],
+        2
+    );
+}
+
+#[tokio::test]
 async fn imported_preset_native_generation_places_scanned_worldbook_in_its_own_slots() {
     use serde_json::json;
     struct Capture(Arc<Mutex<Vec<crate::provider::CanonicalMessage>>>);

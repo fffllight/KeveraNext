@@ -964,7 +964,7 @@ JS ok: error=String("tavern_unsupported")
 - **原生（非助手）发送从不执行卡片 `creator_notes` 里的写入宏。** 原生装配把 JS 的 eager 字段 pass 传 `expand_fields=false`（"Core 自己渲染卡片字段"），而 Core 的 `native_macro_fields` 只覆盖会被渲染的六个卡片字段，`creator_notes` 不在其中；更糟的是 `expand_native_prompt_macros` 只在"某个字段含 `{{`"时才继续，因此当唯一带宏的字段就是 creator notes 时，整段 pass 直接早退。ST 的 eager pass 对 creator notes 只求效果（其文本不进请求），所以这是静默丢失副作用。修复：`CardPromptFields` 增加 `creator_notes`，`NativeMacroField` 增加只求效果的 `CardCreatorNotes`，`expand_native_prompt_macros` 新增 `eager_card_fields` 参数——只有原生装配传 `true`（助手 `generate` 与 `/trigger` 传 `false`，因为那里的 JS 字段 pass 已经执行过一次，重复执行会改变两侧宏计数并触发 `tavern_conflict`）。该字段追加在批次末尾，因此不影响此前各字段的既有计数。
 - `text_snapshot` 里 `"greetings"` 键重复出现两次（值相同，无行为影响，纯重复语句），已删除其中一处。
 
-**仍存在但本轮未改（有依据的记录）**. 同一 eager 语义下的 `first_mes` 与 `alternate_greetings` 写入宏在原生路径同样不会执行：`native_macro_fields` 也不包含它们。这与上一项同源，但文档此前未声明该行为，且问候语本身是已持久化的真实消息、其宏在插入时与每次请求时的执行次数需要单独判定（文档第 611 行仍明确"普通历史内的动态宏仍拒绝"），因此本轮只修文档已声明的 `creator_notes`，把问候语留作独立议题而不擅自扩大范围。
+**后续修复**. 原生生成现在也按酒馆 eager 字段 pass 求值 `first_mes` 与 `alternate_greetings` 的写入宏，即使该问候语未插入当前会话。提示词配置从角色记录读取当前问候语，避免合并卡片时的空占位覆盖它们。只提交宏效果，不改写已保存的问候消息；普通历史内的动态宏限制仍按第 611 行执行。
 
 **验证**. Core 583 passed / 0 failed / 8 ignored（新增 `native_generation_runs_card_creator_notes_macro_effects`：只有 creator notes 带写入宏时原生发送也必须提交该效果，修复前为 `Null`、修复后为 `1`）；`cargo fmt`、`cargo clippy --all-targets --all-features -- -D warnings` 通过；Tavern Web 63 passed（新增 `{{time_UTC+8}}` 在无 stamp 时仍拒绝、`first_mes` 缺失时 `{{greeting::N}}` 取到第 N 条 alternates）；`tavern && npm run build` 重建的 `runtime.js` 与源码重新构建的结果逐字节一致。修复后连续五轮复核（世界书扫描与 outlet、消息/变量/macro-like/正则宿主、`/trigger`/`st_host`/`generation`/`prompt_hook`、变量投影 `variables.js`、脚本树宿主与默认槽位顺序）未再发现新缺陷；这五轮均为自动化与源码比对，**没有**新的 APK/设备证据，HyperOS 真机与本轮改动对应的设备验收仍未进行。
 

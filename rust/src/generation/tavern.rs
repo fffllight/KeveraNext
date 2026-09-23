@@ -92,8 +92,8 @@ impl Drop for TavernGenerationSession {
     }
 }
 
-/// A configuration field that native assembly renders. The scan's own card-field
-/// pass is turned off on this path, so each text here has exactly one owner.
+/// A configuration field that native assembly renders or eagerly evaluates for
+/// macro effects. The scan's own card-field pass is turned off on this path.
 #[derive(Clone, Copy)]
 enum NativeMacroField {
     SystemPrompt,
@@ -108,9 +108,11 @@ enum NativeMacroField {
     CardExamples,
     CardSystemPrompt,
     CardInstructions,
-    /// Evaluated for its effects only: ST's eager card pass runs over the creator
-    /// notes although no request text renders them.
+    /// ST's eager card pass evaluates these fields even though the request does
+    /// not render them.
     CardCreatorNotes,
+    CardFirstGreeting,
+    CardAlternateGreeting,
 }
 
 /// The card fields win over the character record when a card is present, exactly
@@ -208,8 +210,10 @@ fn apply_native_macro_fields(
                     }
                 }
             }
-            // Effects only: no request text is written back for the creator notes.
-            NativeMacroField::CardCreatorNotes => {}
+            // Effects only: these card fields are not rendered into the request.
+            NativeMacroField::CardCreatorNotes
+            | NativeMacroField::CardFirstGreeting
+            | NativeMacroField::CardAlternateGreeting => {}
         }
     }
 }
@@ -292,10 +296,9 @@ impl CoreInner {
         commit_effects: bool,
         macro_stamp: &crate::prompt::tavern_raw::MacroStamp,
         outlets: &serde_json::Map<String, Value>,
-        // The helper `generate` and `/trigger` paths run the JS card-field pass,
-        // which already evaluates the creator notes. Native assembly turns that
-        // pass off because it renders the card fields itself, so it asks for the
-        // unrendered card fields here instead of evaluating them twice.
+        // The helper `generate` and `/trigger` paths run the JS card-field pass.
+        // Native assembly turns that pass off because it renders the card fields
+        // itself, so it asks for unrendered card effects here exactly once.
         eager_card_fields: bool,
     ) -> Result<(), CoreError> {
         let mut fields = native_macro_fields(configuration);
@@ -304,6 +307,12 @@ impl CoreInner {
                 NativeMacroField::CardCreatorNotes,
                 card.creator_notes.clone(),
             ));
+            fields.push((NativeMacroField::CardFirstGreeting, card.first_mes.clone()));
+            fields.extend(
+                card.alternate_greetings
+                    .iter()
+                    .map(|greeting| (NativeMacroField::CardAlternateGreeting, greeting.clone())),
+            );
         }
         let pending = fields
             .iter()
