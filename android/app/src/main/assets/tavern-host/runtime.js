@@ -21935,7 +21935,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           contentStart += source.startsWith("?<=", contentStart) || source.startsWith("?<!", contentStart) ? 3 : 2;
           index = contentStart - 1;
         }
-        stack.push({ start: index, contentStart, repeated: false });
+        stack.push({ start: index, contentStart, repeated: false, parentAtom: lastAtom });
         previousAtom = null;
         lastAtom = null;
         continue;
@@ -21944,7 +21944,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         const group = stack.pop();
         group.end = index;
         stack.at(-1).repeated ||= group.repeated;
-        previousAtom = null;
+        const content = source.slice(group.contentStart, index);
+        if (content && [...content].every((atom) => !"\\/.^$*+?{}()[]|".includes(atom))) {
+          group.atom = regex.ignoreCase ? content.toLowerCase() : content;
+        }
+        previousAtom = group.parentAtom;
         lastAtom = group;
         continue;
       }
