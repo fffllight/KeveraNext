@@ -265,6 +265,32 @@ test('duplicate script tree identities reject before poisoning the shared queue'
   assert.equal(calls.length, 1);
 });
 
+test('direct script tree edits reject duplicate identities before queuing a write', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const errors = []; const writes = [];
+  const queue = createTavernVariables({}, [], assert.fail, error => errors.push(error), lodash);
+  const scripts = runtime().initializeScripts({ global: {
+    scope: 'global', owner: 'global', revision: 'r0', epoch: 'e', enabled: true,
+    trees: [{ type: 'script', id: 'first', enabled: true, name: 'First', content: '' }],
+  } }, queue, async (_method, args) => {
+    writes.push(args.change.trees.map(tree => tree.id));
+    return { revision: `r${writes.length}` };
+  }, () => {}, lodash);
+  const trees = scripts.stores.global.script_trees;
+  assert.throws(() => trees.push({ type: 'script', id: 'first', enabled: true, name: 'Duplicate', content: '' }),
+    /tavern_invalid_script_tree_identity/);
+  assert.deepEqual(Array.from(trees, tree => tree.id), ['first']);
+  trees.push({ type: 'script', id: 'second', enabled: true, name: 'Second', content: '' });
+  await queue.flush();
+  assert.throws(() => { trees[1].id = 'first'; }, /tavern_invalid_script_tree_identity/);
+  assert.deepEqual(Array.from(trees, tree => tree.id), ['first', 'second']);
+  await queue.flush();
+  assert.deepEqual(writes, [['first', 'second']]);
+  assert.deepEqual(errors, []);
+});
+
 test('a detached script tree reference cannot report a successful write', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

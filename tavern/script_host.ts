@@ -115,6 +115,22 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
     snapshot.trees = snapshot.trees.map((tree: any) => ScriptTree.parse(tree));
     let trees = snapshot.trees;
     let enabled = snapshot.enabled;
+    function assertValidIdentities() {
+      const ids = treeIds(trees);
+      const otherIds = Object.entries(stores).filter(([other]) => other !== scope)
+        .flatMap(([, store]) => treeIds(store.script_trees));
+      if (ids.some(id => typeof id !== 'string' || !id) ||
+          new Set([...ids, ...otherIds]).size !== ids.length + otherIds.length) {
+        throw new Error('tavern_invalid_script_tree_identity');
+      }
+    }
+    function restoreArray(target: any[], previous: any[]) {
+      target.length = 0;
+      for (let index = 0; index < previous.length; index++) {
+        if (Object.hasOwn(previous, index)) target[index] = previous[index];
+      }
+      target.length = previous.length;
+    }
     function persist() {
       queue.ensureReady();
       const captured = klona(trees);
@@ -145,7 +161,15 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
                 key === 'fill' ? [args[0] === undefined ? null : jsonValue(args[0]), ...args.slice(1)] : args;
               // Native array methods move elements through intermediate states that may
               // violate Core's identity checks. Persist only their completed mutation.
-              const result = Reflect.apply(child, target, values);
+              const previous = target.slice();
+              let result;
+              try {
+                result = Reflect.apply(child, target, values);
+                assertValidIdentities();
+              } catch (error) {
+                restoreArray(target, previous);
+                throw error;
+              }
               persist();
               return result === target ? receiver : result;
             };
@@ -164,6 +188,7 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
           queue.ensureReady();
           if (!attached()) throw new Error('tavern_conflict: script tree changed');
           if (typeof key === 'symbol') throw new TypeError('tavern_invalid_script_tree_value');
+          const previous = Array.isArray(target) ? target.slice() : Object.getOwnPropertyDescriptor(target, key);
           const arrayIndex = Array.isArray(target) && /^(0|[1-9][0-9]*)$/.test(key);
           const oldLength = Array.isArray(target) ? target.length : null;
           if (value === undefined) {
@@ -179,15 +204,28 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
               if (!Object.hasOwn(target, index)) target[index] = null;
             }
           }
+          try { assertValidIdentities(); }
+          catch (error) {
+            if (Array.isArray(target)) restoreArray(target, previous as any[]);
+            else if (previous) Object.defineProperty(target, key, previous);
+            else Reflect.deleteProperty(target, key);
+            throw error;
+          }
           persist();
           return true;
         },
         deleteProperty(target, key) {
           queue.ensureReady();
           if (!attached()) throw new Error('tavern_conflict: script tree changed');
+          const previous = Object.getOwnPropertyDescriptor(target, key);
           if (Array.isArray(target) && typeof key === 'string' && /^(0|[1-9][0-9]*)$/.test(key) && Number(key) < target.length) {
             Reflect.set(target, key, null);
           } else Reflect.deleteProperty(target, key);
+          try { assertValidIdentities(); }
+          catch (error) {
+            if (previous) Object.defineProperty(target, key, previous);
+            throw error;
+          }
           persist();
           return true;
         },
@@ -208,14 +246,10 @@ export function initializeScripts(snapshots: Record<string, Snapshot>, queue: an
         queue.ensureReady();
         const next = jsonValue(value);
         if (!Array.isArray(next)) throw new TypeError('tavern_invalid_script_tree_identity');
-        const ids = treeIds(next);
-        const otherIds = Object.entries(stores).filter(([other]) => other !== scope)
-          .flatMap(([, store]) => treeIds(store.script_trees));
-        if (ids.some(id => typeof id !== 'string' || !id) ||
-            new Set([...ids, ...otherIds]).size !== ids.length + otherIds.length) {
-          throw new Error('tavern_invalid_script_tree_identity');
-        }
+        const previous = trees;
         trees = next;
+        try { assertValidIdentities(); }
+        catch (error) { trees = previous; throw error; }
         persist();
       },
       get enabled() { return enabled; },

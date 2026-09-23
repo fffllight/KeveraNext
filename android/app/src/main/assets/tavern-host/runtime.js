@@ -20470,7 +20470,19 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       return items.flatMap((item) => item.type === "folder" ? [item.id, ...(item.scripts ?? []).map((script) => script.id)] : [item.id]);
     }
     for (const [scope, original] of Object.entries(snapshots)) {
-      let persist = function() {
+      let assertValidIdentities = function() {
+        const ids = treeIds(trees);
+        const otherIds = Object.entries(stores).filter(([other]) => other !== scope).flatMap(([, store]) => treeIds(store.script_trees));
+        if (ids.some((id) => typeof id !== "string" || !id) || (/* @__PURE__ */ new Set([...ids, ...otherIds])).size !== ids.length + otherIds.length) {
+          throw new Error("tavern_invalid_script_tree_identity");
+        }
+      }, restoreArray = function(target, previous) {
+        target.length = 0;
+        for (let index = 0; index < previous.length; index++) {
+          if (Object.hasOwn(previous, index)) target[index] = previous[index];
+        }
+        target.length = previous.length;
+      }, persist = function() {
         queue2.ensureReady();
         const captured = klona(trees);
         const capturedEnabled = enabled;
@@ -20496,7 +20508,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                 queue2.ensureReady();
                 if (!attached()) throw new Error("tavern_conflict: script tree changed");
                 const values = key === "push" || key === "unshift" ? args.map((value2) => value2 === void 0 ? null : jsonValue(value2)) : key === "splice" ? [...args.slice(0, 2), ...args.slice(2).map((value2) => value2 === void 0 ? null : jsonValue(value2))] : key === "fill" ? [args[0] === void 0 ? null : jsonValue(args[0]), ...args.slice(1)] : args;
-                const result = Reflect.apply(child, target, values);
+                const previous = target.slice();
+                let result;
+                try {
+                  result = Reflect.apply(child, target, values);
+                  assertValidIdentities();
+                } catch (error51) {
+                  restoreArray(target, previous);
+                  throw error51;
+                }
                 persist();
                 return result === target ? receiver : result;
               };
@@ -20514,6 +20534,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             queue2.ensureReady();
             if (!attached()) throw new Error("tavern_conflict: script tree changed");
             if (typeof key === "symbol") throw new TypeError("tavern_invalid_script_tree_value");
+            const previous = Array.isArray(target) ? target.slice() : Object.getOwnPropertyDescriptor(target, key);
             const arrayIndex = Array.isArray(target) && /^(0|[1-9][0-9]*)$/.test(key);
             const oldLength = Array.isArray(target) ? target.length : null;
             if (value2 === void 0) {
@@ -20529,15 +20550,30 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                 if (!Object.hasOwn(target, index)) target[index] = null;
               }
             }
+            try {
+              assertValidIdentities();
+            } catch (error51) {
+              if (Array.isArray(target)) restoreArray(target, previous);
+              else if (previous) Object.defineProperty(target, key, previous);
+              else Reflect.deleteProperty(target, key);
+              throw error51;
+            }
             persist();
             return true;
           },
           deleteProperty(target, key) {
             queue2.ensureReady();
             if (!attached()) throw new Error("tavern_conflict: script tree changed");
+            const previous = Object.getOwnPropertyDescriptor(target, key);
             if (Array.isArray(target) && typeof key === "string" && /^(0|[1-9][0-9]*)$/.test(key) && Number(key) < target.length) {
               Reflect.set(target, key, null);
             } else Reflect.deleteProperty(target, key);
+            try {
+              assertValidIdentities();
+            } catch (error51) {
+              if (previous) Object.defineProperty(target, key, previous);
+              throw error51;
+            }
             persist();
             return true;
           },
@@ -20570,12 +20606,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           queue2.ensureReady();
           const next = jsonValue(value);
           if (!Array.isArray(next)) throw new TypeError("tavern_invalid_script_tree_identity");
-          const ids = treeIds(next);
-          const otherIds = Object.entries(stores).filter(([other]) => other !== scope).flatMap(([, store]) => treeIds(store.script_trees));
-          if (ids.some((id) => typeof id !== "string" || !id) || (/* @__PURE__ */ new Set([...ids, ...otherIds])).size !== ids.length + otherIds.length) {
-            throw new Error("tavern_invalid_script_tree_identity");
-          }
+          const previous = trees;
           trees = next;
+          try {
+            assertValidIdentities();
+          } catch (error51) {
+            trees = previous;
+            throw error51;
+          }
           persist();
         },
         get enabled() {
