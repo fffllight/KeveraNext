@@ -29712,6 +29712,13 @@ ${end.comment}` : end.comment;
     async function save(changes) {
       queue.ensureReady();
       const captured = changes.map((change) => ({ target: store(change.scope), scope: change.scope, enabled: change.enabled, rules: _2.cloneDeep(change.rules) }));
+      for (const change of captured) {
+        const ids = /* @__PURE__ */ new Set();
+        for (const rule of change.rules) {
+          if (typeof rule.id !== "string" || ids.has(rule.id)) throw new Error("tavern_invalid_regex_options");
+          ids.add(rule.id);
+        }
+      }
       JSON.stringify(captured.map((change) => change.rules), (_key, value) => {
         if (typeof value === "number" && !Number.isFinite(value)) throw new Error("tavern_invalid_regex_number");
         return value;

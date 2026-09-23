@@ -329,6 +329,34 @@ test('regex updater returns the normalized rules that were saved', async () => {
   assert.equal(added.script_name, '');
 });
 
+test('duplicate regex identities reject before poisoning the shared queue', async () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const calls = []; const errors = [];
+  const send = async (_method, args) => {
+    calls.push(args);
+    const ids = args.changes[0].rules.map(item => item.id);
+    if (new Set(ids).size !== ids.length) throw new Error('invalid_input: duplicate regex identity');
+    return { global: { revision: 'r1' } };
+  };
+  const queue = createTavernVariables({}, [], send, error => errors.push(error), lodash);
+  const regexes = runtime.initializeRegexes({ epoch: 'e', messages: [], labels: { unnamedRegex: 'Unnamed' },
+    regexes: { global: { owner: 'global', revision: 'r0', enabled: true, rules: [rule({ id: 'original' })] } } },
+  queue, send, plain, () => {}, lodash, () => {});
+  const original = regexes.api.getTavernRegexes({ type: 'global' })[0];
+  await assert.rejects(regexes.api.replaceTavernRegexes([original, { ...original }], { type: 'global' }),
+    /tavern_invalid_regex_options/);
+  await assert.rejects(regexes.api.replaceTavernRegexes([{ ...original, id: undefined }], { type: 'global' }),
+    /tavern_invalid_regex_options/);
+  assert.equal(calls.length, 0);
+  assert.equal(errors.length, 0);
+  assert.equal(regexes.api.getTavernRegexes({ type: 'global' }).length, 1);
+  await regexes.api.replaceTavernRegexes([{ ...original, replace_string: 'updated' }], { type: 'global' });
+  await queue.flush();
+  assert.equal(calls.length, 1);
+  assert.equal(regexes.api.getTavernRegexes({ type: 'global' })[0].replace_string, 'updated');
+});
+
 test('a duplicate macro registration cannot remove another frame\'s macro', () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime();
