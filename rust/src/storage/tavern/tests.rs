@@ -676,6 +676,51 @@ fn tavern_api_rejects_oversized_variable_and_message_json_without_writes() {
 }
 
 #[test]
+fn tavern_api_rejects_oversized_script_regex_swipe_and_settings_json_before_parse() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_string_lossy().into_owned(), false).unwrap();
+    let chat = core
+        .inner
+        .storage
+        .create_conversation("Size boundary")
+        .unwrap();
+    let snapshot: serde_json::Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    let epoch = snapshot["epoch"].as_str().unwrap().to_owned();
+    let oversized = "x".repeat(crate::preset::MAX_PRESET_BYTES + 1);
+
+    assert_eq!(
+        core.replace_tavern_scripts(chat.id.clone(), epoch.clone(), oversized.clone())
+            .unwrap_err()
+            .code,
+        "prompt_expansion_limit"
+    );
+    assert_eq!(
+        core.replace_tavern_regexes(chat.id.clone(), epoch.clone(), oversized.clone())
+            .unwrap_err()
+            .code,
+        "prompt_expansion_limit"
+    );
+    assert_eq!(
+        core.save_tavern_swipe_variables(
+            chat.id,
+            epoch.clone(),
+            snapshot["transcript"].as_str().unwrap().into(),
+            oversized.clone(),
+        )
+        .unwrap_err()
+        .code,
+        "prompt_expansion_limit"
+    );
+    assert_eq!(
+        core.replace_tavern_host_settings(epoch, "".into(), oversized)
+            .unwrap_err()
+            .code,
+        "prompt_expansion_limit"
+    );
+}
+
+#[test]
 fn tavern_message_batch_is_atomic_preserves_tail_and_reopens() {
     use crate::domain::MessagePart;
     let dir = tempfile::tempdir().unwrap();

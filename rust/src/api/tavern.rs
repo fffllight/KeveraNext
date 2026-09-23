@@ -71,6 +71,10 @@ impl KeveraCore {
     ) {
         use crate::generation::EventSink;
         let sink = std::sync::Arc::new(TriggerSink(sink));
+        if history_plan_json.len() > crate::preset::MAX_PRESET_BYTES {
+            sink.add_error(CoreError::prompt_expansion_limit());
+            return;
+        }
         let plan = match serde_json::from_str(&history_plan_json) {
             Ok(plan) => plan,
             Err(_) => {
@@ -243,6 +247,9 @@ impl KeveraCore {
                 "Assistant runtime epoch changed",
             ));
         }
+        if changes_json.len() > crate::preset::MAX_PRESET_BYTES {
+            return Err(CoreError::prompt_expansion_limit());
+        }
         let changes: Vec<crate::storage::TavernRegexChange> =
             serde_json::from_str(&changes_json)
                 .map_err(|_| CoreError::invalid_input("Invalid regex changes"))?;
@@ -267,6 +274,9 @@ impl KeveraCore {
             return Err(CoreError::tavern_conflict(
                 "Assistant runtime epoch changed",
             ));
+        }
+        if changes_json.len() > crate::preset::MAX_PRESET_BYTES {
+            return Err(CoreError::prompt_expansion_limit());
         }
         let change: crate::storage::TavernScriptChange = serde_json::from_str(&changes_json)
             .map_err(|_| CoreError::invalid_input("Invalid script changes"))?;
@@ -293,6 +303,9 @@ impl KeveraCore {
                 "Assistant runtime epoch changed",
             ));
         }
+        if changes_json.len() > crate::preset::MAX_PRESET_BYTES {
+            return Err(CoreError::prompt_expansion_limit());
+        }
         let changes: Vec<crate::storage::TavernSwipeVariableChange> =
             serde_json::from_str(&changes_json)
                 .map_err(|_| CoreError::invalid_input("Invalid saveChat changes"))?;
@@ -317,6 +330,9 @@ impl KeveraCore {
             return Err(CoreError::tavern_conflict(
                 "Assistant runtime epoch changed",
             ));
+        }
+        if settings_json.len() > crate::preset::MAX_PRESET_BYTES {
+            return Err(CoreError::prompt_expansion_limit());
         }
         Ok(self
             .inner
