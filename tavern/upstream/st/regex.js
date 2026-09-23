@@ -34,8 +34,14 @@ function unboundedAt(source, index) {
 
 function literalAlternatives(source, ignoreCase, unicode) {
   const alternatives = [[]];
-  const append = choices => alternatives.at(-1).push(ignoreCase
-    ? choices.map(value => value.toLowerCase()) : choices);
+  const append = choices => alternatives.at(-1).push(choices.flatMap(choice => {
+    const [start, end] = typeof choice === 'string'
+      ? [choice.codePointAt(0), choice.codePointAt(0)] : choice;
+    if (!ignoreCase) return [[start, end]];
+    const foldedStart = String.fromCodePoint(start).toLowerCase().codePointAt(0);
+    const foldedEnd = String.fromCodePoint(end).toLowerCase().codePointAt(0);
+    return foldedStart <= foldedEnd ? [[start, end], [foldedStart, foldedEnd]] : [[start, end]];
+  }));
   let depth = 0;
   for (let index = 0; index < source.length; index++) {
     const character = source[index];
@@ -60,8 +66,19 @@ function literalAlternatives(source, ignoreCase, unicode) {
       const closing = source.indexOf(']', index + 1);
       const body = source.slice(index + 1, closing);
       if (closing < 0 || !body || body.startsWith('^') ||
-          body.includes('\\') || body.includes('[') || body.includes('-')) return null;
-      append([...body]);
+          body.includes('\\') || body.includes('[')) return null;
+      const characters = [...body];
+      const choices = [];
+      for (let position = 0; position < characters.length; position++) {
+        if (characters[position + 1] === '-' && position + 2 < characters.length) {
+          const start = characters[position].codePointAt(0);
+          const end = characters[position + 2].codePointAt(0);
+          if (start > end) return null;
+          choices.push([start, end]);
+          position += 2;
+        } else choices.push(characters[position]);
+      }
+      append(choices);
       index = closing;
     } else if (character === '(') {
       depth++;
@@ -83,8 +100,8 @@ function literalAlternatives(source, ignoreCase, unicode) {
 function overlappingPrefix(left, right) {
   const length = Math.min(left.length, right.length);
   for (let index = 0; index < length; index++) {
-    const choices = new Set(left[index]);
-    if (!right[index].some(choice => choices.has(choice))) return false;
+    if (!left[index].some(([start, end]) => right[index].some(([otherStart, otherEnd]) =>
+      start <= otherEnd && otherStart <= end))) return false;
   }
   return true;
 }

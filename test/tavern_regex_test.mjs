@@ -455,6 +455,14 @@ test('the regex guard expands simple classes before comparing repeated alternati
   assert.doesNotThrow(() => assertWebRegexSourceSafe('/^(?:ab|a[cd])+$/', 'r'));
 });
 
+test('the regex guard compares character ranges in repeated alternatives', () => {
+  const findRegex = '/^(?:a|a[a-z])+$/';
+  assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/);
+  assert.throws(() => getRegexedString('aaa!', [rule({ findRegex })], 2, { isMarkdown: true }, plain),
+    /tavern_unsafe_regex: r/);
+  assert.doesNotThrow(() => assertWebRegexSourceSafe('/^(?:ab|a[c-z])+$/', 'r'));
+});
+
 test('the regex guard rejects adjacent repeats of the same simple atom before execution', () => {
   for (const findRegex of ['/^a*a*a*a*a*a*a*a*a*a*$/', '/^a{1,}a+$/', '/^a*A*$/i', '/^你*你*$/',
     '/^[a]*[a]*$/', String.raw`/^\x61*\x61*$/`, '/^😀*😀*$/u']) {
