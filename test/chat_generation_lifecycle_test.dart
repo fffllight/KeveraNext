@@ -627,6 +627,38 @@ void main() {
         ),
       );
 
+  testWidgets(
+    'failed generation error is announced once across watch restarts',
+    (tester) async {
+      final core = LifecycleCore();
+      await showChat(tester, core);
+      await tester.pumpAndSettle();
+      core.begin();
+      await tester.pump();
+      await tester.pump();
+      core.commit(outcome: 'failed');
+      core.deliverTerminal();
+      await tester.pumpAndSettle();
+      final firstCount = toastCalls
+          .where((call) => call.method == 'show')
+          .length;
+      expect(firstCount, 1);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.idle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(
+        toastCalls.where((call) => call.method == 'show').length,
+        firstCount,
+      );
+      expect(
+        tester.widget<ChatTimeline>(find.byType(ChatTimeline)).live.error,
+        isNotNull,
+      );
+    },
+  );
+
   testWidgets('search anchor survives layout before watch registration', (
     tester,
   ) async {
