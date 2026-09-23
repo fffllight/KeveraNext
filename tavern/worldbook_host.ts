@@ -172,15 +172,25 @@ export function initializeWorldbooks(bootstrap: any, queue: any, send: Function,
     let release!: () => void;
     const completed = new Promise<void>(resolve => { release = resolve; });
     pendingUpdates.set(name, completed);
+    let unlocked = false;
+    const unlock = () => {
+      if (unlocked) return;
+      unlocked = true;
+      if (pendingUpdates.get(name) === completed) pendingUpdates.delete(name);
+      release();
+    };
     let saved: any;
     try {
       if (preceding) await preceding;
       const previous = await read(name);
-      const values = await updater(entries(previous));
+      const pendingValues = updater(entries(previous));
+      // An async updater may call this API again; let it finish without holding
+      // the per-book turn. The Core revision still rejects a stale outer save.
+      if (pendingValues && typeof pendingValues.then === 'function') unlock();
+      const values = await pendingValues;
       saved = await persist(name, values, previous);
     } finally {
-      if (pendingUpdates.get(name) === completed) pendingUpdates.delete(name);
-      release();
+      unlock();
     }
     await publish(name, saved, render);
     return entries(saved.book);

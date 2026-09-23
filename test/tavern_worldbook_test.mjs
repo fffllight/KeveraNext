@@ -265,7 +265,7 @@ test('worldbook entry creation reports only entries saved by its own request', a
   assert.deepEqual((await api.getWorldbook('Book')).map(value => value.content), ['requested', 'listener']);
 });
 
-test('concurrent entry additions to one worldbook retain both updates', async () => {
+test('same-worldbook updates retain concurrent additions and settle nested async calls', async () => {
   const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
@@ -291,6 +291,17 @@ test('concurrent entry additions to one worldbook retain both updates', async ()
   const resumed = api.createWorldbookEntries('Book', [{ content: 'third' }]);
   await assert.rejects(rejected, /updater failed/);
   assert.deepEqual(Array.from((await resumed).new_entries, value => value.content), ['third']);
+  let timeout;
+  try {
+    await assert.rejects(Promise.race([
+      api.updateWorldbookWith('Book', async values => {
+        await api.createWorldbookEntries('Book', [{ content: 'nested' }]);
+        return values;
+      }),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('nested update stalled')), 300); }),
+    ]), /stale worldbook revision/);
+  } finally { clearTimeout(timeout); }
+  assert.deepEqual((await api.getWorldbook('Book')).map(value => value.content), ['first', 'second', 'third', 'nested']);
 });
 
 test('legacy lorebook read uses the filter supplied before its pending read', async () => {

@@ -30100,15 +30100,23 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         release = resolve;
       });
       pendingUpdates.set(name, completed);
+      let unlocked = false;
+      const unlock = () => {
+        if (unlocked) return;
+        unlocked = true;
+        if (pendingUpdates.get(name) === completed) pendingUpdates.delete(name);
+        release();
+      };
       let saved;
       try {
         if (preceding) await preceding;
         const previous = await read(name);
-        const values = await updater(entries(previous));
+        const pendingValues = updater(entries(previous));
+        if (pendingValues && typeof pendingValues.then === "function") unlock();
+        const values = await pendingValues;
         saved = await persist(name, values, previous);
       } finally {
-        if (pendingUpdates.get(name) === completed) pendingUpdates.delete(name);
-        release();
+        unlock();
       }
       await publish(name, saved, render);
       return entries(saved.book);
