@@ -121,7 +121,7 @@ private class TavernPlatformView(
                         result.error("tavern_flush_failed", null, null)
                         return
                     }
-                    view.postDelayed({
+                    mainHandler.postDelayed({
                         flushes.remove(id)?.error("tavern_flush_failed", null, null)
                     }, 10_000)
                 }
