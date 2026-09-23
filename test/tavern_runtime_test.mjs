@@ -1803,3 +1803,40 @@ test('a script save keeps edits typed while its persistence is pending', async (
   assert.equal(children.length, 0);
   assert.equal(renders, 1);
 });
+
+test('script iframe removal stays in the save barrier until pagehide', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const helpers = source.slice(source.indexOf('const unloading = new Map();'), source.indexOf("window.addEventListener('message'"));
+  const render = source.slice(source.indexOf('  function renderScripts() {'), source.indexOf('\n  function renderScriptPanel()'));
+  const frameWindow = new EventTarget(); const writes = [];
+  frameWindow.addEventListener('pagehide', () => writes.push('queued'));
+  const frame = { contentDocument: {}, contentWindow: frameWindow, remove() {} };
+  const scriptFrames = new Map([['script', { frame, content: 'old', name: 'Old', scopeOwner: 'character' }]]);
+  const context = {
+    Map, Set, Promise, setTimeout, clearTimeout, closing: false, scriptFrames,
+    scripts: { enabledScripts: () => [] }, fail: assert.fail,
+    window: { TavernHelper: { getAllEnabledScriptButtons: () => ({}) } },
+    document: { querySelector: () => ({ replaceChildren() {} }) }, renderScriptPanel() {},
+  };
+  runInNewContext(`${helpers}\n${render}\nglobalThis.renderScripts = renderScripts; globalThis.awaitReclaims = awaitReclaims;`, context);
+  context.renderScripts();
+  let settled = false;
+  const barrier = context.awaitReclaims().then(() => { settled = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  const early = settled;
+  frameWindow.dispatchEvent(new Event('pagehide'));
+  await barrier;
+  assert.equal(early, false);
+  assert.deepEqual(writes, ['queued']);
+  assert.equal(scriptFrames.size, 0);
+
+  const errors = [];
+  context.fail = error => errors.push(error);
+  context.setTimeout = callback => { queueMicrotask(callback); return 1; };
+  context.clearTimeout = () => {};
+  scriptFrames.set('expired', { frame: { contentDocument: {}, contentWindow: new EventTarget(), remove() {} },
+    content: 'old', name: 'Expired', scopeOwner: 'character' });
+  context.renderScripts();
+  await assert.rejects(context.awaitReclaims(), /tavern_iframe_unload_timeout/);
+  assert.equal(errors[0].message, 'tavern_iframe_unload_timeout');
+});

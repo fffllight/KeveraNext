@@ -40,6 +40,7 @@ function send(method, args = {}) {
 const unloading = new Map(); // frame -> promise of its Gecko teardown
 const reclaims = new Set(); // in-flight teardowns, observed by every barrier
 const reclaimingByIndex = new Map(); // message index -> promise of its teardown
+let unloadFailure;
 
 function beginUnload(frames) {
   const pending = [];
@@ -98,15 +99,25 @@ async function unloadFrames(frames) {
 /// [beginUnload] before the caller detached them. The wait is observed by every
 /// write barrier instead of blocking the scroll path.
 function trackReclaim(index, frames, pending) {
-  if (!pending.length) return;
-  const tracked = settleUnload(frames, pending).catch(fail);
-  reclaims.add(tracked);
+  const tracked = trackUnload(frames, pending);
+  if (!tracked) return;
   const release = () => {
-    reclaims.delete(tracked);
     if (reclaimingByIndex.get(index) === tracked) reclaimingByIndex.delete(index);
   };
   tracked.then(release, release);
   reclaimingByIndex.set(index, tracked);
+}
+
+function trackUnload(frames, pending) {
+  if (!pending.length) return;
+  const tracked = settleUnload(frames, pending).catch(error => {
+    unloadFailure ??= error;
+    fail(error);
+  });
+  reclaims.add(tracked);
+  const release = () => reclaims.delete(tracked);
+  tracked.then(release, release);
+  return tracked;
 }
 
 /// Whether the iframes just reclaimed for [index] have finished unloading. A
@@ -115,12 +126,14 @@ function trackReclaim(index, frames, pending) {
 async function awaitReclaim(index) {
   const reclaim = reclaimingByIndex.get(index);
   if (reclaim) await reclaim;
+  if (unloadFailure) throw unloadFailure;
 }
 
 /// Resolves once no iframe teardown is outstanding, so a flush, checkpoint or
 /// close sees the writes those pagehide callbacks enqueue.
 async function awaitReclaims() {
   while (reclaims.size) await Promise.all([...reclaims]);
+  if (unloadFailure) throw unloadFailure;
 }
 
 window.addEventListener('message', async event => {
@@ -347,11 +360,17 @@ try {
       if (identities.has(script.id)) throw new Error('tavern_duplicate_script_identity');
       identities.add(script.id);
     }
+    const removed = [];
     for (const [id, runtime] of scriptFrames) {
       const next = active.find(script => script.id === id);
       if (!next || next.content !== runtime.content || next.name !== runtime.name || next.scopeOwner !== runtime.scopeOwner) {
-        runtime.frame.remove(); scriptFrames.delete(id);
+        removed.push(runtime.frame); scriptFrames.delete(id);
       }
+    }
+    if (removed.length) {
+      const pending = beginUnload(removed);
+      for (const frame of removed) frame.remove();
+      trackUnload(removed, pending);
     }
     for (const script of active) {
       if (scriptFrames.has(script.id)) continue;
