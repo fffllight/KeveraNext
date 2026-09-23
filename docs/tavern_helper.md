@@ -966,6 +966,8 @@ JS ok: error=String("tavern_unsupported")
 
 **后续修复**. 原生生成现在也按酒馆 eager 字段 pass 求值 `first_mes` 与 `alternate_greetings` 的写入宏，即使该问候语未插入当前会话。提示词配置从角色记录读取当前问候语，避免合并卡片时的空占位覆盖它们。只提交宏效果，不改写已保存的问候消息；普通历史内的动态宏限制仍按第 611 行执行。
 
+**后续修复**. 酒馆快照的 `greetings` 也读取已合并的当前角色字段。`update_character_full` 修改问候语后，宏上下文立即使用新值，不再从导入时保存的原始卡片读取旧文本。
+
 **验证**. Core 583 passed / 0 failed / 8 ignored（新增 `native_generation_runs_card_creator_notes_macro_effects`：只有 creator notes 带写入宏时原生发送也必须提交该效果，修复前为 `Null`、修复后为 `1`）；`cargo fmt`、`cargo clippy --all-targets --all-features -- -D warnings` 通过；Tavern Web 63 passed（新增 `{{time_UTC+8}}` 在无 stamp 时仍拒绝、`first_mes` 缺失时 `{{greeting::N}}` 取到第 N 条 alternates）；`tavern && npm run build` 重建的 `runtime.js` 与源码重新构建的结果逐字节一致。修复后连续五轮复核（世界书扫描与 outlet、消息/变量/macro-like/正则宿主、`/trigger`/`st_host`/`generation`/`prompt_hook`、变量投影 `variables.js`、脚本树宿主与默认槽位顺序）未再发现新缺陷；这五轮均为自动化与源码比对，**没有**新的 APK/设备证据，HyperOS 真机与本轮改动对应的设备验收仍未进行。
 
 ### 2026-09-11：外部审计 8 项缺陷的复核与修复

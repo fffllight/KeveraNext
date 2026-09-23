@@ -2,6 +2,39 @@ use super::*;
 use crate::{api::core::KeveraCore, domain::GenerationStatus};
 
 #[test]
+fn tavern_snapshot_uses_edited_character_greetings() {
+    use serde_json::{Value, json};
+
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Original","description":"CARD","first_mes":"OLD",
+        "alternate_greetings":["OLD ALT"],"extensions":{}
+    }});
+    let character = core
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = core
+        .create_character_chat(character.id.clone(), None)
+        .unwrap();
+    core.update_character_full(
+        character.id,
+        "Original".into(),
+        "CARD".into(),
+        Some("NEW".into()),
+        vec!["NEW ALT".into()],
+    )
+    .unwrap();
+    let snapshot: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+    assert_eq!(snapshot["greetings"]["first_mes"], "NEW");
+    assert_eq!(
+        snapshot["greetings"]["alternate_greetings"],
+        json!(["NEW ALT"])
+    );
+}
+
+#[test]
 fn duplicating_character_preserves_saved_tavern_settings() {
     use serde_json::{Value, json};
 
