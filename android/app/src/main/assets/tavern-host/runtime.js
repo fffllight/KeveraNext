@@ -21829,11 +21829,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       const character = source[index];
       if (character === "\\") {
         const escaped = source[++index];
-        if (escaped === void 0 || /[bBdDsSwWpPkK1-9]/.test(escaped)) return null;
+        if (escaped === void 0 || /[bBsSwWpPkK1-9]/.test(escaped)) return null;
         const rest = source.slice(index + 1);
         const hex3 = escaped === "x" ? /^[0-9a-f]{2}/i.exec(rest)?.[0] : escaped === "u" ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
         const codePoint = escaped === "u" && unicode && !hex3 ? /^\{([0-9a-f]{1,6})\}/i.exec(rest) : null;
-        if (hex3) {
+        if (escaped === "d") {
+          append([[48, 57]]);
+        } else if (escaped === "D") {
+          append([[0, 47], [58, 1114111]]);
+        } else if (hex3) {
           append([String.fromCharCode(parseInt(hex3, 16))]);
           index += hex3.length;
         } else if (codePoint) {

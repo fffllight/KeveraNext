@@ -97,6 +97,7 @@ test('worldbook key regexes reject patterns that can block the Web scan', () => 
     text => text, [], previewTextTokens);
   assert.throws(() => scanKey({ key: ['/^(a+)+$/'] }), /tavern_unsafe_regex: worldbook key/);
   assert.throws(() => scanKey({ key: ['/^(.|a)+b$/'] }), /tavern_unsafe_regex: worldbook key/);
+  assert.throws(() => scanKey({ key: [String.raw`/^(?:\d|[0-9])+b$/`] }), /tavern_unsafe_regex: worldbook key/);
   assert.throws(() => scanKey({ key: ['input'], keysecondary: ['/^(a+)+$/'] }),
     /tavern_unsafe_regex: worldbook key/);
   assert.equal(scanKey({ key: ['/input/'] }).before, 'content');

@@ -47,13 +47,17 @@ function literalAlternatives(source, ignoreCase, unicode, dotAll) {
     const character = source[index];
     if (character === '\\') {
       const escaped = source[++index];
-      if (escaped === undefined || /[bBdDsSwWpPkK1-9]/.test(escaped)) return null;
+      if (escaped === undefined || /[bBsSwWpPkK1-9]/.test(escaped)) return null;
       const rest = source.slice(index + 1);
       const hex = escaped === 'x' ? /^[0-9a-f]{2}/i.exec(rest)?.[0]
         : escaped === 'u' ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
       const codePoint = escaped === 'u' && unicode && !hex
         ? /^\{([0-9a-f]{1,6})\}/i.exec(rest) : null;
-      if (hex) {
+      if (escaped === 'd') {
+        append([[48, 57]]);
+      } else if (escaped === 'D') {
+        append([[0, 47], [58, 0x10ffff]]);
+      } else if (hex) {
         append([String.fromCharCode(parseInt(hex, 16))]);
         index += hex.length;
       } else if (codePoint) {

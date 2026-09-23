@@ -494,6 +494,17 @@ test('the regex guard detects wildcard overlap in repeated alternatives and adja
   }
 });
 
+test('the regex guard compares digit shorthands with explicit classes', () => {
+  for (const findRegex of [String.raw`/^(?:\d|[0-9])+b$/`, String.raw`/^\d*[0-9]*b$/`]) {
+    assert.throws(() => assertWebRegexSourceSafe(findRegex, 'r'), /tavern_unsafe_regex: r/, findRegex);
+    assert.throws(() => getRegexedString('111!', [rule({ findRegex })], 2, { isMarkdown: true }, plain),
+      /tavern_unsafe_regex: r/, findRegex);
+  }
+  for (const safe of [String.raw`/^(?:\D|[0-9])+b$/`, String.raw`/^\D*[0-9]*b$/`]) {
+    assert.doesNotThrow(() => assertWebRegexSourceSafe(safe, 'r'), safe);
+  }
+});
+
 test('the regex guard rejects adjacent repeats of the same simple atom before execution', () => {
   for (const findRegex of ['/^a*a*a*a*a*a*a*a*a*a*$/', '/^a{1,}a+$/', '/^a*A*$/i', '/^你*你*$/',
     '/^[a]*[a]*$/', String.raw`/^\x61*\x61*$/`, '/^😀*😀*$/u',
@@ -547,7 +558,8 @@ test('the regex save entry point rejects unsafe repeats without mutating state',
   const regexes = runtime.initializeRegexes(bootstrap, queue, send, plain, () => {}, lodash,
     target => ({ on: (event, listener) => target.addEventListener(event, listener) }));
 
-  for (const shape of [...openRepeatedUnsafe, 'a*a*a*a*a*a*a*a*a*a*', '^(.|a)+b$', '^.*a*b$']) {
+  for (const shape of [...openRepeatedUnsafe, 'a*a*a*a*a*a*a*a*a*a*', '^(.|a)+b$', '^.*a*b$',
+    String.raw`^(?:\d|[0-9])+b$`]) {
     const current = regexes.api.getTavernRegexes({ type: 'global' })[0];
     await assert.rejects(regexes.api.replaceTavernRegexes([{ ...current, find_regex: `/${shape}/g` }], { type: 'global' }),
       /tavern_unsafe_regex: g/, shape);
