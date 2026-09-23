@@ -1929,3 +1929,36 @@ test('concurrent snapshots cannot apply an older response after a newer one', as
   await context.refreshFromCore(async () => { callback = true; await context.refreshFromCore(); });
   assert.equal(callback, true);
 });
+
+test('appending a message refreshes earlier floors whose display regex depth changed', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const refresh = source.slice(source.indexOf('  const runRefreshFromCore = async (beforeRender, release) => {'),
+    source.indexOf('  async function publishDisplayEnabled()'));
+  const message = id => ({ id, text: 'a', status: 'complete', name: 'Character', role: 'assistant', swipe_id: 0 });
+  const bootstrap = { epoch: 'epoch', helper_visible: true, messages: [message('old')], variables: {}, regexes: {} };
+  const incoming = { ...bootstrap, messages: [message('old'), message('new')], scripts: {}, worldbooks: {},
+    host_settings: {}, presentation: {} };
+  const refreshed = [];
+  const rendered = new Map([['old', { depth: 0 }]]);
+  const context = {
+    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0,
+    closing: false, triggersPending: () => 0,
+    variables: { flush: async () => {}, sequence: () => 0, replaceSnapshots() {}, attachScripts() {} },
+    stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },
+    send: async () => incoming, projectionFields: [], applyProjection() {},
+    panels: new Map(), materialized: new Set(), scriptFrames: new Map(), awaitReclaims: async () => {},
+    document: { querySelectorAll: () => [] }, messagesApi: { replaceSnapshot: value => {
+      bootstrap.messages.splice(0, bootstrap.messages.length, ...value.messages);
+    } }, updateDisplay() {}, regexRuntime: { replaceSnapshots() {} }, rendered,
+    worldbooks: { replaceSnapshot() {} }, KeveraRuntime: { initializeScripts: () => ({}) },
+    refreshScripts() {}, window: { _: {} }, worldbookProjection: '{}', renderWorldbooks: async () => {},
+    renderRegexPanel() {}, publishDisplayEnabled: async () => {}, renderScripts: async () => {},
+    planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1,
+    refreshMessages: async indices => refreshed.push(Array.from(indices)), syncWindow() {}, scheduleLayoutSync() {},
+    followNewMessages: false, following: false,
+  };
+  runInNewContext(refresh, context);
+  await context.refreshFromCore();
+  assert.deepEqual(refreshed, [[0, 1]]);
+  assert.equal(rendered.size, 0);
+});

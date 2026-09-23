@@ -577,9 +577,12 @@ try {
         Object.entries(incoming.variables).some(([key, value]) =>
           bootstrap.variables[key]?.variables_json !== value.variables_json ||
           !!bootstrap.variables[key]?.version.revision !== !!value.version.revision);
+      // Display regex depth is measured from the final floor, so adding or
+      // removing a message changes the render of every earlier floor.
+      const depthChanged = incoming.messages.length !== bootstrap.messages.length;
       // A core refresh hands back fresh objects for unchanged content, so the
       // comparison is on the fields display rendering reads, not identity.
-      const projectionChanged = regexChanged || variablesChanged || projectionFields.some(
+      const projectionChanged = depthChanged || regexChanged || variablesChanged || projectionFields.some(
         field => JSON.stringify(incoming[field]) !== JSON.stringify(bootstrap[field]));
       const changed = incoming.messages.flatMap((message, index) =>
         !projectionChanged && ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) ? [] : [index]);
