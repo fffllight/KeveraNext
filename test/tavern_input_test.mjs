@@ -46,6 +46,37 @@ test('raw and preset input macros are synchronous and commit once each even when
   assert.equal(variables.api.getVariables({type:'chat'}).count, 2);
 });
 
+test('stopping while loaded world book listeners run prevents native generation', async () => {
+  let release, entered, engine;
+  const gate = new Promise(resolve => { release = resolve; });
+  const reached = new Promise(resolve => { entered = resolve; });
+  const calls = [];
+  const send = async (method, args) => {
+    calls.push(method);
+    if (method === 'historyContext') return {
+      snapshot: structuredClone(snapshot), transcript: 't', preset: true, history: [], settings: {},
+      user_input: args.user_input, worldbook_context: 4096, history_budget: null,
+    };
+    if (method === 'generate') {
+      queueMicrotask(() => engine.onEvent({type:'failed',generation_id:args.generation_id,code:'cancelled'}));
+      return {variables:{}};
+    }
+    assert.fail(method);
+  };
+  const {variables, snapshot, runtime} = setup(send);
+  snapshot.worldbooks = {settings:{data:defaultWorldbookSettings},bindings:{},entries:[]};
+  engine = runtime.createGenerations(send, variables.flush, 'epoch', assert.fail,
+    async input => input,
+    runtime.createHistoryPreparation('epoch', variables, send, async () => { entered(); await gate; return []; }, async () => {}),
+    () => assert.fail('output hook was not requested'));
+  const request = engine.api.generate({generation_id:'stopped-loading'});
+  await reached;
+  assert.equal(engine.api.stopGenerationById('stopped-loading'), true);
+  release();
+  await assert.rejects(request, /generation_cancelled/);
+  assert.deepEqual(calls, ['historyContext']);
+});
+
 test('a pure input failure leaves the queue usable; a rejected optimistic input write blocks it', async () => {
   const fail = async () => { throw new Error('tavern_conflict'); };
   const first = setup(fail);

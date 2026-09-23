@@ -22329,6 +22329,7 @@ ${block.trim()}
       const context = await send("historyContext", { epoch, user_input, ordered_prompts, preparation });
       if (stopped()) throw new Error("generation_cancelled");
       context.worldbook_removed = await loadEntries(context.snapshot.worldbooks);
+      if (stopped()) throw new Error("generation_cancelled");
       variables.ensureReady();
       context.snapshot.variables = Object.fromEntries(["global", "chat"].map((scope) => [scope, { variables_json: JSON.stringify(variables.api.getVariables({ type: scope })) }]));
       const result = JSON.parse(prepareHistoryPreview(JSON.stringify(context)));
