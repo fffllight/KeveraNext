@@ -46,6 +46,19 @@ test('optimistic variable reads match the JSON value sent to Core', async () => 
   assert.deepEqual(JSON.parse(submitted), variables.api.getVariables());
 });
 
+test('mutable message variables match their captured saveChat JSON', () => {
+  const message = { id: 'm', swipe_ids: ['m'] };
+  const variables = createTavernVariables({ 'message:m': {
+    version: { owner: 'message:m', revision: 'r0', epoch: 'e' }, variables_json: '{}',
+  } }, [message], assert.fail, assert.fail, lodash);
+  variables.replaceMutableMessageVariables('m', { hp: NaN, optional: undefined });
+  assert.deepEqual(variables.mutableMessageVariables('m'), { hp: null });
+  variables.mutableMessageVariables('m').score = Infinity;
+  const [write] = variables.prepareMutableMessageWrites();
+  write.apply();
+  assert.deepEqual(variables.mutableMessageVariables('m'), JSON.parse(write.command().variables_json));
+});
+
 test('merged variables follow upstream shallow precedence and iframe scope', () => {
   const values = {
     global: { key: 'global', nested: { global: 1 }, globalOnly: 1 },

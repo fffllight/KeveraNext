@@ -158,9 +158,11 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
     replaceMutableMessageVariables: (id, value) => {
       if (failure) throw failure;
       if (!lodash.isPlainObject(value)) throw new TypeError('tavern_variables_must_be_object');
+      const projection = JSON.parse(JSON.stringify(value));
+      if (!lodash.isPlainObject(projection)) throw new TypeError('tavern_variables_must_be_object');
       const target = slots.get(`message:${id}`);
       if (!target) throw new Error('tavern_conflict: swipe variables disappeared');
-      target.value = lodash.cloneDeep(value);
+      target.value = projection;
       target.initialized = true;
     },
     prepareMutableMessageWrites: () => {
@@ -171,9 +173,11 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
         const variables_json = JSON.stringify(target.value);
         if (variables_json === target.queuedJson && target.initialized === target.queuedInitialized) continue;
         if (!lodash.isPlainObject(target.value)) throw new TypeError('tavern_variables_must_be_object');
+        const projection = JSON.parse(variables_json);
+        if (!lodash.isPlainObject(projection)) throw new TypeError('tavern_variables_must_be_object');
         writes.push({
           id: key.slice('message:'.length),
-          apply: () => { target.queuedJson = variables_json; target.queuedInitialized = target.initialized; },
+          apply: () => { target.value = projection; target.queuedJson = variables_json; target.queuedInitialized = target.initialized; },
           command: () => ({ expected: target.version, variables_json }),
           accept: saved => { target.version = saved.version; },
         });
