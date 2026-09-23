@@ -415,6 +415,7 @@ try {
     if (unloadFailure) throw unloadFailure;
     if (closing) return;
     const current = scripts.enabledScripts();
+    if (new Set(current.map(script => script.id)).size !== current.length) throw new Error('tavern_duplicate_script_identity');
     for (const script of current) {
       if (scriptFrames.has(script.id)) continue;
       const frame = document.createElement('iframe');
