@@ -392,7 +392,9 @@ class TavernPageState extends State<TavernPage> {
                   _releaseTriggerWait(generationId);
                   receipt = event;
                 } else if (event['type'] == 'failed') {
-                  _releaseTriggerWait(generationId);
+                  // Bridge-level errors have no generation ID, but this stream
+                  // may already have registered its prompt wait above.
+                  _releaseTriggerWait(generationId ?? webWaitId);
                   receipt ??= {
                     ...event,
                     'message': coreErrorCodeMessage(
@@ -402,6 +404,7 @@ class TavernPageState extends State<TavernPage> {
                   };
                 }
               }
+              _releaseTriggerWait(webWaitId);
               receipt ??= {
                 'code': 'generation_interrupted',
                 'message': coreErrorCodeMessage(l10n, 'generation_interrupted'),
