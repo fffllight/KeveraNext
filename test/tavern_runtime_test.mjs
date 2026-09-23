@@ -937,6 +937,10 @@ test('message batches share the variable queue and keep later optimistic writes'
   assert.equal(JSON.parse(calls[0].args.changes[0].variables.variables_json).hp, 1);
   await assert.rejects(api.setChatMessages([{ message_id: 0, message: 'invalid', data: [] }]), /tavern_variables_must_be_object/);
   assert.equal(api.getChatMessages(0)[0].message, 'second');
+  await assert.rejects(api.setChatMessages([{ message_id: 0, message: 'unintended' }],
+    { refresh: 'none', insert_at: 0 }), /tavern_unsupported: setChatMessages\.insert_at/);
+  assert.equal(api.getChatMessages(0)[0].message, 'second');
+  assert.equal(calls.length, 3);
 });
 
 test('message save refresh skips a floor replaced by a concurrent transcript snapshot', async () => {

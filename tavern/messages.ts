@@ -36,8 +36,12 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
     }
     return lodash.cloneDeep(output);
   }
-  async function setChatMessages(changes: any[], { refresh: mode = 'affected' }: any = {}) {
+  async function setChatMessages(changes: any[], options: any = {}) {
     variables.ensureReady();
+    for (const key of Object.keys(options)) {
+      if (key !== 'refresh') throw new Error(`tavern_unsupported: setChatMessages.${key}`);
+    }
+    const { refresh: mode = 'affected' } = options;
     if (!Array.isArray(changes) || !['none', 'affected', 'all'].includes(mode)) throw new Error('tavern_unsupported: setChatMessages options');
     const merged = new Map<number, any>();
     for (const change of changes) {

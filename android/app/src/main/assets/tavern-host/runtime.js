@@ -29569,8 +29569,12 @@ ${end.comment}` : end.comment;
       }
       return lodash2.cloneDeep(output);
     }
-    async function setChatMessages(changes, { refresh: mode = "affected" } = {}) {
+    async function setChatMessages(changes, options = {}) {
       variables.ensureReady();
+      for (const key of Object.keys(options)) {
+        if (key !== "refresh") throw new Error(`tavern_unsupported: setChatMessages.${key}`);
+      }
+      const { refresh: mode = "affected" } = options;
       if (!Array.isArray(changes) || !["none", "affected", "all"].includes(mode)) throw new Error("tavern_unsupported: setChatMessages options");
       const merged = /* @__PURE__ */ new Map();
       for (const change of changes) {
