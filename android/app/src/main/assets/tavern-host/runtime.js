@@ -29563,7 +29563,7 @@ ${end.comment}` : end.comment;
           message,
           text: change.message,
           write: change.data !== void 0 ? variables.prepareWrite(change.data, { type: "message", message_id: index }) : void 0,
-          swipes: swiped ? message.swipe_ids.map((id, i2) => ({ id, write: variables.prepareMessageWrite(id, change.swipes_data[i2] ?? {}) })) : []
+          swipes: swiped ? message.swipe_ids.map((id, i2) => ({ id, write: variables.prepareMessageWrite(id, change.swipes_data[i2]) })) : []
         };
       });
       for (const item of prepared) {

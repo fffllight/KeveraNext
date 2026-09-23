@@ -1424,6 +1424,31 @@ test('setChatMessages initializes all existing swipes and preserves later variab
   assert.equal(result.swipes.join(','),'OLD,NEW');
 });
 
+test('setChatMessages rejects a null swipe variable without clearing stored data', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const message = { id: 'new', text: 'NEW', name: 'C', role: 'assistant', swipe_id: 1,
+    swipe_ids: ['old', 'new'], swipes: ['OLD', 'NEW'], is_hidden: false };
+  const variables = Object.fromEntries(['old', 'new'].map(id => [`message:${id}`, {
+    version: { owner: `message:${id}`, scope: { type: 'message', message_id: id }, revision: 'r0', epoch: 'e' },
+    variables_json: JSON.stringify({ hp: id === 'new' ? 9 : 1 }),
+  }]));
+  const snapshot = { epoch: 'e', transcript: 't', messages: [message], variables };
+  const calls = [];
+  const send = async (_method, args) => {
+    calls.push(args);
+    return { transcript: 't', updated_variables: Object.fromEntries(args.changes[0].swipe_variables.map(write => [
+      write.expected.scope.message_id, { version: write.expected },
+    ])) };
+  };
+  const vars = createTavernVariables(variables, snapshot.messages, send, assert.fail, lodash);
+  const messages = runtime().createMessages(snapshot, vars, send, async () => {}, lodash);
+  await assert.rejects(messages.setChatMessages([{ message_id: 0, swipes_data: [{ hp: 1 }, null] }]), /must_be_object/);
+  assert.equal(vars.api.getVariables({ type: 'message', message_id: 0 }).hp, 9);
+  assert.equal(calls.length, 0);
+});
+
 test('ST chat shares mutable variables with helper APIs and saves every swipe through one barrier', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

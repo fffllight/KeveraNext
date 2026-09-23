@@ -56,7 +56,7 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
       return {
         index, message, text: change.message,
         write: change.data !== undefined ? variables.prepareWrite(change.data, { type: 'message', message_id: index }) : undefined,
-        swipes: swiped ? message.swipe_ids.map((id: string, i: number) => ({id, write:variables.prepareMessageWrite(id, change.swipes_data[i] ?? {})})) : [],
+        swipes: swiped ? message.swipe_ids.map((id: string, i: number) => ({id, write:variables.prepareMessageWrite(id, change.swipes_data[i])})) : [],
       };
     });
     for (const item of prepared) {
