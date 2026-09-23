@@ -110,6 +110,28 @@ test('an async variable updater keeps its original scope when caller options cha
   assert.deepEqual(variables.api.getVariables({ type: 'global' }), {});
 });
 
+test('an async variable updater cannot write into a new owner with identical values', async () => {
+  const writes = [];
+  const variables = createTavernVariables({ chat: snapshot }, [], async (_method, args) => {
+    writes.push(structuredClone(args));
+    return { version: { ...args.expected, revision: 'r1' } };
+  }, assert.fail, lodash);
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const pending = variables.api.updateVariablesWith(async value => {
+    await gate;
+    value.hp = 2;
+    return value;
+  });
+  variables.replaceSnapshots({ chat: {
+    version: { ...snapshot.version, owner: 'chat:other' }, variables_json: snapshot.variables_json,
+  } });
+  release();
+  await assert.rejects(pending, /tavern_conflict/);
+  await variables.flush();
+  assert.equal(writes.length, 0);
+  assert.deepEqual(variables.api.getVariables(), JSON.parse(snapshot.variables_json));
+});
+
 test('mutable message variables match their captured saveChat JSON', () => {
   const message = { id: 'm', swipe_ids: ['m'] };
   const variables = createTavernVariables({ 'message:m': {
