@@ -3090,7 +3090,7 @@ test('concurrent snapshots cannot apply an older response after a newer one', as
     worldbooks: {}, host_settings: {}, presentation: {} });
   let requests = 0; const applied = [];
   const context = {
-    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0,
+    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0, pendingMessageRefresh: new Set(),
     closing: false, triggersPending: () => 0,
     variables: { flush: async () => {}, sequence: () => 0, replaceSnapshots() {}, attachScripts() {} },
     stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },
@@ -3134,7 +3134,7 @@ test('appending a message refreshes earlier floors whose display regex depth cha
   const refreshed = [];
   const rendered = new Map([['old', { depth: 0 }]]);
   const context = {
-    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0,
+    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0, pendingMessageRefresh: new Set(),
     closing: false, triggersPending: () => 0,
     variables: { flush: async () => {}, sequence: () => 0, replaceSnapshots() {}, attachScripts() {} },
     stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },
@@ -3157,6 +3157,53 @@ test('appending a message refreshes earlier floors whose display regex depth cha
   assert.equal(rendered.size, 0);
 });
 
+test('failed trigger and render callbacks do not strand a changed message', async () => {
+  const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
+  const refresh = source.slice(source.indexOf('  const runRefreshFromCore = async (beforeRender, release) => {'),
+    source.indexOf('  async function publishDisplayEnabled()'));
+  const message = text => ({ id: 'm', text, status: 'complete', name: 'Character', role: 'assistant',
+    swipe_id: 0, swipes: [text] });
+  const bootstrap = { epoch: 'e', helper_visible: true, locale: 'en', labels: { scriptSettings: 'Scripts' },
+    messages: [message('old')], variables: {}, regexes: {} };
+  const incoming = { ...bootstrap, messages: [message('new')], scripts: {}, worldbooks: {},
+    host_settings: {}, presentation: {} };
+  const refreshed = [];
+  let failRender = false;
+  const panel = { __keRendered: true, querySelectorAll: () => [] };
+  const context = {
+    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0, pendingMessageRefresh: new Set(),
+    closing: false, triggersPending: () => 0,
+    variables: { flush: async () => {}, sequence: () => 0, replaceSnapshots() {}, attachScripts() {} },
+    stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },
+    send: async () => incoming, projectionFields: [], applyProjection() {},
+    panels: new Map([[0, panel]]), materialized: new Set([0]), scriptFrames: new Map(),
+    awaitReclaims: async () => {}, preserveHeight() {},
+    document: { documentElement: { lang: 'en' }, querySelectorAll: () => [],
+      querySelector: () => ({ textContent: '' }) },
+    messagesApi: { replaceSnapshot: value => bootstrap.messages.splice(0, bootstrap.messages.length, ...value.messages) },
+    updateDisplay() {}, regexRuntime: { replaceSnapshots() {} }, rendered: new Map(),
+    worldbooks: { replaceSnapshot() {} }, KeveraRuntime: { initializeScripts: () => ({}) },
+    refreshScripts() {}, window: { _: {} }, worldbookProjection: '{}', renderWorldbooks: async () => {},
+    renderRegexPanel() {}, publishDisplayEnabled: async () => {}, renderScripts: async () => {},
+    planner: { invalidate() {}, reset() {} }, estimatePanelHeight: () => 1,
+    refreshMessages: async indices => {
+      refreshed.push(Array.from(indices));
+      if (failRender) { failRender = false; throw new Error('render_failed'); }
+    }, syncWindow() {}, scheduleLayoutSync() {},
+    followNewMessages: false, following: false,
+  };
+  runInNewContext(refresh, context);
+  await assert.rejects(context.refreshFromCore(async () => { throw new Error('listener_failed'); }), /listener_failed/);
+  assert.deepEqual(refreshed, [[0]]);
+  await context.refreshFromCore();
+  assert.deepEqual(refreshed, [[0], []]);
+  incoming.messages = [message('newer')];
+  failRender = true;
+  await assert.rejects(context.refreshFromCore(), /render_failed/);
+  await context.refreshFromCore();
+  assert.deepEqual(refreshed, [[0], [], [0], [0]]);
+});
+
 test('a new swipe refreshes its visible floor even when the active text is unchanged', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const refresh = source.slice(source.indexOf('  const runRefreshFromCore = async (beforeRender, release) => {'),
@@ -3169,7 +3216,7 @@ test('a new swipe refreshes its visible floor even when the active text is uncha
     host_settings: {}, presentation: {} };
   const refreshed = [];
   const context = {
-    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0,
+    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0, pendingMessageRefresh: new Set(),
     closing: false, triggersPending: () => 0,
     variables: { flush: async () => {}, sequence: () => 0, replaceSnapshots() {}, attachScripts() {} },
     stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },
@@ -3202,7 +3249,7 @@ test('an unchanged snapshot restarts a visible floor still waiting for its first
   const refreshed = [];
   const panel = { __keRendered: false, querySelectorAll: () => [] };
   const context = {
-    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0,
+    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0, pendingMessageRefresh: new Set(),
     closing: false, triggersPending: () => 0,
     variables: { flush: async () => {}, sequence: () => 0, replaceSnapshots() {}, attachScripts() {} },
     stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },
@@ -3249,7 +3296,7 @@ test('a changed locale updates the host and relabels the worldbook editor', asyn
   const document = { documentElement: { lang: 'zh' }, querySelectorAll: () => [],
     querySelector: () => ({ textContent: '' }) };
   const context = {
-    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0,
+    bootstrap, refreshFromCore: null, refreshReady: Promise.resolve(), projectionVersion: 0, pendingMessageRefresh: new Set(),
     closing: false, triggersPending: () => 0,
     variables: { flush: async () => {}, sequence: () => 0, replaceSnapshots() {}, attachScripts() {} },
     stHost: { sequence: () => 0, replaceSnapshot() {} }, stChat: { hasPendingWrites: () => false },

@@ -636,6 +636,7 @@ try {
     'depth_prompt', 'creator_notes', 'character_version', 'greetings'];
   const applyProjection = snapshot => { for (const field of projectionFields) bootstrap[field] = snapshot[field]; };
   let refreshReady = Promise.resolve(), projectionVersion = 0;
+  const pendingMessageRefresh = new Set();
   const runRefreshFromCore = async (beforeRender, release) => {
     if (closing || (triggersPending() && !beforeRender)) return;
     for (let attempt = 0; attempt < 8; attempt++) {
@@ -663,7 +664,7 @@ try {
         // A replaced snapshot object aborts a render already in flight. Restart
         // it even when the message contents did not change.
         const unfinished = materialized.has(index) && !panels.get(index)?.__keRendered;
-        return !projectionChanged && !unfinished &&
+        return !pendingMessageRefresh.has(index) && !projectionChanged && !unfinished &&
           ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) &&
           bootstrap.messages[index]?.swipes?.length === message.swipes?.length ? [] : [index];
       });
@@ -701,6 +702,7 @@ try {
       variables.replaceSnapshots(incoming.variables);
       bootstrap.variables = incoming.variables;
       messagesApi.replaceSnapshot(incoming);
+      for (const index of changed) pendingMessageRefresh.add(index);
       applyProjection(incoming);
       document.documentElement.lang = bootstrap.locale;
       document.querySelector('#script-settings > summary').textContent = bootstrap.labels.scriptSettings;
@@ -732,9 +734,15 @@ try {
       const version = ++projectionVersion;
       // A message listener may start another refresh; its callback must run outside this lock.
       release();
-      if (beforeRender) await beforeRender();
-      if (version !== projectionVersion) return;
-      await refreshMessages(changed, 'affected', !!beforeRender, beforeRender ? 'normal' : undefined);
+      let beforeRenderFailed = false, beforeRenderError;
+      try { if (beforeRender) await beforeRender(); }
+      catch (error) { beforeRenderFailed = true; beforeRenderError = error; }
+      if (version !== projectionVersion) {
+        if (beforeRenderFailed) throw beforeRenderError;
+        return;
+      }
+      await refreshMessages(changed, 'affected', !!beforeRender && !beforeRenderFailed,
+        beforeRender ? 'normal' : undefined);
       if (version !== projectionVersion) return;
       if (followNewMessages) {
         following = true;
@@ -743,6 +751,8 @@ try {
       }
       syncWindow();
       scheduleLayoutSync();
+      pendingMessageRefresh.clear();
+      if (beforeRenderFailed) throw beforeRenderError;
       return;
     }
     throw new Error('tavern_snapshot_busy');
