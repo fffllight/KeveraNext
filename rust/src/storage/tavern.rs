@@ -405,10 +405,7 @@ impl Storage {
         };
         let card: serde_json::Value = serde_json::from_str(&raw)
             .map_err(|_| CoreError::storage("Invalid stored character card"))?;
-        let data = card
-            .get("data")
-            .filter(|value| value.is_object())
-            .unwrap_or(&card);
+        let data = crate::card::parse::card_fields(&card);
         Ok(data
             .pointer("/extensions/depth_prompt/prompt")
             .and_then(serde_json::Value::as_str)

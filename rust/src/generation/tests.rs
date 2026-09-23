@@ -933,10 +933,11 @@ async fn native_preset_accepts_extension_metadata_and_card_depth_note() {
     let core = &api.inner;
     core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
     // No character book: the depth note decides on its own that the scan runs.
-    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+    let card = json!({
+        "data":{"unrelated":"flat V1 field"},
         "name":"DepthOnly","description":"CARD","personality":"","scenario":"","first_mes":"OLD","mes_example":"",
         "extensions":{"depth_prompt":{"prompt":"CARD_DEEP {{incvar::deepRuns}}","depth":1,"role":"system"}}
-    }});
+    });
     let character = api
         .import_character_card(serde_json::to_vec(&card).unwrap())
         .unwrap();
