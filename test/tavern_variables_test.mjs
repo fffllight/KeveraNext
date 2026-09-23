@@ -34,6 +34,18 @@ test('synchronous reads share ordered writes; acknowledgements advance the revis
   await variables.flush();
 });
 
+test('optimistic variable reads match the JSON value sent to Core', async () => {
+  let submitted;
+  const variables = createTavernVariables({ chat: snapshot }, [], async (_method, args) => {
+    submitted = args.variables_json;
+    return { version: { ...args.expected, revision: 'r1' } };
+  }, assert.fail, lodash);
+  variables.api.replaceVariables({ hp: NaN, optional: undefined, nested: { score: Infinity } });
+  assert.deepEqual(variables.api.getVariables(), { hp: null, nested: { score: null } });
+  await variables.flush();
+  assert.deepEqual(JSON.parse(submitted), variables.api.getVariables());
+});
+
 test('merged variables follow upstream shallow precedence and iframe scope', () => {
   const values = {
     global: { key: 'global', nested: { global: 1 }, globalOnly: 1 },

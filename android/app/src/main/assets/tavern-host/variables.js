@@ -47,7 +47,8 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
     if (!lodash.isPlainObject(value)) throw new TypeError('tavern_variables_must_be_object');
     // Capture each write now. Later caller mutation must not change an enqueued transaction.
     const variables_json = JSON.stringify(value);
-    const projection = lodash.cloneDeep(value);
+    const projection = JSON.parse(variables_json);
+    if (!lodash.isPlainObject(projection)) throw new TypeError('tavern_variables_must_be_object');
     return {
       apply: () => { target.value = projection; target.initialized = true; target.queuedJson = variables_json; target.queuedInitialized = true; },
       command: () => ({ expected: target.version, variables_json }),
