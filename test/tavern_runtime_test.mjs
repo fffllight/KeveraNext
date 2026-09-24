@@ -1354,6 +1354,24 @@ test('the shared prompt callback exposes real request settings and returns liste
   await assert.rejects(engine.api.generateRaw({ ordered_prompts: [], sampling: {} }), /tavern_unsupported/);
 });
 
+test('a non-finite prompt sampling override fails before JSON can turn it into null', async () => {
+  const host = runtime(); const api = host.bind(frame('non-finite-sampling')); const calls = [];
+  api.eventOn(host.tavern_events.CHAT_COMPLETION_SETTINGS_READY, data => { data.max_tokens = Infinity; });
+  const engine = host.createGenerations(async (method, args) => {
+    calls.push({ method, args: JSON.parse(JSON.stringify(args)) }); return {};
+  }, async () => {}, 'e', assert.fail, async input => input,
+  async (_input, _order, _stopped, dispatch) => dispatch());
+  const request = engine.api.generate({ generation_id: 'non-finite' });
+  const rejected = assert.rejects(request, /tavern_invalid_prompt_sampling/);
+  await new Promise(resolve => setImmediate(resolve));
+  engine.onEvent({ type: 'prompt', generation_id: 'non-finite', request_id: 'rq',
+    data: { prompt: [{ role: 'user', content: 'U' }] },
+    settings: { model: 'ke-model', stream: true, sampling: {} } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.map(call => call.method), ['generate', 'stopGeneration']);
+  await rejected;
+});
+
 test('an unsupported chat completion setting fails the callback instead of being ignored', async () => {
   const host = runtime(); const api = host.bind(frame('unsupported-setting')); const calls = [];
   api.eventOn(host.tavern_events.CHAT_COMPLETION_SETTINGS_READY, data => { data.top_k = 40; });

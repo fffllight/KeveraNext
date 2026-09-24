@@ -21310,6 +21310,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         }
         if (!Array.isArray(generate_data.messages)) throw new Error("tavern_invalid_prompt_messages");
         if (!Array.isArray(generate_data.tools)) throw new Error("tavern_unsupported: chat completion tools must be an array");
+        for (const key of sampling_keys) {
+          const value = generate_data[key];
+          if (value != null && (typeof value !== "number" || !Number.isFinite(value))) {
+            throw new Error("tavern_invalid_prompt_sampling");
+          }
+        }
         await flush();
         if (stopped()) return;
         const seenSources = /* @__PURE__ */ new Set();
