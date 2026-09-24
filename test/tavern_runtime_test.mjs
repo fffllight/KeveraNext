@@ -103,6 +103,11 @@ test('fixed native bridge carries heterogeneous JSON arrays as strings in both d
   receive({ json: JSON.stringify({ id: 'r', result: payload.args.data }) });
   assert.equal(response.channel, 'kevera-response');
   assert.deepEqual(JSON.parse(JSON.stringify(response.payload)), { id: 'r', result: payload.args.data });
+  for (const routed of [{ id: 'r', error: 'invalid_input' }, { event: { type: 'started' } },
+    { display: { locale_changed: true } }, { flush: 'checkpoint' }, { stopBound: true }]) {
+    receive({ json: JSON.stringify(routed) });
+    assert.deepEqual(JSON.parse(JSON.stringify(response.payload)), routed);
+  }
 });
 
 test('malformed native bridge output notifies the host without a disconnect callback', () => {
@@ -122,6 +127,25 @@ test('malformed native bridge output notifies the host without a disconnect call
   assert.deepEqual(posted.map(value => value.channel), ['kevera-disconnected']);
   onDisconnect();
   assert.deepEqual(posted.map(value => value.channel), ['kevera-disconnected']);
+});
+
+test('unroutable native JSON disconnects instead of leaving a trigger pending', () => {
+  for (const json of ['null', '[]', '{}', '{"id":"r"}']) {
+    const posted = []; let receive; let disconnects = 0;
+    const window = { addEventListener: () => {}, postMessage: value => posted.push(value) };
+    const port = {
+      postMessage: assert.fail,
+      onMessage: { addListener: fn => { receive = fn; } },
+      onDisconnect: { addListener: () => {} },
+      disconnect: () => { disconnects++; },
+    };
+    runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-bridge/bridge.js', import.meta.url), 'utf8'), {
+      window, browser: { runtime: { connectNative: () => port } },
+    });
+    receive({ json });
+    assert.equal(disconnects, 1, json);
+    assert.deepEqual(posted.map(value => value.channel), ['kevera-disconnected'], json);
+  }
 });
 
 test('upstream script API shares persisted trees, scoped buttons and script data', async () => {

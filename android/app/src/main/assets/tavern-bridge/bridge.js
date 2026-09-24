@@ -17,7 +17,16 @@ window.addEventListener('message', event => {
   }
 });
 port.onMessage.addListener(payload => {
-  try { window.postMessage({ channel: 'kevera-response', payload: JSON.parse(payload.json) }, '*'); }
+  try {
+    const value = JSON.parse(payload.json);
+    if (!value || typeof value !== 'object' || Array.isArray(value) || !(
+      (typeof value.id === 'string' && value.id && (Object.hasOwn(value, 'result') || typeof value.error === 'string')) ||
+      (value.event && typeof value.event === 'object' && typeof value.event.type === 'string') ||
+      (value.display && typeof value.display === 'object' && !Array.isArray(value.display)) ||
+      (typeof value.flush === 'string' && value.flush) || value.stopBound === true
+    )) throw new Error('tavern_protocol_error');
+    window.postMessage({ channel: 'kevera-response', payload: value }, '*');
+  }
   catch {
     // Local disconnect does not reliably invoke onDisconnect in GeckoView.
     notifyDisconnected();
